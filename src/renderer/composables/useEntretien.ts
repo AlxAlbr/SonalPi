@@ -1,3 +1,4 @@
+import type { DemandeEditionRegleCorpus } from './entretien/useAnonymisationEntretien'
 import { ref, shallowRef, reactive, onBeforeUnmount, toRaw } from 'vue'
 import { Extension, type Editor } from '@tiptap/core'
 import { useEditor } from '@tiptap/vue-3'
@@ -8,6 +9,7 @@ import { pluginDecorations, decorationsPluginKey } from '../editor/decorations'
 import { pluginGouttiere, gouttierePluginKey } from '../editor/locuteursGutter'
 import { pluginLecture } from '../editor/lecture'
 import { pluginMenuContexte } from '../editor/menuContexte'
+import { pluginCopiePseudonymisee } from '../editor/copiePseudonymisee'
 import { pluginCommentairesMarge } from '../editor/commentairesMarge'
 import { pluginReperage } from '../editor/reperage'
 import { pluginRecherche } from '../editor/recherche'
@@ -168,6 +170,8 @@ export function useEntretien(deps: {
     cible: 'entretien' | 'brouillon',
     entite: string,
   ) => Promise<boolean>
+  /** Ouvre, depuis l'entretien, le bilan d'une modification globale de la règle dans l'écran Corpus. */
+  demanderEditionRegleCorpus?: (demande: DemandeEditionRegleCorpus) => Promise<boolean>
   /** Priorité de validation définie dans `corpus.crp.paramsAnon` : la portée
    *  qu'applique ENTRÉE sur une ligne du tableau ; Maj+Entrée fait l'inverse. */
   prioriteAnon: () => 'corpus' | 'entretien'
@@ -291,6 +295,7 @@ export function useEntretien(deps: {
     rafraichirReglesCorpus: deps.rafraichirReglesCorpus,
     publierAvantSuppressionDefinition: deps.publierAvantSuppressionDefinition,
     demanderDissociationCorpus: deps.demanderDissociationCorpus,
+    demanderEditionRegleCorpus: deps.demanderEditionRegleCorpus,
     prioriteAnon: deps.prioriteAnon,
     motsLiaison: deps.motsLiaison,
     thematiques: deps.thematiques,
@@ -327,6 +332,10 @@ export function useEntretien(deps: {
     supprimerAnon,
     supprimerLigneAnon,
     changerPorteeAnon,
+    detacherDeRegleCorpus,
+    renommerRegleCorpus,
+    demanderEditionRegleCorpus,
+    apresAjoutRegleCorpus,
     validerAvecPriorite,
     categorieDeLigne,
     categoriserLigne,
@@ -499,6 +508,7 @@ export function useEntretien(deps: {
         pluginReperage(),
         pluginRecherche(),
         pluginMenuContexte(entretien, annotationsEntretien.ouvrirMenuContexte),
+        pluginCopiePseudonymisee(entretien),
         pluginCommentairesMarge(entretien, editerCommentaire),
       ]
     },
@@ -1502,6 +1512,10 @@ export function useEntretien(deps: {
     majBrouillonLigne,
     supprimerLigneAnon,
     changerPorteeAnon,
+    detacherDeRegleCorpus,
+    renommerRegleCorpus,
+    demanderEditionRegleCorpus,
+    apresAjoutRegleCorpus,
     validerAvecPriorite,
     categorieDeLigne,
     categoriserLigne,

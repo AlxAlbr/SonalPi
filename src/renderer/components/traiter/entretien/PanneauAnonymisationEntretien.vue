@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from 'vue'
 import { utiliserSonal } from '../../../composables/sonal'
 import { operationGlobaleEnCours } from '../../../operationGlobaleCorpus'
+import EditionPseudosAnon from '../corpus/EditionPseudosAnon.vue'
+import type { RegleAnon } from '../../../../shared/format'
+import type { ResultatAjoutVarianteAnon } from '../../../../shared/corpus/variantesAnon'
 
 const props = defineProps<{
   actif: boolean
@@ -25,6 +28,8 @@ const {
   majBrouillonLigne,
   supprimerLigneAnon,
   changerPorteeAnon,
+  detacherDeRegleCorpus,
+  renommerRegleCorpus,
   validerAvecPriorite,
   categorieDeLigne,
   categoriserLigne,
@@ -43,7 +48,35 @@ const {
   editor,
   lectureSeule,
   gesteDisponible,
+  reglesAnon,
+  revisionCorpus,
+  fournisseurCourant,
+  demanderEditionRegleCorpus,
+  apresAjoutRegleCorpus,
 } = utiliserSonal()
+
+// Règle du corpus ouverte depuis la case « Mot » d'une ligne 🌐 : même fenêtre que dans l'écran Corpus.
+// Les ajouts se font sur place ; renommer ou retirer ouvre le bilan dans l'écran Corpus.
+const regleEditee = ref<RegleAnon | null>(null)
+const ajoutRegleDisponible = computed(() => !lectureSeule.value && gesteDisponible('ajoutVarianteAnon'))
+const renommageRegleDisponible = computed(() => !lectureSeule.value && gesteDisponible('pseudonymisationGlobale'))
+const retraitVarianteRegleDisponible = computed(() => !lectureSeule.value && gesteDisponible('retraitVarianteAnon'))
+const retraitAliasRegleDisponible = computed(() => !lectureSeule.value && !['gitlab', 'webdav'].includes(fournisseurCourant?.value ?? ''))
+function ouvrirRegle(regleId: string | undefined) {
+  const regle = reglesAnon.value.find((r) => r.id === regleId)
+  if (regle) regleEditee.value = JSON.parse(JSON.stringify(regle)) as RegleAnon
+}
+async function apresAjoutRegle(resultat: ResultatAjoutVarianteAnon, nature: 'alias' | 'variante') {
+  regleEditee.value = null
+  await apresAjoutRegleCorpus()
+  hintAnon.value = !resultat.ajoute ? 'Cette valeur était déjà déclarée. Aucun changement.'
+    : nature === 'alias' ? 'Alias ajouté à la règle du corpus : ses occurrences apparaissent à traiter.'
+      : 'Variante ajoutée à la règle du corpus. Aucun passage n’a été modifié.'
+}
+function demanderDepuisRegle(demande: Parameters<typeof demanderEditionRegleCorpus>[0]) {
+  regleEditee.value = null
+  void demanderEditionRegleCorpus(demande)
+}
 
 // --- ANON : lignes de saisie (en bas du tableau) ---
 // Compteur « à anonymiser » d'une ligne : longueur de la requête (hits PM),
@@ -248,9 +281,47 @@ function onBlurLigne(id: number, evt: FocusEvent) {
 /** Pseudo d'une ligne existante édité → relabel (entretien) ou maj brouillon.
  *  Une ligne CORPUS a son pseudo dérivé de la règle : l'édition du champ est
  *  sans effet (la bascule se fait par occurrence via le menu contextuel). */
-function surPseudoLigne(entite: string, etat: 'brouillon' | 'entretien' | 'corpus', value: string) {
+function surPseudoLigne(entite: string, etat: 'brouillon' | 'entretien' | 'corpus', value: string, champ?: HTMLTextAreaElement) {
   if (etat === 'brouillon') majBrouillonLigne(entite, value)
   else if (etat === 'entretien') validerAnon(entite, value)
+  else proposerPorteePseudo(entite, value, champ)
+}
+
+// Modifier le pseudo d'une règle du corpus : on demande où appliquer le changement.
+const choixPortee = ref<{ entite: string; ancien: string; nouveau: string; champ?: HTMLTextAreaElement } | null>(null)
+function proposerPorteePseudo(entite: string, valeur: string, champ?: HTMLTextAreaElement) {
+  const ligne = lignesAnon.value.find((l) => l.entite === entite)
+  if (!ligne) return
+  const avant = ligne.pseudo.split('/').map((p) => p.trim()).filter(Boolean)
+  const apres = valeur.split('/').map((p) => p.trim()).filter(Boolean)
+  const changes = apres.length === avant.length ? apres.flatMap((p, i) => (p !== avant[i] ? [i] : [])) : null
+  if (!changes?.length) {
+    if (champ) champ.value = ligne.pseudo
+    if (changes === null) hintAnon.value = 'Modifiez un seul pseudonyme à la fois, sans en ajouter ni en retirer.'
+    return
+  }
+  if (changes.length > 1) {
+    if (champ) champ.value = ligne.pseudo
+    hintAnon.value = 'Modifiez un seul pseudonyme à la fois.'
+    return
+  }
+  choixPortee.value = { entite, ancien: avant[changes[0]], nouveau: apres[changes[0]], champ }
+}
+function annulerChoixPortee() {
+  const choix = choixPortee.value
+  choixPortee.value = null
+  const ligne = choix && lignesAnon.value.find((l) => l.entite === choix.entite)
+  if (choix?.champ && ligne) choix.champ.value = ligne.pseudo
+}
+async function appliquerChoixPortee(portee: 'corpus' | 'entretien') {
+  const choix = choixPortee.value
+  if (!choix) return
+  choixPortee.value = null
+  const fait = portee === 'entretien'
+    ? detacherDeRegleCorpus(choix.entite, choix.nouveau)
+    : await renommerRegleCorpus(choix.entite, choix.ancien, choix.nouveau)
+  const ligne = lignesAnon.value.find((l) => l.entite === choix.entite)
+  if (!fait && choix.champ && ligne) choix.champ.value = ligne.pseudo
 }
 /** Entrée sur le Pseudo d'une ligne existante : brouillon → valider selon la priorité ;
  *  Entrée choisit la portée prioritaire et Maj+Entrée choisit l'autre.
@@ -444,18 +515,27 @@ function ouvrirDocumentationPseudo() {
         :class="`etat-${l.etat}`"
       >
         <td class="col-entite">
-          <span class="nom-anon" :title="l.entite">{{ affichagesNoms[l.cle] ?? l.entite }}</span>
+          <button
+            v-if="l.etat === 'corpus'"
+            type="button"
+            class="nom-anon nom-regle"
+            :title="`${l.entite} — règle du corpus : cliquer pour modifier ses alias et ses pseudonymes`"
+            :aria-label="`Modifier la règle du corpus ${l.entite}`"
+            :disabled="lectureSeuleContenu"
+            @click="ouvrirRegle(l.regle)"
+          >{{ affichagesNoms[l.cle] ?? l.entite }}</button>
+          <span v-else class="nom-anon" :title="l.entite">{{ affichagesNoms[l.cle] ?? l.entite }}</span>
         </td>
         <td class="col-pseudo">
           <textarea
             class="pseudo-anon"
             rows="1"
-            :title="l.pseudo"
+            :title="l.etat === 'corpus' ? `${l.pseudo} — règle du corpus : en le modifiant, vous choisirez de l’appliquer à tout le corpus ou à cet entretien seulement` : l.pseudo"
             :value="l.pseudo"
             :placeholder="l.etat === 'brouillon' ? 'pseudo…' : ''"
             :disabled="lectureSeuleContenu"
             @keydown.enter.prevent="surEntreePseudoLigne(l.entite, l.etat, ($event.target as HTMLTextAreaElement).value, $event.shiftKey)"
-            @change="surPseudoLigne(l.entite, l.etat, ($event.target as HTMLTextAreaElement).value)"
+            @change="surPseudoLigne(l.entite, l.etat, ($event.target as HTMLTextAreaElement).value, $event.target as HTMLTextAreaElement)"
           ></textarea>
         </td>
         <td class="col-actions">
@@ -601,6 +681,39 @@ function ouvrirDocumentationPseudo() {
   </table>
 
   <Teleport to="body">
+    <EditionPseudosAnon
+      v-if="regleEditee"
+      :regle="regleEditee"
+      :ajout-disponible="ajoutRegleDisponible"
+      :renommage-disponible="renommageRegleDisponible"
+      :retrait-disponible="retraitVarianteRegleDisponible"
+      :retrait-alias-disponible="retraitAliasRegleDisponible"
+      :contexte="revisionCorpus"
+      @fermer="regleEditee = null"
+      @termine="apresAjoutRegle"
+      @renommer="(ancien, nouveau) => demanderDepuisRegle({ type: 'renommage', regleId: regleEditee!.id, ancienPseudo: ancien, nouveauPseudo: nouveau })"
+      @retirer="(retire, conserve) => demanderDepuisRegle({ type: 'retrait-variante', regleId: regleEditee!.id, pseudoRetire: retire, pseudoConserve: conserve })"
+      @retirer-alias="(alias) => demanderDepuisRegle({ type: 'retrait-alias', regleId: regleEditee!.id, alias })"
+    />
+    <div v-if="choixPortee" class="portee-dialogue-overlay" role="dialog" aria-modal="true" aria-labelledby="choix-portee-titre" @click.self="annulerChoixPortee" @keydown.esc="annulerChoixPortee">
+      <div class="portee-dialogue">
+        <h4 id="choix-portee-titre">« {{ choixPortee.entite }} » vient d’une règle du corpus</h4>
+        <p>Vous remplacez « {{ choixPortee.ancien }} » par « {{ choixPortee.nouveau }} ». Où appliquer ce changement ?</p>
+        <div class="portee-dialogue-choix">
+          <button @click="appliquerChoixPortee('corpus')">
+            <b>Dans tout le corpus</b>
+            <span>Tous les entretiens qui utilisent cette règle prennent « {{ choixPortee.nouveau }} ». Cet entretien est enregistré et fermé, puis le bilan s’affiche avant confirmation.</span>
+          </button>
+          <button @click="appliquerChoixPortee('entretien')">
+            <b>Seulement dans cet entretien</b>
+            <span>Cet entretien quitte la règle pour ce nom et utilise « {{ choixPortee.nouveau }} ». Les autres entretiens gardent « {{ choixPortee.ancien }} ».</span>
+          </button>
+        </div>
+        <div class="portee-dialogue-actions">
+          <button @click="annulerChoixPortee">Annuler</button>
+        </div>
+      </div>
+    </div>
     <!-- Le dialogue sort de la colonne collante afin de couvrir tout l'écran. -->
     <div v-if="dialoguePorteeCorpus" class="portee-dialogue-overlay" @click.self="annulerDialogueCorpus">
       <div class="portee-dialogue">
@@ -797,6 +910,16 @@ td.col-pseudo {
  * d'abord raccourci « début…fin » (majNomsAnon) ; le clamp CSS reste un
  * garde-fou si la colonne était plus étroite (zooms petits). Même rendu que le
  * Pseudo — texte noir, sans contour. */
+/* Ligne du corpus : le nom ouvre la fenêtre de modification de la règle. */
+.nom-regle {
+  width: 100%;
+  font: inherit;
+  cursor: pointer;
+}
+.nom-regle:hover:not(:disabled) {
+  border-color: #2e73d8;
+  background: #f3f8ff;
+}
 .nom-anon {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -814,8 +937,8 @@ td.col-pseudo {
   background: transparent;
   padding: 0.1rem 0.3rem;
 }
-/* Champs de saisie (case Nom des lignes du bas, Pseudo partout) : toujours sur une ligne,
- * un texte plus long défile dans le champ.
+/* Champs de saisie (case Nom des lignes du bas, Pseudo partout) : une ligne au départ,
+ * puis le texte passe à la ligne et le champ grandit quand il dépasse la largeur.
  * Encadrés comme les champs du tableau Locuteurs ;
  * le fond de la ligne continue de distinguer les états. */
 .nom-saisie,
@@ -824,10 +947,12 @@ td.col-pseudo {
   width: 100%;
   box-sizing: border-box;
   resize: none;
+  field-sizing: content;
   overflow: hidden;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   line-height: 1.25;
-  height: calc(1.25em + 0.2rem * 2 + 2px);
+  min-height: calc(1.25em + 0.2rem * 2 + 2px);
   font-size: 0.9rem;
   color: #333;
   text-align: center;
@@ -982,6 +1107,32 @@ td.col-pseudo {
   cursor: default;
 }
 /* Dialogue de divergence de pseudo (poussée vers le corpus) */
+.portee-dialogue-choix {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0.6rem 0;
+}
+.portee-dialogue-choix button {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #c9d6e8;
+  border-radius: 6px;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+.portee-dialogue-choix button:hover,
+.portee-dialogue-choix button:focus-visible {
+  border-color: #2e73d8;
+  background: #f3f8ff;
+}
+.portee-dialogue-choix span {
+  font-size: 0.82rem;
+  color: #4a5160;
+}
 .portee-dialogue-overlay {
   position: fixed;
   inset: 0;

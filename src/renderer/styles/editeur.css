@@ -48,8 +48,8 @@
 /* Nom réel pseudonymisé : BARRÉ — uniquement quand un pseudo est AFFICHÉ
  * (class loc-anon posée sur le widget, parité SonalPi1) — le [pseudo] vit dans
  * un span SŒUR (le line-through du nom ne se propage pas à un span frère ;
- * l'atomicité inline-block du pseudo le protège aussi du bord, cf. astuce
- * .anon::after). La COULEUR du nom vient du locuteur (inline style, §3.3) :
+ * l'atomicité inline-block du pseudo le protège aussi du bord).
+ * La COULEUR du nom vient du locuteur (inline style) :
  * choisie dans la palette ou auto par index. Sans pseudo, aucun barré. */
 .editeur .gouttiere-loc.loc-anon .loc-nom {
   text-decoration: line-through;
@@ -110,24 +110,14 @@
   color: #2e8fc0;
   background-color: rgba(135, 206, 235, 0.35);
 }
-.editeur .anon::after {
-  content: " [" attr(data-pseudo) "]";
-  /* Boîte atomique : le barré du parent ne se propage pas dans son contenu
-   *   (text-decoration ne franchit pas les inline-block, cf. CSS Text Deco).
-   *   Sans ça, le trait barrerait aussi le pseudo — text-decoration: none
-   *   sur ::after ne suffit pas (la propagation l'emporte). */
-  display: inline-block;
-  vertical-align: baseline;
-  text-decoration: none;
+/* Le [pseudo] est un texte affiché juste après l'occurrence (decorations.ts) :
+ * il n'est pas barré et se sélectionne comme le reste du texte.
+ * Une occurrence découpée par un codage ne l'affiche qu'une fois, à sa fin. */
+.editeur .anon-pseudo {
+  margin-left: 0.25em;
   color: #1565c0;
   font-style: normal;
   font-weight: 600;
-}
-/* Segment de CONTINUATION d'une occurrence anon découpée par une borne interne
- * (ex. un codage sur « York » dans « New York ») : on barre le segment mais on
- * masque le [pseudo] (il ne s'affiche qu'à la fin de l'occurrence). */
-.editeur .anon.anon-suite::after {
-  content: none;
 }
 
 /* EXCEPTION (décision « laisser en clair ») : PAS de barré, PAS de [pseudo] — le
@@ -140,9 +130,9 @@
   background-color: rgba(135, 206, 235, 0.35);
 }
 
-/* Vue « PSEUDONYMISÉ » : seuls les pseudos restent visibles, comme dans
- * l'export. Le texte d'origine est masqué par font-size 0 (l'occurrence se
- * replie sur sa longueur réelle) ; le pseudo du ::after repasse à la taille
+/* Vue « PSEUDONYMISÉ » : seuls les pseudos restent visibles, entre crochets.
+ * Le texte d'origine est masqué par font-size 0 (l'occurrence se
+ * replie sur sa longueur réelle) ; le pseudo, affiché à part, garde la taille
  * du texte. !IMPORTANT obligatoire : un chevauchement avec un codage de thème
  * pose une font-size EN STYLE INLINE (decorations.ts), qui battrait la règle.
  * Les soulignés de codage (image de fond, ombre) restent visibles. */
@@ -151,17 +141,16 @@
   background-color: transparent;
   font-size: 0 !important;
 }
-.colonne-droite.noms-pseudonymise .editeur .anon::after {
-  content: attr(data-pseudo);
-  font-size: 1rem;
-}
-/* Segment de continuation : toujours muet, le pseudo ne s'affiche qu'en fin
- * d'occurrence (ce bloc doit rester plus spécifique que le ::after ci-dessus). */
-.colonne-droite.noms-pseudonymise .editeur .anon.anon-suite::after {
-  content: none;
+/* Le nom étant masqué, le pseudo prend sa place sans espace supplémentaire. */
+.colonne-droite.noms-pseudonymise .editeur .anon-pseudo {
+  margin-left: 0;
 }
 .colonne-droite.noms-pseudonymise .editeur .gouttiere-loc.loc-anon .loc-nom {
   display: none;
+}
+/* Le nom masqué, le pseudo prend sa place en début de libellé. */
+.colonne-droite.noms-pseudonymise .editeur .gouttiere-loc .loc-pseudo {
+  margin-left: 0;
 }
 /* Onglet Locuteurs inactif : libellés en gris, la couleur propre au locuteur
  * (posée en ligne sur le nom et le pseudo) ne revient qu'avec l'onglet. */

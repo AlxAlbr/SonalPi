@@ -4,6 +4,7 @@ import type { DemandeRenommageAnon, ApercuRenommageAnon, BilanRenommageAnon, Sui
 import type { DemandeDissociationAnon, ApercuDissociationAnon, BilanDissociationAnon, BilanDissociationDistant, SuiviDissociationAnon } from '../shared/corpus/dissociationAnon'
 import type { DemandeAjoutVarianteAnon, ResultatAjoutVarianteAnon } from '../shared/corpus/variantesAnon'
 import type { DemandeRetraitVarianteAnon, ApercuRetraitVarianteAnon, BilanRetraitVarianteAnon, BilanRetraitVarianteDistant, SuiviRetraitVarianteAnon } from '../shared/corpus/retraitVarianteAnon'
+import type { DemandeRetraitAliasAnon, ApercuRetraitAliasAnon, BilanRetraitAliasAnon } from '../shared/corpus/retraitAliasAnon'
 import type { DemandeSuppressionAnon, ApercuSuppressionAnon, BilanSuppressionAnon, BilanSuppressionDistant, SuiviSuppressionAnon } from '../shared/corpus/suppressionAnon'
 import type { DocumentCorrespondance, CorrectionCorrespondance, ApercuImportCorrespondance, ChoixImportCorrespondance, BilanImportCorrespondance, SuiviImportCorrespondances } from '../shared/corpus/importCorrespondances'
 import type { MemoireNavigationProjet, NavigationProjet } from '../shared/navigationProjet'
@@ -236,6 +237,8 @@ declare global {
         suiviRetraitVarianteAnon: () => Promise<SuiviRetraitVarianteAnon | null>
         relireSuiviRetraitVarianteAnon: (operationId: string) => Promise<BilanRetraitVarianteDistant>
         apercuRepriseRetraitVarianteAnon: (operationId: string) => Promise<ApercuRetraitVarianteAnon>
+        apercuRetraitAliasAnon: (demande: DemandeRetraitAliasAnon) => Promise<ApercuRetraitAliasAnon>
+        retirerAliasAnon: (token: string, confirmee: boolean) => Promise<BilanRetraitAliasAnon>
         apercuSuppressionAnon: (demande: DemandeSuppressionAnon) => Promise<ApercuSuppressionAnon>
         supprimerRegleAnonPartout: (token: string, confirmee: boolean) => Promise<BilanSuppressionAnon | BilanSuppressionDistant>
         suiviSuppressionAnon: () => Promise<SuiviSuppressionAnon | null>

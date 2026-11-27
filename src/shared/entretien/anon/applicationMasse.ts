@@ -4,6 +4,7 @@ import { parserAliases } from './alias'
 import { cleEntite } from './brouillonsAnon'
 import { estOrpheline, type Annotation } from '../annotation'
 import { classerPlage, empreinteAnon, matchesAliases, textePlage } from './classification'
+import { regleRemplacee } from './definitionsLocales'
 
 export interface InstructionsMasse {
   poser: Array<{ id: string; from: number; to: number; pseudo: string; regle: string }>
@@ -124,6 +125,7 @@ export function appliquerRegleAnonEntretienAvecBilan(
   entretien: EntretienFichier, regle: RegleAnon, cible: DiffAnon, genId = genIdDefaut,
 ): ResultatMutationAnon {
   if (!regle.pseudos[0]?.trim()) throw new Error('La règle ne contient pas de pseudonyme exploitable.')
+  if (regleRemplacee(entretien, regle.id)) throw new Error('Cet entretien gère ce nom lui-même : la règle du corpus ne s’y applique plus.')
   verifierDiff(entretien, regle, cible)
   const annotations = structuredClone(entretien.annotations)
   const actions = appliquerDiffAnonAvecBilan(annotations, regle.id, cible.retirer, cible.exception, cible.retirerException, genId)

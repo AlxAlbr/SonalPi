@@ -8,6 +8,8 @@ import BadgesAnon from './BadgesAnon.vue'
 import FormulaireRegleAnon from './FormulaireRegleAnon.vue'
 import EditionPseudosAnon from './EditionPseudosAnon.vue'
 import RetraitVarianteAnon from './RetraitVarianteAnon.vue'
+import RetraitAliasAnon from './RetraitAliasAnon.vue'
+import type { BilanRetraitAliasAnon } from '../../../../shared/corpus/retraitAliasAnon'
 import type { DemandeRetraitVarianteAnon, BilanRetraitVarianteAnon, SuiviRetraitVarianteAnon } from '../../../../shared/corpus/retraitVarianteAnon'
 import type { ResultatAjoutVarianteAnon } from '../../../../shared/corpus/variantesAnon'
 import EchangesCorrespondances from './EchangesCorrespondances.vue'
@@ -38,7 +40,7 @@ const {
   scanAnonCharge, scanAnonPerime, scanAnonEnCours, scanAnonErreur,
   paramsAnon, majParamsAnon, lectureSeule, badgeVerrou,
   pseudonymisationLigneEditable, gesteDisponible, vue, dernierTirage, fournisseurCourant,
-  demandeDissociationAnon, revisionCorpus,
+  demandeDissociationAnon, demandeEditionRegleAnon, revisionCorpus,
 } = utiliserSonal()
 const selectedRegleId = ref<string | null>(null)
 const messagePseudo = ref<string | null>(null)
@@ -343,9 +345,11 @@ async function ouvrirEditionPseudos(id: string) {
     if (editionVivante && revision === revisionCorpus.value) messagePseudo.value = 'Impossible de vérifier le suivi des pseudonymes. Actualisez le corpus avant de les modifier.'
   } finally { if (editionVivante && revision === revisionCorpus.value) ajoutVarianteEnCours.value = false }
 }
-async function apresAjoutVariante(resultat: ResultatAjoutVarianteAnon) {
+async function apresAjoutVariante(resultat: ResultatAjoutVarianteAnon, nature: 'alias' | 'variante' = 'variante') {
   ajoutVariante.value = null; ajoutVarianteEnCours.value = false
-  messagePseudo.value = resultat.ajoute ? 'Variante ajoutée. Aucun choix d’entretien ni locuteur n’a été modifié.' : 'Cette variante était déjà déclarée. Aucun changement.'
+  messagePseudo.value = nature === 'alias'
+    ? resultat.ajoute ? 'Alias ajouté. Ses occurrences apparaissent à traiter ; aucun entretien n’a été modifié.' : 'Cet alias était déjà déclaré. Aucun changement.'
+    : resultat.ajoute ? 'Variante ajoutée. Aucun choix d’entretien ni locuteur n’a été modifié.' : 'Cette variante était déjà déclarée. Aucun changement.'
   perimerScanAnon()
   await nextTick()
   try { await charger(true) }
@@ -355,6 +359,26 @@ async function apresAjoutVariante(resultat: ResultatAjoutVarianteAnon) {
 const renommage = ref<{ regle: RegleAnon; pseudo: string; nouveau?: string } | null>(null)
 const renommageEnCours = ref(false)
 const renommageDisponible = computed(() => !lectureSeule.value && gesteDisponible('pseudonymisationGlobale'))
+// Retrait d'un alias : bilan puis confirmation, pour un corpus local uniquement.
+const retraitAlias = ref<{ regle: RegleAnon; alias: string } | null>(null), retraitAliasEnCours = ref(false)
+const retraitAliasDisponible = computed(() => !lectureSeule.value && !['gitlab', 'webdav'].includes(fournisseurCourant?.value ?? ''))
+function retirerAliasDepuisEdition(alias: string) {
+  if (!retraitAliasDisponible.value || !ajoutVariante.value || ajoutVarianteEnCours.value) return
+  retraitAlias.value = { regle: JSON.parse(JSON.stringify(ajoutVariante.value)) as RegleAnon, alias }
+  ajoutVariante.value = null
+}
+async function apresRetraitAlias(bilan: BilanRetraitAliasAnon, alias: string) {
+  retraitAlias.value = null; retraitAliasEnCours.value = false
+  messagePseudo.value = !bilan.decisions
+    ? `Alias « ${alias} » retiré de la règle. Aucun entretien n’était concerné.`
+    : bilan.mode === 'conserver'
+      ? `Alias « ${alias} » retiré. ${bilan.decisions} passage(s) restent pseudonymisés, gérés désormais dans leur entretien.`
+      : `Alias « ${alias} » retiré. ${bilan.decisions} pseudonymisation(s) enlevée(s) : le texte d’origine est de nouveau visible.`
+  perimerScanAnon()
+  await nextTick()
+  try { await charger(true) }
+  catch { messagePseudo.value += ' Actualisez le corpus pour vérifier sa définition.' }
+}
 function renommerDepuisEdition(pseudo: string, nouveau: string) {
   if (!renommageDisponible.value || !ajoutVariante.value || ajoutVarianteEnCours.value) return
   renommage.value = { regle: JSON.parse(JSON.stringify(ajoutVariante.value)) as RegleAnon, pseudo, nouveau }
@@ -663,7 +687,7 @@ function choisirGarde(choix: 'valider' | 'abandonner' | 'rester') {
   resoudreGarde = null
 }
 async function autoriserSortie(): Promise<boolean> {
-  if (retraitVariante.value || retraitVarianteEnCours.value || ajoutVariante.value || ajoutVarianteEnCours.value || validationEnCours.value || creationEnCours.value || echangesEnCours.value || renommage.value || renommageEnCours.value || dissociation.value || dissociationEnCours.value || suppression.value || suppressionEnCours.value || gardeOuverte.value) return false
+  if (retraitAlias.value || retraitAliasEnCours.value || retraitVariante.value || retraitVarianteEnCours.value || ajoutVariante.value || ajoutVarianteEnCours.value || validationEnCours.value || creationEnCours.value || echangesEnCours.value || renommage.value || renommageEnCours.value || dissociation.value || dissociationEnCours.value || suppression.value || suppressionEnCours.value || gardeOuverte.value) return false
   if (!aDesChangements.value) return true
   const choix = await demanderChoix()
   if (choix === 'rester') return false
@@ -716,6 +740,24 @@ async function charger(force = false) {
   await nextTick()
   bornerLargeur()
 }
+// Modification demandée depuis un entretien : le bilan correspondant s'ouvre déjà rempli.
+watch(() => [props.actif, demandeEditionRegleAnon?.value], async () => {
+  const demande = demandeEditionRegleAnon?.value
+  if (!props.actif || !demande) return
+  demandeEditionRegleAnon.value = null
+  await charger(true)
+  const regle = reglesAnon.value.find((r) => r.id === demande.regleId)
+  const disponible = demande.type === 'renommage' ? renommageDisponible.value
+    : demande.type === 'retrait-variante' ? retraitVarianteDisponible.value : retraitAliasDisponible.value
+  if (!props.actif || revisionCorpus.value !== demande.revision || !regle || !disponible) {
+    messagePseudo.value = 'La règle a changé ou cette modification n’est pas disponible. Rien n’a été modifié.'
+    return
+  }
+  const copie = JSON.parse(JSON.stringify(regle)) as RegleAnon
+  if (demande.type === 'renommage') renommage.value = { regle: copie, pseudo: demande.ancienPseudo, nouveau: demande.nouveauPseudo }
+  else if (demande.type === 'retrait-variante') retraitVariante.value = { regleAvant: copie, pseudoRetire: demande.pseudoRetire, pseudoConserve: demande.pseudoConserve }
+  else retraitAlias.value = { regle: copie, alias: demande.alias }
+}, { immediate: true })
 watch(() => [props.actif, demandeDissociationAnon?.value], async () => {
   const demande = demandeDissociationAnon?.value
   if (!props.actif || !demande) return
@@ -757,6 +799,7 @@ watch(scanAnonCharge, (charge) => {
   exceptions.value = {}
   contexteRetour = null
   creationOuverte.value = false
+  retraitAlias.value = null; retraitAliasEnCours.value = false
   retraitVariante.value = null; retraitVarianteEnCours.value = false
   ajoutVariante.value = null; ajoutVarianteEnCours.value = false
   echangesMode.value = null
@@ -1039,7 +1082,8 @@ onUnmounted(() => {
       </section>
       <SuppressionRegleAnon v-if="suppression" :regle="suppression" :disponible="suppressionDisponible && !erreurSuiviSuppression" :contexte="revisionCorpus" :fournisseur="fournisseurCourant" :suivi="suiviSuppression" @fermer="suppression = null" @activite="suppressionEnCours = $event" @partiel="memoriserSuiviSuppression" @termine="apresSuppression" />
       <DissociationRegleAnon v-if="dissociation" :regle="dissociation" :disponible="dissociationDisponible" :fournisseur="fournisseurCourant" :suivi="suiviDissociation" @fermer="dissociation = null" @activite="dissociationEnCours = $event" @partiel="suiviDissociation = $event" @termine="apresDissociation" />
-      <EditionPseudosAnon v-if="ajoutVariante" :regle="ajoutVariante" :ajout-disponible="ajoutVarianteDisponible" :renommage-disponible="renommageDisponible" :retrait-disponible="retraitVarianteDisponible" :contexte="revisionCorpus" @fermer="ajoutVariante = null" @activite="ajoutVarianteEnCours = $event" @termine="apresAjoutVariante" @renommer="renommerDepuisEdition" @retirer="retirerDepuisEdition" />
+      <EditionPseudosAnon v-if="ajoutVariante" :regle="ajoutVariante" :ajout-disponible="ajoutVarianteDisponible" :renommage-disponible="renommageDisponible" :retrait-disponible="retraitVarianteDisponible" :retrait-alias-disponible="retraitAliasDisponible" :contexte="revisionCorpus" @fermer="ajoutVariante = null" @activite="ajoutVarianteEnCours = $event" @termine="apresAjoutVariante" @renommer="renommerDepuisEdition" @retirer="retirerDepuisEdition" @retirer-alias="retirerAliasDepuisEdition" />
+      <RetraitAliasAnon v-if="retraitAlias" :regle="retraitAlias.regle" :alias="retraitAlias.alias" :disponible="retraitAliasDisponible" :contexte="revisionCorpus" @fermer="retraitAlias = null" @activite="retraitAliasEnCours = $event" @termine="apresRetraitAlias" />
       <RetraitVarianteAnon v-if="retraitVariante" :demande="retraitVariante" :disponible="retraitVarianteDisponible" :contexte="revisionCorpus" :fournisseur="fournisseurCourant" :suivi="suiviRetraitVariante" @fermer="retraitVariante = null" @activite="retraitVarianteEnCours = $event" @partiel="memoriserSuiviRetraitVariante" @termine="apresRetraitVariante" />
       <RenommageVarianteAnon v-if="renommage" :regle="renommage.regle" :ancien-pseudo="renommage.pseudo" :nouveau-pseudo="renommage.nouveau" :disponible="renommageDisponible" :fournisseur="fournisseurCourant ?? 'local'" @fermer="renommage = null" @activite="renommageEnCours = $event" @termine="apresRenommage" />
       <EchangesCorrespondances v-if="echangesMode" :mode="echangesMode" :import-disponible="creationDisponible" @fermer="echangesMode = null" @activite="echangesEnCours = $event" @importe="apresImport" />

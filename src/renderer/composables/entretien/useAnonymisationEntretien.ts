@@ -28,6 +28,12 @@ import { lancerOperationGlobale } from '../../operationGlobaleCorpus'
 
 type LireEditeur = () => Editor | null
 
+/** Modification globale d'une règle du corpus demandée depuis un entretien. */
+export type DemandeEditionRegleCorpus =
+  | { type: 'renommage'; regleId: string; ancienPseudo: string; nouveauPseudo: string }
+  | { type: 'retrait-variante'; regleId: string; pseudoRetire: string; pseudoConserve: string }
+  | { type: 'retrait-alias'; regleId: string; alias: string }
+
 export function useAnonymisationEntretien(deps: {
   entretien: Entretien
   locuteurs: Ref<ParticipationLocuteur[]>
@@ -42,6 +48,8 @@ export function useAnonymisationEntretien(deps: {
     cible: 'entretien' | 'brouillon',
     entite: string,
   ) => Promise<boolean>
+  /** Ouvre, depuis l'entretien, le bilan d'une modification globale de la règle dans l'écran Corpus. */
+  demanderEditionRegleCorpus?: (demande: DemandeEditionRegleCorpus) => Promise<boolean>
   prioriteAnon: () => 'corpus' | 'entretien'
   motsLiaison?: () => MotsLiaisonParams
   thematiques?: () => { actif: boolean; liste: string[] }
@@ -896,6 +904,67 @@ export function useAnonymisationEntretien(deps: {
     }
   }
 
+  /** « Seulement dans cet entretien » : l'entretien quitte la règle du corpus pour ce nom.
+   *  Ses passages restent pseudonymisés avec le nouveau pseudo, comme décisions propres à l'entretien ;
+   *  les autres entretiens gardent la règle. */
+  function detacherDeRegleCorpus(entite: string, nouveauPseudo: string): boolean {
+    const ligne = lignesAnon.value.find((l) => l.cle === cleEntite(entite))
+    const regle = ligne?.regle ? deps.reglesAnon().find((r) => r.id === ligne.regle) : undefined
+    const pseudo = nouveauPseudo.trim().normalize('NFC')
+    if (!ligne || ligne.etat !== 'corpus' || !regle || !pseudo) return false
+    if (pseudo.includes('/')) {
+      hintAnon.value = 'Un pseudonyme ne peut pas contenir « / ».'
+      return false
+    }
+    try {
+      memoriserDefinitionLocale(definitionsAnonLocales.value, { entite: [...regle.entite], pseudos: [pseudo],
+        ...(regle.categorie ? { categorie: regle.categorie } : {}), etat: 'declaration', remplaceRegle: regle.id })
+    } catch (erreur) {
+      hintAnon.value = erreur instanceof Error ? erreur.message : 'Définition locale invalide.'
+      return false
+    }
+    for (const a of entretien.annotations) {
+      if (a.type === 'anon' && a.regle === regle.id) {
+        delete a.regle
+        a.pseudo = pseudo
+      }
+    }
+    delete pseudosDeclares.value[ligne.cle]
+    deps.rafraichirProjections()
+    deps.rafraichirDecorations()
+    rafraichirCompteursAAAnonymiser()
+    rafraichirReperage()
+    deps.planifierSauvegarde()
+    hintAnon.value = `« ${regle.entite.join(' / ')} » est maintenant géré dans cet entretien seulement, avec « ${pseudo} ». Les autres entretiens gardent la règle du corpus.`
+    return true
+  }
+
+  /** « Dans tout le corpus » : le renommage global passe par son bilan, dans l'écran Corpus. */
+  async function renommerRegleCorpus(entite: string, ancienPseudo: string, nouveauPseudo: string): Promise<boolean> {
+    const ligne = lignesAnon.value.find((l) => l.cle === cleEntite(entite))
+    if (!ligne?.regle) return false
+    return demanderEditionRegleCorpus({ type: 'renommage', regleId: ligne.regle, ancienPseudo, nouveauPseudo: nouveauPseudo.trim().normalize('NFC') })
+  }
+
+  /** Renommer ou retirer une valeur touche tous les entretiens : l'écran Corpus en affiche le bilan. */
+  async function demanderEditionRegleCorpus(demande: DemandeEditionRegleCorpus): Promise<boolean> {
+    if (!deps.demanderEditionRegleCorpus) {
+      hintAnon.value = 'Cette modification de la règle n’est pas disponible ici.'
+      return false
+    }
+    const engage = await deps.demanderEditionRegleCorpus(demande)
+    if (!engage) hintAnon.value = 'Modification non engagée : rien n’a été modifié.'
+    return engage
+  }
+
+  /** Après un ajout d'alias ou de variante, l'entretien relit la règle et recompte ses occurrences. */
+  async function apresAjoutRegleCorpus() {
+    await deps.rafraichirReglesCorpus?.()
+    deps.rafraichirProjections()
+    deps.rafraichirDecorations()
+    rafraichirCompteursAAAnonymiser()
+  }
+
   async function delierCorpus(ligne: LigneAnon) {
     await quitterCorpus(ligne, 'entretien')
   }
@@ -1021,6 +1090,10 @@ export function useAnonymisationEntretien(deps: {
     supprimerAnon,
     supprimerLigneAnon,
     changerPorteeAnon,
+    detacherDeRegleCorpus,
+    renommerRegleCorpus,
+    demanderEditionRegleCorpus,
+    apresAjoutRegleCorpus,
     validerAvecPriorite,
     categorieDeLigne,
     categoriserLigne,

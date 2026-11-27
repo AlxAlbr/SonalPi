@@ -239,7 +239,7 @@ function construireDecorations(
     if (couvrant.length === 0) continue
 
     // Soulignement des CODAGES seuls (l'anon a son propre marqueur).
-    // Le texte est barré, pseudo en ::after (cf. editeur.css) ;
+    // Le texte est barré, suivi du pseudo (widget ajouté plus bas) ;
     // un commentaire n'a que la teinte de fond, pas de souligné.
     // Dès qu'un codage du paragraphe se superpose à un autre, TOUT le paragraphe passe au DÉGRADÉ,
     // à arrêts : barres de 2px par thème, séparées de 1px, posées sous le texte.
@@ -304,7 +304,7 @@ function construireDecorations(
     ]
     // Segment de CONTINUATION d'une occurrence anonymisée découpée par une borne interne,
     // ex. un codage sur « York » dans « New York » : on barre (classe `anon`)
-    // sans afficher de pseudo — pas de data-pseudo, et `anon-suite` neutralise le ::after du CSS.
+    // sans afficher de pseudo : pas de data-pseudo ni de texte de pseudo.
     const suite = anonymiseIci && pseudos.length === 0
     const style = [
       police,
@@ -345,6 +345,22 @@ function construireDecorations(
     if (marqueCodages) {
       decos.push(
         Decoration.inline(segFrom, segTo, { nodeName: 'span', class: 'soulignes', style: marqueCodages }),
+      )
+    }
+    // Le [pseudo] est du vrai texte affiché après l'occurrence :
+    // il se sélectionne comme le reste du texte, sans entrer dans le document.
+    // Il garde la taille et les soulignés des thèmes du passage.
+    if (anonymiseIci && pseudos.length) {
+      const texte = `[${pseudos.join(' / ')}]`
+      const stylePseudo = [police, marqueCodages].filter(Boolean).join(';')
+      decos.push(
+        Decoration.widget(segTo, () => {
+          const span = document.createElement('span')
+          span.className = 'anon-pseudo'
+          span.textContent = texte
+          if (stylePseudo) span.setAttribute('style', stylePseudo)
+          return span
+        }, { side: -1, key: `anon-pseudo|${texte}|${stylePseudo}` }),
       )
     }
   }

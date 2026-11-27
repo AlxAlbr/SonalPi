@@ -77,6 +77,8 @@ import { RetraitsVarianteAnon } from './retraitsVarianteAnon'
 import { CommandesRetraitVarianteAnon } from './commandesRetraitVarianteAnon'
 import type { DemandeRetraitVarianteAnon } from '../shared/corpus/retraitVarianteAnon'
 import { SuppressionsAnon } from './suppressionsAnon'
+import { RetraitsAliasAnon } from './retraitsAliasAnon'
+import type { DemandeRetraitAliasAnon } from '../shared/corpus/retraitAliasAnon'
 import type { DemandeSuppressionAnon } from '../shared/corpus/suppressionAnon'
 import type { DemandeAjoutVarianteAnon } from '../shared/corpus/variantesAnon'
 import type { DemandeDissociationAnon } from '../shared/corpus/dissociationAnon'
@@ -1631,6 +1633,11 @@ function enregistrerIpcCorpus(): () => Promise<void> {
   ipcMain.handle('corpus:relireSuiviRetraitVarianteAnon', (_e, operationId: string) => commandesRetrait.relireSuivi(operationId))
   ipcMain.handle('corpus:apercuRepriseRetraitVarianteAnon', (_e, operationId: string) => commandesRetrait.preparerReprise(operationId))
   ipcMain.handle('corpus:retirerVarianteAnon', (_e, token: string, confirmee: boolean) => commandesRetrait.appliquer(token, confirmee))
+
+  // Retrait d'un alias : disponible pour un corpus local uniquement.
+  const retraitsAliasAnon = new RetraitsAliasAnon({ store: () => store, local: () => !contextesDistants.actuel })
+  ipcMain.handle('corpus:apercuRetraitAliasAnon', (_e, demande: DemandeRetraitAliasAnon) => retraitsAliasAnon.preparer(demande))
+  ipcMain.handle('corpus:retirerAliasAnon', (_e, token: string, confirmee: boolean) => retraitsAliasAnon.appliquer(token, confirmee))
 
   const suppressionsAnon = new SuppressionsAnon({ store: () => store, local: () => !contextesDistants.actuel,
     exiger: () => exigerGeste(fournisseurCourant(), 'anon.supprimer-partout') })

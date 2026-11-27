@@ -2,6 +2,7 @@ import { ref } from 'vue'
 import type { Editor } from '@tiptap/core'
 import type { CibleMenuContexte } from '../../editor/menuContexte'
 import { snapToWord } from '../../editor/snap'
+import { texteSelectionAffichee } from '../../editor/copiePseudonymisee'
 import { trouverCodage, ajouterCodage, retirerAnnotation, ajouterCommentaire, modifierCommentaire, type Entretien } from '../../../shared/entretien/entretien'
 import type { Annotation } from '../../../shared/entretien/annotation'
 import type { Inverse } from '../../../shared/entretien/journal'
@@ -137,14 +138,12 @@ export function useAnnotationsEntretien(deps: {
     }
     plageCommenterCourante.value = cible.plageCommenter
   }
-  /** Copie le texte sélectionné dans le presse-papiers (le clic droit ne
-   *  modifie pas la sélection). */
+  /** Copie le texte sélectionné dans le presse-papiers, tel qu'il est affiché :
+   *  pseudos à la place des noms en vue pseudonymisée (le clic droit ne modifie pas la sélection). */
   async function copierSelectionMenu() {
     const ed = deps.lireEditeur()
-    if (!ed) return
-    const { from, to } = ed.state.selection
-    if (from >= to) return
-    await navigator.clipboard.writeText(ed.state.doc.textBetween(from, to, '\n'))
+    if (!ed || ed.state.selection.empty) return
+    await navigator.clipboard.writeText(texteSelectionAffichee(ed.view, entretien))
     fermerMenu()
   }
   /** Plage à commenter capturée à l'ouverture du menu (sélection ou bornes de

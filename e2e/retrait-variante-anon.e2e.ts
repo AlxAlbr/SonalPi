@@ -17,9 +17,8 @@ const action = 'Remplacer les choix et retirer la variante'
 async function preparer(page: Page) {
   await page.getByRole('button', { name: 'Pseudonymisation', exact: true }).click()
   await page.getByRole('button', { name: 'Modifier les pseudonymes de Karine', exact: true }).click()
-  const edition = page.getByRole('dialog', { name: 'Modifier les pseudonymes', exact: true })
-  await edition.getByLabel('Pseudonymes', { exact: true }).fill('Rebecca')
-  await edition.getByRole('button', { name: 'Enregistrer', exact: true }).click()
+  const edition = page.getByRole('dialog', { name: 'Modifier la règle', exact: true })
+  await edition.getByRole('button', { name: 'Retirer la variante Claire', exact: true }).click()
   const modal = page.getByRole('dialog', { name: 'Retirer une variante', exact: true })
   await expect(modal).toContainText('6 choix à remplacer dans 2 entretien(s)')
   await expect(modal).toContainText('3 exception(s) et 2 choix masqué(s)')

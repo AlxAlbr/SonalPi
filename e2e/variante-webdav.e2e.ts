@@ -51,8 +51,11 @@ async function connecter(page: Page, url: string, nouveau = true) {
 }
 async function editer(page: Page, entite = 'Karine', saisie = 'Claire / Rebecca') {
   await page.getByRole('button', { name: `Modifier les pseudonymes de ${entite}`, exact: true }).click()
-  const modal = page.getByRole('dialog', { name: 'Modifier les pseudonymes', exact: true })
-  await modal.getByLabel('Pseudonymes', { exact: true }).fill(saisie); return modal
+  const modal = page.getByRole('dialog', { name: 'Modifier la règle', exact: true })
+  const ajoutee = saisie.split('/').map((p) => p.trim()).at(-1)!
+  await modal.getByRole('button', { name: '+ Ajouter une variante', exact: true }).click()
+  await modal.getByLabel('Nouvelle variante', { exact: true }).fill(ajoutee)
+  return modal
 }
 async function banc(port: number) {
   const base = `http://localhost:${port}`, parent = new ClientWebDAV({ baseUrl: `${base}/remote.php/dav/files/max/MonCorpus`, identifiants: { utilisateur: 'max', motDePasse: 'max-max-1234' } })
@@ -99,9 +102,8 @@ for (const port of [8080, 8081]) test.describe(`Ajout de variante WebDAV :${port
       modal = await editer(page)
       await page.screenshot({ path: info.outputPath('variante-webdav-normale.png') }); await page.setViewportSize({ width: 760, height: 700 })
       await page.screenshot({ path: info.outputPath('variante-webdav-reduite.png') })
-      await modal.getByLabel('Pseudonymes', { exact: true }).fill('Claire / Rebecca / Troisième')
-      await modal.getByRole('button', { name: 'Enregistrer', exact: true }).click(); await expect(modal.getByRole('alert')).toContainText('Deux pseudonymes maximum')
-      await modal.getByLabel('Pseudonymes', { exact: true }).fill('Claire / Rebecca')
+      // Une troisième variante n'est pas proposée : le bouton d'ajout disparaît une fois le champ ouvert.
+      await expect(modal.getByRole('button', { name: '+ Ajouter une variante', exact: true })).toHaveCount(0)
       await app.evaluate(() => { (globalThis as unknown as { sondeVarianteWebDAV: Sonde }).sondeVarianteWebDAV.lecturesEntretiens = 0 })
       await modal.getByRole('button', { name: 'Enregistrer', exact: true }).click(); await expect(modal).toBeHidden()
       await expect(page.getByRole('button', { name: 'Modifier les pseudonymes de Karine', exact: true })).toHaveText('Claire / Rebecca')

@@ -17,29 +17,31 @@ async function monter(pseudos = ['Claire'], retraitAutorise = true) {
   const renommer = vi.fn(), retirer = vi.fn(), renommageDisponible = ref(true), retraitDisponible = ref(retraitAutorise)
   const app = createApp({ render: () => h(EditionPseudosAnon, { regle: regle.value, ajoutDisponible: disponible.value, renommageDisponible: renommageDisponible.value, retraitDisponible: retraitDisponible.value, contexte: contexte.value,
     onTermine: termine, onFermer: fermer, onActivite: activite, onRenommer: renommer, onRetirer: retirer }) }); apps.push(app); app.mount(host); await rendu()
-  async function saisir(texte: string) { const champ = host.querySelector<HTMLInputElement>('input')!; champ.value = texte; champ.dispatchEvent(new Event('input', { bubbles: true })); await rendu() }
+  async function saisir(texte: string, selecteur = 'input') { const champ = host.querySelector<HTMLInputElement>(selecteur)!; champ.value = texte; champ.dispatchEvent(new Event('input', { bubbles: true })); await rendu() }
+  async function ajouterVariante(texte: string) { bouton('+ Ajouter une variante').click(); await rendu(); await saisir(texte, '.nouvelle-variante') }
+  async function ajouterAlias(texte: string) { bouton('+ Ajouter un alias').click(); await rendu(); await saisir(texte, '.nouvel-alias') }
   function submit() { host.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })) }
-  return { app, ajouter, renommer, retirer, retraitDisponible, renommageDisponible, termine, fermer, activite, regle, disponible, contexte, host, saisir, submit }
+  return { app, ajouter, renommer, retirer, ajouterVariante, ajouterAlias, retraitDisponible, renommageDisponible, termine, fermer, activite, regle, disponible, contexte, host, saisir, submit }
 }
 test('focus, explications et annulation ne publient rien', async () => {
   const b = await monter()
-  expect(document.activeElement?.tagName).toBe('INPUT'); expect(b.host.textContent).toContain('restent inchangés')
+  expect(document.activeElement?.tagName).toBe('INPUT'); expect(b.host.textContent).toContain('ne change aucun entretien')
   expect(b.host.querySelector('input')!.value).toBe('Claire')
-  await b.saisir('Claire / Rebecca'); bouton('Annuler').click()
+  await b.ajouterVariante('Rebecca'); bouton('Annuler').click()
   expect(b.fermer).toHaveBeenCalledOnce(); expect(b.ajouter).not.toHaveBeenCalled()
 })
-test.each(['', ' ', 'Claire', 'Claire / claire'])('variante vide ou identique %j : aucun IPC', async (texte) => {
-  const b = await monter(); await b.saisir(texte); b.submit(); await rendu()
+test.each(['', ' ', 'claire', 'A / B'])('variante vide, identique ou avec slash %j : aucun IPC', async (texte) => {
+  const b = await monter(); await b.ajouterVariante(texte); b.submit(); await rendu()
   expect(b.ajouter).not.toHaveBeenCalled(); expect(b.host.querySelector('[role=alert]')).not.toBeNull()
 })
 test('confirmation unique, définition avant scellée et résultat sans mise en application', async () => {
-  const b = await monter(); await b.saisir('Claire / Rebecca'); b.submit(); b.submit(); await rendu()
+  const b = await monter(); await b.ajouterVariante('Rebecca'); b.submit(); b.submit(); await rendu()
   expect(b.ajouter).toHaveBeenCalledExactlyOnceWith({ regleAvant: { id: 'r', entite: ['Karine'], pseudos: ['Claire'], categorie: 'PER' }, pseudo: 'Rebecca' })
   expect(b.termine).toHaveBeenCalledOnce(); expect(b.activite.mock.calls).toEqual([[true], [false]])
   expect(b.regle.value.pseudos).toEqual(['Claire']); expect(bouton('Enregistrer').disabled).toBe(true)
 })
 test.each(['contexte', 'disponible', 'regle'] as const)('changement de %s interdit la confirmation', async (champ) => {
-  const b = await monter(); await b.saisir('Claire / Rebecca')
+  const b = await monter(); await b.ajouterVariante('Rebecca')
   if (champ === 'contexte') b.contexte.value++
   if (champ === 'disponible') b.disponible.value = false
   if (champ === 'regle') b.regle.value.categorie = 'LOC'
@@ -50,7 +52,7 @@ test.each(['contexte', 'disponible', 'regle'] as const)('changement de %s interd
 test('envoi en cours : pas d’annulation, Escape, double envoi ni perte du focus', async () => {
   const b = await monter(); let finir!: (r: ResultatAjoutVarianteAnon) => void
   b.ajouter.mockImplementationOnce(() => new Promise((resolve) => { finir = resolve }))
-  await b.saisir('Claire / Rebecca'); b.submit(); await rendu()
+  await b.ajouterVariante('Rebecca'); b.submit(); await rendu()
   bouton('Annuler').click(); b.host.querySelector('[role=dialog]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
   b.submit(); expect(b.fermer).not.toHaveBeenCalled(); expect(b.ajouter).toHaveBeenCalledTimes(1)
   expect(document.activeElement?.tagName).toBe('FORM')
@@ -59,25 +61,25 @@ test('envoi en cours : pas d’annulation, Escape, double envoi ni perte du focu
 test.each(['demontage', 'contexte'] as const)('réponse tardive après %s ignorée', async (cas) => {
   const b = await monter(); let finir!: (r: ResultatAjoutVarianteAnon) => void
   b.ajouter.mockImplementationOnce(() => new Promise((resolve) => { finir = resolve }))
-  await b.saisir('Claire / Rebecca'); b.submit(); await rendu()
+  await b.ajouterVariante('Rebecca'); b.submit(); await rendu()
   if (cas === 'demontage') b.app.unmount(); else b.contexte.value++
   finir({ ajoute: true, regle: b.regle.value }); await rendu(); expect(b.termine).not.toHaveBeenCalled()
 })
 test('tirage automatique suspendu pendant l’ajout puis repris après le résultat', async () => {
   const b = await monter(); let finir!: (r: ResultatAjoutVarianteAnon) => void
   b.ajouter.mockImplementationOnce(() => new Promise((resolve) => { finir = resolve }))
-  await b.saisir('Claire / Rebecca'); b.submit(); await rendu()
+  await b.ajouterVariante('Rebecca'); b.submit(); await rendu()
   try { expect(tirageAutomatiqueSuspendu.value).toBe(true) }
   finally { finir({ ajoute: true, regle: b.regle.value }); await rendu() }
   expect(tirageAutomatiqueSuspendu.value).toBe(false)
 })
 test('changement de contexte avant le départ IPC : aucun ajout, tirage repris', async () => {
-  const b = await monter(); await b.saisir('Claire / Rebecca'); b.submit(); b.contexte.value++
+  const b = await monter(); await b.ajouterVariante('Rebecca'); b.submit(); b.contexte.value++
   await rendu(); expect(b.ajouter).not.toHaveBeenCalled(); expect(tirageAutomatiqueSuspendu.value).toBe(false)
 })
 test('erreur de publication : explication et assistance repliée, aucune deuxième tentative', async () => {
   const b = await monter(); b.ajouter.mockRejectedValueOnce(new Error('Détail de publication'))
-  await b.saisir('Claire / Rebecca'); b.submit(); await rendu()
+  await b.ajouterVariante('Rebecca'); b.submit(); await rendu()
   expect(b.host.querySelector('[role=alert]')!.textContent).toContain('actualisez le corpus')
   expect(b.host.querySelector('details')!.open).toBe(false)
   expect(b.host.querySelector('summary')!.textContent).toBe('Informations pour l’assistance')
@@ -96,38 +98,60 @@ test('renommage : transfert de la saisie vers le bilan, sans ajout ni publicatio
   expect(b.renommer).toHaveBeenCalledExactlyOnceWith('Claire', 'Nouvelle')
   expect(b.ajouter).not.toHaveBeenCalled(); expect(b.termine).not.toHaveBeenCalled()
 })
-test('deux variantes : saisie complète et renommage de la seule variante modifiée', async () => {
-  const b = await monter(); b.app.unmount()
+function monterAvec(props: Record<string, unknown>) {
   const host = document.createElement('div'); document.body.append(host)
-  const renommer = vi.fn(), app = createApp(EditionPseudosAnon, { regle: { id: 'r', entite: ['Karine'], pseudos: ['Claire', 'Rebecca'] }, ajoutDisponible: true, renommageDisponible: true, retraitDisponible: true, contexte: 1, onRenommer: renommer })
-  apps.push(app); app.mount(host); await rendu()
-  const input = host.querySelector('input')!
-  expect(input.value).toBe('Claire / Rebecca')
-  input.value = 'Claire / Nouvelle'; input.dispatchEvent(new Event('input', { bubbles: true })); await rendu()
-  host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true })); await rendu()
-  expect(renommer).toHaveBeenCalledExactlyOnceWith('Rebecca', 'Nouvelle'); expect(b.ajouter).not.toHaveBeenCalled()
+  const app = createApp(EditionPseudosAnon, { contexte: 1, ajoutDisponible: true, renommageDisponible: true, retraitDisponible: true, ...props })
+  apps.push(app); app.mount(host)
+  const soumettre = () => host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+  return { host, soumettre }
+}
+test('deux variantes : un champ par variante et renommage de la seule modifiée', async () => {
+  const renommer = vi.fn(), m = monterAvec({ regle: { id: 'r', entite: ['Karine'], pseudos: ['Claire', 'Rebecca'] }, onRenommer: renommer }); await rendu()
+  const champs = m.host.querySelectorAll<HTMLInputElement>('.champs-pseudo input')
+  expect([...champs].map((c) => c.value)).toEqual(['Claire', 'Rebecca'])
+  champs[1].value = 'Nouvelle'; champs[1].dispatchEvent(new Event('input', { bubbles: true })); await rendu()
+  m.soumettre(); await rendu()
+  expect(renommer).toHaveBeenCalledExactlyOnceWith('Rebecca', 'Nouvelle')
 })
 test.each(['gitlab', 'webdav'])('capacité d’ajout refusée, mais renommage accessible : %s', async () => {
   const b = await monter(); b.app.unmount()
-  const app = createApp(EditionPseudosAnon, { regle: b.regle.value, ajoutDisponible: false, renommageDisponible: true, retraitDisponible: false, contexte: 1, onRenommer: b.renommer })
-  const host = document.createElement('div'); document.body.append(host); apps.push(app); app.mount(host); await rendu()
-  const champ = host.querySelector('input')!
-  champ.value = 'Claire / Rebecca'; champ.dispatchEvent(new Event('input', { bubbles: true })); await rendu()
-  host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true })); await rendu()
-  expect(host.querySelector('[role=alert]')!.textContent).toContain('corpus distant')
-  expect(b.ajouter).not.toHaveBeenCalled(); expect(b.renommer).not.toHaveBeenCalled()
+  const m = monterAvec({ regle: b.regle.value, ajoutDisponible: false, retraitDisponible: false, onRenommer: b.renommer }); await rendu()
+  expect(bouton('+ Ajouter une variante').disabled).toBe(true); expect(bouton('+ Ajouter un alias').disabled).toBe(true)
+  const champ = m.host.querySelector<HTMLInputElement>('.champs-pseudo input')!
   champ.value = 'Nouvelle'; champ.dispatchEvent(new Event('input', { bubbles: true })); await rendu()
-  host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true })); await rendu()
-  expect(b.renommer).toHaveBeenCalledExactlyOnceWith('Claire', 'Nouvelle')
+  m.soumettre(); await rendu()
+  expect(b.renommer).toHaveBeenCalledExactlyOnceWith('Claire', 'Nouvelle'); expect(b.ajouter).not.toHaveBeenCalled()
 })
-test('retirer une valeur ne publie rien : intention vers le bilan de remplacement', async () => {
-  const b = await monter(['Claire', 'Rebecca']); await b.saisir('Rebecca'); b.submit(); await rendu()
+test('retirer une variante ouvre son bilan sans rien publier', async () => {
+  const b = await monter(['Claire', 'Rebecca'])
+  b.host.querySelector<HTMLButtonElement>('button[aria-label="Retirer la variante Claire"]')!.click(); await rendu()
   expect(b.retirer).toHaveBeenCalledExactlyOnceWith('Claire', 'Rebecca')
   expect(b.ajouter).not.toHaveBeenCalled(); expect(b.renommer).not.toHaveBeenCalled(); expect(b.termine).not.toHaveBeenCalled()
-  b.submit(); await rendu(); expect(b.retirer).toHaveBeenCalledTimes(1)
+  b.host.querySelector<HTMLButtonElement>('button[aria-label="Retirer la variante Claire"]')!.click(); await rendu()
+  expect(b.retirer).toHaveBeenCalledTimes(1)
 })
 test.each(['gitlab', 'webdav'])('capacité de retrait refusée avant toute intention : %s', async () => {
-  const b = await monter(['Claire', 'Rebecca'], false); await b.saisir('Claire'); b.submit(); await rendu()
+  const b = await monter(['Claire', 'Rebecca'], false)
+  b.host.querySelector<HTMLButtonElement>('button[aria-label="Retirer la variante Rebecca"]')!.click(); await rendu()
   expect(b.host.querySelector('[role=alert]')!.textContent).toContain('corpus distant')
   expect(b.retirer).not.toHaveBeenCalled(); expect(b.ajouter).not.toHaveBeenCalled(); expect(b.renommer).not.toHaveBeenCalled()
+})
+test('ajout d’alias : demande dédiée, puis résultat signalé comme alias', async () => {
+  const b = await monter(); await b.ajouterAlias(' Karin '); b.submit(); await rendu()
+  expect(b.ajouter).toHaveBeenCalledExactlyOnceWith({ regleAvant: { id: 'r', entite: ['Karine'], pseudos: ['Claire'], categorie: 'PER' }, alias: 'Karin' })
+  expect(b.termine.mock.calls[0][1]).toBe('alias')
+})
+test('alias et seconde variante s’excluent dans la fenêtre', async () => {
+  const b = await monter(['Claire', 'Rebecca'])
+  expect(bouton('+ Ajouter un alias').disabled).toBe(true)
+  b.app.unmount()
+  const m = monterAvec({ regle: { id: 'r', entite: ['Lyon', 'Lyons'], pseudos: ['Ville'] }, onRetirerAlias: vi.fn() }); await rendu()
+  expect(bouton('+ Ajouter une variante').disabled).toBe(true)
+  // Sans capacité de retrait d'alias, la croix reste visible mais inactive.
+  expect(m.host.querySelector<HTMLButtonElement>('button[aria-label="Retirer l’alias Lyons"]')!.disabled).toBe(true)
+})
+test('retirer un alias ouvre son bilan quand le geste est disponible', async () => {
+  const retirerAlias = vi.fn(), m = monterAvec({ regle: { id: 'r', entite: ['Lyon', 'Lyons'], pseudos: ['Ville'] }, retraitAliasDisponible: true, onRetirerAlias: retirerAlias }); await rendu()
+  m.host.querySelector<HTMLButtonElement>('button[aria-label="Retirer l’alias Lyons"]')!.click(); await rendu()
+  expect(retirerAlias).toHaveBeenCalledExactlyOnceWith('Lyons')
 })

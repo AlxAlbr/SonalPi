@@ -1,38 +1,59 @@
 import type { RegleAnon } from '../shared/format'
 import { validerDefinitionAnon } from '../shared/corpus/definitionsAnon'
 
-export function lirePseudos(saisie: string): string[] {
-  const pseudos = saisie.split('/').map((p) => p.trim().normalize('NFC'))
-  if (pseudos.some((p) => !p)) throw new Error('Saisissez un pseudonyme de chaque côté du slash.')
-  if (pseudos.length > 2) throw new Error('Deux pseudonymes maximum sont autorisés.')
-  if (new Set(pseudos.map((p) => p.toLocaleLowerCase('fr'))).size !== pseudos.length) {
-    throw new Error('Saisissez deux pseudonymes différents.')
-  }
-  return pseudos
+/** Saisie de la fenêtre de modification d'une règle : un champ par valeur. */
+export interface SaisieEditionRegle {
+  /** Pseudonymes existants, dans leur ordre, éventuellement modifiés. */
+  pseudos: string[]
+  /** Champ « nouvel alias » ouvert (null s'il ne l'est pas). */
+  nouvelAlias: string | null
+  /** Champ « nouvelle variante » ouvert (null s'il ne l'est pas). */
+  nouvelleVariante: string | null
 }
 
-export type EditionPseudosAnon =
+export type EditionRegleAnon =
   | { type: 'inchange' }
+  | { type: 'ajout-alias'; alias: string }
   | { type: 'ajout'; pseudo: string }
   | { type: 'renommage'; ancienPseudo: string; nouveauPseudo: string }
-  | { type: 'retrait'; pseudoRetire: string; pseudoConserve: string }
 
-/** La saisie indique l’intention ; renommage et retrait passent par leur bilan protégé. */
-export function preparerEditionPseudos(regle: RegleAnon, saisie: string): EditionPseudosAnon {
-  if (regle.pseudos.some((p) => p.includes('/'))) {
-    throw new Error('Un pseudonyme contient déjà un slash. Cette saisie ne permet pas de le modifier.')
+const cle = (texte: string) => texte.toLocaleLowerCase('fr')
+const nettoyer = (texte: string) => texte.trim().normalize('NFC')
+
+function exigerSansSlash(valeur: string, nature: string) {
+  if (valeur.includes('/')) throw new Error(`Un ${nature} ne peut pas contenir « / ». Utilisez un champ par valeur.`)
+}
+
+/** Déduit l'unique modification demandée.
+ *  Les retraits ne passent pas par ici : ils ouvrent directement leur bilan. */
+export function preparerEditionRegle(regle: RegleAnon, saisie: SaisieEditionRegle): EditionRegleAnon {
+  const pseudos = saisie.pseudos.map(nettoyer)
+  const alias = saisie.nouvelAlias === null ? '' : nettoyer(saisie.nouvelAlias)
+  const variante = saisie.nouvelleVariante === null ? '' : nettoyer(saisie.nouvelleVariante)
+  const renommes = pseudos.flatMap((p, i) => (p !== regle.pseudos[i].trim().normalize('NFC') ? [i] : []))
+  const nombre = renommes.length + (alias ? 1 : 0) + (variante ? 1 : 0)
+  if (nombre > 1) {
+    throw new Error('Une modification à la fois : enregistrez celle-ci, puis rouvrez la fenêtre pour la suivante.')
   }
-  const apres = validerDefinitionAnon(regle.entite, lirePseudos(saisie), regle.categorie).pseudos
-  const avant = regle.pseudos.map((p) => p.trim().normalize('NFC'))
-  const retires = avant.filter((p) => !apres.includes(p)), ajoutes = apres.filter((p) => !avant.includes(p))
-  if (avant.length === 2 && apres.length === 1 && retires.length === 1 && !ajoutes.length) {
-    return { type: 'retrait', pseudoRetire: regle.pseudos[avant.indexOf(retires[0])], pseudoConserve: apres[0] }
+  if (alias) {
+    exigerSansSlash(alias, 'alias')
+    if (regle.entite.some((e) => cle(nettoyer(e)) === cle(alias))) throw new Error('Cet alias est déjà déclaré.')
+    validerDefinitionAnon([...regle.entite, alias], regle.pseudos, regle.categorie)
+    return { type: 'ajout-alias', alias }
   }
-  if (apres.length < avant.length) throw new Error('Retirez une seule variante en conservant l’autre sans la modifier.')
-  if (!retires.length && !ajoutes.length) return { type: 'inchange' }
-  if (!retires.length && ajoutes.length === 1) return { type: 'ajout', pseudo: ajoutes[0] }
-  if (retires.length === 1 && ajoutes.length === 1 && avant.length === apres.length) {
-    return { type: 'renommage', ancienPseudo: regle.pseudos[avant.indexOf(retires[0])], nouveauPseudo: ajoutes[0] }
+  if (variante) {
+    exigerSansSlash(variante, 'pseudonyme')
+    if (regle.pseudos.some((p) => cle(nettoyer(p)) === cle(variante))) throw new Error('Saisissez deux pseudonymes différents.')
+    validerDefinitionAnon(regle.entite, [...regle.pseudos, variante], regle.categorie)
+    return { type: 'ajout', pseudo: variante }
   }
-  throw new Error('Modifiez un seul pseudonyme à la fois, sans ajouter et renommer simultanément.')
+  if (renommes.length) {
+    const i = renommes[0]
+    const nouveau = pseudos[i]
+    if (!nouveau) throw new Error('Un pseudonyme ne peut pas être vide. Pour retirer une variante, utilisez sa croix.')
+    exigerSansSlash(nouveau, 'pseudonyme')
+    if (pseudos.some((p, j) => j !== i && cle(p) === cle(nouveau))) throw new Error('Saisissez deux pseudonymes différents.')
+    return { type: 'renommage', ancienPseudo: regle.pseudos[i], nouveauPseudo: nouveau }
+  }
+  return { type: 'inchange' }
 }

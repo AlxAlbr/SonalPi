@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { abregerEntite, etatRegleAnon, type LignePresentationAnon, type TriAnon } from '../../../../shared/corpus/presentationAnon'
 import BadgesAnon from './BadgesAnon.vue'
 const props = defineProps<{
@@ -24,6 +25,9 @@ const emit = defineEmits<{
   dissocier: [id: string]
   supprimerPartout: [id: string]
 }>()
+// La fenêtre de modification s'ouvre depuis l'entité comme depuis le pseudo.
+const modifiable = computed(() => props.renommageDisponible !== undefined || props.ajoutVarianteDisponible !== undefined || props.retraitVarianteDisponible !== undefined)
+const modificationPossible = computed(() => !!(props.renommageDisponible || props.ajoutVarianteDisponible || props.retraitVarianteDisponible) && !props.lectureSeule)
 function ariaTri(colonne: TriAnon) {
   return props.tri !== colonne ? 'none' : props.descendant ? 'descending' : 'ascending'
 }
@@ -42,8 +46,8 @@ function ariaTri(colonne: TriAnon) {
     </thead>
     <tbody>
       <tr v-for="ligne in lignes" :key="ligne.regle.id" :class="[etatRegleAnon(ligne.scan?.total, frais), { sel: selection === ligne.regle.id }]">
-        <td class="cell-entite" :title="ligne.regle.entite.join(' / ')">{{ abregerEntite(ligne.regle.entite.join(' / ')) }}</td>
-        <td class="cell-pseudo"><button v-if="renommageDisponible !== undefined || ajoutVarianteDisponible !== undefined || retraitVarianteDisponible !== undefined" class="variante" :disabled="(!renommageDisponible && !ajoutVarianteDisponible && !retraitVarianteDisponible) || lectureSeule" :aria-label="`Modifier les pseudonymes de ${ligne.regle.entite.join(' / ')}`" title="Modifier le pseudonyme ; séparer deux variantes par /" @click="emit('modifierPseudos', ligne.regle.id)">{{ ligne.regle.pseudos.join(' / ') }}</button><span v-else>{{ ligne.regle.pseudos.join(' / ') }}</span><span v-if="collisions.has(ligne.regle.id)" class="collision" title="Pseudo également déclaré pour une autre entité ; les règles restent indépendantes" aria-label="Collision de pseudo"> ⚠</span></td>
+        <td class="cell-entite" :title="ligne.regle.entite.join(' / ')"><button v-if="modifiable" class="variante" :disabled="!modificationPossible" :aria-label="`Modifier les alias de ${ligne.regle.entite.join(' / ')}`" title="Modifier la règle : alias et pseudonymes" @click="emit('modifierPseudos', ligne.regle.id)">{{ abregerEntite(ligne.regle.entite.join(' / ')) }}</button><span v-else>{{ abregerEntite(ligne.regle.entite.join(' / ')) }}</span></td>
+        <td class="cell-pseudo"><button v-if="modifiable" class="variante" :disabled="!modificationPossible" :aria-label="`Modifier les pseudonymes de ${ligne.regle.entite.join(' / ')}`" title="Modifier la règle : alias et pseudonymes" @click="emit('modifierPseudos', ligne.regle.id)">{{ ligne.regle.pseudos.join(' / ') }}</button><span v-else>{{ ligne.regle.pseudos.join(' / ') }}</span><span v-if="collisions.has(ligne.regle.id)" class="collision" title="Pseudo également déclaré pour une autre entité ; les règles restent indépendantes" aria-label="Collision de pseudo"> ⚠</span></td>
         <td class="cell-etat"><BadgesAnon :compteurs="ligne.scan?.total" :variantes="ligne.scan?.variantes" :frais="frais" /></td>
         <td class="cell-actions">
           <button class="loupe" :aria-label="`Voir les entretiens pour ${ligne.regle.entite.join(' / ')}`" :aria-pressed="selection === ligne.regle.id" title="Voir les entretiens concernés" @click="emit('selectionner', ligne.regle.id)">🔍</button>
@@ -73,6 +77,7 @@ th button { border: 0; background: transparent; cursor: pointer; text-align: cen
 th:nth-child(-n+4), td:nth-child(-n+3) { text-align: center; }
 .cell-etat :deep(.badges-anon) { justify-content: center; max-width: 100%; }
 .cell-entite { color: #626262; font-style: italic; }
+.cell-entite .variante { font-style: italic; }
 .cell-pseudo { color: #1565c0; font-weight: bold; white-space: pre-wrap; }
 .variante { color: inherit; font: inherit; border: 0; border-bottom: 1px dashed currentColor; padding: 0; background: transparent; cursor: pointer; white-space: inherit; text-align: center; }
 .variante:disabled { cursor: default; border-bottom: 0; }

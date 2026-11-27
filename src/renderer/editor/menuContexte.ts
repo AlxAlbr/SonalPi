@@ -67,8 +67,11 @@ export function pluginMenuContexte(entretien: Entretien, ouvrir: (cible: CibleMe
       handleDOMEvents: {
         contextmenu(view: EditorView, event: MouseEvent) {
           if (!view.editable) return false
-          const pos = view.posAtCoords({ left: event.clientX, top: event.clientY })
-          if (!pos) return false
+          const sousClic = view.posAtCoords({ left: event.clientX, top: event.clientY })
+          if (!sousClic) return false
+          // Le [pseudo] affiché suit son occurrence : un clic dessus vise le dernier caractère de celle-ci.
+          const pseudo = event.target instanceof Element ? event.target.closest('.anon-pseudo') : null
+          const pos = pseudo ? { pos: view.posAtDOM(pseudo, 0) - 1 } : sousClic
 
           // Sélection non vide → elle prime comme plage à commenter (snap au
           // mot, même granularité que le codage). Un clic droit ne déplace PAS

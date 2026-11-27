@@ -4,6 +4,7 @@ import { parserAliases } from '../entretien/anon/alias'
 import { cleEntite } from '../entretien/anon/brouillonsAnon'
 import { estOrpheline } from '../entretien/annotation'
 import { classerPlage, empreinteAnon, matchesAliases, textePlage } from '../entretien/anon/classification'
+import { regleRemplacee } from '../entretien/anon/definitionsLocales'
 
 export interface StatutScan {
   anon: number
@@ -42,6 +43,8 @@ export interface OccurrenceScan {
 
 /** Le scan détaillé et les compteurs corpus utilisent les mêmes décisions visibles. */
 export function scannerRegleDetaille(regle: RegleAnon, entretien: EntretienScan, contexte = 24, avecEmpreinte = true): OccurrenceScan[] {
+  // Un entretien qui a quitté cette règle gère ce nom lui-même : le corpus ne le lui propose plus.
+  if (regleRemplacee(entretien.data, regle.id)) return []
   const plat = aplatir(entretien.data.corpsTexte)
   const aliases = regle.entite.flatMap(parserAliases)
   const cles = new Set(aliases.map(cleEntite))
