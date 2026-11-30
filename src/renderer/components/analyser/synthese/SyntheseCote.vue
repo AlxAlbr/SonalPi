@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import type { SelectionSynthese } from '../../../../shared/synthese/types'
 import type { SectionCriteresSynthese } from '../../../composables/corpus/useSyntheseCorpus'
+import { basculerBrancheTheme, etatCocheTheme } from '../../../../shared/corpus/categories'
 import { utiliserSonal } from '../../../composables/sonal'
 
 // Panneau gauche de la synthèse : une section repliable par critère,
@@ -84,33 +85,17 @@ function idsDimension(cle: 'entretiens' | 'themes' | 'cas'): string[] {
   return Object.keys(cas.value)
 }
 
-/** Le thème et tous ses sous-thèmes, à toute profondeur. */
-function branche(id: string): string[] {
-  const ids = [id]
-  for (let i = 0; i < ids.length; i++) {
-    for (const theme of codebook.value) {
-      if (theme.parent === ids[i] && !ids.includes(theme.id)) ids.push(theme.id)
-    }
-  }
-  return ids
-}
-
-/** État de la case d'un thème : une branche cochée en partie s'affiche avec un tiret. */
-function etatTheme(id: string): 'coche' | 'partiel' | 'vide' {
+const themesChoisis = computed(() => {
   const selection = filtresSynthese.value.themes
-  const ids = branche(id)
-  const cochees = selection.mode === 'choix' ? ids.filter((item) => selection.ids.includes(item)).length : 0
-  return cochees === 0 ? 'vide' : cochees === ids.length ? 'coche' : 'partiel'
+  return selection.mode === 'choix' ? selection.ids : []
+})
+
+function etatTheme(id: string) {
+  return etatCocheTheme(codebook.value, themesChoisis.value, id)
 }
 
-/** Cocher un thème coche aussi ses sous-thèmes ; le décocher les décoche aussi. */
 function choixTheme(id: string) {
-  const selection = filtresSynthese.value.themes
-  const actuels = selection.mode === 'choix' ? selection.ids : []
-  const ids = branche(id)
-  const nouveauxIds = etatTheme(id) === 'coche'
-    ? actuels.filter((item) => !ids.includes(item))
-    : [...actuels, ...ids.filter((item) => !actuels.includes(item))]
+  const nouveauxIds = basculerBrancheTheme(codebook.value, themesChoisis.value, id)
   filtresSynthese.value = {
     ...filtresSynthese.value,
     themes: nouveauxIds.length ? { mode: 'choix', ids: nouveauxIds } : { mode: 'sans-restriction' },
