@@ -2,6 +2,12 @@ import type { LigneLexico } from './types'
 
 export type FormatExportLexico = 'csv' | 'tsv'
 
+/** Colonnes ajoutées après Forme, Occurrences et Entretiens, par exemple une par groupe comparé. */
+export interface ColonnesExportLexico {
+  titres: string[]
+  valeurs: (ligne: LigneLexico) => Array<string | number>
+}
+
 function securiserCellule(valeur: string): string {
   return /^[=+\-@\t\r]/.test(valeur) ? `'${valeur}` : valeur
 }
@@ -18,6 +24,7 @@ export function exporterTableauLexico(
   criteres: string[],
   format: FormatExportLexico,
   date = new Date(),
+  colonnes?: ColonnesExportLexico,
 ): string {
   const separateur = format === 'csv' ? ',' : '\t'
   const ligne = (cellules: Array<string | number>) => cellules
@@ -27,8 +34,8 @@ export function exporterTableauLexico(
     ligne(['Calcul', date.toISOString()]),
     ...criteres.map((critere) => ligne(['Critère', critere])),
     '',
-    ligne(['Forme', 'Occurrences', 'Entretiens']),
-    ...lignes.map((item) => ligne([item.forme, item.occurrences, item.entretiens])),
+    ligne(['Forme', 'Occurrences', 'Entretiens', ...(colonnes?.titres ?? [])]),
+    ...lignes.map((item) => ligne([item.forme, item.occurrences, item.entretiens, ...(colonnes?.valeurs(item) ?? [])])),
   ].join('\r\n')
-  return format === 'csv' ? `\uFEFF${contenu}` : contenu
+  return format === 'csv' ? `﻿${contenu}` : contenu
 }

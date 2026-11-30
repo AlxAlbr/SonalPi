@@ -168,6 +168,7 @@ describe('Lexico', () => {
     const occurrences = extraireOccurrencesLexico('a', reference, source)
     const filtres = filtresLexicoParDefaut()
     filtres.themes = { mode: 'choix', ids: ['travail'] }
+    filtres.passagesSansTheme = false
     filtres.cas = { mode: 'choix', ids: ['c1', 'c2'] }
     const retenues = selectionnerOccurrencesLexico(occurrences, filtres, {
       variables,

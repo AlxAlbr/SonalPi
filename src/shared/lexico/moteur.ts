@@ -41,7 +41,11 @@ export function retenirOccurrenceLexico(
     if (!retient) return false
   }
 
-  if (filtres.themes.mode === 'choix'
+  // Chaque case compte pour elle-même : un passage codé suit ses thèmes,
+  // un passage sans thème suit la case « Passages sans thème ».
+  if (!occurrence.themeIds.length) {
+    if (!filtres.passagesSansTheme) return false
+  } else if (filtres.themes.mode === 'choix'
     && !occurrence.themeIds.some((id) => filtres.themes.mode === 'choix' && filtres.themes.ids.includes(id))) {
     return false
   }

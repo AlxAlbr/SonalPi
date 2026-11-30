@@ -1,4 +1,4 @@
-import { computed, ref, toRaw, watch, type Ref } from 'vue'
+import { computed, ref, shallowRef, toRaw, watch, type Ref } from 'vue'
 import type { Categorie, EntretienFichier, EntretienRef, Variable } from '../../../shared/format'
 import type { Locuteur } from '../../../shared/locuteurs'
 import type { Cas } from '../../../shared/corpus/cas'
@@ -6,8 +6,10 @@ import { agregerOccurrencesLexico, selectionnerOccurrencesLexico } from '../../.
 import { filtresLexicoParDefaut, type DiagnosticLexico, type FiltresLexico, type OccurrenceLexico, type PlageLexico, type TraitementsLexico } from '../../../shared/lexico/types'
 import { appliquerTraitementsLexico, LISTES_MOTS_OUTILS, normaliserFormeLexico, normaliserTraitementsLexico, traitementsLexicoParDefaut } from '../../../shared/lexico/traitements'
 import { nombreCriteresLexico, resumerFiltresLexico } from '../../../shared/lexico/resume'
+import { repartirLexico, type GroupeLexico, type ValeurColonneLexico } from '../../../shared/lexico/comparaison'
+import { brancheTheme } from '../../../shared/corpus/categories'
 import { extraireOccurrencesLexico } from '../../editor/lexico'
-import { preparerSourcesPassages, type SourcePassageChargee } from '../../editor/passages'
+import { preparerSourcesPassages, type SourcePassageChargee, type SourcePassagePreparee } from '../../editor/passages'
 import { projeterCasDepuisSourcesPreparees } from "../../editor/cas"
 
 interface SourceLexico {
@@ -16,8 +18,32 @@ interface SourceLexico {
   lecture: SourcePassageChargee
 }
 
-/** Dimension de filtres affichée dans la colonne de gauche de l'espace. */
-export type OngletFiltresLexico = 'entretiens' | 'variables' | 'locuteurs' | 'themes' | 'cas'
+/** Section de critères de la colonne de gauche. */
+export type SectionCriteresLexico = 'entretiens' | 'themes' | 'locuteurs' | 'variables' | 'cas'
+
+/** Groupes comparés dans les colonnes du tableau : aucun, thèmes, cas ou modalités d'une variable. */
+export type ComparaisonLexico = 'aucune' | 'themes' | 'cas' | `variable:${string}`
+
+/** Réglages d'affichage qu'on choisit une fois, rangés dans le menu « Options ». */
+export interface ReglagesLexico {
+  frequenceMin: number
+  afficherNombres: boolean
+  valeur: ValeurColonneLexico
+  /** Indice de spécificité à partir duquel une case est mise en évidence. */
+  seuil: number
+  modeTexte: 'pseudonymise' | 'original'
+}
+
+/** Seuils proposés ; 2 correspond à une chance sur 100 que l'écart soit dû au hasard. */
+export const SEUILS_LEXICO = [
+  { valeur: 1.3, libelle: 'Plus de cases colorées' },
+  { valeur: 2, libelle: 'Par défaut' },
+  { valeur: 4, libelle: 'Moins de cases colorées' },
+] as const
+
+export function reglagesLexicoParDefaut(): ReglagesLexico {
+  return { frequenceMin: 1, afficherNombres: false, valeur: 'effectifs', seuil: 2, modeTexte: 'pseudonymise' }
+}
 
 /** Charge une session Lexico et dérive toutes ses vues du même index. */
 export function useLexicoCorpus(deps: {
@@ -37,15 +63,24 @@ export function useLexicoCorpus(deps: {
   const diagnosticsCasLexico = ref<Record<string, DiagnosticLexico[]>>({})
   const locuteursLexico = ref<Locuteur[]>([])
   const plagesCasLexico = ref<Record<string, PlageLexico[]>>({})
+  /** Sources lues au dernier calcul ; l'index, lui, ne garde que le texte pseudonymisé. */
+  const sourcesLexico = shallowRef<Map<string, SourcePassagePreparee>>(new Map())
   const filtresLexico = ref<FiltresLexico>(filtresLexicoParDefaut())
-  /** Onglet de filtres courant ; état de vue, réinitialisé avec le corpus. */
-  const ongletFiltresLexico = ref<OngletFiltresLexico>('entretiens')
+  /** Sections de critères dépliées ; état de vue, réinitialisé avec le corpus. */
+  const sectionsOuvertesLexico = ref<SectionCriteresLexico[]>([])
   const casDisponiblesLexico = computed(() => Object.keys(deps.cas.value).length > 0)
-  const ongletsFiltresLexico = computed(() => (['entretiens', 'variables', 'locuteurs', 'themes', 'cas'] as const)
-    .filter((onglet) => onglet !== 'cas' || casDisponiblesLexico.value))
+  const sectionsLexico = computed(() => (['entretiens', 'themes', 'locuteurs', 'variables', 'cas'] as const)
+    .filter((section) => section !== 'cas' || casDisponiblesLexico.value))
   watch(casDisponiblesLexico, (disponibles) => {
-    if (!disponibles && ongletFiltresLexico.value === 'cas') ongletFiltresLexico.value = 'entretiens'
+    if (!disponibles) sectionsOuvertesLexico.value = sectionsOuvertesLexico.value.filter((section) => section !== 'cas')
   }, { flush: 'sync' })
+  function basculerSectionLexico(section: SectionCriteresLexico): void {
+    const ouvertes = sectionsOuvertesLexico.value
+    sectionsOuvertesLexico.value = ouvertes.includes(section)
+      ? ouvertes.filter((item) => item !== section)
+      : [...ouvertes, section]
+  }
+  const reglagesLexico = ref<ReglagesLexico>(reglagesLexicoParDefaut())
   const filtreCasIndisponibleLexico = computed(() => filtresLexico.value.cas.mode === 'choix'
     && (!casDisponiblesLexico.value || filtresLexico.value.cas.ids.some((id) => !deps.cas.value[id])))
   function retirerFiltreCasLexico(): void {
@@ -85,6 +120,60 @@ export function useLexicoCorpus(deps: {
   })
   const formeSelectionneeLexico = ref('')
   const lignesLexico = computed(() => agregerOccurrencesLexico(occurrencesRetenuesLexico.value))
+
+  const comparaisonLexico = ref<ComparaisonLexico>('themes')
+  const optionsComparaisonLexico = computed(() => [
+    { valeur: 'aucune' as ComparaisonLexico, libelle: 'Aucune comparaison' },
+    ...(deps.codebook.value.length ? [{ valeur: 'themes' as ComparaisonLexico, libelle: 'Thèmes' }] : []),
+    ...(casDisponiblesLexico.value ? [{ valeur: 'cas' as ComparaisonLexico, libelle: 'Cas' }] : []),
+    ...deps.variables.value.map((variable) => ({ valeur: `variable:${variable.id}` as ComparaisonLexico, libelle: variable.lib })),
+  ])
+  /** Choix réellement appliqué : un thème, un cas ou une variable disparus ramènent à « aucune ». */
+  const comparaisonEffectiveLexico = computed<ComparaisonLexico>(() =>
+    optionsComparaisonLexico.value.some((option) => option.valeur === comparaisonLexico.value) ? comparaisonLexico.value : 'aucune')
+  const repartitionLexico = computed(() => {
+    const comparaison = comparaisonEffectiveLexico.value
+    if (comparaison === 'aucune') return null
+    const occurrences = occurrencesRetenuesLexico.value
+    if (comparaison === 'themes') {
+      // Sans thème choisi, on compare les thèmes de premier niveau, sous-thèmes compris.
+      const choisis = filtresLexico.value.themes.mode === 'choix' ? filtresLexico.value.themes.ids : null
+      const themes = deps.codebook.value.filter((theme) => choisis
+        ? choisis.includes(theme.id)
+        : !theme.parent || !deps.codebook.value.some((parent) => parent.id === theme.parent))
+      const groupesParTheme = new Map<string, number[]>()
+      themes.forEach((theme, index) => {
+        for (const id of brancheTheme(deps.codebook.value, theme.id)) {
+          groupesParTheme.set(id, [...(groupesParTheme.get(id) ?? []), index])
+        }
+      })
+      return repartirLexico(occurrences, themes.map((theme) => ({ id: theme.id, libelle: theme.nom.trim() || 'Thème sans nom' })),
+        (occurrence) => new Set(occurrence.themeIds.flatMap((id) => groupesParTheme.get(id) ?? [])))
+    }
+    if (comparaison === 'cas') {
+      const choisis = filtresLexico.value.cas.mode === 'choix' ? filtresLexico.value.cas.ids : null
+      const liste = Object.values(deps.cas.value)
+        .filter((item) => !choisis || choisis.includes(item.id))
+        .sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
+      const plages = liste.map((item) => plagesCasLexico.value[item.id] ?? [])
+      return repartirLexico(occurrences, liste.map((item) => ({ id: item.id, libelle: item.nom.trim() || 'Cas sans nom' })),
+        (occurrence) => plages.flatMap((plagesCas, index) => plagesCas.some((plage) => plage.entretienId === occurrence.entretienId
+          && occurrence.from < plage.to && occurrence.to > plage.from) ? [index] : []))
+    }
+    const variable = deps.variables.value.find((item) => `variable:${item.id}` === comparaison)
+    if (!variable) return null
+    const groupes: GroupeLexico[] = [
+      ...variable.modalites.map((modalite) => ({ id: modalite.id, libelle: modalite.lib.trim() || 'Modalité sans nom' })),
+      { id: '', libelle: 'Non renseigné' },
+    ]
+    const rangs = new Map(variable.modalites.map((modalite, index) => [modalite.id, index]))
+    return repartirLexico(occurrences, groupes, (occurrence) => {
+      const valeurs = variable.portee === 'entretien' ? occurrence.valeursEntretien : occurrence.valeursParticipation
+      if (!valeurs) return []
+      const valeur = valeurs[variable.id]
+      return [valeur ? rangs.get(valeur) ?? groupes.length - 1 : groupes.length - 1]
+    })
+  })
   const entretiensAvecResultatsLexico = computed(() =>
     new Set(occurrencesRetenuesLexico.value.map((occurrence) => occurrence.entretienId)).size)
   const contexteResumeLexico = computed(() => ({
@@ -225,6 +314,7 @@ export function useLexicoCorpus(deps: {
       diagnosticsCasLexico.value = diagnosticsParCas
       locuteursLexico.value = locuteurs
       plagesCasLexico.value = plagesCas
+      sourcesLexico.value = preparees
       calculeLeLexico.value = new Date()
       resultatsPerimesLexico.value = false
     } finally {
@@ -367,13 +457,34 @@ export function useLexicoCorpus(deps: {
     diagnosticsCasLexico.value = {}
     locuteursLexico.value = []
     plagesCasLexico.value = {}
+    sourcesLexico.value = new Map()
     filtresLexico.value = filtresLexicoParDefaut()
-    ongletFiltresLexico.value = 'entretiens'
+    sectionsOuvertesLexico.value = []
+    comparaisonLexico.value = 'themes'
+    reglagesLexico.value = reglagesLexicoParDefaut()
     traitementsLexico.value = traitementsLexicoParDefaut()
     historiqueTraitementsLexico.value = []
     enregistrementTraitementsLexico.value = false
     resultatsPerimesLexico.value = false
     calculeLeLexico.value = null
+  }
+
+  /**
+   *  Contexte d'une occurrence dans le texte original, lu dans la source seulement à l'affichage.
+   *  Renvoie null si la source n'est plus disponible.
+   */
+  function contexteOriginalLexico(occurrence: OccurrenceLexico): { avant: string; texte: string; apres: string } | null {
+    const source = sourcesLexico.value.get(occurrence.entretienId)
+    if (!source?.ok) return null
+    const doc = source.doc
+    const fin = doc.content.size
+    if (occurrence.from < 0 || occurrence.to > fin || occurrence.from >= occurrence.to) return null
+    const texte = (debut: number, arret: number) => doc.textBetween(Math.max(0, debut), Math.min(fin, arret), ' ', ' ')
+    return {
+      avant: texte(occurrence.from - 200, occurrence.from),
+      texte: texte(occurrence.from, occurrence.to),
+      apres: texte(occurrence.to, occurrence.to + 200),
+    }
   }
 
   async function voirOccurrenceLexico(occurrence: OccurrenceLexico): Promise<void> {
@@ -385,8 +496,11 @@ export function useLexicoCorpus(deps: {
   return {
     chargementLexico, progressionLexico, occurrencesLexico, formeSelectionneeLexico,
     occurrencesTraiteesLexico, occurrencesRetenuesLexico, lignesLexico, diagnosticsLexico, locuteursLexico,
-    casDisponiblesLexico, ongletsFiltresLexico, filtreCasIndisponibleLexico, retirerFiltreCasLexico,
-    filtresLexico, ongletFiltresLexico, traitementsLexico, historiqueTraitementsLexico, enregistrementTraitementsLexico,
+    casDisponiblesLexico, sectionsLexico, sectionsOuvertesLexico, basculerSectionLexico,
+    filtreCasIndisponibleLexico, retirerFiltreCasLexico,
+    comparaisonLexico, optionsComparaisonLexico, comparaisonEffectiveLexico, repartitionLexico,
+    reglagesLexico,
+    filtresLexico, traitementsLexico, historiqueTraitementsLexico, enregistrementTraitementsLexico,
     resultatsPerimesLexico, calculeLeLexico,
     entretiensAvecResultatsLexico, lignesResumeLexico, criteresActifsLexico,
     exportLexicoPossible, preparerLexico, actualiserLexico,
@@ -396,6 +510,6 @@ export function useLexicoCorpus(deps: {
     regrouperFormesLexico, retirerRegroupementLexico,
     ajouterConcatenationLexico, retirerConcatenationLexico,
     annulerTraitementLexico, reinitialiserTraitementsLexico,
-    voirOccurrenceLexico,
+    voirOccurrenceLexico, contexteOriginalLexico,
   }
 }

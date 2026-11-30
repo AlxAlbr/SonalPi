@@ -237,12 +237,13 @@ test('l’espace d’analyse : onglets à icônes, filtres à gauche et résulta
   await expect(panneauSynthese).toBeVisible()
   await expect(panneauSynthese).toContainText('Calculer la synthèse')
 
-  // Lexico : mêmes onglets à gauche, ses filtres dessous, l'index à droite.
+  // Lexico : critères repliables à gauche, tableau au centre, occurrences à droite.
   await espace.locator('[data-tour="ouvrir-lexico"]').click()
   await expect(espace.locator('[data-tour="ouvrir-lexico"]')).toHaveAttribute('aria-current', 'page')
   await expect(synthese).toBeHidden()
   await expect(espace.locator('.cote-lexico')).toBeVisible()
-  await expect(espace.locator('.cote-lexico')).toContainText('Retirer ce filtre')
+  await expect(espace.locator('.cote-lexico')).toContainText('Entretiens')
+  await expect(espace.locator('.panneau-lexico')).toContainText('Cliquez sur une forme pour voir ses occurrences')
   await expect(espace.locator('.panneau-lexico h2')).toHaveCount(0)
   // Les trois outils ne s'ouvrent plus en fenêtre.
   await expect(page.getByRole('dialog', { name: 'Lexico' })).toHaveCount(0)
@@ -274,8 +275,8 @@ test('depuis Lexico, une concordance ouvre l’entretien et l’espace reprend s
   await ouvrirAnalyse(page, 'lexico')
 
   const principal = page.locator('.espace-analyse .panneau-lexico')
-  await expect(principal.locator('.table-wrap tbody tr').first()).toBeVisible({ timeout: 30_000 })
-  await principal.locator('.table-wrap tbody tr').first().click()
+  await expect(principal.locator('.resultats tbody tr').first()).toBeVisible({ timeout: 30_000 })
+  await principal.locator('.resultats tbody tr').first().click()
   const concordance = principal.locator('.concordances .concordance').first()
   await expect(concordance).toBeVisible()
   await concordance.click()
@@ -288,6 +289,6 @@ test('depuis Lexico, une concordance ouvre l’entretien et l’espace reprend s
   await page.getByRole('button', { name: '← Revenir à Lexico', exact: true }).click()
   await expect(page.locator('.espace-analyse .panneau-lexico')).toBeVisible()
   await expect(page.locator('[data-tour="ouvrir-lexico"]')).toHaveAttribute('aria-current', 'page')
-  await expect(principal.locator('.table-wrap tbody tr').first()).toBeVisible()
+  await expect(principal.locator('.resultats tbody tr').first()).toBeVisible()
   await app.close()
 })

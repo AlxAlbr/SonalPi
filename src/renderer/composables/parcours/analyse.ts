@@ -113,14 +113,14 @@ export function creerParcoursAnalyse(deps: DepsParcoursAnalyse): DefinitionParco
     },
     {
       ...dansAnalyse, id: 'explorer-vocabulaire', titre: 'Explorer les mots en contexte',
-      cible: () => navigation('lexico') ?? (l.resultatsPerimesLexico.value ? '[data-tour="actualiser-lexico"]' : document.querySelector<HTMLInputElement>('[data-tour="rechercher-forme-lexico"]')?.value.trim().toLocaleLowerCase('fr') !== 'enfants'
+      cible: () => navigation('lexico') ?? (l.resultatsPerimesLexico.value ? '[data-tour="rechercher-forme-lexico"]' : document.querySelector<HTMLInputElement>('[data-tour="rechercher-forme-lexico"]')?.value.trim().toLocaleLowerCase('fr') !== 'enfants'
         ? '[data-tour="rechercher-forme-lexico"]' : '[data-tour="forme-lexico-enfants"]'),
       fait: () => sur('lexico') && !l.chargementLexico.value && !l.resultatsPerimesLexico.value
         && l.diagnosticsLexico.value.length === 0 && l.formeSelectionneeLexico.value === 'enfants'
         && l.lignesLexico.value.some((ligne) => ligne.forme === 'enfants' && ligne.details.length > 0),
       texte: () => !sur('lexico') ? 'Ouvrez « Lexico ». L’index des quatre entretiens est préparé à l’ouverture.'
-        : l.resultatsPerimesLexico.value ? 'Les sources ont changé. Cliquez sur « Actualiser », puis recherchez à nouveau « enfants ».'
-          : 'Dans « Rechercher une forme », saisissez « enfants », puis cliquez sur le mot dans le tableau pour afficher ses concordances. Lisez les phrases autour du mot : parlent-elles toutes du même aspect de l’aide aux devoirs ?',
+        : l.resultatsPerimesLexico.value ? 'Les sources ont changé : Lexico se met à jour. Recherchez ensuite à nouveau « enfants ».'
+          : 'Dans « Rechercher une forme », saisissez « enfants », puis cliquez sur le mot dans le tableau pour afficher ses occurrences à droite. Lisez les phrases autour du mot : parlent-elles toutes du même aspect de l’aide aux devoirs ?',
       explication: () => 'Une fréquence signale un mot à explorer, pas son sens. Les concordances montrent les contextes ; cliquer sur l’une d’elles permet de relire l’entretien.',
       fini: () => 'Les concordances d’« enfants » sont affichées. Relisez-les avant d’interpréter la fréquence : les bénévoles peuvent parler des apprentissages, des relations ou des difficultés avec le même mot.',
     },

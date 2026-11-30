@@ -83,10 +83,11 @@ test('reprendre Lexico par la barre actualise l’index devenu périmé', async 
     await retourCorpus(page)
     await ouvrirAnalyse(page, 'lexico')
     const panneau = page.locator('.panneau-lexico')
-    await expect(panneau.locator('.table-wrap tbody tr').first()).toBeVisible()
-    await page.locator('.cote-lexico').getByRole('checkbox', { name: 'Inclure les paroles des enquêteurs' }).check()
+    await expect(panneau.locator('.resultats tbody tr').first()).toBeVisible()
+    await page.locator('[data-tour="section-locuteurs-lexico"]').click()
+    await page.locator('.cote-lexico').getByRole('checkbox', { name: 'Inclure les enquêteurs' }).check()
     await panneau.getByLabel('Rechercher une forme').fill('motnavigationtest')
-    await expect(panneau.locator('.table-wrap tbody tr')).toHaveCount(0)
+    await expect(panneau.locator('.resultats tbody tr')).toHaveCount(0)
 
     await page.getByRole('button', { name: 'Importer & Traiter', exact: true }).click()
     await entrerEntretien(page)
@@ -98,7 +99,7 @@ test('reprendre Lexico par la barre actualise l’index devenu périmé', async 
 
     await page.locator('[data-tour="ouvrir-analyser"]').click()
     await expect(panneau.getByLabel('Rechercher une forme')).toHaveValue('motnavigationtest')
-    await expect(panneau.locator('.table-wrap tbody tr')).toContainText('motnavigationtest')
+    await expect(panneau.locator('.resultats tbody tr')).toContainText('motnavigationtest')
   } finally {
     await app.close()
   }
@@ -111,17 +112,17 @@ test('un autre corpus ne reprend ni brouillon du tableau ni sélection ou éditi
     await page.getByPlaceholder('Nom de la ligne…').fill('Ligne du corpus précédent')
     await ouvrirAnalyse(page, 'lexico')
     const panneau = page.locator('.panneau-lexico')
-    await expect(panneau.locator('.table-wrap tbody tr').first()).toBeVisible()
-    await panneau.locator('.table-wrap tbody tr input[type="checkbox"]').first().check()
-    await panneau.getByRole('button', { name: 'Regrouper / lemmatiser', exact: true }).click()
-    await panneau.getByLabel('Forme de regroupement').fill('Brouillon du premier corpus')
+    await expect(panneau.locator('.resultats tbody tr').first()).toBeVisible()
+    await panneau.locator('.resultats tbody tr input[type="checkbox"]').first().check()
+    await panneau.getByRole('button', { name: 'Regrouper…', exact: true }).click()
+    await panneau.locator('.actions-lexico .edition input').fill('Brouillon du premier corpus')
     await panneau.getByLabel('Rechercher une forme').fill('recherche précédente')
 
     // Une simple consultation garde bien le formulaire et sa sélection.
     await page.locator('[data-tour="ouvrir-preparer"]').click()
     await page.locator('[data-tour="ouvrir-analyser"]').click()
-    await expect(panneau.getByLabel('Forme de regroupement')).toHaveValue('Brouillon du premier corpus')
-    await expect(panneau.locator('.barre-selection')).toContainText('1 forme(s) sélectionnée(s)')
+    await expect(panneau.locator('.actions-lexico .edition input')).toHaveValue('Brouillon du premier corpus')
+    await expect(panneau.locator('.actions-lexico')).toContainText('1 cochée')
 
     const autreCorpus = mkdtempSync(join(tmpdir(), 'sonal-espaces-autre-'))
     new CorpusStore(autreCorpus).ouvrir()
@@ -141,8 +142,8 @@ test('un autre corpus ne reprend ni brouillon du tableau ni sélection ou éditi
     await expect(page.locator('[data-tour="ouvrir-synthese"]')).toHaveAttribute('aria-current', 'page')
     await ouvrirAnalyse(page, 'lexico')
     await expect(panneau.getByLabel('Rechercher une forme')).toHaveValue('')
-    await expect(panneau.locator('.edition-regroupement')).toHaveCount(0)
-    await expect(panneau.locator('.barre-selection')).toHaveCount(0)
+    await expect(panneau.locator('.actions-lexico .edition')).toHaveCount(0)
+    await expect(panneau.locator('.actions-lexico')).toContainText('Cochez des formes pour les traiter')
     await ouvrirPreparation(page)
     await expect(page.getByPlaceholder('Nom de la ligne…')).toHaveValue('')
   } finally {

@@ -1,93 +1,159 @@
-<script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
-import { utiliserSonal } from '../../../composables/sonal'
-import type { OngletFiltresLexico } from '../../../composables/corpus/useLexicoCorpus'
-import { exporterTableauLexico, type FormatExportLexico } from '../../../../shared/lexico/export'
-import { compterConcatenationsLexico, LISTES_MOTS_OUTILS, normaliserFormeLexico } from '../../../../shared/lexico/traitements'
+<script lang="ts">
+/** Nombre de lignes ajoutées à chaque « Afficher plus » ; un très long tableau ralentirait l'écran. */
+const PAS_AFFICHAGE = 400
+</script>
 
-// Panneau droit de Lexico : bilan, tableau, concordances et traitement lexical.
-// Les filtres sont dans LexicoCote.vue.
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { utiliserSonal } from '../../../composables/sonal'
+import { exporterTableauLexico, type FormatExportLexico } from '../../../../shared/lexico/export'
+import {
+  celluleMarquanteLexico, cellulesLexico, formaterCelluleLexico, valeurCelluleLexico, type CelluleLexico,
+} from '../../../../shared/lexico/comparaison'
+import type { LigneLexico } from '../../../../shared/lexico/types'
+import LexicoOptions from './LexicoOptions.vue'
+import LexicoOccurrences from './LexicoOccurrences.vue'
+import LexicoActions from './LexicoActions.vue'
+
+// Panneau principal de Lexico : le tableau des formes et ses actions de traitement au centre,
+// les occurrences de la forme choisie à droite.
+// Les critères sont dans LexicoCote.vue ; le tableau se met à jour seul quand ils changent.
 const {
+  vue, sousEspaceAnalyse,
   chargementLexico, progressionLexico, lignesLexico, enregistrerContextePanneau,
-  formeSelectionneeLexico: formeSelectionnee,
-  occurrencesRetenuesLexico, diagnosticsLexico,
-  filtresLexico, resultatsPerimesLexico, entretiensAvecResultatsLexico,
-  casDisponiblesLexico, filtreCasIndisponibleLexico, retirerFiltreCasLexico,
-  lignesResumeLexico, criteresActifsLexico, exportLexicoPossible,
-  actualiserLexico, reinitialiserSelectionLexico,
-  traitementsLexico, historiqueTraitementsLexico, enregistrementTraitementsLexico, occurrencesLexico,
-  ajouterMotsOutilsLexico, retirerMotOutilLexico,
-  personnaliserListeMotsOutilsLexico, restaurerListeMotsOutilsLexico,
-  regrouperFormesLexico, retirerRegroupementLexico,
-  ajouterConcatenationLexico, retirerConcatenationLexico,
-  annulerTraitementLexico, reinitialiserTraitementsLexico,
-  voirOccurrenceLexico, membership, variables, lectureSeule,
-  ongletFiltresLexico, panneauAnalyseVisible, basculerPanneauAnalyse, afficherPanneauAnalyse,
+  formeSelectionneeLexico: formeSelectionnee, diagnosticsLexico,
+  filtresLexico, resultatsPerimesLexico, preparerLexico,
+  filtreCasIndisponibleLexico, retirerFiltreCasLexico,
+  lignesResumeLexico, exportLexicoPossible,
+  comparaisonLexico, optionsComparaisonLexico, comparaisonEffectiveLexico, repartitionLexico,
+  reglagesLexico, traitementsLexico,
+  membership, variables,
 } = utiliserSonal()
 
-const detailVisible = ref(false)
+type ColonneTri = 'forme' | 'occurrences' | 'entretiens' | number
 const recherche = ref('')
-const frequenceMin = ref(1)
-const afficherNombres = ref(false)
-const tri = ref<{ colonne: 'forme' | 'occurrences' | 'entretiens'; sens: 1 | -1 }>({ colonne: 'occurrences', sens: -1 })
-const formesSelectionnees = ref<string[]>([])
-const traitementVisible = ref(false)
-const formeOutil = ref('')
-const listeOutilsOuverte = ref<string | null>(null)
-const brouillonListeOutils = ref<string[]>([])
-const nouveauMotListeOutils = ref('')
-const formeRegroupement = ref('')
-const editionRegroupement = ref(false)
-const sequenceConcat = ref('')
-const formeConcat = ref('')
-const messageTraitement = ref('')
+const tri = ref<{ colonne: ColonneTri; sens: 1 | -1 }>({ colonne: 'occurrences', sens: -1 })
+/** Formes cochées pour un traitement, dans l'ordre des clics : il sert aux concaténations. */
+const formesCochees = ref<string[]>([])
+const limite = ref(PAS_AFFICHAGE)
+const menuOuvert = ref<'options' | 'export' | null>(null)
 const messageExport = ref('')
 onBeforeUnmount(enregistrerContextePanneau('analyser-lexico', () => {
-  const etat = { recherche: recherche.value, frequence: frequenceMin.value, nombres: afficherNombres.value,
-    tri: { ...tri.value }, forme: formeSelectionnee.value, formes: [...formesSelectionnees.value], detail: detailVisible.value }
+  const etat = { recherche: recherche.value, tri: { ...tri.value }, forme: formeSelectionnee.value,
+    formes: [...formesCochees.value], limite: limite.value }
   return () => {
-    recherche.value = etat.recherche; frequenceMin.value = etat.frequence; afficherNombres.value = etat.nombres
-    tri.value = etat.tri; formeSelectionnee.value = etat.forme; formesSelectionnees.value = [...etat.formes]; detailVisible.value = etat.detail
+    recherche.value = etat.recherche; tri.value = etat.tri; formeSelectionnee.value = etat.forme
+    formesCochees.value = [...etat.formes]; limite.value = etat.limite
   }
 }))
 
+// Mise à jour automatique, seulement quand l'onglet est à l'écran.
+const actif = computed(() => vue.value === 'analyser' && sousEspaceAnalyse.value === 'lexico')
+let minuterie: ReturnType<typeof setTimeout> | undefined
+watch([actif, resultatsPerimesLexico], () => {
+  clearTimeout(minuterie)
+  if (!actif.value || !resultatsPerimesLexico.value) return
+  minuterie = setTimeout(() => { void preparerLexico() }, 250)
+}, { immediate: true })
+onBeforeUnmount(() => clearTimeout(minuterie))
+
+watch(recherche, () => { limite.value = PAS_AFFICHAGE })
+
 const normaliser = (texte: string) => texte.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr')
 const estNombre = (forme: string) => /^\p{N}+(?:[.,]\p{N}+)?$/u.test(forme)
-const lignesAffichees = computed(() => {
-  const terme = normaliser(recherche.value.trim())
-  return lignesLexico.value.filter((ligne) => ligne.occurrences >= Math.max(1, frequenceMin.value || 1)
-    && (afficherNombres.value || !estNombre(ligne.forme))
-    && (!terme || normaliser(ligne.forme).includes(terme)))
-    .sort((a, b) => {
-      const resultat = tri.value.colonne === 'forme'
-        ? a.forme.localeCompare(b.forme, 'fr')
-        : a[tri.value.colonne] - b[tri.value.colonne]
-      return resultat * tri.value.sens || a.forme.localeCompare(b.forme, 'fr')
-    })
-})
-const ligneSelectionnee = computed(() => lignesLexico.value.find((ligne) => ligne.forme === formeSelectionnee.value) ?? null)
-const sequenceConcatTokens = computed(() => sequenceConcat.value.split(/\s*\+\s*/).map(normaliserFormeLexico).filter(Boolean))
-const occurrencesConcat = computed(() => compterConcatenationsLexico(occurrencesLexico.value, sequenceConcatTokens.value))
-const traitementsActifs = computed(() => traitementsLexico.value.motsOutils.length
-  + traitementsLexico.value.regroupements.length
-  + traitementsLexico.value.concatenations.length)
 
-function choisirTri(colonne: typeof tri.value.colonne) {
+/** Formes retenues par les réglages et la recherche, avec leurs valeurs par groupe. */
+const lignesFiltrees = computed(() => {
+  const terme = normaliser(recherche.value.trim())
+  const { frequenceMin, afficherNombres } = reglagesLexico.value
+  const repartition = repartitionLexico.value
+  return lignesLexico.value
+    .filter((ligne) => ligne.occurrences >= Math.max(1, frequenceMin || 1)
+      && (afficherNombres || !estNombre(ligne.forme))
+      && (!terme || normaliser(ligne.forme).includes(terme)))
+    .map((ligne) => ({ ligne, cellules: repartition ? cellulesLexico(repartition, ligne.forme, ligne.occurrences) : [] }))
+})
+const lignesTriees = computed(() => {
+  const { colonne, sens } = tri.value
+  const valeur = reglagesLexico.value.valeur
+  const cle = (item: { ligne: LigneLexico; cellules: CelluleLexico[] }) => typeof colonne === 'number'
+    ? valeurCelluleLexico(item.cellules[colonne] ?? { effectif: 0, pourcentage: 0, specificite: 0 }, valeur)
+    : colonne === 'forme' ? 0 : item.ligne[colonne]
+  return [...lignesFiltrees.value].sort((a, b) => {
+    const resultat = colonne === 'forme' ? a.ligne.forme.localeCompare(b.ligne.forme, 'fr') : cle(a) - cle(b)
+    return resultat * sens || a.ligne.forme.localeCompare(b.ligne.forme, 'fr')
+  })
+})
+const lignesVisibles = computed(() => lignesTriees.value.slice(0, limite.value))
+const totalOccurrences = computed(() => lignesFiltrees.value.reduce((somme, item) => somme + item.ligne.occurrences, 0))
+const groupes = computed(() => repartitionLexico.value?.groupes ?? [])
+const ligneSelectionnee = computed(() => lignesLexico.value.find((ligne) => ligne.forme === formeSelectionnee.value) ?? null)
+
+const marquante = (cellule: CelluleLexico) => celluleMarquanteLexico(cellule, reglagesLexico.value.seuil)
+const texteCellule = (cellule: CelluleLexico) => formaterCelluleLexico(cellule, reglagesLexico.value.valeur)
+
+/** Légende sous le tableau, illustrée par une vraie case mise en évidence quand il y en a une. */
+const legende = computed(() => {
+  const comparaison = comparaisonEffectiveLexico.value
+  if (comparaison === 'aucune' || !repartitionLexico.value) return null
+  if (!groupes.value.length) {
+    const quoi = comparaison === 'themes' ? 'à un thème' : comparaison === 'cas' ? 'à un cas' : 'à une modalité de cette variable'
+    return { exemple: null, texte: `Aucune occurrence retenue n’appartient ${quoi} : rien à comparer pour l’instant.` }
+  }
+  const ou = comparaison === 'themes' ? 'dans ce thème' : comparaison === 'cas' ? 'dans ce cas' : 'pour cette modalité'
+  for (const item of lignesVisibles.value) {
+    const cellule = item.cellules.find(marquante)
+    if (cellule) return { exemple: texteCellule(cellule), texte: `nettement plus fréquent ${ou}` }
+  }
+  return { exemple: null, texte: `en bleu : nettement plus fréquent ${ou}` }
+})
+
+const libelleGroupe = (index: number) => {
+  const groupe = groupes.value[index]
+  return groupe ? `${groupe.libelle} · ${groupe.taille.toLocaleString('fr-FR')} occurrences` : ''
+}
+
+function choisirTri(colonne: ColonneTri) {
   tri.value = tri.value.colonne === colonne
     ? { colonne, sens: tri.value.sens === 1 ? -1 : 1 }
     : { colonne, sens: colonne === 'forme' ? 1 : -1 }
 }
-
-/** « Modifier » dans le résumé : ouvre la bonne dimension à gauche. */
-function modifierDepuisResume(index: number) {
-  const ligne = lignesResumeLexico.value[index] ?? ''
-  const cible: OngletFiltresLexico = ligne.startsWith('Entretiens') ? 'entretiens'
-    : ligne.startsWith('Locuteurs') ? 'locuteurs'
-      : ligne.startsWith('Dans les thèmes') ? 'themes'
-        : ligne.startsWith('Dans les matériaux') ? 'cas' : 'variables'
-  ongletFiltresLexico.value = cible === 'cas' && !casDisponiblesLexico.value ? 'entretiens' : cible
-  afficherPanneauAnalyse()
+function indicateurTri(colonne: ColonneTri): 'ascending' | 'descending' | 'none' {
+  if (tri.value.colonne !== colonne) return 'none'
+  return tri.value.sens === 1 ? 'ascending' : 'descending'
 }
+const fleche = (colonne: ColonneTri) => ({ ascending: '↑', descending: '↓', none: '' })[indicateurTri(colonne)]
+
+function formeCochee(forme: string): boolean {
+  return formesCochees.value.includes(forme)
+}
+function basculerForme(forme: string) {
+  formesCochees.value = formeCochee(forme)
+    ? formesCochees.value.filter((candidate) => candidate !== forme)
+    : [...formesCochees.value, forme]
+}
+
+// Menus « Options » et « Exporter » : un clic ailleurs ou Échap les referme.
+const ancreMenus = ref<HTMLElement | null>(null)
+function fermerSiDehors(evenement: PointerEvent) {
+  if (menuOuvert.value && !ancreMenus.value?.contains(evenement.target as Node)) menuOuvert.value = null
+}
+function fermerSurEchap(evenement: KeyboardEvent) {
+  if (evenement.key === 'Escape') menuOuvert.value = null
+}
+onMounted(() => {
+  document.addEventListener('pointerdown', fermerSiDehors)
+  document.addEventListener('keydown', fermerSurEchap)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', fermerSiDehors)
+  document.removeEventListener('keydown', fermerSurEchap)
+})
+function basculerMenu(menu: 'options' | 'export') {
+  menuOuvert.value = menuOuvert.value === menu ? null : menu
+}
+
+const LIBELLES_VALEUR = { effectifs: 'effectifs', pourcentage: 'pourcentage du groupe', specificite: 'indice de spécificité' } as const
 
 function criteresExport(): string[] {
   const privees = variables.value.filter((variable) => variable.priv).map((variable) => variable.lib)
@@ -101,15 +167,28 @@ function criteresExport(): string[] {
   const titres = ids.map((id) => membership.value[id]?.titre ?? `Source introuvable (${id})`)
   criteres.push(`Sources demandées (${titres.length}) : ${titres.join(' | ') || 'aucune'}`)
   criteres.push(`Traitement lexical : ${traitementsLexico.value.motsOutils.length} mot(s) outil(s), ${traitementsLexico.value.regroupements.length} regroupement(s), ${traitementsLexico.value.concatenations.length} concaténation(s)`)
-  criteres.push(`Affichage : fréquence minimale ${Math.max(1, frequenceMin.value || 1)} ; nombres ${afficherNombres.value ? 'affichés' : 'masqués'}`)
+  const { frequenceMin, afficherNombres, valeur } = reglagesLexico.value
+  criteres.push(`Affichage : fréquence minimale ${Math.max(1, frequenceMin || 1)} ; nombres ${afficherNombres ? 'affichés' : 'masqués'}`)
+  if (groupes.value.length) {
+    const libelle = optionsComparaisonLexico.value.find((option) => option.valeur === comparaisonEffectiveLexico.value)?.libelle
+    const privee = comparaisonEffectiveLexico.value.startsWith('variable:') && privees.includes(libelle ?? '')
+    criteres.push(`Comparaison selon : ${privee ? 'une variable privée' : libelle} ; colonnes en ${LIBELLES_VALEUR[valeur]}`)
+  }
   if (recherche.value.trim()) criteres.push(`Recherche dans le tableau : ${recherche.value.trim()}`)
   return criteres
 }
 async function exporter(format: FormatExportLexico) {
+  menuOuvert.value = null
   if (!exportLexicoPossible.value) return
   messageExport.value = ''
   try {
-    const contenu = exporterTableauLexico(lignesAffichees.value, criteresExport(), format)
+    const valeur = reglagesLexico.value.valeur
+    const colonnes = groupes.value.length ? {
+      titres: groupes.value.map((groupe) => groupe.libelle),
+      valeurs: (ligne: LigneLexico) => cellulesLexico(repartitionLexico.value!, ligne.forme, ligne.occurrences)
+        .map((cellule) => Math.round(valeurCelluleLexico(cellule, valeur) * 100) / 100),
+    } : undefined
+    const contenu = exporterTableauLexico(lignesTriees.value.map((item) => item.ligne), criteresExport(), format, new Date(), colonnes)
     const resultat = await window.sonal.corpus.lexicoExporterTableau({
       nom: `lexico-${new Date().toISOString().slice(0, 10)}.${format}`,
       contenu,
@@ -120,357 +199,222 @@ async function exporter(format: FormatExportLexico) {
     messageExport.value = erreur instanceof Error ? erreur.message : String(erreur)
   }
 }
-
-function formeCochee(forme: string): boolean {
-  return formesSelectionnees.value.includes(forme)
-}
-function basculerForme(forme: string) {
-  formesSelectionnees.value = formeCochee(forme)
-    ? formesSelectionnees.value.filter((candidate) => candidate !== forme)
-    : [...formesSelectionnees.value, forme]
-}
-async function executerTraitement(action: () => Promise<void>, succes: string): Promise<boolean> {
-  messageTraitement.value = ''
-  try {
-    await action()
-    messageTraitement.value = succes
-    return true
-  } catch (erreur) {
-    messageTraitement.value = erreur instanceof Error ? erreur.message : String(erreur)
-    return false
-  }
-}
-async function ajouterSelectionAuxMotsOutils() {
-  const succes = await executerTraitement(
-    () => ajouterMotsOutilsLexico(formesSelectionnees.value),
-    'Mots outils ajoutés et enregistrés.',
-  )
-  if (!succes) return
-  formesSelectionnees.value = []
-  formeSelectionnee.value = ''
-}
-function ouvrirRegroupement() {
-  if (!formesSelectionnees.value.length) return
-  formeRegroupement.value = formesSelectionnees.value.length === 1
-    ? formesSelectionnees.value[0]
-    : formesSelectionnees.value.join(' / ')
-  editionRegroupement.value = true
-  messageTraitement.value = ''
-}
-async function validerRegroupement() {
-  const succes = await executerTraitement(
-    () => regrouperFormesLexico(formesSelectionnees.value, formeRegroupement.value),
-    'Regroupement appliqué et enregistré.',
-  )
-  if (!succes) return
-  formesSelectionnees.value = []
-  editionRegroupement.value = false
-  traitementVisible.value = true
-}
-async function ajouterMotOutil() {
-  if (!formeOutil.value.trim()) return
-  const succes = await executerTraitement(
-    () => ajouterMotsOutilsLexico([formeOutil.value]),
-    'Mot outil ajouté et enregistré.',
-  )
-  if (succes) formeOutil.value = ''
-}
-function contenuListeMotsOutils(nom: string): string[] {
-  return traitementsLexico.value.listesMotsOutils?.[nom] ?? LISTES_MOTS_OUTILS[nom] ?? []
-}
-function ouvrirListeMotsOutils(nom: string) {
-  if (listeOutilsOuverte.value === nom) {
-    listeOutilsOuverte.value = null
-    return
-  }
-  listeOutilsOuverte.value = nom
-  brouillonListeOutils.value = [...contenuListeMotsOutils(nom)]
-  nouveauMotListeOutils.value = ''
-}
-function ajouterAuBrouillonListeOutils() {
-  const forme = normaliserFormeLexico(nouveauMotListeOutils.value)
-  if (!forme || brouillonListeOutils.value.includes(forme)) return
-  brouillonListeOutils.value.push(forme)
-  nouveauMotListeOutils.value = ''
-}
-async function enregistrerListeMotsOutils() {
-  const nom = listeOutilsOuverte.value
-  if (!nom) return
-  const succes = await executerTraitement(
-    () => personnaliserListeMotsOutilsLexico(nom, brouillonListeOutils.value),
-    `Liste « ${nom} » personnalisée pour ce corpus.`,
-  )
-  if (succes) brouillonListeOutils.value = [...contenuListeMotsOutils(nom)]
-}
-async function restaurerListeMotsOutils() {
-  const nom = listeOutilsOuverte.value
-  if (!nom) return
-  const succes = await executerTraitement(
-    () => restaurerListeMotsOutilsLexico(nom),
-    `Liste « ${nom} » restaurée.`,
-  )
-  if (succes) brouillonListeOutils.value = [...(LISTES_MOTS_OUTILS[nom] ?? [])]
-}
-async function ajouterListeMotsOutils(nom: string) {
-  await executerTraitement(
-    () => ajouterMotsOutilsLexico(contenuListeMotsOutils(nom)),
-    `Liste « ${nom} » ajoutée et enregistrée.`,
-  )
-}
-async function validerConcatenation() {
-  if (occurrencesConcat.value < 1) {
-    messageTraitement.value = 'Cette suite de formes n’apparaît pas dans les entretiens.'
-    return
-  }
-  const succes = await executerTraitement(
-    () => ajouterConcatenationLexico(sequenceConcatTokens.value, formeConcat.value),
-    'Concaténation appliquée et enregistrée.',
-  )
-  if (!succes) return
-  sequenceConcat.value = ''
-  formeConcat.value = ''
-}
-async function annulerDernierTraitement() {
-  const succes = await executerTraitement(annulerTraitementLexico, 'Dernière modification annulée et enregistrée.')
-  if (!succes) return
-  formesSelectionnees.value = []
-  formeSelectionnee.value = ''
-}
 </script>
 
 <template>
   <div class="panneau-lexico" aria-label="Lexico">
-    <header class="entete">
-      <div class="actions-entete">
-        <button data-tour="actualiser-lexico" :disabled="chargementLexico" @click="actualiserLexico">Actualiser</button>
-        <button @click="basculerPanneauAnalyse()">{{ panneauAnalyseVisible ? 'Masquer' : 'Afficher' }} les filtres</button>
-      </div>
-    </header>
+    <section class="tableau-lexico" aria-label="Formes">
+      <label class="comparer">
+        <span>Comparer selon</span>
+        <select v-model="comparaisonLexico">
+          <option v-for="option in optionsComparaisonLexico" :key="option.valeur" :value="option.valeur">{{ option.libelle }}</option>
+        </select>
+      </label>
+      <input
+        v-model="recherche"
+        class="recherche"
+        data-tour="rechercher-forme-lexico"
+        type="search"
+        placeholder="Rechercher une forme"
+        aria-label="Rechercher une forme"
+      >
 
-    <div v-if="chargementLexico" class="etat attente" role="status">
-      Analyse en cours… {{ progressionLexico.faits }} sur {{ progressionLexico.total }} entretiens lus.
-    </div>
-    <div v-if="resultatsPerimesLexico" class="etat avertissement" role="status">
-      Les sources ont changé. Actualisez les résultats avant de les exporter.
-    </div>
-    <details v-if="diagnosticsLexico.length" class="etat avertissement">
-      <summary>Analyse incomplète · {{ diagnosticsLexico.length }} problème(s)</summary>
-      <ul><li v-for="(diagnostic, index) in diagnosticsLexico" :key="index"><strong>{{ diagnostic.titre }}</strong> — {{ diagnostic.message }}</li></ul>
-    </details>
+      <div ref="ancreMenus" class="bilan">
+        <p role="status">
+          <strong>{{ lignesFiltrees.length.toLocaleString('fr-FR') }} forme{{ lignesFiltrees.length > 1 ? 's' : '' }}</strong>
+          · {{ totalOccurrences.toLocaleString('fr-FR') }} occ.
+          <span v-if="chargementLexico" class="calcul">Mise à jour… {{ progressionLexico.faits }} / {{ progressionLexico.total }}</span>
+        </p>
+        <button class="icone" :class="{ actif: menuOuvert === 'options' }" :aria-expanded="menuOuvert === 'options'" @click="basculerMenu('options')">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m4 0h3M4 17h3m4 0h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></svg>
+          Options
+        </button>
+        <button class="icone" :class="{ actif: menuOuvert === 'export' }" :aria-expanded="menuOuvert === 'export'" @click="basculerMenu('export')">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14" /></svg>
+          Exporter
+        </button>
+        <LexicoOptions v-if="menuOuvert === 'options'" class="menu" :comparaison="groupes.length > 0" />
+        <div v-else-if="menuOuvert === 'export'" class="menu menu-export" role="menu">
+          <p v-if="!exportLexicoPossible" class="discret">L’export sera possible une fois le tableau à jour et complet.</p>
+          <button role="menuitem" :disabled="!exportLexicoPossible" @click="exporter('csv')">Tableau CSV (tableur)</button>
+          <button role="menuitem" :disabled="!exportLexicoPossible" @click="exporter('tsv')">Tableau TSV (texte tabulé)</button>
+        </div>
+      </div>
 
-    <div v-if="filtreCasIndisponibleLexico" class="etat avertissement" role="status">
-      Un filtre utilise des cas qui ne sont plus disponibles. La restriction est conservée.
-      <button @click="retirerFiltreCasLexico">Retirer le filtre Cas</button>
-    </div>
-    <section class="bilan" aria-label="Bilan de l'analyse">
-      <div>
-        <strong>{{ entretiensAvecResultatsLexico }} entretiens avec résultats · {{ occurrencesRetenuesLexico.length.toLocaleString('fr-FR') }} occurrences · {{ lignesLexico.length.toLocaleString('fr-FR') }} formes</strong>
-        <span>{{ criteresActifsLexico }} critère(s) appliqué(s)</span>
+      <LexicoActions :formes="formesCochees" :lignes="lignesLexico" @vider="formesCochees = []" />
+
+      <div v-if="filtreCasIndisponibleLexico" class="etat avertissement" role="status">
+        Un cas choisi n’existe plus.
+        <button class="lien" @click="retirerFiltreCasLexico">Retirer le filtre Cas</button>
       </div>
-      <div class="actions-bilan">
-        <button @click="detailVisible = !detailVisible">{{ detailVisible ? 'Masquer' : 'Voir' }} les critères</button>
-        <button @click="reinitialiserSelectionLexico">Réinitialiser la sélection</button>
+      <details v-if="diagnosticsLexico.length" class="etat avertissement">
+        <summary>Certains entretiens n’ont pas pu être lus ({{ diagnosticsLexico.length }})</summary>
+        <ul><li v-for="(diagnostic, index) in diagnosticsLexico" :key="index"><strong>{{ diagnostic.titre }}</strong> : {{ diagnostic.message }}</li></ul>
+      </details>
+      <div v-if="messageExport" class="etat" role="status">{{ messageExport }}</div>
+
+      <div class="resultats" :class="{ attente: chargementLexico || resultatsPerimesLexico }">
+        <p v-if="!chargementLexico && !lignesFiltrees.length" class="vide">Aucune forme ne correspond à ces critères.</p>
+        <table v-else>
+          <thead><tr>
+            <th class="col-coche"><span class="sr-only">Cocher pour un traitement</span></th>
+            <th class="col-forme" :aria-sort="indicateurTri('forme')"><button @click="choisirTri('forme')">Forme<span class="fleche" aria-hidden="true">{{ fleche('forme') }}</span></button></th>
+            <th :aria-sort="indicateurTri('occurrences')"><button @click="choisirTri('occurrences')">Total<span class="fleche" aria-hidden="true">{{ fleche('occurrences') }}</span></button></th>
+            <th v-for="(groupe, index) in groupes" :key="groupe.id" :aria-sort="indicateurTri(index)" :title="libelleGroupe(index)">
+              <button :aria-label="groupe.libelle" @click="choisirTri(index)">{{ groupe.court }}<span class="fleche" aria-hidden="true">{{ fleche(index) }}</span></button>
+            </th>
+            <th v-if="!groupes.length" :aria-sort="indicateurTri('entretiens')"><button @click="choisirTri('entretiens')">Entretiens<span class="fleche" aria-hidden="true">{{ fleche('entretiens') }}</span></button></th>
+            <th class="col-chevron"><span class="sr-only">Occurrences</span></th>
+          </tr></thead>
+          <tbody>
+            <tr
+              v-for="{ ligne, cellules } in lignesVisibles"
+              :key="ligne.forme"
+              :class="{ selectionnee: formeSelectionnee === ligne.forme, cochee: formeCochee(ligne.forme) }"
+              @click="formeSelectionnee = ligne.forme"
+            >
+              <td class="col-coche" @click.stop="basculerForme(ligne.forme)">
+                <input type="checkbox" :checked="formeCochee(ligne.forme)" :aria-label="`Cocher ${ligne.forme}`" @click.stop @change="basculerForme(ligne.forme)">
+              </td>
+              <td class="col-forme" :data-tour="`forme-lexico-${ligne.forme}`">{{ ligne.forme }}</td>
+              <td>{{ ligne.occurrences.toLocaleString('fr-FR') }}</td>
+              <td v-for="(cellule, index) in cellules" :key="index" :class="{ marquante: marquante(cellule) }">{{ texteCellule(cellule) }}</td>
+              <td v-if="!groupes.length">{{ ligne.entretiens }}</td>
+              <td class="col-chevron" aria-hidden="true">›</td>
+            </tr>
+          </tbody>
+        </table>
+        <button v-if="lignesTriees.length > limite" class="plus" @click="limite += PAS_AFFICHAGE">
+          Afficher plus de formes ({{ (lignesTriees.length - limite).toLocaleString('fr-FR') }} restantes)
+        </button>
       </div>
-      <ul v-if="detailVisible" class="resume">
-        <li v-for="(ligne, index) in lignesResumeLexico" :key="ligne">
-          <span>{{ ligne }}</span>
-          <button v-if="index < lignesResumeLexico.length - 2" class="lien" @click="modifierDepuisResume(index)">Modifier</button>
-        </li>
-      </ul>
+      <p v-if="legende" class="legende">
+        <template v-if="legende.exemple"><span class="exemple">{{ legende.exemple }}</span> : </template>{{ legende.texte }}
+      </p>
     </section>
 
-    <main class="resultats">
-      <div class="controles-resultats">
-        <label>Rechercher une forme <input v-model="recherche" data-tour="rechercher-forme-lexico" type="search" placeholder="Ex. travail"></label>
-        <label>Fréquence minimale <input v-model.number="frequenceMin" type="number" min="1"></label>
-        <label class="case"><input v-model="afficherNombres" type="checkbox"> Afficher les nombres</label>
-        <button :class="{ actif: traitementVisible }" @click="traitementVisible = !traitementVisible">Traitement lexical <span v-if="traitementsActifs">· {{ traitementsActifs }}</span></button>
-        <div class="exports">
-          <button :disabled="!exportLexicoPossible" @click="exporter('csv')">Exporter CSV</button>
-          <button :disabled="!exportLexicoPossible" @click="exporter('tsv')">Exporter TSV</button>
-        </div>
-        <small v-if="messageExport" class="message-export" role="status">{{ messageExport }}</small>
-      </div>
-
-      <div v-if="formesSelectionnees.length" class="barre-selection" role="status">
-        <strong>{{ formesSelectionnees.length }} forme(s) sélectionnée(s)</strong>
-        <button :disabled="lectureSeule || enregistrementTraitementsLexico" @click="ouvrirRegroupement">Regrouper / lemmatiser</button>
-        <button :disabled="lectureSeule || enregistrementTraitementsLexico" @click="ajouterSelectionAuxMotsOutils">Ajouter aux mots outils</button>
-        <button @click="formesSelectionnees = []">Effacer la sélection</button>
-      </div>
-      <div v-if="editionRegroupement" class="edition-regroupement">
-        <label>Forme de regroupement <input v-model="formeRegroupement" type="text" @keyup.enter="validerRegroupement"></label>
-        <span>Les occurrences de {{ formesSelectionnees.join(', ') }} seront réunies sous cette forme.</span>
-        <button :disabled="lectureSeule || enregistrementTraitementsLexico" @click="validerRegroupement">Appliquer</button>
-        <button @click="editionRegroupement = false">Annuler</button>
-      </div>
-
-      <section v-if="traitementVisible" class="traitements" aria-label="Traitement lexical">
-        <header>
-          <h3>Traitement lexical</h3>
-          <div>
-            <button :disabled="lectureSeule || enregistrementTraitementsLexico || !historiqueTraitementsLexico.length" @click="annulerDernierTraitement">Annuler la dernière modification</button>
-            <button :disabled="lectureSeule || enregistrementTraitementsLexico || !traitementsActifs" @click="executerTraitement(reinitialiserTraitementsLexico, 'Tous les traitements ont été retirés et enregistrés.')">Tout retirer</button>
-          </div>
-        </header>
-        <p v-if="lectureSeule" class="message-traitement avertissement">Les traitements sont consultables, mais ce corpus est en lecture seule.</p>
-        <p v-if="messageTraitement" class="message-traitement" role="status">{{ messageTraitement }}</p>
-        <fieldset class="zone-traitements" :disabled="lectureSeule || enregistrementTraitementsLexico">
-          <div class="colonnes-traitements">
-            <article>
-              <h4>Mots outils</h4>
-              <p>Les formes choisies sont retirées de l'index et des concordances.</p>
-              <div class="saisie-traitement"><input v-model="formeOutil" type="text" placeholder="Ajouter une forme" @keyup.enter="ajouterMotOutil"><button @click="ajouterMotOutil">Ajouter</button></div>
-              <div class="listes-predefinies">
-                <span v-for="(_, nom) in LISTES_MOTS_OUTILS" :key="nom" class="liste-predefinie">
-                  <button @click="ajouterListeMotsOutils(nom)">+ {{ nom }}<template v-if="traitementsLexico.listesMotsOutils?.[nom] !== undefined"> · modifiée</template></button>
-                  <button class="voir-liste" :aria-label="`Voir et modifier la liste ${nom}`" :aria-expanded="listeOutilsOuverte === nom" @click="ouvrirListeMotsOutils(nom)">👁</button>
-                </span>
-              </div>
-              <section v-if="listeOutilsOuverte" class="edition-liste-outils">
-                <header><strong>{{ listeOutilsOuverte }}</strong><button aria-label="Fermer la liste" @click="listeOutilsOuverte = null">✕</button></header>
-                <p>Contenu utilisé par le bouton « + {{ listeOutilsOuverte }} » dans ce corpus.</p>
-                <ul><li v-for="mot in brouillonListeOutils" :key="mot"><span>{{ mot }}</span><button :aria-label="`Retirer ${mot} de la liste`" @click="brouillonListeOutils = brouillonListeOutils.filter((item) => item !== mot)">✕</button></li></ul>
-                <p v-if="!brouillonListeOutils.length" class="vide">Cette liste est vide.</p>
-                <div class="saisie-traitement"><input v-model="nouveauMotListeOutils" type="text" placeholder="Ajouter à cette liste" @keyup.enter.prevent="ajouterAuBrouillonListeOutils"><button @click="ajouterAuBrouillonListeOutils">Ajouter</button></div>
-                <div class="actions-liste-outils"><button @click="enregistrerListeMotsOutils">Enregistrer cette liste</button><button v-if="traitementsLexico.listesMotsOutils?.[listeOutilsOuverte] !== undefined" @click="restaurerListeMotsOutils">Restaurer la liste d’origine</button></div>
-              </section>
-              <ul class="regles"><li v-for="mot in traitementsLexico.motsOutils" :key="mot"><span>{{ mot }}</span><button :title="`Réafficher ${mot}`" @click="executerTraitement(() => retirerMotOutilLexico(mot), 'Mot outil retiré et réglages enregistrés.')">Retirer</button></li></ul>
-              <p v-if="!traitementsLexico.motsOutils.length" class="vide">Aucun mot outil.</p>
-            </article>
-            <article>
-              <h4>Regroupements et lemmes manuels</h4>
-              <p>Sélectionnez des formes dans le tableau, puis choisissez « Regrouper / lemmatiser ».</p>
-              <ul class="regles"><li v-for="regroupement in traitementsLexico.regroupements" :key="regroupement.id"><span><strong>{{ regroupement.forme }}</strong> ← {{ regroupement.membres.join(', ') }}</span><button @click="executerTraitement(() => retirerRegroupementLexico(regroupement.id), 'Regroupement retiré et réglages enregistrés.')">Retirer</button></li></ul>
-              <p v-if="!traitementsLexico.regroupements.length" class="vide">Aucun regroupement.</p>
-            </article>
-            <article>
-              <h4>Concaténations</h4>
-              <p>Réunissez des formes successives avec le signe +, par exemple « prise + en + charge ».</p>
-              <label>Suite de formes <input v-model="sequenceConcat" type="text" placeholder="prise + en + charge"></label>
-              <label>Forme obtenue <input v-model="formeConcat" type="text" :placeholder="sequenceConcatTokens.join(' ')"></label>
-              <small v-if="sequenceConcatTokens.length >= 2">{{ occurrencesConcat }} suite(s) trouvée(s).</small>
-              <button :disabled="sequenceConcatTokens.length < 2 || occurrencesConcat < 1" @click="validerConcatenation">Ajouter la concaténation</button>
-              <ul class="regles"><li v-for="regle in traitementsLexico.concatenations" :key="regle.id"><span><strong>{{ regle.forme }}</strong> ← {{ regle.sequence.join(' + ') }}</span><button @click="executerTraitement(() => retirerConcatenationLexico(regle.id), 'Concaténation retirée et réglages enregistrés.')">Retirer</button></li></ul>
-              <p v-if="!traitementsLexico.concatenations.length" class="vide">Aucune concaténation.</p>
-            </article>
-          </div>
-        </fieldset>
-      </section>
-
-      <p v-if="!chargementLexico && !lignesAffichees.length" class="vide">Aucune forme ne correspond à cette sélection et à cet affichage.</p>
-      <div v-else class="table-wrap">
-        <table>
-          <thead><tr>
-            <th class="col-selection"><span class="sr-only">Sélection</span></th>
-            <th><button @click="choisirTri('forme')">Forme</button></th>
-            <th><button @click="choisirTri('occurrences')">Occurrences</button></th>
-            <th><button @click="choisirTri('entretiens')">Entretiens</button></th>
-          </tr></thead>
-          <tbody><tr v-for="ligne in lignesAffichees" :key="ligne.forme" :class="{ selectionnee: formeSelectionnee === ligne.forme }" @click="formeSelectionnee = ligne.forme">
-            <td class="col-selection"><input type="checkbox" :checked="formeCochee(ligne.forme)" :aria-label="`Sélectionner ${ligne.forme}`" @click.stop @change="basculerForme(ligne.forme)"></td>
-            <td><button class="forme" :data-tour="`forme-lexico-${ligne.forme}`" @click.stop="formeSelectionnee = ligne.forme">{{ ligne.forme }}</button></td><td>{{ ligne.occurrences }}</td><td>{{ ligne.entretiens }}</td>
-          </tr></tbody>
-        </table>
-      </div>
-      <section v-if="ligneSelectionnee" class="concordances">
-        <header><h3>Concordances · {{ ligneSelectionnee.forme }}</h3><button title="Fermer les concordances" @click="formeSelectionnee = ''">✕</button></header>
-        <ul><li v-for="occurrence in ligneSelectionnee.details" :key="occurrence.id">
-          <button class="concordance" @click="voirOccurrenceLexico(occurrence)">
-            <span class="source">{{ occurrence.titreEntretien }}</span>
-            <span class="avant">{{ occurrence.avant }}</span>
-            <mark>{{ occurrence.texte }}</mark>
-            <span>{{ occurrence.apres }}</span>
-          </button>
-        </li></ul>
-        <p>Le contexte aide à relire l'occurrence ; seul le mot au centre est compté.</p>
-      </section>
-    </main>
+    <LexicoOccurrences
+      class="volet"
+      :ligne="ligneSelectionnee"
+      @fermer="formeSelectionnee = ''"
+    />
   </div>
 </template>
 
 <style scoped>
-.panneau-lexico { display: flex; flex-direction: column; min-height: 0; height: 100%; background: #f7f8fb; border-radius: 8px; overflow: hidden; color: #20232a; }
-.entete { min-height: 3.2rem; display: flex; align-items: center; justify-content: flex-end; gap: 0.6rem; padding: 0.45rem 0.85rem; background: #fff; border-bottom: 1px solid #d8dbe3; }
-h3 { margin: 0; }
-h3 { font-size: 0.95rem; }
-.actions-entete, .actions-bilan, .exports, .actions-liste { display: flex; gap: 0.4rem; flex-wrap: wrap; }
-.etat { margin: 0.45rem 0.85rem 0; padding: 0.4rem 0.65rem; border-radius: 5px; font-size: 0.8rem; }
-.etat.attente { background: #eef3ff; border: 1px solid #bdccec; }
-.etat.avertissement { background: #fff6dc; border: 1px solid #e4c86b; }
-.etat ul { margin: 0.4rem 0 0; max-height: 7rem; overflow: auto; }
-.bilan { padding: 0.55rem 0.85rem; border-bottom: 1px solid #d8dbe3; background: #fff; display: flex; justify-content: space-between; align-items: center; gap: 0.7rem; flex-wrap: wrap; }
-.bilan strong { display: block; font-size: 0.92rem; }
-.bilan span { font-size: 0.76rem; color: #5e6571; }
-.resume { flex-basis: 100%; margin: 0.2rem 0 0; padding: 0.55rem 1.6rem; background: #f5f7fb; border-radius: 5px; }
-.resume li { margin: 0.2rem 0; }
-.resume .lien { border: 0; color: #155caa; background: none; padding: 0 0.4rem; }
-.resultats { min-height: 0; flex: 1; display: flex; flex-direction: column; padding: 0.7rem 0.85rem; overflow: hidden; }
-.controles-resultats { display: flex; align-items: end; gap: 0.7rem; flex-wrap: wrap; padding-bottom: 0.55rem; }
-.controles-resultats label { display: flex; flex-direction: column; gap: 0.15rem; font-size: 0.74rem; color: #515967; }
-.controles-resultats label.case { flex-direction: row; align-items: center; padding-bottom: 0.35rem; }
-.controles-resultats input[type="search"] { width: 13rem; }
-.controles-resultats input[type="number"] { width: 5rem; }
-.controles-resultats > button.actif { background: #e7f0fc; border-color: #3976b8; }
-input { border: 1px solid #b8bdc8; border-radius: 4px; padding: 0.32rem; }
-.exports { margin-left: auto; }
-.message-export { flex-basis: 100%; text-align: right; color: #305b28; overflow-wrap: anywhere; }
-.barre-selection { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; margin-bottom: 0.5rem; padding: 0.4rem 0.55rem; border: 1px solid #abc4e3; border-radius: 5px; background: #edf5ff; font-size: 0.78rem; }
-.edition-regroupement { display: flex; align-items: end; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.5rem; padding: 0.5rem; border: 1px solid #d6bd68; background: #fff8df; font-size: 0.76rem; }
-.edition-regroupement label { display: flex; flex-direction: column; gap: 0.15rem; }
-.edition-regroupement input { min-width: 15rem; }
-.traitements { flex: 0 1 auto; max-height: 48%; overflow: auto; margin-bottom: 0.6rem; padding: 0.65rem; border: 1px solid #c9ced8; border-radius: 6px; background: #fff; }
-.traitements > header { display: flex; justify-content: space-between; gap: 0.7rem; align-items: flex-start; }
-.traitements > header > div:last-child { display: flex; flex-wrap: wrap; gap: 0.35rem; justify-content: flex-end; }
-.message-traitement { margin: 0.45rem 0; padding: 0.3rem 0.45rem; background: #edf6e9; color: #305b28; }
-.message-traitement.avertissement { background: #fff5d6; color: #6a4b08; }
-.zone-traitements { min-width: 0; margin: 0; padding: 0; border: 0; }
-.colonnes-traitements { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.7rem; }
-.colonnes-traitements article { min-width: 0; padding: 0.5rem; border: 1px solid #e0e3e8; border-radius: 5px; }
-.colonnes-traitements h4 { margin: 0 0 0.25rem; font-size: 0.82rem; }
-.colonnes-traitements p { margin: 0.25rem 0; font-size: 0.7rem; color: #626b78; }
-.colonnes-traitements label { display: flex; flex-direction: column; gap: 0.12rem; margin: 0.3rem 0; font-size: 0.7rem; }
-.saisie-traitement { display: flex; gap: 0.3rem; }
-.saisie-traitement input { min-width: 0; flex: 1; }
-.listes-predefinies { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.35rem 0; }
-.liste-predefinie { display: inline-flex; }
-.listes-predefinies button { padding: 0.18rem 0.3rem; font-size: 0.64rem; }
-.listes-predefinies .voir-liste { border-left: 0; border-radius: 0 4px 4px 0; }
-.edition-liste-outils { margin: 0.4rem 0; padding: 0.4rem; border: 1px solid #b8c8dc; border-radius: 5px; background: #f5f8fc; }
-.edition-liste-outils > header, .edition-liste-outils li, .actions-liste-outils { display: flex; justify-content: space-between; align-items: center; gap: 0.3rem; }
-.edition-liste-outils ul { display: flex; flex-wrap: wrap; gap: 0.25rem; max-height: 7rem; overflow: auto; margin: 0.35rem 0; padding: 0; list-style: none; }
-.edition-liste-outils li { padding: 0.16rem 0.25rem; border: 1px solid #d8dee8; border-radius: 4px; background: #fff; font-size: 0.68rem; }
-.edition-liste-outils li button { padding: 0 0.15rem; border: 0; }
-.actions-liste-outils { justify-content: flex-start; flex-wrap: wrap; margin-top: 0.35rem; }
-.regles { max-height: 8rem; overflow: auto; list-style: none; margin: 0.35rem 0 0; padding: 0; }
-.regles li { display: flex; justify-content: space-between; align-items: center; gap: 0.35rem; padding: 0.22rem 0; border-top: 1px solid #edf0f4; font-size: 0.7rem; }
-.regles li button { flex: none; padding: 0.16rem 0.3rem; font-size: 0.64rem; }
-.table-wrap { flex: 1; min-height: 12rem; overflow: auto; border: 1px solid #d5d9e2; background: #fff; }
+.panneau-lexico {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(210px, 32%);
+  gap: 0.75rem;
+  min-height: 0;
+  height: 100%;
+}
+.tableau-lexico, .volet {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 0.75rem 0.9rem 0.5rem;
+  box-sizing: border-box;
+  background: #fbfbfa;
+  border: 1px solid #ececea;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.comparer { display: grid; gap: 0.3rem; color: #555; font-size: 0.8rem; }
+select, .recherche {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid #cfd3da;
+  border-radius: 6px;
+  background: #fff;
+  font: inherit;
+  font-size: 0.84rem;
+}
+.recherche { margin-top: 0.5rem; }
+.bilan { position: relative; display: flex; align-items: center; gap: 0.4rem; margin-top: 0.55rem; }
+.bilan p { flex: 1; margin: 0; font-size: 0.84rem; }
+.bilan .calcul { margin-left: 0.3rem; color: #6b6b66; font-size: 0.76rem; font-style: italic; }
+.icone {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0 0.65rem;
+  height: 1.8rem;
+  border: 1px solid #cfd3da;
+  border-radius: 6px;
+  background: #fff;
+  color: #333;
+  cursor: pointer;
+}
+.icone.actif { background: #dbe8fb; border-color: #9db8e0; color: #1d4f91; }
+.icone { font: inherit; font-size: 0.8rem; }
+.icone svg { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.menu {
+  position: absolute;
+  top: calc(100% + 0.3rem);
+  right: 0;
+  z-index: 5;
+  width: min(19rem, 90vw);
+  padding: 0.7rem 0.8rem;
+  border: 1px solid #d8dbe1;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+}
+.menu-export { display: grid; gap: 0.35rem; width: 15rem; }
+.menu-export button { padding: 0.35rem 0.5rem; border: 0; border-radius: 5px; background: none; font: inherit; font-size: 0.82rem; text-align: left; cursor: pointer; }
+.menu-export button:hover:not(:disabled) { background: #f0f3f8; }
+.menu-export button:disabled { color: #999; cursor: default; }
+.etat { margin: 0.55rem 0 0; padding: 0.4rem 0.65rem; border-radius: 6px; background: #edf5ff; font-size: 0.8rem; overflow-wrap: anywhere; }
+.avertissement { background: #fff2d9; }
+.etat ul { margin: 0.3rem 0 0; padding-left: 1.1rem; max-height: 7rem; overflow: auto; }
+.lien { padding: 0; border: 0; background: none; color: #1d5fae; font-size: inherit; cursor: pointer; }
+.lien:hover { text-decoration: underline; }
+.discret { margin: 0 0 0.2rem; color: #6b6b66; font-size: 0.78rem; }
+.resultats { flex: 1; min-height: 0; overflow: auto; margin-top: 0.6rem; }
+.resultats.attente { opacity: 0.6; transition: opacity 0.2s 0.15s; }
 table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
-th { position: sticky; top: 0; background: #eef1f7; z-index: 1; text-align: left; }
-th button { width: 100%; text-align: inherit; border: 0; background: transparent; font-weight: 700; }
-th:nth-child(n+3), td:nth-child(n+3) { text-align: right; width: 8rem; }
-.col-selection { width: 2rem; text-align: center; }
-.col-selection input { margin: 0; }
-td { padding: 0.3rem 0.55rem; border-top: 1px solid #edf0f4; }
-td .forme { border: 0; background: transparent; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0;
+  background: #fbfbfa;
+  border-bottom: 1px solid #e3e3df;
+  color: #555;
+  font-size: 0.76rem;
+  font-weight: 400;
+  text-align: right;
+  white-space: nowrap;
+}
+th button { width: 100%; box-sizing: border-box; padding: 0.35rem 0.45rem; border: 0; background: none; color: inherit; font: inherit; text-align: inherit; cursor: pointer; }
+.fleche { display: inline-block; width: 0.7rem; text-align: center; }
+td { width: 1%; padding: 0.38rem 0.45rem; border-bottom: 1px solid #ecece8; color: #222; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+th.col-forme, td.col-forme { text-align: left; }
+/* La forme reste visible quand on fait défiler les colonnes de groupes. */
+.col-forme, .col-coche { position: sticky; z-index: 1; background: #fbfbfa; }
+.col-coche { left: 0; }
+.col-forme { left: 1.6rem; }
+th.col-forme, th.col-coche { z-index: 2; }
+td.col-forme { width: auto; min-width: 6rem; max-width: 12rem; white-space: normal; overflow-wrap: break-word; }
+.col-coche { width: 1.6rem; min-width: 1.6rem; box-sizing: border-box; padding: 0; text-align: center; }
+.col-coche input { margin: 0; }
+.col-chevron { width: 0.8rem; padding-left: 0; color: #9a9a95; }
+td.marquante { color: #1d5fae; font-weight: 600; }
 tbody tr { cursor: pointer; }
-tbody tr:hover, tbody tr.selectionnee { background: #e8f1ff; }
+tbody tr:hover, tbody tr:hover td { background: #f1f4f9; }
+tbody tr.cochee, tbody tr.cochee td { background: #f3f6fb; }
+tbody tr.selectionnee, tbody tr.selectionnee td { background: #dbe8fb; }
+.plus { display: block; margin: 0.5rem auto; padding: 0; border: 0; background: none; color: #1d5fae; font-size: 0.78rem; cursor: pointer; }
+.legende { margin: 0; padding-top: 0.45rem; border-top: 1px solid #ececea; color: #6b6b66; font-size: 0.76rem; }
+.legende .exemple { color: #1d5fae; font-weight: 600; }
+.vide { color: #6b6b66; text-align: center; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
-.vide { color: #707887; font-style: italic; }
-.concordances { flex: 0 0 34%; min-height: 9rem; margin-top: 0.6rem; border: 1px solid #d5d9e2; background: #fff; overflow: auto; }
-.concordances header { position: sticky; top: 0; display: flex; justify-content: space-between; padding: 0.45rem 0.6rem; background: #eef1f7; }
-.concordances ul { list-style: none; margin: 0; padding: 0; }
-.concordances li { border-top: 1px solid #edf0f4; }
-.concordance { width: 100%; border: 0; border-radius: 0; text-align: left; line-height: 1.45; }
-.concordance .source { display: block; color: #215b91; font-size: 0.7rem; }
-.concordance .avant { color: #666; }
-.concordances p { margin: 0.4rem 0.6rem; color: #687080; font-size: 0.72rem; }
-@media (max-width: 1050px) { .colonnes-traitements { grid-template-columns: 1fr; } }
 @media (max-width: 780px) {
-  .exports { margin-left: 0; }
+  .panneau-lexico { grid-template-columns: minmax(0, 1fr); height: auto; }
   .resultats { overflow: visible; }
-  .traitements { max-height: none; }
-  .entete { align-items: flex-start; flex-wrap: wrap; }
 }
 </style>
