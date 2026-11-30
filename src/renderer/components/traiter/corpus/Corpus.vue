@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed, watch, watchEffect, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import AjoutEntretien from './AjoutEntretien.vue'
 import EditionThemes from '../partages/themes/EditionThemes.vue'
 import MenuTheme from '../partages/themes/MenuTheme.vue'
@@ -9,7 +9,7 @@ import { operationGlobaleEnCours } from '../../../operationGlobaleCorpus'
 import LocuteursCorpus from './LocuteursCorpus.vue'
 import CadreOndeCorpus from './CadreOndeCorpus.vue'
 import BandeResumeThematique from './BandeResumeThematique.vue'
-import CurseurZoomListe from './CurseurZoomListe.vue'
+import ZoomEntretiens from '../../app/ZoomEntretiens.vue'
 import NotesCorpus from './NotesCorpus.vue'
 import CommentairesCorpus from './CommentairesCorpus.vue'
 import BarreOngletCorpus from './BarreOngletCorpus.vue'
@@ -18,6 +18,7 @@ import { vHauteurDisponible } from '../../../directives/hauteurDisponible'
 import type { OngletCorpus } from '../../../composables/espaces'
 import TableDonnees from '../partages/donnees/TableDonnees.vue'
 import { utiliserSonal } from '../../../composables/sonal'
+import { useZoomEntretiens } from '../../../composables/useZoomEntretiens'
 import { rechercherDansCorpsTexte, transcriptAvecOccurrences } from '../../../editor/rechercheCorpus'
 import { visiblesThemes } from '../../../../shared/corpus/categories'
 import type { EtatVerrouPublic } from '../../../../shared/distant'
@@ -106,45 +107,10 @@ function masquerBandeauAudio() {
   bandeauAudioMasquePour.value = cleAudiosManquants.value
 }
 
-/** Densité d'affichage de la liste des entretiens, mémorisée sur ce poste. */
-/** Le curseur « Zoom » est continu, du plus serré (0, à gauche) au plus aéré (2, à droite, par défaut).
- *  La disposition suit l'état le plus proche ;
- *  la hauteur des cartes et leur espacement glissent d'un état à l'autre.
- */
-const DENSITES = ['tres-compact', 'compact', 'aere'] as const
-const LIBELLES_DENSITE = ['Très compact', 'Compact', 'Aéré']
-const HAUTEURS_CARTE = [22, 40, 67]
-const ECARTS_CARTES = [2, 5, 8]
-const ZOOM_MAX = DENSITES.length - 1
-/** Le réglage est gardé dans le profil de l'utilisateur et repris au prochain démarrage. */
-const zoom = ref(ZOOM_MAX)
-/** Position donnée au curseur : le réglage repris du profil, pas chaque pas du glissement. */
-const zoomInitial = ref(ZOOM_MAX)
-window.sonal.profil.zoomEntretiens().then(
-  (z) => { if (z !== null) zoom.value = zoomInitial.value = z },
-  () => { /* Réglage facultatif : on garde l'affichage aéré. */ }
-)
-/** Enregistré au relâchement du curseur, pas à chaque pas du glissement. */
-function memoriserZoom(): void {
-  window.sonal.profil.memoriserZoomEntretiens(zoom.value).catch(() => { /* Réglage facultatif. */ })
-}
-const indiceDensite = computed(() => Math.round(zoom.value))
-const densite = computed(() => DENSITES[indiceDensite.value])
-/** Valeur interpolée entre les états voisins du zoom courant. */
-function interpoler(valeurs: number[]): number {
-  const bas = Math.min(Math.floor(zoom.value), ZOOM_MAX - 1)
-  const t = zoom.value - bas
-  return valeurs[bas] + (valeurs[bas + 1] - valeurs[bas]) * t
-}
-// La hauteur des cartes suit le curseur directement sur la liste.
+// La hauteur des cartes suit le curseur « Zoom » directement sur la liste.
 // Seul un changement de disposition redessine l'écran Corpus.
 const listeCartes = ref<HTMLElement | null>(null)
-watchEffect(() => {
-  const liste = listeCartes.value
-  if (!liste) return
-  liste.style.setProperty('--h-carte', interpoler(HAUTEURS_CARTE) + 'px')
-  liste.style.setProperty('--ecart-cartes', interpoler(ECARTS_CARTES) + 'px')
-}, { flush: 'post' })
+const { densite } = useZoomEntretiens(listeCartes)
 
 /** Heure locale courte d'un horodatage ISO (« HH:MM »). */
 const heureDe = (iso: string | null | undefined) =>
@@ -494,17 +460,7 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
         v-if="ongletCorpus === 'accueil' || ongletCorpus === 'recherche'"
         titre="Entretiens"
       >
-        <label class="mini densite-liste" :title="'Densité de la liste : ' + LIBELLES_DENSITE[indiceDensite]">
-          <span class="densite-libelle">Zoom</span>
-          <CurseurZoomListe
-            :valeur="zoomInitial"
-            :max="ZOOM_MAX"
-            aria-label="Densité de la liste des entretiens"
-            :aria-valuetext="LIBELLES_DENSITE[indiceDensite]"
-            @glisser="(valeur) => (zoom = valeur)"
-            @relacher="memoriserZoom"
-          />
-        </label>
+        <ZoomEntretiens class="mini" />
         <!-- La recherche remplace la fiche dans le panneau gauche, le temps de la consulter. -->
         <button
           class="ouvrir-recherche-corpus"
@@ -1587,46 +1543,6 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
 }
 .carte-actions .ouvrir-ent:hover {
   background: #1f63c6;
-}
-
-/* Curseur de densité de la liste, dans la barre d'onglets. */
-.densite-liste {
-  display: inline-flex;
-  align-items: center;
-  align-self: stretch; /* même hauteur que les boutons voisins */
-  /* Mêmes marges intérieures et taille de texte que « Rechercher » et « Ajouter ». */
-  gap: 0.35rem;
-  padding: 0 0.65rem;
-  font-size: 0.88rem;
-  color: #666;
-}
-.densite-libelle {
-  white-space: nowrap;
-}
-.densite-liste input {
-  appearance: none;
-  width: 7.5rem;
-  height: 16px;
-  margin: 0;
-  background: transparent;
-  cursor: pointer;
-}
-.densite-liste input::-webkit-slider-runnable-track {
-  height: 3px;
-  border-radius: 2px;
-  background: #d6d6d6;
-}
-.densite-liste input::-webkit-slider-thumb {
-  appearance: none;
-  width: 14px;
-  height: 14px;
-  margin-top: -5.5px;
-  border-radius: 50%;
-  background: #111;
-}
-.densite-liste input:focus-visible {
-  outline: 2px solid #2e73d8;
-  outline-offset: 2px;
 }
 
 /* Le zoom fixe la hauteur des cartes et leur espacement ;

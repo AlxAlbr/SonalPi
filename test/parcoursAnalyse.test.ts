@@ -11,7 +11,7 @@ function exercice() {
     membership: ref(Object.fromEntries(['1Coordinatrice', '2RetraiteAnticipee', '3Cuisinier', '4Etudiants']
       .map((titre, index) => [`e${index}`, { titre, date: null, lastModified: '2026-01-01' }]))),
     synthese: {
-      filtresSynthese: ref(filtresSyntheseParDefaut()), ongletCriteresSynthese: ref('themes'),
+      filtresSynthese: ref(filtresSyntheseParDefaut()), sectionsOuvertesSynthese: ref(['themes']),
       extraitsSynthese: ref<ExtraitSynthese[]>([]), entretiensCalculSynthese: ref([]),
       resultatPerimeSynthese: ref(false), calculeLeSynthese: ref(null), chargementSynthese: ref(false), diagnosticsSynthese: ref([]),
     },
@@ -85,17 +85,19 @@ describe('parcours d’analyse du corpus annoté', () => {
     deps.synthese.filtresSynthese.value.themes = { mode: 'choix', ids: [THEME_UTILITE, THEME_DOUTES] }
     expect(parcours.etapes[0].cible()).toBe('[data-tour="vider-themes-synthese"]')
     expect(parcours.etapes[0].fait()).toBe(false)
+    deps.synthese.sectionsOuvertesSynthese.value = []
+    expect(parcours.etapes[0].cible()).toBe('[data-tour="section-themes-synthese"]')
     deps.synthese.filtresSynthese.value.themes = { mode: 'choix', ids: [THEME_UTILITE] }
     deps.panneauAnalyseVisible.value = false
-    expect(parcours.etapes[0].cible()).toBe('[data-tour="afficher-criteres-synthese"]')
+    expect(parcours.etapes[0].cible()).toBe('[data-tour="resultats-synthese"]')
   })
 
-  it('guide une restriction de locuteurs vers le nouvel onglet sans la perdre', () => {
+  it('guide une restriction de locuteurs vers sa section sans la perdre', () => {
     const { deps, parcours } = exercice()
     syntheseCalculee(deps)
     deps.synthese.filtresSynthese.value.locuteurs.selection = { mode: 'choix', ids: ['identite-corpus'] }
     expect(parcours.etapes[0].fait()).toBe(false)
-    expect(parcours.etapes[0].cible()).toBe('[data-tour="onglet-locuteurs-synthese"]')
+    expect(parcours.etapes[0].cible()).toBe('[data-tour="section-locuteurs-synthese"]')
     expect(parcours.etapes[0].texte()).toContain('Dans « Locuteurs »')
     expect(deps.synthese.filtresSynthese.value.locuteurs.selection).toEqual({ mode: 'choix', ids: ['identite-corpus'] })
   })

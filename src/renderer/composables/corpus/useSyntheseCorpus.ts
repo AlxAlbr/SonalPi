@@ -15,8 +15,8 @@ import { type ModeTextePassage, type SourcePassagePreparee } from '../../editor/
 import { diagnosticsValeursSynthese, projeterExtraitsSynthese, sourceMoteurSynthese } from '../../editor/synthese'
 import type { SourcesAnalyseCorpus } from './useSourcesAnalyseCorpus'
 
-/** Dimension de critères affichée dans la colonne de gauche de l'espace. */
-export type OngletCriteresSynthese = 'entretiens' | 'variables' | 'locuteurs' | 'themes' | 'cas'
+/** Section de critères repliable dans la colonne de gauche de l'espace. */
+export type SectionCriteresSynthese = 'themes' | 'cas' | 'entretiens' | 'locuteurs' | 'variables'
 
 /** Porte une session Synthèse et conserve un résultat immuable jusqu'au prochain calcul. */
 export function useSyntheseCorpus(deps: {
@@ -32,14 +32,20 @@ export function useSyntheseCorpus(deps: {
   const chargementSynthese = ref(false)
   const progressionSynthese = deps.sources.progressionSourcesAnalyse
   const filtresSynthese = ref<FiltresSynthese>(filtresSyntheseParDefaut())
-  /** Onglet de critères courant ; état de vue, réinitialisé avec le corpus. */
-  const ongletCriteresSynthese = ref<OngletCriteresSynthese>('themes')
+  /** Sections de critères dépliées ; état de vue, réinitialisé avec le corpus. */
+  const sectionsOuvertesSynthese = ref<SectionCriteresSynthese[]>(['themes'])
   const casDisponiblesSynthese = computed(() => Object.keys(deps.cas.value).length > 0)
-  const ongletsCriteresSynthese = computed(() => (['entretiens', 'variables', 'locuteurs', 'themes', 'cas'] as const)
-    .filter((onglet) => onglet !== 'cas' || casDisponiblesSynthese.value))
+  const sectionsSynthese = computed(() => (['themes', 'cas', 'entretiens', 'locuteurs', 'variables'] as const)
+    .filter((section) => section !== 'cas' || casDisponiblesSynthese.value))
   watch(casDisponiblesSynthese, (disponibles) => {
-    if (!disponibles && ongletCriteresSynthese.value === 'cas') ongletCriteresSynthese.value = 'themes'
+    if (!disponibles) sectionsOuvertesSynthese.value = sectionsOuvertesSynthese.value.filter((section) => section !== 'cas')
   }, { flush: 'sync' })
+  function basculerSectionSynthese(section: SectionCriteresSynthese): void {
+    const ouvertes = sectionsOuvertesSynthese.value
+    sectionsOuvertesSynthese.value = ouvertes.includes(section)
+      ? ouvertes.filter((item) => item !== section)
+      : [...ouvertes, section]
+  }
   const modeTexteSynthese = ref<ModeTextePassage>('pseudonymise')
   const representationSynthese = ref<'ensemble' | 'extraits'>('ensemble')
   const selectionExtraitSynthese = ref<string | null>(null)
@@ -94,6 +100,8 @@ export function useSyntheseCorpus(deps: {
   async function actualiserSynthese(): Promise<void> {
     if (!calculSynthesePossible.value) return
     const jeton = ++generation
+    // Les critères sont figés au départ : une case cochée pendant la lecture relancera un calcul.
+    const appliques = copierFiltres(filtresSynthese.value)
     chargementSynthese.value = true
     try {
       const diagnostics: DiagnosticSynthese[] = []
@@ -104,8 +112,8 @@ export function useSyntheseCorpus(deps: {
         diagnostics.push({ titre: 'Locuteurs', message: erreur instanceof Error ? erreur.message : String(erreur) })
       }
       const toutesEntrees = Object.entries(deps.membership.value)
-      const idsDemandes = filtresSynthese.value.entretiens.mode === 'choix'
-        ? filtresSynthese.value.entretiens.ids
+      const idsDemandes = appliques.entretiens.mode === 'choix'
+        ? appliques.entretiens.ids
         : toutesEntrees.map(([id]) => id)
       const preparees = await deps.sources.chargerSourcesAnalyse(idsDemandes)
       if (jeton !== generation) return
@@ -127,7 +135,7 @@ export function useSyntheseCorpus(deps: {
       const locuteursParId = Object.fromEntries(locuteurs.map((locuteur) => [locuteur.id, locuteur]))
       const variablesParId = Object.fromEntries(deps.variables.value.map((variable) => [variable.id, variable]))
       const plagesCas: Record<string, Array<{ entretienId: string; from: number; to: number }>> = {}
-      const choixCas = filtresSynthese.value.cas.mode === 'choix' ? filtresSynthese.value.cas.ids : []
+      const choixCas = appliques.cas.mode === 'choix' ? appliques.cas.ids : []
       for (const id of choixCas) {
         const cas = deps.cas.value[id]
         if (!cas) {
@@ -146,7 +154,6 @@ export function useSyntheseCorpus(deps: {
         projection.diagnosticsRegles.forEach((item) => diagnostics.push({ entretienId: item.entretienId ?? undefined, titre: cas.nom, message: item.diagnostic }))
       }
       if (jeton !== generation) return
-      const appliques = copierFiltres(filtresSynthese.value)
       const idsRetenus = appliques.entretiens.mode === 'choix' ? new Set(appliques.entretiens.ids) : null
       entretiensCalculSynthese.value = entrees.flatMap(([id, reference]) => {
         if (idsRetenus && !idsRetenus.has(id)) return []
@@ -159,7 +166,7 @@ export function useSyntheseCorpus(deps: {
       diagnosticsSynthese.value = diagnostics
       filtresAppliques.value = appliques
       calculeLeSynthese.value = new Date()
-      resultatPerimeSynthese.value = false
+      resultatPerimeSynthese.value = JSON.stringify(filtresSynthese.value) !== JSON.stringify(appliques)
       if (!extraitsBrutsSynthese.value.some((item) => item.id === selectionExtraitSynthese.value)) selectionExtraitSynthese.value = null
     } catch (erreur) {
       if (jeton === generation) diagnosticsSynthese.value = [{
@@ -176,7 +183,7 @@ export function useSyntheseCorpus(deps: {
     generation++
     chargementSynthese.value = false
     filtresSynthese.value = filtresSyntheseParDefaut()
-    ongletCriteresSynthese.value = 'themes'
+    sectionsOuvertesSynthese.value = ['themes']
     modeTexteSynthese.value = 'pseudonymise'
     representationSynthese.value = 'ensemble'
     selectionExtraitSynthese.value = null
@@ -201,7 +208,7 @@ export function useSyntheseCorpus(deps: {
 
   return {
     chargementSynthese, progressionSynthese, filtresSynthese,
-    ongletCriteresSynthese, ongletsCriteresSynthese, casDisponiblesSynthese,
+    sectionsOuvertesSynthese, sectionsSynthese, basculerSectionSynthese, casDisponiblesSynthese,
     filtreCasIndisponibleSynthese, retirerFiltreCasSynthese,
     modeTexteSynthese, representationSynthese, selectionExtraitSynthese,
     locuteursSynthese, entretiensCalculSynthese, extraitsSynthese, diagnosticsSynthese, resultatPerimeSynthese,

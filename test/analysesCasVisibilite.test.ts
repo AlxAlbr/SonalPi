@@ -27,7 +27,7 @@ afterEach(() => {
 describe('visibilité des critères Cas', () => {
   test('sans définition, les dimensions et le bilan ordinaire ne proposent pas Cas', () => {
     const { synthese, lexico } = creer()
-    expect(synthese.ongletsCriteresSynthese.value).not.toContain('cas')
+    expect(synthese.sectionsSynthese.value).not.toContain('cas')
     expect(lexico.ongletsFiltresLexico.value).not.toContain('cas')
     expect(synthese.lignesResumeSynthese.value.some((ligne) => ligne.startsWith('Cas :'))).toBe(false)
     expect(lexico.lignesResumeLexico.value.some((ligne) => ligne.includes('cas'))).toBe(false)
@@ -35,9 +35,9 @@ describe('visibilité des critères Cas', () => {
   test('un cas vide suffit, sans sélectionner de filtre ni changer la dimension consultée', () => {
     const { cas, synthese, lexico } = creer()
     cas.value = { c1: casVide }
-    expect(synthese.ongletsCriteresSynthese.value).toContain('cas')
+    expect(synthese.sectionsSynthese.value).toContain('cas')
     expect(lexico.ongletsFiltresLexico.value).toContain('cas')
-    expect(synthese.ongletCriteresSynthese.value).toBe('themes')
+    expect(synthese.sectionsOuvertesSynthese.value).toEqual(['themes'])
     expect(lexico.ongletFiltresLexico.value).toBe('entretiens')
     expect(synthese.filtresSynthese.value.cas.mode).toBe('sans-restriction')
     expect(lexico.filtresLexico.value.cas.mode).toBe('sans-restriction')
@@ -45,13 +45,13 @@ describe('visibilité des critères Cas', () => {
   test('supprimer le dernier cas replie la dimension, sans effacer la restriction ni les autres critères', async () => {
     const { cas, synthese, lexico } = creer()
     cas.value = { c1: casVide }
-    synthese.ongletCriteresSynthese.value = 'cas'
+    synthese.basculerSectionSynthese('cas')
     lexico.ongletFiltresLexico.value = 'cas'
     synthese.filtresSynthese.value.cas = { mode: 'choix', ids: ['c1'] }
     lexico.filtresLexico.value.cas = { mode: 'choix', ids: ['c1'] }
     synthese.filtresSynthese.value.themes = { mode: 'choix', ids: ['t1'] }
     cas.value = {}
-    expect(synthese.ongletCriteresSynthese.value).toBe('themes')
+    expect(synthese.sectionsOuvertesSynthese.value).toEqual(['themes'])
     expect(lexico.ongletFiltresLexico.value).toBe('entretiens')
     expect(synthese.filtreCasIndisponibleSynthese.value).toBe(true)
     expect(lexico.filtreCasIndisponibleLexico.value).toBe(true)

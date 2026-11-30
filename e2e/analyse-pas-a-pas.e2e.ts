@@ -13,7 +13,6 @@ async function voirParcours(page: Page) {
 async function syntheseUtilite(page: Page) {
   await page.locator('[data-tour="ouvrir-synthese"]').click()
   await page.locator('[data-tour="theme-synthese-cat_009"] input').check()
-  await page.locator('[data-tour="calculer-synthese"]').click()
   await expect(page.locator('.fini-pp')).toContainText('Rassembler les passages')
 }
 async function calculerMatrice(page: Page) {
@@ -60,8 +59,6 @@ test('les quatre étapes traversent les trois outils et reviennent des chiffres 
     await page.locator(`[data-tour="cellule-analyse-cat_009-${id}"]`).click()
     await expect(page.locator('[data-tour="cellule-vers-synthese"]')).toBeVisible()
     await page.locator('[data-tour="cellule-vers-synthese"]').click()
-    await expect(page.locator('.fini-pp')).toHaveCount(0)
-    await page.locator('[data-tour="calculer-synthese"]').click()
     await expect(page.locator('.fini-pp')).toContainText('Revenir aux passages')
     await expect(page.getByTestId('resume-parcours-global')).toContainText('4 étapes sur 4')
     await expect(page.getByTestId('resume-parcours-global')).toContainText('terminé')

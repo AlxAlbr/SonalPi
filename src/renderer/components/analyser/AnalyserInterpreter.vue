@@ -13,6 +13,7 @@ import icoAnalysesCroisees from '../../assets/icones/analyses-croisees.svg'
 
 // Les onglets sont en haut ; leurs commandes à gauche, les résultats à droite.
 // Les outils restent montés pour conserver leurs critères et leurs résultats.
+// Les critères de « Tri et synthèse » restent toujours visibles, dans une colonne plus étroite.
 const {
   sousEspaceAnalyse,
   panneauAnalyseVisible,
@@ -37,7 +38,10 @@ function choisirOnglet(id: OngletAnalyse) {
 <template>
   <section
     class="espace-analyse"
-    :class="{ 'panneau-masque': !panneauAnalyseVisible }"
+    :class="{
+      'panneau-masque': !panneauAnalyseVisible && sousEspaceAnalyse !== 'synthese',
+      'avec-synthese': sousEspaceAnalyse === 'synthese',
+    }"
     aria-label="Analyser et interpréter"
   >
     <OngletsEspace
@@ -79,6 +83,7 @@ function choisirOnglet(id: OngletAnalyse) {
 .onglets-analyse {
   grid-column: 1 / -1;
 }
+.espace-analyse.avec-synthese { grid-template-columns: 270px minmax(0, 1fr); }
 /* Critères masqués : les résultats prennent toute la largeur, les onglets restent en haut. */
 .espace-analyse.panneau-masque { grid-template-columns: minmax(0, 1fr); }
 .panneau-masque .cote-analyse { display: none; }
@@ -103,7 +108,7 @@ function choisirOnglet(id: OngletAnalyse) {
   flex-direction: column;
 }
 @media (max-width: 780px) {
-  .espace-analyse, .espace-analyse.panneau-masque { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .espace-analyse, .espace-analyse.panneau-masque, .espace-analyse.avec-synthese { grid-template-columns: minmax(0, 1fr); height: auto; }
   .cote-analyse { overflow: visible; }
   .cote-corps { overflow: visible; }
 }
