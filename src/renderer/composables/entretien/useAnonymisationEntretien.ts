@@ -856,8 +856,10 @@ export function useAnonymisationEntretien(deps: {
    *  Renvoie le nombre de divergences détectées (0 = rien à signaler). */
   function detecterDivergencesPostTirage(): number {
     if (!deps.lireEditeur() || dialoguePorteeCorpus.value) return 0 // dialogue déjà ouvert
+    // Un nom que l'entretien a quitté volontairement (« Seulement dans cet entretien ») n'est pas une divergence.
+    const remplacees = new Set(definitionsAnonLocales.value.flatMap((d) => (d.remplaceRegle ? [d.remplaceRegle] : [])))
     const divergences = detecterDivergencesPortee(lignesAnon.value, deps.reglesAnon()).filter(
-      (d) => !divergencesIgnorees.has(`${d.regleId}|${cleEntite(d.entite)}`),
+      (d) => !remplacees.has(d.regleId) && !divergencesIgnorees.has(`${d.regleId}|${cleEntite(d.entite)}`),
     )
     const premiere = divergences[0]
     if (!premiere) return 0
@@ -902,6 +904,60 @@ export function useAnonymisationEntretien(deps: {
     if (!await deps.demanderDissociationCorpus(ligne.regle, cible, ligne.entite)) {
       hintAnon.value = 'Modification non engagée : aucun lien ni passage n’a été modifié.'
     }
+  }
+
+  /** Champ « Pseudo » d'une ligne propre à l'entretien : la saisie remplace les variantes.
+   *  Renommer ou effacer une variante met à jour les passages qui la portaient ;
+   *  ajouter une variante garde le comportement de la validation. */
+  function modifierPseudosLigne(entite: string, valeur: string): boolean {
+    const ligne = lignesAnon.value.find((l) => l.cle === cleEntite(entite))
+    if (!ligne || ligne.etat !== 'entretien' || ligne.regle) return false
+    const cle = (p: string) => p.normalize('NFC').toLocaleLowerCase('fr')
+    const definition = definitionsAnonLocales.value.find((d) => cleEntite(d.entite.join('/')) === ligne.cle)
+    const avant = dedupliquerValeursAnon(definition?.pseudos.length ? definition.pseudos : ligne.pseudo.split('/'))
+    const apres = dedupliquerValeursAnon(valeur.split('/'))
+    if (!apres.length) {
+      hintAnon.value = 'Un pseudonyme ne peut pas être vide. Pour retirer la ligne, utilisez sa croix.'
+      return false
+    }
+    const retires = avant.filter((p) => !apres.some((q) => cle(q) === cle(p)))
+    const ajoutes = apres.filter((p) => !avant.some((q) => cle(q) === cle(p)))
+    if (!retires.length && !ajoutes.length && avant.every((p, i) => p === apres[i])) return true
+    if (!retires.length) {
+      validerAnon(entite, valeur)
+      return true
+    }
+    // Chaque variante retirée passe à la variante restante, ou à celle qui la remplace.
+    const remplacement = new Map<string, string>()
+    if (apres.length === 1) for (const r of retires) remplacement.set(cle(r), apres[0])
+    else if (retires.length === 1 && ajoutes.length === 1) remplacement.set(cle(retires[0]), ajoutes[0])
+    else {
+      hintAnon.value = 'Modifiez un seul pseudonyme à la fois.'
+      return false
+    }
+    const aliases = definition?.entite ?? parserAliases(ligne.entite)
+    try {
+      validerDefinitionAnon(aliases, apres)
+      memoriserDefinitionLocale(definitionsAnonLocales.value, { entite: aliases, pseudos: apres, etat: 'declaration',
+        ...(definition?.categorie ? { categorie: definition.categorie } : {}) })
+    } catch (erreur) {
+      hintAnon.value = erreur instanceof Error ? erreur.message : 'Définition invalide.'
+      return false
+    }
+    for (const a of entretien.annotations) {
+      if (a.type !== 'anon' || estOrpheline(a) || a.regle || !annotationDeLigne(a, ligne) || !a.pseudo) continue
+      const nouveau = remplacement.get(cle(a.pseudo))
+      if (nouveau) a.pseudo = nouveau
+    }
+    if (apres.length >= 2) pseudosDeclares.value[ligne.cle] = apres
+    else delete pseudosDeclares.value[ligne.cle]
+    hintAnon.value = null
+    deps.rafraichirProjections()
+    deps.rafraichirDecorations()
+    rafraichirCompteursAAAnonymiser()
+    rafraichirReperage()
+    deps.planifierSauvegarde()
+    return true
   }
 
   /** « Seulement dans cet entretien » : l'entretien quitte la règle du corpus pour ce nom.
@@ -1090,6 +1146,7 @@ export function useAnonymisationEntretien(deps: {
     supprimerAnon,
     supprimerLigneAnon,
     changerPorteeAnon,
+    modifierPseudosLigne,
     detacherDeRegleCorpus,
     renommerRegleCorpus,
     demanderEditionRegleCorpus,

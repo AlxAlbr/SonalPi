@@ -124,6 +124,7 @@ export interface DiffPseudonymisation {
   retraits: number
   exceptionsAjoutees: number
   exceptionsRetirees: number
+  variantes: number
 }
 
 /** Compare des états finaux, sans demander deux actions incompatibles sur une même plage. */
@@ -132,26 +133,33 @@ export function construireDiff(
   details: Record<string, OccurrenceScan[]>,
   cochees: EtatsOccurrences,
   exceptions: EtatsOccurrences,
+  /** Variante choisie par passage, pour une règle à deux variantes. */
+  variantes: Record<string, Record<string, string>> = {},
 ): DiffPseudonymisation {
-  const diff: DiffPseudonymisation = { cibles: [], poses: 0, retraits: 0, exceptionsAjoutees: 0, exceptionsRetirees: 0 }
+  const diff: DiffPseudonymisation = { cibles: [], poses: 0, retraits: 0, exceptionsAjoutees: 0, exceptionsRetirees: 0, variantes: 0 }
   for (const [entretienId, occurrences] of Object.entries(details)) {
     if (!cochees[entretienId]) continue
     const cible: CibleRegleAnon = {
-      entretienId, regleId, plages: [], retirer: [], exception: [], retirerException: [],
+      entretienId, regleId, plages: [], variantes: [], retirer: [], exception: [], retirerException: [],
       empreinte: occurrences[0]?.empreinte,
     }
     for (const o of occurrences) {
       if (o.etat === 'incl' || o.actionnable === false) continue
       const cle = cleOccurrence(o)
       const final = exceptions[entretienId]?.[cle] ? 'exc' : cochees[entretienId]?.[cle] ? 'anon' : 'non'
+      const variante = variantes[entretienId]?.[cle]
+      if (final === 'anon' && o.etat === 'anon' && variante && variante !== o.pseudo) {
+        cible.variantes!.push({ from: o.from, to: o.to, pseudo: variante }); diff.variantes++
+        continue
+      }
       if (final === o.etat) continue
       const plage = { from: o.from, to: o.to }
       if (o.etat === 'exc') { cible.retirerException!.push(plage); diff.exceptionsRetirees++ }
       if (o.etat === 'anon' && final === 'non') { cible.retirer!.push(plage); diff.retraits++ }
       if (final === 'exc') { cible.exception!.push(plage); diff.exceptionsAjoutees++ }
-      if (final === 'anon') { cible.plages!.push(plage); diff.poses++ }
+      if (final === 'anon') { cible.plages!.push(variante ? { ...plage, pseudo: variante } : plage); diff.poses++ }
     }
-    if (cible.plages!.length || cible.retirer!.length || cible.exception!.length || cible.retirerException!.length) diff.cibles.push(cible)
+    if (cible.plages!.length || cible.variantes!.length || cible.retirer!.length || cible.exception!.length || cible.retirerException!.length) diff.cibles.push(cible)
   }
   return diff
 }

@@ -58,6 +58,7 @@ async function selectionnerRegle(id: string) {
     details.value = {}
     cochees.value = {}
     exceptions.value = {}
+    variantesChoisies.value = {}
     return
   }
   selectedRegleId.value = id
@@ -65,6 +66,7 @@ async function selectionnerRegle(id: string) {
   details.value = {}
   cochees.value = {}
   exceptions.value = {}
+  variantesChoisies.value = {}
 }
 /** Entretiens où la règle apparaît (depuis le scan), avec leurs compteurs. */
 function entretiensRegle() {
@@ -121,6 +123,8 @@ function occurrencesDe(id: string): OccurrenceScan[] {
 // les modifications restent LOCALES jusqu'à « Valider », clé « from:to ».
 const cochees = ref<Record<string, Record<string, boolean>>>({})
 const exceptions = ref<Record<string, Record<string, boolean>>>({})
+// Règle à deux variantes : variante choisie pour un passage, seulement quand elle est modifiée ici.
+const variantesChoisies = ref<Record<string, Record<string, string>>>({})
 const cleOcc = cleOccurrence
 /** Initialise l'état éditable d'un entretien depuis son scan détaillé ;
  *  les incluses n'y figurent pas (non modifiables). */
@@ -128,11 +132,23 @@ function initEtatEnt(id: string) {
   const etats = etatsDepuisDetails({ [id]: occurrencesDe(id) })
   cochees.value[id] = etats.cochees[id]
   exceptions.value[id] = etats.exceptions[id]
+  delete variantesChoisies.value[id]
+}
+/** Variante affichée pour un passage : le choix fait ici, sinon celle déjà posée, sinon la première. */
+function varianteOcc(id: string, o: OccurrenceScan): string {
+  const pseudos = scanPourRegle.value?.regle.pseudos ?? []
+  return variantesChoisies.value[id]?.[cleOcc(o)] ?? (o.pseudo && pseudos.includes(o.pseudo) ? o.pseudo : pseudos[0] ?? '')
+}
+/** Choisir une variante pseudonymise aussi le passage s'il était à traiter. */
+function choisirVariante(id: string, o: OccurrenceScan, pseudo: string) {
+  if (!occurrenceEditable(id, o)) return
+  ;(variantesChoisies.value[id] ??= {})[cleOcc(o)] = pseudo
+  ;(cochees.value[id] ??= {})[cleOcc(o)] = true
 }
 /** État VISUEL d'une occurrence : suit les modifications locales,
  *  pas le dernier scan (couleurs, gras du match, affichage du pseudo). */
 function etatOcc(id: string, o: OccurrenceScan): OccurrenceScan['etat'] {
-  if (o.actionnable === false || scanPourRegle.value?.regle.pseudos.length !== 1) return o.etat
+  if (o.actionnable === false) return o.etat
   if (o.etat === 'incl') return 'incl'
   if (exceptions.value[id]?.[cleOcc(o)]) return 'exc'
   return cochees.value[id]?.[cleOcc(o)] ? 'anon' : 'non'
@@ -170,7 +186,7 @@ function entToutCoche(id: string): boolean {
   return ks.length > 0 && ks.every((k) => c[k])
 }
 function occurrenceEditable(id: string, o?: OccurrenceScan): boolean {
-  return !validationEnCours.value && pseudonymisationLigneEditable(id) && scanPourRegle.value?.regle.pseudos.length === 1 && o?.actionnable !== false
+  return !validationEnCours.value && pseudonymisationLigneEditable(id) && o?.actionnable !== false
 }
 function toutCocherEnt(id: string) {
   if (!occurrenceEditable(id)) return
@@ -611,7 +627,7 @@ async function valider(): Promise<boolean> {
   }
   const s = scanPourRegle.value
   if (!s) return true
-  const diff = construireDiff(s.regle.id, details.value, cochees.value, exceptions.value)
+  const diff = construireDiff(s.regle.id, details.value, cochees.value, exceptions.value, variantesChoisies.value)
   if (diff.cibles.length === 0) {
     messagePseudo.value = 'Aucun changement à valider.'
     return true
@@ -619,6 +635,7 @@ async function valider(): Promise<boolean> {
   const etatAvant = {
     cochees: JSON.parse(JSON.stringify(cochees.value)),
     exceptions: JSON.parse(JSON.stringify(exceptions.value)),
+    variantes: JSON.parse(JSON.stringify(variantesChoisies.value)),
   }
   validationEnCours.value = true
   try {
@@ -628,11 +645,12 @@ async function valider(): Promise<boolean> {
     if (touches.length > 0) {
       const nb = touches.reduce((total, entretien) => total + entretien.nb, 0)
       const bilan = touches.reduce((total, entretien) => {
-        for (const action of ['poses', 'retraits', 'exceptionsAjoutees', 'exceptionsRetirees'] as const) total[action] += entretien.actions[action]
+        for (const action of ['poses', 'retraits', 'variantes', 'exceptionsAjoutees', 'exceptionsRetirees'] as const) total[action] += entretien.actions[action] ?? 0
         return total
-      }, { poses: 0, retraits: 0, exceptionsAjoutees: 0, exceptionsRetirees: 0 })
+      }, { poses: 0, retraits: 0, variantes: 0, exceptionsAjoutees: 0, exceptionsRetirees: 0 })
       const detail = [
         bilan.poses && `${bilan.poses} anonymisée(s)`,
+        bilan.variantes && `${bilan.variantes} variante(s) changée(s)`,
         bilan.retraits && `${bilan.retraits} retrait(s)`,
         bilan.exceptionsAjoutees && `${bilan.exceptionsAjoutees} exception(s) ajoutée(s)`,
         bilan.exceptionsRetirees && `${bilan.exceptionsRetirees} exception(s) retirée(s)`,
@@ -649,11 +667,13 @@ async function valider(): Promise<boolean> {
       if (idsEnEchec.has(id)) {
         cochees.value[id] = etatAvant.cochees[id] ?? {}
         exceptions.value[id] = etatAvant.exceptions[id] ?? {}
+        if (etatAvant.variantes[id]) variantesChoisies.value[id] = etatAvant.variantes[id]
       } else if (await chargerDetails(id)) initEtatEnt(id)
       else {
         delete details.value[id]
         delete cochees.value[id]
         delete exceptions.value[id]
+        delete variantesChoisies.value[id]
         if (deplie.value === id) deplie.value = null
       }
     }
@@ -668,12 +688,13 @@ async function valider(): Promise<boolean> {
 }
 const aDesChangements = computed(() => {
   const id = selectedRegleId.value
-  return !!id && construireDiff(id, details.value, cochees.value, exceptions.value).cibles.length > 0
+  return !!id && construireDiff(id, details.value, cochees.value, exceptions.value, variantesChoisies.value).cibles.length > 0
 })
 function abandonner() {
   const etats = etatsDepuisDetails(details.value)
   cochees.value = etats.cochees
   exceptions.value = etats.exceptions
+  variantesChoisies.value = {}
 }
 const gardeOuverte = ref(false)
 let resoudreGarde: ((choix: 'valider' | 'abandonner' | 'rester') => void) | null = null
@@ -734,6 +755,7 @@ async function charger(force = false) {
     details.value = {}
     cochees.value = {}
     exceptions.value = {}
+    variantesChoisies.value = {}
     if (deplie.value && await chargerDetails(deplie.value)) initEtatEnt(deplie.value)
   }
   if (ok && selectedRegleId.value && !scanAnon.value.some((s) => s.regle.id === selectedRegleId.value)) selectionnerRegle(selectedRegleId.value)
@@ -797,6 +819,7 @@ watch(scanAnonCharge, (charge) => {
   details.value = {}
   cochees.value = {}
   exceptions.value = {}
+  variantesChoisies.value = {}
   contexteRetour = null
   creationOuverte.value = false
   retraitAlias.value = null; retraitAliasEnCours.value = false
@@ -984,7 +1007,10 @@ onUnmounted(() => {
                 </div>
                 <p v-if="messagePseudo" class="pseudo-message">{{ messagePseudo }}</p>
                 <BadgesAnon :compteurs="scanPourRegle.total" :variantes="scanPourRegle.variantes" :frais="scanFrais" />
-                <p v-if="scanPourRegle.regle.pseudos.length > 1" class="pseudo-aide">Plusieurs variantes : choisissez les pseudonymes dans l’entretien. Ce détail est en lecture seule.</p>
+                <p v-if="scanPourRegle.regle.pseudos.length > 1" class="pseudo-aide">
+                  Plusieurs variantes : choisissez la variante de chaque passage dans son menu.
+                  Cochée = anonymisée, décochée = à traiter ; le 🚫 de droite met en exception. Ajuste puis Valide.
+                </p>
                 <p v-else class="pseudo-aide">
                   Déplie un entretien : cochée = anonymisée, décochée = à traiter ;
                   le 🚫 de droite met en exception. Ajuste puis Valide.
@@ -1052,7 +1078,17 @@ onUnmounted(() => {
                           @change="basculerCoche(e.id, o)"
                         />
                         <span class="occ-texte">
-                          <span class="ctx">{{ o.avant }}</span><b>{{ o.match }}</b><span v-if="etatOcc(e.id, o) === 'anon'" class="occ-pseudo">[{{ o.pseudo || scanPourRegle.regle.pseudos[0] }}]</span><span v-if="o.etat === 'incl'" class="occ-note" :title="o.inclusePar">(incluse)</span><span class="ctx">{{ o.apres }}</span>
+                          <span class="ctx">{{ o.avant }}</span><b>{{ o.match }}</b><select
+                            v-if="scanPourRegle.regle.pseudos.length > 1 && o.actionnable !== false && etatOcc(e.id, o) !== 'exc' && etatOcc(e.id, o) !== 'incl'"
+                            class="occ-variante"
+                            :class="{ inactive: etatOcc(e.id, o) !== 'anon' }"
+                            :value="varianteOcc(e.id, o)"
+                            :disabled="!occurrenceEditable(e.id, o)"
+                            :aria-label="`Variante pour ${o.match}`"
+                            title="Variante de pseudonyme pour ce passage ; la choisir pseudonymise le passage"
+                            @click.stop
+                            @change="choisirVariante(e.id, o, ($event.target as HTMLSelectElement).value)"
+                          ><option v-for="v in scanPourRegle.regle.pseudos" :key="v" :value="v">{{ v }}</option></select><span v-else-if="etatOcc(e.id, o) === 'anon'" class="occ-pseudo">[{{ o.pseudo || scanPourRegle.regle.pseudos[0] }}]</span><span v-if="o.etat === 'incl'" class="occ-note" :title="o.inclusePar">(incluse)</span><span class="ctx">{{ o.apres }}</span>
                         </span>
                         <!-- 🚫 droit : disponible seulement si la case est cochée. -->
                         <button
@@ -1314,6 +1350,9 @@ onUnmounted(() => {
 .occ-incl .ctx, .occ-exc .ctx { color: #bbb; }
 .occ-incl b, .occ-exc b { font-weight: normal; color: #888; }
 .occ-pseudo { color: #1565c0; }
+/* Variante choisie par passage ; atténuée tant que le passage n'est pas pseudonymisé. */
+.occ-variante { margin: 0 .25rem; padding: 0 .15rem; border: 1px solid #b9cbe4; border-radius: 4px; background: #fff; color: #1565c0; font: inherit; font-size: .8rem; }
+.occ-variante.inactive { color: #8a93a0; border-style: dashed; }
 /* Exception (active ou demandée) : fond gris clair arrondi. */
 .occ.occ-exc { background: #f5f5f5; border-radius: 4px; }
 /* Icône 🚫 à gauche : clic = RETIRER l'exception. */

@@ -441,7 +441,10 @@ export interface CibleRegleAnon {
   /** Empreinte du texte, des décisions et de la règle lors de l'aperçu. */
   empreinte?: string
   toutes?: boolean
-  plages?: { from: number; to: number }[]
+  /** Passages à pseudonymiser ; `pseudo` choisit la variante (la première de la règle sinon). */
+  plages?: { from: number; to: number; pseudo?: string }[]
+  /** Passages déjà pseudonymisés par la règle dont la variante change. */
+  variantes?: { from: number; to: number; pseudo: string }[]
   retirer?: { from: number; to: number }[]
   exception?: { from: number; to: number }[]
   retirerException?: { from: number; to: number }[]
@@ -450,6 +453,8 @@ export interface CibleRegleAnon {
 export interface BilanMutationAnon {
   poses: number
   retraits: number
+  /** Passages dont la variante a changé. */
+  variantes: number
   exceptionsAjoutees: number
   exceptionsRetirees: number
 }

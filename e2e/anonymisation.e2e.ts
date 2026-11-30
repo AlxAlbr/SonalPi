@@ -76,9 +76,9 @@ test('tableau corpus : quatre colonnes, filtres, variantes et garde des changeme
     await page.getByLabel('Rechercher une règle').fill('')
     await page.locator('.pseudo-table tbody tr', { hasText: 'Karine' }).getByRole('button', { name: 'Voir les entretiens' }).click()
     await page.locator('.acc-tete').last().getByRole('button').press('Enter')
-    await expect(page.locator('.occ-pseudo', { hasText: '[Rebecca]' })).toBeVisible()
-    await expect(page.locator('.occ input[type="checkbox"]').nth(0)).toBeDisabled()
-    await expect(page.locator('.occ input[type="checkbox"]').nth(1)).toBeDisabled()
+    // Règle à deux variantes : chaque passage modifiable propose son menu de variante.
+    await expect.poll(() => page.locator('.occ-variante').evaluateAll((menus) => menus.map((m) => (m as HTMLSelectElement).value))).toContain('Rebecca')
+    await expect(page.locator('.occ input[type="checkbox"]:not([disabled])').first()).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('pseudonymisation-normal.png') })
     const ratioInitial = await page.evaluate(() => window.devicePixelRatio)
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25))
@@ -646,6 +646,12 @@ test('entretien : modifier le pseudo d’une règle du corpus demande où l’ap
     await dialogue.getByRole('button', { name: 'Annuler', exact: true }).click()
     await expect(champ).toHaveValue('Claire / Rebecca')
 
+    // Effacer une des deux variantes propose son retrait, pour tout le corpus ou cet entretien seulement.
+    await champ.fill('Claire'); await champ.press('Tab')
+    await expect(dialogue).toContainText('Vous retirez la variante « Rebecca » : ses passages prendront « Claire »')
+    await dialogue.getByRole('button', { name: 'Annuler', exact: true }).click()
+    await expect(champ).toHaveValue('Claire / Rebecca')
+
     // Seulement dans cet entretien : la ligne devient locale, les autres entretiens gardent la règle.
     await champ.fill('Claire / Nouvelle'); await champ.press('Tab')
     await dialogue.getByRole('button', { name: /Seulement dans cet entretien/ }).click()
@@ -706,5 +712,51 @@ test('entretien : ajouter un alias à une règle du corpus sans quitter l’entr
     await expect(page.locator('.editeur')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Modifier la règle du corpus Karine/Karin', exact: true })).toBeVisible()
     expect((await page.evaluate(() => window.sonal.corpus.reglesAnon())).find((r) => r.entite[0] === 'Karine')!.entite).toEqual(['Karine', 'Karin'])
+  } finally { await app.close() }
+})
+
+test('corpus : choisir la variante d’un passage dans le détail d’une règle à deux variantes', async () => {
+  const { app, page } = await ouvrirSurCorpus('sonal-anon-variante-passage-')
+  try {
+    const ids = await importerFixtureNative(page, fixtureRenommageAnon())
+    await page.reload(); await page.getByRole('button', { name: 'corpus', exact: true }).click()
+    await page.getByRole('button', { name: 'Pseudonymisation', exact: true }).click()
+    await page.locator('.pseudo-table tbody tr', { hasText: 'Karine' }).getByRole('button', { name: 'Voir les entretiens' }).click()
+    await expect(page.locator('.pseudo-aide')).toContainText('choisissez la variante de chaque passage')
+    await page.locator('.acc', { hasText: 'Entretien e1' }).locator('.acc-titre').click()
+    // Le cinquième « Karine » est encore à traiter : choisir Rebecca le coche.
+    const rang = await page.locator('.occ').evaluateAll((lignes) => lignes.findIndex((l) => {
+      const c = l.querySelector<HTMLInputElement>('input[type="checkbox"]')
+      return !!c && !c.checked && !c.disabled
+    }))
+    const occurrence = page.locator('.occ').nth(rang)
+    await occurrence.locator('.occ-variante').selectOption('Rebecca')
+    await expect(occurrence.locator('input[type="checkbox"]')).toBeChecked()
+    await page.getByRole('button', { name: 'Valider', exact: true }).click()
+    await expect(page.locator('.pseudo-message')).toContainText('1 anonymisée(s)')
+    const lecture = await page.evaluate((id) => window.sonal.corpus.lireEntretien(id), ids[0])
+    if (!lecture.ok) throw new Error('Entretien illisible.')
+    expect(lecture.data.annotations.filter((a) => a.regle && a.pseudo === 'Rebecca')).toHaveLength(2)
+  } finally { await app.close() }
+})
+
+test('entretien : effacer ou renommer une variante d’une ligne propre à l’entretien', async () => {
+  const { app, page } = await ouvrir('sonal-anon-variante-locale-')
+  try {
+    await page.locator('[data-onglet="anon"]').click()
+    const saisie = page.locator('.ligne-anon.saisie-anon').first()
+    await saisie.locator('.nom-saisie').fill('Lyon')
+    await saisie.locator('.pseudo-anon').fill('Ville / Cité')
+    // Maj+Entrée choisit la portée de l'entretien (la priorité par défaut est le corpus).
+    await saisie.locator('.pseudo-anon').press('Shift+Enter')
+    const ligne = page.locator('.ligne-anon[data-cle-anon="lyon"]')
+    await expect(ligne).toHaveClass(/etat-entretien/)
+    const champ = ligne.locator('.pseudo-anon')
+    await expect(champ).toHaveValue('Ville / Cité')
+    await champ.fill('Ville'); await champ.press('Enter')
+    await expect(champ).toHaveValue('Ville')
+    await champ.fill('Bourg'); await champ.press('Enter')
+    await expect(champ).toHaveValue('Bourg')
+    await expect(page.locator('.editeur .anon-pseudo', { hasText: '[Bourg]' }).first()).toBeVisible()
   } finally { await app.close() }
 })

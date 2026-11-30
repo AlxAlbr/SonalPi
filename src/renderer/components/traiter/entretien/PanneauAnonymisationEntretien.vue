@@ -28,6 +28,7 @@ const {
   majBrouillonLigne,
   supprimerLigneAnon,
   changerPorteeAnon,
+  modifierPseudosLigne,
   detacherDeRegleCorpus,
   renommerRegleCorpus,
   validerAvecPriorite,
@@ -283,17 +284,25 @@ function onBlurLigne(id: number, evt: FocusEvent) {
  *  sans effet (la bascule se fait par occurrence via le menu contextuel). */
 function surPseudoLigne(entite: string, etat: 'brouillon' | 'entretien' | 'corpus', value: string, champ?: HTMLTextAreaElement) {
   if (etat === 'brouillon') majBrouillonLigne(entite, value)
-  else if (etat === 'entretien') validerAnon(entite, value)
-  else proposerPorteePseudo(entite, value, champ)
+  else if (etat === 'entretien') {
+    // Refusée, la saisie reprend la valeur de la ligne.
+    if (!modifierPseudosLigne(entite, value) && champ) champ.value = lignesAnon.value.find((l) => l.entite === entite)?.pseudo ?? champ.value
+  } else proposerPorteePseudo(entite, value, champ)
 }
 
 // Modifier le pseudo d'une règle du corpus : on demande où appliquer le changement.
-const choixPortee = ref<{ entite: string; ancien: string; nouveau: string; champ?: HTMLTextAreaElement } | null>(null)
+// `retrait` : une des deux variantes a été effacée ; `nouveau` est alors la variante conservée.
+const choixPortee = ref<{ entite: string; ancien: string; nouveau: string; retrait?: boolean; champ?: HTMLTextAreaElement } | null>(null)
 function proposerPorteePseudo(entite: string, valeur: string, champ?: HTMLTextAreaElement) {
   const ligne = lignesAnon.value.find((l) => l.entite === entite)
   if (!ligne) return
   const avant = ligne.pseudo.split('/').map((p) => p.trim()).filter(Boolean)
   const apres = valeur.split('/').map((p) => p.trim()).filter(Boolean)
+  // Deux variantes dont une seule reste, inchangée : c'est un retrait de variante.
+  if (avant.length === 2 && apres.length === 1 && avant.includes(apres[0])) {
+    choixPortee.value = { entite, ancien: avant.find((p) => p !== apres[0])!, nouveau: apres[0], retrait: true, champ }
+    return
+  }
   const changes = apres.length === avant.length ? apres.flatMap((p, i) => (p !== avant[i] ? [i] : [])) : null
   if (!changes?.length) {
     if (champ) champ.value = ligne.pseudo
@@ -317,9 +326,12 @@ async function appliquerChoixPortee(portee: 'corpus' | 'entretien') {
   const choix = choixPortee.value
   if (!choix) return
   choixPortee.value = null
+  const ligneChoix = lignesAnon.value.find((l) => l.entite === choix.entite)
   const fait = portee === 'entretien'
     ? detacherDeRegleCorpus(choix.entite, choix.nouveau)
-    : await renommerRegleCorpus(choix.entite, choix.ancien, choix.nouveau)
+    : choix.retrait
+      ? !!ligneChoix?.regle && await demanderEditionRegleCorpus({ type: 'retrait-variante', regleId: ligneChoix.regle, pseudoRetire: choix.ancien, pseudoConserve: choix.nouveau })
+      : await renommerRegleCorpus(choix.entite, choix.ancien, choix.nouveau)
   const ligne = lignesAnon.value.find((l) => l.entite === choix.entite)
   if (!fait && choix.champ && ligne) choix.champ.value = ligne.pseudo
 }
@@ -698,15 +710,18 @@ function ouvrirDocumentationPseudo() {
     <div v-if="choixPortee" class="portee-dialogue-overlay" role="dialog" aria-modal="true" aria-labelledby="choix-portee-titre" @click.self="annulerChoixPortee" @keydown.esc="annulerChoixPortee">
       <div class="portee-dialogue">
         <h4 id="choix-portee-titre">« {{ choixPortee.entite }} » vient d’une règle du corpus</h4>
-        <p>Vous remplacez « {{ choixPortee.ancien }} » par « {{ choixPortee.nouveau }} ». Où appliquer ce changement ?</p>
+        <p v-if="choixPortee.retrait">Vous retirez la variante « {{ choixPortee.ancien }} » : ses passages prendront « {{ choixPortee.nouveau }} ». Où appliquer ce changement ?</p>
+        <p v-else>Vous remplacez « {{ choixPortee.ancien }} » par « {{ choixPortee.nouveau }} ». Où appliquer ce changement ?</p>
         <div class="portee-dialogue-choix">
           <button @click="appliquerChoixPortee('corpus')">
             <b>Dans tout le corpus</b>
-            <span>Tous les entretiens qui utilisent cette règle prennent « {{ choixPortee.nouveau }} ». Cet entretien est enregistré et fermé, puis le bilan s’affiche avant confirmation.</span>
+            <span v-if="choixPortee.retrait">La variante « {{ choixPortee.ancien }} » est retirée de la règle ; partout, ses passages prennent « {{ choixPortee.nouveau }} ». Cet entretien est enregistré et fermé, puis le bilan s’affiche avant confirmation.</span>
+            <span v-else>Tous les entretiens qui utilisent cette règle prennent « {{ choixPortee.nouveau }} ». Cet entretien est enregistré et fermé, puis le bilan s’affiche avant confirmation.</span>
           </button>
           <button @click="appliquerChoixPortee('entretien')">
             <b>Seulement dans cet entretien</b>
-            <span>Cet entretien quitte la règle pour ce nom et utilise « {{ choixPortee.nouveau }} ». Les autres entretiens gardent « {{ choixPortee.ancien }} ».</span>
+            <span v-if="choixPortee.retrait">Cet entretien quitte la règle pour ce nom et utilise seulement « {{ choixPortee.nouveau }} ». Les autres entretiens gardent les deux variantes.</span>
+            <span v-else>Cet entretien quitte la règle pour ce nom et utilise « {{ choixPortee.nouveau }} ». Les autres entretiens gardent « {{ choixPortee.ancien }} ».</span>
           </button>
         </div>
         <div class="portee-dialogue-actions">

@@ -1214,8 +1214,8 @@ describe("Lot d'anonymisation en masse — corpus LOCAL (boucle directe du store
       { entretienId: 'e9', regleId: 'reg-inconnu', toutes: true }, // absent : succès à 0 (contrat store)
     ])
     expect(r.succes).toEqual([
-      { id: 'e1', nb: 2, titre: expect.any(String), actions: { poses: 2, retraits: 0, exceptionsAjoutees: 0, exceptionsRetirees: 0 } },
-      { id: 'e9', nb: 0, titre: 'e9', actions: { poses: 0, retraits: 0, exceptionsAjoutees: 0, exceptionsRetirees: 0 } },
+      { id: 'e1', nb: 2, titre: expect.any(String), actions: { poses: 2, retraits: 0, variantes: 0, exceptionsAjoutees: 0, exceptionsRetirees: 0 } },
+      { id: 'e9', nb: 0, titre: 'e9', actions: { poses: 0, retraits: 0, variantes: 0, exceptionsAjoutees: 0, exceptionsRetirees: 0 } },
     ])
     expect(r.echecs).toEqual([])
     const data = JSON.parse(readFileSync(join(dir, 'entretiens', 'e1.json'), 'utf8')) as {

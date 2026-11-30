@@ -44,6 +44,11 @@ L’application en lot depuis le corpus écrit chaque entretien séparément. Le
 poses, retraits, ajouts d’exception et retraits d’exception sont explicites ; une
 liste vide ne signifie jamais « appliquer partout ».
 
+Pour une règle à deux variantes, une pose peut préciser sa variante
+(`plages[].pseudo`) et `variantes[]` change celle d’un passage déjà pseudonymisé
+par la règle. Sans précision, la première variante est posée. Le moteur refuse
+une variante qui n’appartient plus à la règle.
+
 ## Vue d’ensemble des opérations
 
 | Opération | Lit les entretiens | Modifie les décisions | Modifie la règle |
