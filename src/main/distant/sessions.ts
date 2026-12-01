@@ -19,13 +19,14 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync, readdirSync, statSy
 import { randomUUID } from 'node:crypto'
 import { join, dirname } from 'node:path'
 import { MiroirWebDAV } from './miroirWebDAV'
-import { ClientWebDAV, ErreurHttp } from '../webdav/client'
+import { ClientWebDAV, ErreurHttp, retirerGuillemets } from '../webdav/client'
 import {
   PERIODE_BATTEMENT_MS,
   PERIODE_PUBLICATION_MS,
   type ContenuVerrou,
 } from '../verrous/types'
-import { ProviderPutConditionnel } from '../verrous/providerPutConditionnel'
+import { ProviderPutConditionnel, abandonneParCePoste } from '../verrous/providerPutConditionnel'
+import { ecrireFichierDurable } from '../synchronisationDossier'
 import { ProviderFilesLock } from '../verrous/providerFilesLock'
 import type { GardePseudosWebDAV } from './gardePseudosWebDAV'
 import type { VerrouProvider } from '../verrous/types'
@@ -36,6 +37,7 @@ import type { ResultatObservationVerrous } from './coordination'
 import type {
   EntreeVerrouPublic,
   EtatSessionPublic,
+  RaisonDegradationSession,
   ResultatFermetureSession,
   ResultatFermetureToutes,
 } from '../../shared/distant'
@@ -68,6 +70,8 @@ interface SessionInterne {
   /** Révisions monotones : une écriture arrivée pendant un PUT reste sale. */
   revision: number
   revisionPubliee: number
+  /** Vrai si la copie locale ne diffère du contenu publié que par sa date d'enregistrement. */
+  copieIdentique?: boolean
   dernierPubli: string | null
   /** Limite locale au-delà de laquelle une panne de renouvellement suspend l'édition. */
   droitValideJusqua: number
@@ -76,6 +80,12 @@ interface SessionInterne {
 }
 
 const CHEMIN_ENTRETIEN = (id: string) => `entretiens/${id}.json`
+
+/** Âge au-delà duquel un verrou illisible est jugé abandonné.
+ *  Large devant le rafraîchissement d'un détenteur vivant et l'écart d'horloge avec le serveur. */
+const DELAI_VERROU_ILLISIBLE_MS = 30 * 60_000
+const dossierDe = (chemin: string) => chemin.slice(0, chemin.lastIndexOf('/'))
+const nomDe = (chemin: string) => chemin.slice(chemin.lastIndexOf('/') + 1)
 
 /** Id d'entretien porté par un chemin VERROUILLÉ — les deux conventions de
  *  variante (`entretiens/<id>.json` en A, `verrous/<id>.lock.json` en B). */
@@ -105,6 +115,10 @@ export class SessionsDEntretien {
   private readonly sessions = new Map<string, SessionInterne>()
   /** Une rétrogradation reste visible jusqu'à la fermeture de l'entretien. */
   private readonly sessionsDegradees = new Set<string>()
+  /** Pourquoi une session a été suspendue, pour l'expliquer à l'utilisateur. */
+  private readonly raisonsDegradation = new Map<string, RaisonDegradationSession>()
+  /** Contenu publié au moment de la suspension : une copie identique n'a rien à garder. */
+  private readonly publiesALaSuspension = new Map<string, string>()
   /** File par entretien : acquisition, battement, publication et fermeture ne
    *  se chevauchent jamais. */
   private readonly operations = new Map<string, Promise<void>>()
@@ -162,14 +176,14 @@ export class SessionsDEntretien {
     if (this.termine || this.fermetureGlobale) {
       throw new Error('Le gestionnaire de sessions est en cours de fermeture.')
     }
-    if (this.sessionsDegradees.has(id)) return { etat: 'degrade' }
+    if (this.sessionsDegradees.has(id)) return this.etatDegrade(id)
     const existante = this.sessions.get(id)
     if (existante) {
       if (existante.degrade) return { etat: 'degrade' }
       return {
         etat: 'a-nous',
         dernierPubli: existante.dernierPubli,
-        sale: existante.revision > existante.revisionPubliee,
+        sale: existante.revision > existante.revisionPubliee && !existante.copieIdentique,
       }
     }
 
@@ -239,8 +253,76 @@ export class SessionsDEntretien {
   noterSale(id: string): void {
     const s = this.sessions.get(id)
     if (!s || s.degrade) return
+    // Un enregistrement qui ne change rien au contenu publié, comme celui qui suit l'ouverture,
+    // garde sa vérification à la publication suivante, mais n'est pas présenté comme une modification.
+    const etaitAJour = s.revision <= s.revisionPubliee || s.copieIdentique === true
     s.revision += 1
+    s.copieIdentique = etaitAJour && !s.envoiIncertain && s.contenuPublie !== null && this.identiqueAuPublie(id, s.contenuPublie)
     if (!s.dernierPubli) s.dernierPubli = new Date().toISOString()
+  }
+
+  /** Vrai si la copie locale ne diffère du contenu publié que par sa date d'enregistrement. */
+  private identiqueAuPublie(id: string, publie: string): boolean {
+    try {
+      return this.identiqueA(readFileSync(join(this.miroir.dirLocal, CHEMIN_ENTRETIEN(id)), 'utf8'), publie)
+    } catch {
+      return false
+    }
+  }
+
+  /** Vrai si deux versions d'un entretien ne diffèrent que par leur date d'enregistrement. */
+  private identiqueA(texte: string, reference: string | null): boolean {
+    if (reference === null) return false
+    try {
+      const contenu = (t: string) => {
+        const { lastModified: _date, ...reste } = JSON.parse(t) as Record<string, unknown>
+        return signaturePayloadEntretien(reste)
+      }
+      return contenu(texte) === contenu(reference)
+    } catch {
+      return false
+    }
+  }
+
+  /** État public d'une session suspendue, avec sa raison quand elle est connue. */
+  private etatDegrade(id: string): EtatSessionPublic {
+    const raison = this.raisonsDegradation.get(id)
+    return raison ? { etat: 'degrade', raison } : { etat: 'degrade' }
+  }
+
+  private oublierDegradation(id: string): void {
+    this.sessionsDegradees.delete(id)
+    this.raisonsDegradation.delete(id)
+    this.publiesALaSuspension.delete(id)
+  }
+
+  /** Vrai si l'entretien ouvert a été modifié ailleurs, par exemple sur le site Nextcloud.
+   *  Une simple requête sur la version suffit d'ordinaire ; le contenu n'est relu que si elle a changé. */
+  private async modifieAilleurs(id: string, s: SessionInterne): Promise<boolean> {
+    if (!s.etagServeur || s.contenuPublie === null || s.envoiIncertain) return false
+    let etag: string | null
+    try {
+      etag = (await this.client.informationFichier(CHEMIN_ENTRETIEN(id))).etag
+    } catch {
+      return false // serveur muet : la vérification reprendra au tic suivant
+    }
+    if (!etag || retirerGuillemets(etag) === retirerGuillemets(s.etagServeur)) return false
+    try {
+      if (await this.versionRenommeeSeulement(id, s)) return false
+    } catch {
+      return false
+    }
+    console.warn('[session] entretien modifié ailleurs pendant son ouverture :', id)
+    return true
+  }
+
+  /** Relit l'entretien sur le serveur : s'il porte toujours notre dernière publication,
+   *  seule sa version a changé ; on retient la nouvelle et on renvoie vrai. */
+  private async versionRenommeeSeulement(id: string, s: SessionInterne): Promise<boolean> {
+    const source = await this.client.getTexteAvecEtag(CHEMIN_ENTRETIEN(id))
+    if (!source.etag || source.contenu !== s.contenuPublie) return false
+    s.etagServeur = source.etag
+    return true
   }
 
   async lireCandidatLocuteurs(id: string) {
@@ -346,10 +428,12 @@ export class SessionsDEntretien {
     // Revenir exactement à la base publiée ne remet aucun ancien lien sur le serveur.
     if (contenu === s.contenuPublie) {
       const source = await this.client.getTexteAvecEtag(cheminFichier)
-      if (!source.etag || source.etag !== s.etagServeur || source.contenu !== contenu) {
-        await this.degraderInterne(id)
+      if (!source.etag || source.contenu !== contenu) {
+        await this.degraderInterne(id, false, 'conflit')
         return { ok: false, raison: 'divergence' }
       }
+      // Même contenu sous une autre version : le serveur a seulement renommé sa version.
+      s.etagServeur = source.etag
       if (s.degrade || this.maintenant() > s.droitValideJusqua) return { ok: false, raison: 'droit-expire' }
       s.revisionPubliee = Math.max(s.revisionPubliee, revisionPubliee)
       return { ok: true }
@@ -365,7 +449,8 @@ export class SessionsDEntretien {
     return envoi(() => {})
   }
 
-  private async publierContenu(id: string, s: SessionInterne, contenu: string, revisionPubliee: number, garantir: () => void): Promise<{ ok: boolean; raison?: string }> {
+  private async publierContenu(id: string, s: SessionInterne, contenu: string, revisionPubliee: number, garantir: () => void,
+    nouvelleVersion = false): Promise<{ ok: boolean; raison?: string }> {
     const cheminFichier = CHEMIN_ENTRETIEN(id)
     if (this.maintenant() > s.droitValideJusqua) {
       await this.degraderInterne(id)
@@ -394,7 +479,12 @@ export class SessionsDEntretien {
     } catch (e) {
       if (e instanceof ErreurHttp && e.statut === 412) {
         delete s.envoiIncertain
-        await this.degraderInterne(id)
+        // Certains serveurs changent la version annoncée sans que le contenu change :
+        // si le serveur porte toujours notre dernière publication, on renvoie sur sa version actuelle.
+        if (!nouvelleVersion && await this.versionRenommeeSeulement(id, s).catch(() => false)) {
+          return this.publierContenu(id, s, contenu, revisionPubliee, garantir, true)
+        }
+        await this.degraderInterne(id, false, 'conflit')
         return { ok: false, raison: 'divergence' }
       }
       if (e instanceof ErreurHttp) throw e
@@ -438,7 +528,7 @@ export class SessionsDEntretien {
   private async fermerInterne(id: string): Promise<ResultatFermetureSession> {
     const s = this.sessions.get(id)
     if (!s) {
-      this.sessionsDegradees.delete(id)
+      this.oublierDegradation(id)
       return { fermee: true }
     }
     while (!s.correctionLocuteurs && !s.degrade && s.revision > s.revisionPubliee) {
@@ -465,7 +555,7 @@ export class SessionsDEntretien {
       }
     }
     this.retirerSession(id)
-    this.sessionsDegradees.delete(id)
+    this.oublierDegradation(id)
     return { fermee: true }
   }
 
@@ -501,14 +591,14 @@ export class SessionsDEntretien {
 
   /** État consultable par l'UI. */
   etat(id: string): EtatSessionPublic {
-    if (this.sessionsDegradees.has(id)) return { etat: 'degrade' }
+    if (this.sessionsDegradees.has(id)) return this.etatDegrade(id)
     const s = this.sessions.get(id)
     if (!s) return { etat: 'aucune' }
     if (s.degrade) return { etat: 'degrade' }
     return {
       etat: 'a-nous',
       dernierPubli: s.dernierPubli,
-      sale: s.revision > s.revisionPubliee,
+      sale: s.revision > s.revisionPubliee && !s.copieIdentique,
     }
   }
 
@@ -658,6 +748,10 @@ export class SessionsDEntretien {
           }
           return
         }
+        if (await this.modifieAilleurs(id, s)) {
+          await this.degraderInterne(id, false, 'conflit')
+          return
+        }
         if (
           s.revision > s.revisionPubliee &&
           s.dernierPubli !== null &&
@@ -671,16 +765,19 @@ export class SessionsDEntretien {
 
   /** Rétrogradation : retire le droit d'écrire, conserve une copie locale,
    *  puis tente de libérer. L'état reste visible jusqu'à sa fermeture. */
-  private async degraderInterne(id: string, verrouPerdu = false): Promise<void> {
+  private async degraderInterne(id: string, verrouPerdu = false, raison?: RaisonDegradationSession): Promise<void> {
     const s = this.sessions.get(id)
     if (!s || s.degrade) return
     s.degrade = true
     this.sessionsDegradees.add(id)
+    if (raison) this.raisonsDegradation.set(id, raison)
+    if (s.contenuPublie !== null) this.publiesALaSuspension.set(id, s.contenuPublie)
     this.revoquerEcriture?.(id)
     this.onRetrogradation?.(id)
     try {
       const brut = readFileSync(join(this.miroir.dirLocal, CHEMIN_ENTRETIEN(id)), 'utf8')
-      this.ecrireCopieRecuperation(id, brut)
+      // Une copie identique à la dernière publication ne contient aucun travail à garder.
+      if (!this.identiqueA(brut, s.contenuPublie)) this.ecrireCopieRecuperation(id, brut)
     } catch {
       /* Rien à mettre de côté. */
     }
@@ -709,7 +806,9 @@ export class SessionsDEntretien {
       formatVersion: FORMAT_VERSION,
       lastModified: new Date(this.maintenant()).toISOString(),
     }
-    return this.ecrireCopieRecuperation(id, JSON.stringify(fichier, null, 2))
+    const brut = JSON.stringify(fichier, null, 2)
+    if (this.identiqueA(brut, this.publiesALaSuspension.get(id) ?? null)) return true
+    return this.ecrireCopieRecuperation(id, brut)
   }
 
   private ecrireCopieRecuperation(id: string, brut: string): boolean {
@@ -812,19 +911,36 @@ export class SessionsDEntretien {
       const liste = await this.client.propfind('verrous')
       for (const e of liste.filter((x) => !x.dossier && x.chemin.endsWith('.lock.json'))) {
         try {
-          const v = JSON.parse(await this.client.getTexte(`verrous/${e.chemin}`)) as ContenuVerrou
+          const v = await this.lireVerrou(`verrous/${e.chemin}`)
+          if (!v) {
+            console.warn('[verrou] illisible, ignoré dans la liste des sessions interrompues :', e.chemin)
+            continue
+          }
           if (v.machineId === this.identite().machineId && v.sessionId !== this.identite().sessionId) {
             const m = /^verrous\/(.+)\.lock\.json$/.exec(`verrous/${e.chemin}`)
             if (m) out.push({ cheminVerrou: `verrous/${e.chemin}`, id: m[1], verrou: v })
           }
-        } catch {
-          /* illisible : ignoré */
+        } catch (erreur) {
+          console.warn('[verrou] illisible, ignoré dans la liste des sessions interrompues :', e.chemin, erreur)
         }
       }
     } catch {
       /* pas de dossier verrous : aucun orphelin */
     }
     return out
+  }
+
+  /** Relit une seule réservation proposée dans le dialogue de reprise.
+   *  'absent' si elle a déjà été levée, null si elle n'est pas une session interrompue de ce poste.
+   *  Une panne du serveur remonte, au lieu de faire passer la réservation pour étrangère. */
+  async orphelin(cheminVerrou: string): Promise<{ cheminVerrou: string; id: string; verrou: ContenuVerrou } | 'absent' | null> {
+    if (this.options.verrouNatif) return (await this.orphelinsNatifs()).find((o) => o.cheminVerrou === cheminVerrou) ?? null
+    const id = /^verrous\/(.+)\.lock\.json$/.exec(cheminVerrou)?.[1]
+    if (!id || id === 'corpus') return null
+    const verrou = await this.lireVerrou(cheminVerrou)
+    if (!verrou) return 'absent'
+    if (verrou.machineId !== this.identite().machineId || verrou.sessionId === this.identite().sessionId) return null
+    return { cheminVerrou, id, verrou }
   }
 
   /** Orphelins VARIANTE A : entrées du journal local dont le fichier est
@@ -863,6 +979,63 @@ export class SessionsDEntretien {
       })
     }
     return out
+  }
+
+  /** Relit un verrou en réessayant sur panne passagère ; null s'il est absent ou mal formé. */
+  private lireVerrou(chemin: string): Promise<ContenuVerrou | null> {
+    return new ProviderPutConditionnel(this.client, this.identite).etat(chemin)
+  }
+
+  /** Supprime le verrou des définitions laissé par un plantage de ce poste.
+   *  Seulement s'il est périmé ou posé avant le lancement actuel : personne ne s'en sert alors plus.
+   *  La suppression est conditionnée à la version lue, pour ne jamais effacer un verrou repris entre-temps.
+   *  L'appelant vérifie au préalable qu'aucune opération locale n'est à reprendre.
+   */
+  async libererVerrouCorpusPerime(): Promise<boolean> {
+    const chemin = 'verrous/corpus.lock.json'
+    let lu: { contenu: string; etag: string | null }
+    try {
+      lu = await this.client.getTexteAvecEtag(chemin)
+    } catch (e) {
+      if (e instanceof ErreurHttp && e.statut === 404) return false
+      if (e instanceof ErreurHttp && e.statut >= 500) return await this.libererVerrouCorpusIllisible(chemin)
+      throw e
+    }
+    let v: Partial<ContenuVerrou>
+    try {
+      v = JSON.parse(lu.contenu) as Partial<ContenuVerrou>
+    } catch {
+      return await this.libererVerrouCorpusIllisible(chemin)
+    }
+    console.info('[verrou corpus] observé à l’ouverture :', lu.contenu.replace(/\s+/g, ' '), 'etag', lu.etag)
+    if (!lu.etag || typeof v.refreshedAt !== 'string' || typeof v.ttl !== 'number'
+      || v.machineId !== this.identite().machineId || v.sessionId === this.identite().sessionId
+      || !abandonneParCePoste(v as ContenuVerrou)) return false
+    try {
+      await this.client.supprimer(chemin, lu.etag)
+    } catch (e) {
+      if (e instanceof ErreurHttp && (e.statut === 404 || e.statut === 412)) return false
+      throw e
+    }
+    return true
+  }
+
+  /** Un verrou que le serveur ne sait plus relire (fichier abîmé par un plantage) ne dit pas qui le tient.
+   *  Son âge suffit : un détenteur vivant le réécrit au moins chaque minute.
+   *  Il est donc supprimé s'il n'a pas changé depuis longtemps, toujours sous condition de la version observée. */
+  private async libererVerrouCorpusIllisible(chemin: string): Promise<boolean> {
+    const entree = (await this.client.propfind(dossierDe(chemin))).find((e) => e.chemin === nomDe(chemin))
+    console.info('[verrou corpus] illisible, observé :', JSON.stringify(entree ?? null))
+    if (!entree?.etag || !entree.dernierModifie) return false
+    const age = Date.now() - Date.parse(entree.dernierModifie)
+    if (!(age > DELAI_VERROU_ILLISIBLE_MS)) return false
+    try {
+      await this.client.supprimer(chemin, entree.etag)
+    } catch (e) {
+      if (e instanceof ErreurHttp && (e.statut === 404 || e.statut === 412)) return false
+      throw e
+    }
+    return true
   }
 
   /** Abandon explicite d'un orphelin (choix « abandonner » du dialogue) :
@@ -935,13 +1108,21 @@ export class SessionsDEntretien {
       if (id) this.journalRetirer(id)
       return
     }
-    // Variante B : DELETE d'un verrou dont nous ne détenons PAS l'ETag en mémoire —
-    // observation puis suppression conditionnelle (déjà parti ?).
-    const etag = await this.etagServeurDe(cheminVerrou)
+    // La signature et la condition proviennent de la même lecture.
+    // Un refus conserve le journal pour permettre une nouvelle tentative.
     try {
-      await this.client.supprimer(cheminVerrou, etag ?? undefined)
+      const lu = await this.client.getTexteAvecEtag(cheminVerrou)
+      const verrou = JSON.parse(lu.contenu) as Partial<ContenuVerrou>
+      if (!lu.etag || verrou.machineId !== this.identite().machineId
+        || typeof verrou.sessionId !== 'string' || verrou.sessionId === this.identite().sessionId) {
+        throw new Error('La réservation ne peut plus être libérée par ce poste. Actualisez le corpus pour vérifier sa situation.')
+      }
+      await this.client.supprimer(cheminVerrou, lu.etag)
     } catch (e) {
-      if (!(e instanceof ErreurHttp && (e.statut === 404 || e.statut === 412))) throw e
+      if (e instanceof ErreurHttp && e.statut === 412) {
+        throw new Error('La réservation a changé ou le serveur refuse sa libération. Rien n’a été supprimé ; actualisez le corpus puis réessayez.')
+      }
+      if (!(e instanceof ErreurHttp && e.statut === 404)) throw e
     }
     const id = idDe(cheminVerrou)
     if (id) this.journalRetirer(id)
@@ -1064,8 +1245,6 @@ export class SessionsDEntretien {
   /** Écriture locale atomique d'un contenu serveur fraîchement tiré. */
   private ecrireLocalFichier(abs: string, contenu: string): void {
     mkdirSync(dirname(abs), { recursive: true })
-    const tmp = `${abs}.tmp`
-    writeFileSync(tmp, contenu, 'utf8')
-    renameSync(tmp, abs)
+    ecrireFichierDurable(abs, contenu)
   }
 }

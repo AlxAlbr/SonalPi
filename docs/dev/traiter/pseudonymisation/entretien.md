@@ -166,6 +166,29 @@ pas retirer silencieusement la portée partagée des autres entretiens.
 Si la situation change entre le premier inventaire et l’écriture, l’application
 directe est abandonnée au profit du dialogue global frais.
 
+## Modifier le pseudo d’une règle corpus depuis l’entretien
+
+Modifier le pseudo d’une ligne corpus ouvre un choix de portée.
+
+- **Dans tout le corpus** : l’entretien est sauvegardé et fermé, puis l’écran
+  Corpus ouvre le bilan du renommage global, déjà rempli
+  (`demandeRenommageAnon`). Rien n’est écrit avant la confirmation.
+- **Seulement dans cet entretien** : l’entretien quitte la règle pour ce nom
+  (`detacherDeRegleCorpus`). Les décisions liées perdent leur lien `regle` et
+  prennent le nouveau pseudo. Une définition locale reprend les alias et la
+  catégorie de la règle, avec `remplaceRegle: <id>`.
+
+Le marqueur `remplaceRegle` rend ce recouvrement explicite et voulu :
+
+- le scan du corpus ne propose plus la règle dans cet entretien ;
+- l’application en lot depuis le corpus y est refusée ;
+- les opérations globales (renommage, dissociation, suppression, retraits)
+  ignorent cet entretien, qui n’a plus de décision liée.
+
+Le marqueur survit à une remise en brouillon de la définition. Repasser la ligne
+en portée corpus rattache les décisions à la règle et retire la définition
+locale, donc le marqueur.
+
 ## Locuteurs
 
 Les locuteurs sont pseudonymisés par `Locuteur.pseudo` et `pseudoEtat` :

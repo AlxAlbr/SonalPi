@@ -48,8 +48,10 @@ async function rouvrir(page: Page, shim: InterceptionOuvertureUrl, session: Sess
 }
 async function editer(page: Page, entite = 'Karine', texte = 'Claire / Rebecca') {
   await page.getByRole('button', { name: `Modifier les pseudonymes de ${entite}`, exact: true }).click()
-  const modal = page.getByRole('dialog', { name: 'Modifier les pseudonymes', exact: true })
-  await modal.getByLabel('Pseudonymes', { exact: true }).fill(texte)
+  const modal = page.getByRole('dialog', { name: 'Modifier la règle', exact: true })
+  const ajoutee = texte.split('/').map((p) => p.trim()).at(-1)!
+  await modal.getByRole('button', { name: '+ Ajouter une variante', exact: true }).click()
+  await modal.getByLabel('Nouvelle variante', { exact: true }).fill(ajoutee)
   return modal
 }
 type Sonde = { mode: 'normal' | 'perte' | 'kill'; accepte: boolean; envois: number }

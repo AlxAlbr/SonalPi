@@ -1,34 +1,31 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { utiliserSonal } from '../../../composables/sonal'
+import { computed } from 'vue'
 import type { SelectionLexico } from '../../../../shared/lexico/types'
-import BoutonInfo from '../../app/BoutonInfo.vue'
+import type { SectionCriteresLexico } from '../../../composables/corpus/useLexicoCorpus'
+import { basculerBrancheTheme, etatCocheTheme } from '../../../../shared/corpus/categories'
+import { utiliserSonal } from '../../../composables/sonal'
 
-// Panneau gauche de Lexico : filtres et inclusion des enquêteurs.
-// Le tableau et les concordances sont dans LexicoPanneau.vue.
+// Colonne gauche de Lexico : une section repliable par critère,
+// avec un résumé du choix visible même section fermée, comme dans Tri et synthèse.
+// Le tableau et les occurrences sont dans LexicoPanneau.vue.
 const {
-  filtresLexico, ongletFiltresLexico, ongletsFiltresLexico,
+  filtresLexico, sectionsOuvertesLexico, sectionsLexico, basculerSectionLexico,
   locuteursLexico, membership, variables, codebook, cas, famillesCas,
 } = utiliserSonal()
 
-/** Le mode d'emploi des filtres reste replié derrière l'icône info. */
-const aideOuverte = ref(false)
+const libelles: Record<SectionCriteresLexico, string> = {
+  entretiens: 'Entretiens',
+  themes: 'Thèmes',
+  locuteurs: 'Locuteurs',
+  variables: 'Variables',
+  cas: 'Cas',
+}
 
-const onglet = computed({
-  get: () => ongletFiltresLexico.value,
-  set: (valeur) => { ongletFiltresLexico.value = valeur },
-})
-
-const entretiens = computed(() => Object.entries(membership.value)
-  .map(([id, reference]) => ({ id, nom: reference.titre }))
-  .sort((a, b) => a.nom.localeCompare(b.nom, 'fr') || a.id.localeCompare(b.id)))
+/** Thèmes dans l'ordre du codebook, avec leur niveau pour afficher l'arborescence. */
 const themes = computed(() => codebook.value.map((theme) => ({
   ...theme,
   profondeur: profondeurTheme(theme.id),
 })))
-const listeCas = computed(() => Object.values(cas.value)
-  .sort((a, b) => (famillesCas.value[a.familleId ?? '']?.nom ?? '').localeCompare(famillesCas.value[b.familleId ?? '']?.nom ?? '', 'fr')
-    || a.nom.localeCompare(b.nom, 'fr')))
 
 function profondeurTheme(id: string): number {
   let profondeur = 0
@@ -42,234 +39,354 @@ function profondeurTheme(id: string): number {
   return profondeur
 }
 
-function selectionPour(cle: 'entretiens' | 'themes' | 'cas'): SelectionLexico {
-  return filtresLexico.value[cle]
+const entretiens = computed(() => Object.entries(membership.value)
+  .map(([id, reference]) => ({ id, nom: reference.titre }))
+  .sort((a, b) => a.nom.localeCompare(b.nom, 'fr') || a.id.localeCompare(b.id)))
+const listeCas = computed(() => Object.values(cas.value)
+  .sort((a, b) => (famillesCas.value[a.familleId ?? '']?.nom ?? '').localeCompare(famillesCas.value[b.familleId ?? '']?.nom ?? '', 'fr')
+    || a.nom.localeCompare(b.nom, 'fr')))
+
+const nombreCas = computed(() => choisis(filtresLexico.value.cas))
+const nombreLocuteurs = computed(() => {
+  const filtre = filtresLexico.value.locuteurs
+  return choisis(filtre.selection) + Number(filtre.sansIdentiteCommune) + Number(filtre.sansParticipation)
+})
+const nombreVariables = computed(() => Object.keys(filtresLexico.value.variables).length)
+
+function choisis(selection: SelectionLexico): number {
+  return selection.mode === 'choix' ? selection.ids.length : 0
 }
-function cocheListe(cle: 'entretiens' | 'themes' | 'cas', id: string): boolean {
-  const selection = selectionPour(cle)
-  return selection.mode === 'choix' && selection.ids.includes(id)
+const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`
+
+/** Résumé affiché à droite du titre d'une section : badge mis en avant, ou texte discret. */
+function resume(section: SectionCriteresLexico): { texte: string; ton: 'choisi' | 'neutre' } {
+  if (section === 'entretiens') {
+    const selection = filtresLexico.value.entretiens
+    const total = entretiens.value.length
+    const retenus = selection.mode === 'choix' ? selection.ids.length : total
+    return { texte: `${retenus} / ${total}`, ton: retenus === total ? 'neutre' : 'choisi' }
+  }
+  if (section === 'themes') {
+    const total = codebook.value.length
+    const coches = themesChoisis.value.length
+    const sansTheme = filtresLexico.value.passagesSansTheme
+    if (coches === total) return sansTheme ? { texte: 'tous', ton: 'neutre' } : { texte: 'codés seulement', ton: 'choisi' }
+    return { texte: `${coches} / ${total}`, ton: 'choisi' }
+  }
+  if (section === 'cas') {
+    return nombreCas.value ? { texte: pluriel(nombreCas.value, 'choisi'), ton: 'choisi' } : { texte: 'tous', ton: 'neutre' }
+  }
+  if (section === 'locuteurs') {
+    if (filtresLexico.value.locuteurs.selection.mode === 'choix') return { texte: pluriel(nombreLocuteurs.value, 'choisi'), ton: 'choisi' }
+    return { texte: filtresLexico.value.inclureEnqueteurs ? 'tous' : 'enquêtés', ton: 'neutre' }
+  }
+  return nombreVariables.value ? { texte: pluriel(nombreVariables.value, 'filtre'), ton: 'choisi' } : { texte: 'aucune', ton: 'neutre' }
 }
-function idsUnivers(cle: 'entretiens' | 'themes' | 'cas'): string[] {
+
+function ouverte(section: SectionCriteresLexico): boolean {
+  return sectionsOuvertesLexico.value.includes(section)
+}
+
+function idsDimension(cle: 'entretiens' | 'themes' | 'cas'): string[] {
   if (cle === 'entretiens') return entretiens.value.map((item) => item.id)
-  if (cle === 'themes') return themes.value.map((item) => item.id)
+  if (cle === 'themes') return codebook.value.map((item) => item.id)
   return listeCas.value.map((item) => item.id)
 }
-function modifierListe(cle: 'entretiens' | 'themes' | 'cas', id: string) {
-  const courant = selectionPour(cle)
-  const ids = courant.mode === 'choix' ? [...courant.ids] : []
-  const index = ids.indexOf(id)
-  if (index >= 0) ids.splice(index, 1)
-  else ids.push(id)
-  filtresLexico.value = { ...filtresLexico.value, [cle]: { mode: 'choix', ids } }
-}
-function definirListe(cle: 'entretiens' | 'themes' | 'cas', action: 'retirer' | 'tout' | 'aucun') {
-  const selection: SelectionLexico = action === 'retirer'
-    ? { mode: 'sans-restriction' }
-    : { mode: 'choix', ids: action === 'tout' ? idsUnivers(cle) : [] }
-  filtresLexico.value = { ...filtresLexico.value, [cle]: selection }
-}
-function statutListe(cle: 'entretiens' | 'themes' | 'cas'): string {
-  const selection = selectionPour(cle)
-  if (selection.mode === 'sans-restriction') return 'Sans restriction'
-  return `${selection.ids.length} choisi${selection.ids.length !== 1 ? 's' : ''}`
+
+/** Tous les thèmes sont cochés par défaut : « sans restriction » les coche tous. */
+const themesChoisis = computed(() => {
+  const selection = filtresLexico.value.themes
+  return selection.mode === 'choix' ? selection.ids : codebook.value.map((theme) => theme.id)
+})
+
+function etatTheme(id: string) {
+  return etatCocheTheme(codebook.value, themesChoisis.value, id)
 }
 
-function filtreVariable(id: string) {
-  return filtresLexico.value.variables[id]
-}
-function modaliteCochee(variableId: string, modaliteId: string): boolean {
-  return filtreVariable(variableId)?.modaliteIds.includes(modaliteId) ?? false
-}
-function modifierModalite(variableId: string, modaliteId: string) {
-  const variable = variables.value.find((item) => item.id === variableId)
-  if (!variable) return
-  const courant = filtreVariable(variableId) ?? { portee: variable.portee === "participation" ? 'participation' as const : variable.portee, modaliteIds: [], nonRenseigne: false }
-  const ids = [...courant.modaliteIds]
-  const index = ids.indexOf(modaliteId)
-  if (index >= 0) ids.splice(index, 1)
-  else ids.push(modaliteId)
+/** Une liste complète redevient « tous les thèmes », pour inclure aussi les thèmes créés ensuite. */
+function choixTheme(id: string) {
+  const nouveauxIds = basculerBrancheTheme(codebook.value, themesChoisis.value, id)
+  const tous = codebook.value.every((theme) => nouveauxIds.includes(theme.id))
   filtresLexico.value = {
     ...filtresLexico.value,
-    variables: { ...filtresLexico.value.variables, [variableId]: { ...courant, modaliteIds: ids } },
+    themes: tous ? { mode: 'sans-restriction' } : { mode: 'choix', ids: nouveauxIds },
   }
-}
-function modifierNonRenseigne(variableId: string) {
-  const variable = variables.value.find((item) => item.id === variableId)
-  if (!variable) return
-  const courant = filtreVariable(variableId) ?? { portee: variable.portee === "participation" ? 'participation' as const : variable.portee, modaliteIds: [], nonRenseigne: false }
-  filtresLexico.value = {
-    ...filtresLexico.value,
-    variables: { ...filtresLexico.value.variables, [variableId]: { ...courant, nonRenseigne: !courant.nonRenseigne } },
-  }
-}
-function retirerVariable(id: string) {
-  const copie = { ...filtresLexico.value.variables }
-  delete copie[id]
-  filtresLexico.value = { ...filtresLexico.value, variables: copie }
 }
 
-function locuteurCoche(id: string): boolean {
-  const selection = filtresLexico.value.locuteurs.selection
+function choix(cle: 'entretiens' | 'cas', id: string) {
+  const courant = filtresLexico.value[cle]
+  const ids = courant.mode === 'choix' ? courant.ids : cle === 'entretiens' ? idsDimension(cle) : []
+  const nouveauxIds = ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id]
+  filtresLexico.value = {
+    ...filtresLexico.value,
+    [cle]: cle === 'entretiens' || nouveauxIds.length
+      ? { mode: 'choix', ids: nouveauxIds }
+      : { mode: 'sans-restriction' },
+  }
+}
+
+function toutCocher(cle: 'entretiens' | 'themes' | 'cas') {
+  if (cle === 'themes') {
+    filtresLexico.value = { ...filtresLexico.value, themes: { mode: 'sans-restriction' }, passagesSansTheme: true }
+    return
+  }
+  filtresLexico.value = {
+    ...filtresLexico.value,
+    [cle]: cle === 'entretiens' ? { mode: 'sans-restriction' } : { mode: 'choix', ids: idsDimension(cle) },
+  }
+}
+
+function toutDecocher(cle: 'entretiens' | 'themes' | 'cas') {
+  if (cle === 'themes') {
+    filtresLexico.value = { ...filtresLexico.value, themes: { mode: 'choix', ids: [] }, passagesSansTheme: false }
+    return
+  }
+  filtresLexico.value = {
+    ...filtresLexico.value,
+    [cle]: cle === 'entretiens' ? { mode: 'choix', ids: [] } : { mode: 'sans-restriction' },
+  }
+}
+
+function coche(selection: SelectionLexico, id: string) {
   return selection.mode === 'choix' && selection.ids.includes(id)
 }
-function modifierLocuteur(id: string) {
-  const locuteurs = filtresLexico.value.locuteurs
-  const ids = locuteurs.selection.mode === 'choix' ? [...locuteurs.selection.ids] : []
-  const index = ids.indexOf(id)
-  if (index >= 0) ids.splice(index, 1)
-  else ids.push(id)
-  filtresLexico.value = { ...filtresLexico.value, locuteurs: { ...locuteurs, selection: { mode: 'choix', ids } } }
+
+function entretienCoche(id: string) {
+  const selection = filtresLexico.value.entretiens
+  return selection.mode === 'sans-restriction' || selection.ids.includes(id)
 }
-function modifierSelectionSpeciale(cle: 'sansIdentiteCommune' | 'sansParticipation') {
-  const locuteurs = filtresLexico.value.locuteurs
-  const selection = locuteurs.selection.mode === 'choix' ? locuteurs.selection : { mode: 'choix' as const, ids: [] }
-  filtresLexico.value = { ...filtresLexico.value, locuteurs: { ...locuteurs, selection, [cle]: !locuteurs[cle] } }
-}
-function definirLocuteurs(action: 'retirer' | 'tout' | 'aucun') {
+
+function locuteur(id: string) {
+  const actuel = filtresLexico.value.locuteurs
+  const ids = actuel.selection.mode === 'choix' ? actuel.selection.ids : []
+  const nouveauxIds = ids.includes(id) ? ids.filter((item) => item !== id) : [...ids, id]
+  const sansChoixSpecial = !actuel.sansIdentiteCommune && !actuel.sansParticipation
   filtresLexico.value = {
     ...filtresLexico.value,
-    locuteurs: action === 'retirer'
-      ? { selection: { mode: 'sans-restriction' }, sansIdentiteCommune: false, sansParticipation: false }
-      : { selection: { mode: 'choix', ids: action === 'tout' ? locuteursLexico.value.map((item) => item.id) : [] }, sansIdentiteCommune: false, sansParticipation: false },
+    locuteurs: {
+      ...actuel,
+      selection: nouveauxIds.length || !sansChoixSpecial
+        ? { mode: 'choix', ids: nouveauxIds }
+        : { mode: 'sans-restriction' },
+    },
   }
 }
 
-function badge(ongletCible: typeof onglet.value): string {
-  if (ongletCible === 'variables') {
-    const total = Object.keys(filtresLexico.value.variables).length
-    return total ? `${total} critère${total !== 1 ? 's' : ''}` : 'Sans restriction'
-  }
-  if (ongletCible === 'locuteurs') {
-    const filtre = filtresLexico.value.locuteurs
-    if (filtre.selection.mode === 'sans-restriction') return 'Sans restriction'
-    const total = filtre.selection.ids.length + Number(filtre.sansIdentiteCommune) + Number(filtre.sansParticipation)
-    return `${total} choisi${total !== 1 ? 's' : ''}`
-  }
-  return statutListe(ongletCible)
-}
-function filtreApplique(ongletCible: typeof onglet.value): boolean {
-  if (ongletCible === 'variables') return Object.keys(filtresLexico.value.variables).length > 0
-  if (ongletCible === 'locuteurs') return filtresLexico.value.locuteurs.selection.mode === 'choix'
-  return selectionPour(ongletCible).mode === 'choix'
+/** Tout décocher revient à « sans restriction », plutôt qu'à n'analyser aucune parole. */
+function selectionSpeciale(cle: 'sansIdentiteCommune' | 'sansParticipation') {
+  const actuel = filtresLexico.value.locuteurs
+  const nouvelleValeur = !actuel[cle]
+  const autreCle = cle === 'sansIdentiteCommune' ? 'sansParticipation' : 'sansIdentiteCommune'
+  const ids = actuel.selection.mode === 'choix' ? actuel.selection.ids : []
+  filtresLexico.value = { ...filtresLexico.value, locuteurs: {
+    ...actuel,
+    selection: ids.length || nouvelleValeur || actuel[autreCle]
+      ? { mode: 'choix', ids }
+      : { mode: 'sans-restriction' },
+    [cle]: nouvelleValeur,
+  } }
 }
 
-function basculerEnqueteurs() {
-  filtresLexico.value = { ...filtresLexico.value, inclureEnqueteurs: !filtresLexico.value.inclureEnqueteurs }
+function definirLocuteurs(action: 'retirer' | 'tout') {
+  filtresLexico.value = {
+    ...filtresLexico.value,
+    locuteurs: {
+      selection: action === 'retirer' ? { mode: 'sans-restriction' } : { mode: 'choix', ids: locuteursLexico.value.map((item) => item.id) },
+      sansIdentiteCommune: false,
+      sansParticipation: false,
+    },
+  }
+}
+
+function filtreVariable(variableId: string) {
+  const variable = variables.value.find((item) => item.id === variableId)
+  if (!variable) return null
+  return filtresLexico.value.variables[variableId]
+    ?? { portee: variable.portee === 'participation' ? 'participation' as const : variable.portee, modaliteIds: [], nonRenseigne: false }
+}
+
+function variableCochee(variableId: string, modaliteId: string) {
+  return filtresLexico.value.variables[variableId]?.modaliteIds.includes(modaliteId) === true
+}
+
+function modalite(variableId: string, modaliteId: string) {
+  const actuel = filtreVariable(variableId)
+  if (!actuel) return
+  const filtres = { ...filtresLexico.value.variables }
+  const modaliteIds = actuel.modaliteIds.includes(modaliteId)
+    ? actuel.modaliteIds.filter((item) => item !== modaliteId)
+    : [...actuel.modaliteIds, modaliteId]
+  if (!modaliteIds.length && !actuel.nonRenseigne) delete filtres[variableId]
+  else filtres[variableId] = { ...actuel, modaliteIds }
+  filtresLexico.value = { ...filtresLexico.value, variables: filtres }
+}
+
+function nonRenseigne(variableId: string) {
+  const actuel = filtreVariable(variableId)
+  if (!actuel) return
+  const filtres = { ...filtresLexico.value.variables }
+  if (actuel.nonRenseigne && !actuel.modaliteIds.length) delete filtres[variableId]
+  else filtres[variableId] = { ...actuel, nonRenseigne: !actuel.nonRenseigne }
+  filtresLexico.value = { ...filtresLexico.value, variables: filtres }
 }
 </script>
 
 <template>
-  <div class="filtres-lexico cote-lexico" aria-label="Filtres Lexico">
-    <div class="onglets" role="tablist" aria-label="Dimensions de sélection">
+  <div class="criteres cote-lexico" aria-label="Critères Lexico">
+    <section v-for="section in sectionsLexico" :key="section" class="section" :class="{ ouverte: ouverte(section) }">
       <button
-        v-for="cible in ongletsFiltresLexico"
-        :key="cible"
-        role="tab"
-        :aria-selected="onglet === cible"
-        :class="{ actif: onglet === cible }"
-        @click="onglet = cible"
+        class="tete"
+        :data-tour="`section-${section}-lexico`"
+        :aria-expanded="ouverte(section)"
+        @click="basculerSectionLexico(section)"
       >
-        {{ cible === 'themes' ? 'Thèmes' : cible.charAt(0).toUpperCase() + cible.slice(1) }}
-        <span class="badge" :class="{ applique: filtreApplique(cible) }">{{ badge(cible) }}</span>
+        <span class="chevron" aria-hidden="true"></span>
+        <span class="titre">{{ libelles[section] }}</span>
+        <span class="resume" :class="resume(section).ton">{{ resume(section).texte }}</span>
       </button>
-    </div>
-    <div class="ligne-info">
-      <BoutonInfo v-model="aideOuverte" libelle="Comment les choix se combinent" />
-      <div class="option-role"><label><input :checked="filtresLexico.inclureEnqueteurs" type="checkbox" @change="basculerEnqueteurs"> Inclure les paroles des enquêteurs</label></div>
-    </div>
-    <div v-if="aideOuverte" class="gabarit-aide combinaison">
-      <p><strong>Comment les choix se combinent</strong></p>
-      <p>Dans une liste, un mot peut correspondre à l’un ou l’autre des choix. Entre plusieurs onglets filtrés, il doit répondre à tous les critères à la fois.</p>
-      <p>« Sans restriction » signifie que cet onglet ne retire aucun mot.</p>
-      <p>L’index lexical est calculé sur le texte pseudonymisé : les noms d’origine des personnes pseudonymisées n’y apparaissent pas.</p>
-    </div>
 
-    <section v-if="onglet === 'entretiens'" role="tabpanel">
-      <h3>Entretiens</h3>
-      <p class="etat-filtre" :class="{ applique: filtresLexico.entretiens.mode === 'choix' }">
-        <template v-if="filtresLexico.entretiens.mode === 'sans-restriction'">Sans restriction : les {{ entretiens.length }} entretiens sont inclus. Les cases restent décochées car aucun entretien précis n’est demandé. Les futurs entretiens seront aussi inclus après actualisation.</template>
-        <template v-else>{{ filtresLexico.entretiens.ids.length }} entretien(s) choisi(s) sur {{ entretiens.length }}. Ce filtre est appliqué.</template>
-      </p>
-      <div class="actions-liste"><button @click="definirListe('entretiens', 'retirer')">Retirer ce filtre</button><button @click="definirListe('entretiens', 'tout')">Tout cocher</button><button @click="definirListe('entretiens', 'aucun')">Tout décocher</button></div>
-      <label v-for="item in entretiens" :key="item.id" class="choix"><input type="checkbox" :checked="cocheListe('entretiens', item.id)" @change="modifierListe('entretiens', item.id)"> {{ item.nom }}</label>
-    </section>
+      <div v-if="ouverte(section)" class="corps">
+        <template v-if="section === 'entretiens'">
+          <label v-for="item in entretiens" :key="item.id" class="choix">
+            <input type="checkbox" :checked="entretienCoche(item.id)" @change="choix('entretiens', item.id)"> {{ item.nom }}
+          </label>
+          <div class="liens">
+            <button @click="toutCocher('entretiens')">Tout cocher</button>
+            <button @click="toutDecocher('entretiens')">Tout décocher</button>
+          </div>
+        </template>
 
-    <section v-else-if="onglet === 'variables'" role="tabpanel">
-      <h3>Variables</h3>
-      <p class="etat-filtre" :class="{ applique: Object.keys(filtresLexico.variables).length > 0 }">
-        <template v-if="Object.keys(filtresLexico.variables).length === 0">Sans restriction : les cases décochées ne retirent aucune occurrence. Cochez une modalité pour créer un filtre.</template>
-        <template v-else>{{ Object.keys(filtresLexico.variables).length }} critère(s) de variable appliqué(s).</template>
-      </p>
-      <p v-if="!variables.length" class="vide">Aucune variable dans ce corpus.</p>
-      <article v-for="variable in variables" :key="variable.id" class="groupe-variable">
-        <header><strong>{{ variable.lib }}</strong><small>{{ variable.portee === 'participation' ? 'Paroles du locuteur' : 'Entretien entier' }}</small><button v-if="filtreVariable(variable.id)" @click="retirerVariable(variable.id)">Retirer ce filtre</button></header>
-        <label v-for="modalite in variable.modalites" :key="modalite.id" class="choix"><input type="checkbox" :checked="modaliteCochee(variable.id, modalite.id)" @change="modifierModalite(variable.id, modalite.id)"> {{ modalite.lib }}</label>
-        <label class="choix"><input type="checkbox" :checked="filtreVariable(variable.id)?.nonRenseigne ?? false" @change="modifierNonRenseigne(variable.id)"> Non renseigné</label>
-      </article>
-    </section>
+        <template v-else-if="section === 'themes'">
+          <p v-if="!codebook.length" class="discret">Aucun thème dans ce corpus.</p>
+          <label v-for="item in themes" :key="item.id" class="choix" :style="{ paddingLeft: `${item.profondeur * 0.9}rem` }">
+            <input
+              type="checkbox"
+              :checked="etatTheme(item.id) === 'coche'"
+              :indeterminate="etatTheme(item.id) === 'partiel'"
+              @change="choixTheme(item.id)"
+            >
+            <span class="pastille" :style="{ backgroundColor: item.couleur || '#788596' }"></span>
+            <span>{{ item.nom }}</span>
+          </label>
+          <label v-if="codebook.length" class="choix sans-theme">
+            <input
+              type="checkbox"
+              :checked="filtresLexico.passagesSansTheme"
+              @change="filtresLexico = { ...filtresLexico, passagesSansTheme: !filtresLexico.passagesSansTheme }"
+            >
+            <span>Passages sans thème</span>
+          </label>
+          <div v-if="codebook.length" class="liens">
+            <button @click="toutCocher('themes')">Tout cocher</button>
+            <button @click="toutDecocher('themes')">Tout décocher</button>
+          </div>
+        </template>
 
-    <section v-else-if="onglet === 'locuteurs'" role="tabpanel">
-      <h3>Locuteurs</h3>
-      <p class="etat-filtre" :class="{ applique: filtresLexico.locuteurs.selection.mode === 'choix' }">
-        <template v-if="filtresLexico.locuteurs.selection.mode === 'sans-restriction'">Sans restriction : toutes les paroles admissibles sont analysées. Les cases restent décochées car aucun locuteur précis n’est demandé.</template>
-        <template v-else>{{ filtresLexico.locuteurs.selection.ids.length + Number(filtresLexico.locuteurs.sansIdentiteCommune) + Number(filtresLexico.locuteurs.sansParticipation) }} choix de locuteur appliqué(s).</template>
-      </p>
-      <div class="actions-liste"><button @click="definirLocuteurs('retirer')">Retirer ce filtre</button><button @click="definirLocuteurs('tout')">Tout cocher</button><button @click="definirLocuteurs('aucun')">Tout décocher</button></div>
-      <label v-for="locuteur in locuteursLexico" :key="locuteur.id" class="choix"><input type="checkbox" :checked="locuteurCoche(locuteur.id)" @change="modifierLocuteur(locuteur.id)"> {{ locuteur.nom }}</label>
-      <hr>
-      <label class="choix"><input type="checkbox" :checked="filtresLexico.locuteurs.sansIdentiteCommune" @change="modifierSelectionSpeciale('sansIdentiteCommune')"> Locuteurs non associés</label>
-      <label class="choix"><input type="checkbox" :checked="filtresLexico.locuteurs.sansParticipation" @change="modifierSelectionSpeciale('sansParticipation')"> Passages sans locuteur</label>
-    </section>
+        <template v-else-if="section === 'locuteurs'">
+          <label class="choix">
+            <input
+              type="checkbox"
+              :checked="filtresLexico.inclureEnqueteurs"
+              @change="filtresLexico = { ...filtresLexico, inclureEnqueteurs: !filtresLexico.inclureEnqueteurs }"
+            > Inclure les enquêteurs
+          </label>
+          <template v-if="locuteursLexico.length">
+            <p class="sous-titre">Seulement certains locuteurs</p>
+            <label v-for="item in locuteursLexico" :key="item.id" class="choix">
+              <input type="checkbox" :checked="coche(filtresLexico.locuteurs.selection, item.id)" @change="locuteur(item.id)"> {{ item.nom }}
+            </label>
+          </template>
+          <label class="choix"><input type="checkbox" :checked="filtresLexico.locuteurs.sansIdentiteCommune" @change="selectionSpeciale('sansIdentiteCommune')"> Locuteurs non associés</label>
+          <label class="choix"><input type="checkbox" :checked="filtresLexico.locuteurs.sansParticipation" @change="selectionSpeciale('sansParticipation')"> Passages sans locuteur</label>
+          <div class="liens">
+            <button v-if="locuteursLexico.length" @click="definirLocuteurs('tout')">Tout cocher</button>
+            <button v-if="filtresLexico.locuteurs.selection.mode === 'choix'" @click="definirLocuteurs('retirer')">Effacer la sélection</button>
+          </div>
+        </template>
 
-    <section v-else-if="onglet === 'themes'" role="tabpanel">
-      <h3>Thèmes</h3>
-      <p class="etat-filtre" :class="{ applique: filtresLexico.themes.mode === 'choix' }">
-        <template v-if="filtresLexico.themes.mode === 'sans-restriction'">Sans restriction : les passages sont analysés avec ou sans thème. Cochez un thème pour limiter l’analyse à ses passages.</template>
-        <template v-else>{{ filtresLexico.themes.ids.length }} thème(s) choisi(s). Ce filtre est appliqué.</template>
-      </p>
-      <div class="actions-liste"><button @click="definirListe('themes', 'retirer')">Retirer ce filtre</button><button @click="definirListe('themes', 'tout')">Tout cocher</button><button @click="definirListe('themes', 'aucun')">Tout décocher</button></div>
-      <label v-for="theme in themes" :key="theme.id" class="choix" :style="{ paddingLeft: `${theme.profondeur * 1.1 + 0.3}rem` }"><input type="checkbox" :checked="cocheListe('themes', theme.id)" @change="modifierListe('themes', theme.id)"><span class="pastille" :style="{ backgroundColor: theme.couleur || '#788596' }"></span>{{ theme.nom }}</label>
-    </section>
+        <template v-else-if="section === 'variables'">
+          <p v-if="!variables.length" class="discret">Aucune variable dans ce corpus.</p>
+          <div v-for="variable in variables" :key="variable.id" class="variable">
+            <p class="sous-titre">{{ variable.lib }} <small>· {{ variable.portee === 'entretien' ? 'entretien' : 'locuteur' }}</small></p>
+            <label v-for="item in variable.modalites" :key="item.id" class="choix">
+              <input type="checkbox" :checked="variableCochee(variable.id, item.id)" @change="modalite(variable.id, item.id)"> {{ item.lib }}
+            </label>
+            <label class="choix"><input type="checkbox" :checked="filtresLexico.variables[variable.id]?.nonRenseigne === true" @change="nonRenseigne(variable.id)"> Non renseigné</label>
+          </div>
+          <div v-if="nombreVariables" class="liens"><button @click="filtresLexico = { ...filtresLexico, variables: {} }">Effacer la sélection</button></div>
+        </template>
 
-    <section v-else-if="onglet === 'cas'" role="tabpanel">
-      <h3>Cas</h3>
-      <p class="etat-filtre" :class="{ applique: filtresLexico.cas.mode === 'choix' }">
-        <template v-if="filtresLexico.cas.mode === 'sans-restriction'">Sans restriction : les passages sont analysés qu’ils appartiennent ou non à un cas. Cochez un cas pour limiter l’analyse à ses matériaux.</template>
-        <template v-else>{{ filtresLexico.cas.ids.length }} cas choisi(s). Ce filtre est appliqué.</template>
-      </p>
-      <p class="aide">Les matériaux existants des cas sont utilisés, règles et ajouts manuels compris. Cette option n’ajoute aucun passage absent d’un cas.</p>
-      <div class="actions-liste"><button @click="definirListe('cas', 'retirer')">Retirer ce filtre</button><button @click="definirListe('cas', 'tout')">Tout cocher</button><button @click="definirListe('cas', 'aucun')">Tout décocher</button></div>
-      <label v-for="item in listeCas" :key="item.id" class="choix"><input type="checkbox" :checked="cocheListe('cas', item.id)" @change="modifierListe('cas', item.id)"> <span><small v-if="item.familleId">{{ famillesCas[item.familleId]?.nom }} · </small>{{ item.nom }}</span></label>
+        <template v-else>
+          <label v-for="item in listeCas" :key="item.id" class="choix">
+            <input type="checkbox" :checked="coche(filtresLexico.cas, item.id)" @change="choix('cas', item.id)">
+            <span><small v-if="item.familleId" class="famille">{{ famillesCas[item.familleId]?.nom }} · </small>{{ item.nom }}</span>
+          </label>
+          <div class="liens">
+            <button @click="toutCocher('cas')">Tout cocher</button>
+            <button @click="toutDecocher('cas')">Tout décocher</button>
+          </div>
+        </template>
+      </div>
     </section>
   </div>
 </template>
 
 <style scoped>
-.filtres-lexico { min-width: 0; }
-h3 { margin: 0; font-size: 0.95rem; }
-.onglets { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; padding: 0.15rem 0.15rem 0.45rem; gap: 0.25rem; background: #fff; border-bottom: 1px solid #d8dbe3; }
-.onglets button { flex: 1 1 30%; padding: 0.42rem 0.25rem; }
-.onglets button.actif { color: #124d8b; font-weight: 700; background: #e7f0fc; border-color: #3976b8; box-shadow: inset 0 -2px #3976b8; }
-.badge { display: block; margin-top: 0.15rem; font-size: 0.63rem; color: #4f5968; background: #e9ecf1; border-radius: 8px; padding: 0.05rem 0.3rem; }
-.badge.applique { color: #6b4100; background: #ffedb3; font-weight: 700; }
-.ligne-info { display: flex; align-items: center; gap: 0.5rem; margin: 0.65rem 0.25rem; }
-.ligne-info .option-role { flex: 1; margin: 0; }
-.combinaison { margin: 0 0.25rem 0.65rem; }
-.combinaison p + p { margin-top: 0.3rem; }
-.aide, section, .option-role { margin: 0.65rem 0.25rem; }
-.aide { color: #606978; font-size: 0.75rem; }
-.option-role { padding: 0.45rem; background: #f2f5fa; font-size: 0.8rem; }
-.etat-filtre { margin: 0.5rem 0; padding: 0.45rem 0.55rem; border-left: 3px solid #8b96a6; background: #f1f3f6; color: #4d5663; font-size: 0.76rem; line-height: 1.35; }
-.etat-filtre.applique { border-left-color: #c18408; background: #fff5d6; color: #5d4105; }
-.actions-liste { margin: 0.5rem 0; display: flex; gap: 0.4rem; flex-wrap: wrap; }
-.actions-liste button { font-size: 0.68rem; padding: 0.25rem 0.4rem; }
-.choix { display: flex; align-items: flex-start; gap: 0.3rem; padding: 0.28rem 0.3rem; font-size: 0.82rem; }
-.choix:hover { background: #f3f6fb; }
-.choix input { margin-top: 0.15rem; }
-.pastille { width: 0.68rem; height: 0.68rem; flex: none; margin-top: 0.22rem; border: 1px solid rgba(0, 0, 0, 0.25); border-radius: 50%; }
-.groupe-variable { border-top: 1px solid #e0e3e9; padding: 0.6rem 0; }
-.groupe-variable header { display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; }
-.groupe-variable header small { color: #667080; }
-.groupe-variable header button { margin-left: auto; font-size: 0.68rem; }
-.vide { color: #707887; font-style: italic; }
+.criteres {
+  min-width: 0;
+  padding: 0.3rem 0.6rem;
+  background: #f7f7f5;
+  border-radius: 8px;
+}
+.section + .section { border-top: 1px solid #e3e3df; }
+.tete {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  width: 100%;
+  padding: 0.6rem 0.15rem;
+  border: 0;
+  background: none;
+  color: #222;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tete:focus-visible { outline: 2px solid #2e73d8; outline-offset: 1px; border-radius: 4px; }
+.chevron {
+  width: 0.45rem;
+  height: 0.45rem;
+  flex: none;
+  margin: 0 0.15rem;
+  border-right: 1.5px solid #444;
+  border-bottom: 1.5px solid #444;
+  transform: rotate(-45deg);
+  transition: transform 0.12s;
+}
+.ouverte .chevron { transform: rotate(45deg) translate(-2px, -1px); }
+.titre { flex: 1; font-size: 0.88rem; font-weight: 600; }
+.resume { font-size: 0.76rem; color: #6b6b66; white-space: nowrap; }
+.resume.choisi { padding: 0.08rem 0.5rem; border-radius: 10px; background: #dbe8fb; color: #1d4f91; font-weight: 600; }
+.corps { display: grid; gap: 0.1rem; padding: 0 0 0.65rem 0.2rem; }
+.choix {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  padding: 0.18rem 0.2rem;
+  border-radius: 4px;
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+.choix:hover { background: #ececea; }
+.choix input { margin: 0.15rem 0 0; }
+.pastille { width: 0.62rem; height: 0.62rem; flex: none; margin-top: 0.28rem; border-radius: 50%; }
+.famille { color: #6b6b66; }
+.liens { display: flex; flex-wrap: wrap; gap: 0.7rem; margin-top: 0.3rem; padding-left: 0.2rem; }
+.liens button { padding: 0; border: 0; background: none; color: #1d5fae; font-size: 0.76rem; cursor: pointer; }
+.liens button:hover { text-decoration: underline; }
+.sous-titre { margin: 0.45rem 0 0.1rem; color: #444; font-size: 0.78rem; font-weight: 600; }
+.sous-titre small { color: #777; font-weight: 400; }
+.variable + .variable { margin-top: 0.2rem; }
+.discret { margin: 0 0 0.2rem; color: #6b6b66; font-size: 0.78rem; }
+.sans-theme { margin-top: 0.2rem; padding-top: 0.35rem; border-top: 1px solid #e3e3df; border-radius: 0; font-style: italic; }
 </style>

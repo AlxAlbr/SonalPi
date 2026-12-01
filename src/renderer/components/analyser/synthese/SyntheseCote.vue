@@ -1,31 +1,25 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import type { SelectionSynthese } from '../../../../shared/synthese/types'
+import type { SectionCriteresSynthese } from '../../../composables/corpus/useSyntheseCorpus'
+import { basculerBrancheTheme, etatCocheTheme } from '../../../../shared/corpus/categories'
 import { utiliserSonal } from '../../../composables/sonal'
-import BoutonInfo from '../../app/BoutonInfo.vue'
 
-// Panneau gauche de la synthèse : les cinq dimensions de critères.
-// Les résultats, le bilan et l'export sont dans SynthesePanneau.vue.
+// Panneau gauche de la synthèse : une section repliable par critère,
+// avec un résumé du choix visible même section fermée.
+// Les résultats et l'export sont dans SynthesePanneau.vue.
 const {
-  filtresSynthese, ongletCriteresSynthese, ongletsCriteresSynthese, casDisponiblesSynthese,
+  filtresSynthese, sectionsOuvertesSynthese, sectionsSynthese, basculerSectionSynthese,
   locuteursSynthese, membership, variables, codebook, cas,
 } = utiliserSonal()
 
-/** Le mode d'emploi des critères reste replié derrière l'icône info. */
-const aideOuverte = ref(false)
-
-const onglet = computed({
-  get: () => ongletCriteresSynthese.value,
-  set: (valeur) => { ongletCriteresSynthese.value = valeur },
-})
-
-const libellesOnglets = {
-  entretiens: 'Entretiens',
-  variables: 'Variables',
-  locuteurs: 'Locuteurs',
+const libelles: Record<SectionCriteresSynthese, string> = {
   themes: 'Thèmes',
   cas: 'Cas',
-} as const
+  entretiens: 'Entretiens',
+  locuteurs: 'Locuteurs',
+  variables: 'Variables',
+}
 
 /** Thèmes dans l'ordre du codebook, avec leur niveau pour afficher l'arborescence. */
 const themes = computed(() => codebook.value.map((theme) => ({
@@ -45,29 +39,67 @@ function profondeurTheme(id: string): number {
   return profondeur
 }
 
-function nombreSelectionsOnglet(cle: keyof typeof libellesOnglets): number {
-  if (cle === 'entretiens' && filtresSynthese.value.entretiens.mode === 'sans-restriction') {
-    return Object.keys(membership.value).length
-  }
-  if (cle === 'variables') return Object.keys(filtresSynthese.value.variables).length
-  if (cle === 'locuteurs') {
-    const filtre = filtresSynthese.value.locuteurs
-    return (filtre.selection.mode === 'choix' ? filtre.selection.ids.length : 0)
-      + Number(filtre.sansIdentiteCommune) + Number(filtre.sansParticipation)
-  }
-  const selection = filtresSynthese.value[cle]
+const nombreEntretiens = computed(() => Object.keys(membership.value).length)
+const nombreThemes = computed(() => choisis(filtresSynthese.value.themes))
+const nombreCas = computed(() => choisis(filtresSynthese.value.cas))
+const nombreLocuteurs = computed(() => {
+  const filtre = filtresSynthese.value.locuteurs
+  return choisis(filtre.selection) + Number(filtre.sansIdentiteCommune) + Number(filtre.sansParticipation)
+})
+const nombreVariables = computed(() => Object.keys(filtresSynthese.value.variables).length)
+
+function choisis(selection: SelectionSynthese): number {
   return selection.mode === 'choix' ? selection.ids.length : 0
 }
 
-function ongletFiltreActif(cle: keyof typeof libellesOnglets): boolean {
-  if (cle === 'entretiens') return filtresSynthese.value.entretiens.mode === 'choix'
-  return nombreSelectionsOnglet(cle) > 0
+/** Résumé affiché à droite du titre d'une section : badge mis en avant, ou texte discret. */
+function resume(section: SectionCriteresSynthese): { texte: string; ton: 'requis' | 'choisi' | 'neutre' } {
+  if (section === 'themes') {
+    if (nombreThemes.value) return { texte: `${nombreThemes.value} choisi${nombreThemes.value > 1 ? 's' : ''}`, ton: 'choisi' }
+    return nombreCas.value ? { texte: 'aucun', ton: 'neutre' } : { texte: 'requis', ton: 'requis' }
+  }
+  if (section === 'cas') {
+    return nombreCas.value ? { texte: `${nombreCas.value} choisi${nombreCas.value > 1 ? 's' : ''}`, ton: 'choisi' } : { texte: 'aucun', ton: 'neutre' }
+  }
+  if (section === 'entretiens') {
+    const selection = filtresSynthese.value.entretiens
+    const retenus = selection.mode === 'choix' ? selection.ids.length : nombreEntretiens.value
+    return retenus === nombreEntretiens.value
+      ? { texte: `tous (${nombreEntretiens.value})`, ton: 'neutre' }
+      : { texte: `${retenus} sur ${nombreEntretiens.value}`, ton: 'choisi' }
+  }
+  if (section === 'locuteurs') {
+    if (nombreLocuteurs.value) return { texte: `${nombreLocuteurs.value} choisi${nombreLocuteurs.value > 1 ? 's' : ''}`, ton: 'choisi' }
+    return { texte: filtresSynthese.value.inclureEnqueteurs ? 'tous' : 'enquêtés', ton: 'neutre' }
+  }
+  return nombreVariables.value ? { texte: `${nombreVariables.value} filtre${nombreVariables.value > 1 ? 's' : ''}`, ton: 'choisi' } : { texte: 'aucune', ton: 'neutre' }
+}
+
+function ouverte(section: SectionCriteresSynthese): boolean {
+  return sectionsOuvertesSynthese.value.includes(section)
 }
 
 function idsDimension(cle: 'entretiens' | 'themes' | 'cas'): string[] {
   if (cle === 'entretiens') return Object.keys(membership.value)
   if (cle === 'themes') return codebook.value.map((item) => item.id)
   return Object.keys(cas.value)
+}
+
+const themesChoisis = computed(() => {
+  const selection = filtresSynthese.value.themes
+  return selection.mode === 'choix' ? selection.ids : []
+})
+
+function etatTheme(id: string) {
+  return etatCocheTheme(codebook.value, themesChoisis.value, id)
+}
+
+function choixTheme(id: string) {
+  const nouveauxIds = basculerBrancheTheme(codebook.value, themesChoisis.value, id)
+  filtresSynthese.value = {
+    ...filtresSynthese.value,
+    themes: nouveauxIds.length ? { mode: 'choix', ids: nouveauxIds } : { mode: 'sans-restriction' },
+  }
 }
 
 function choix(cle: 'entretiens' | 'themes' | 'cas', id: string) {
@@ -82,11 +114,11 @@ function choix(cle: 'entretiens' | 'themes' | 'cas', id: string) {
   }
 }
 
-function toutSelectionner(cle: 'entretiens' | 'themes' | 'cas') {
+function toutCocher(cle: 'entretiens' | 'themes' | 'cas') {
   filtresSynthese.value = { ...filtresSynthese.value, [cle]: { mode: 'choix', ids: idsDimension(cle) } }
 }
 
-function toutDeselectionner(cle: 'entretiens' | 'themes' | 'cas') {
+function toutDecocher(cle: 'entretiens' | 'themes' | 'cas') {
   filtresSynthese.value = {
     ...filtresSynthese.value,
     [cle]: cle === 'entretiens' ? { mode: 'choix', ids: [] } : { mode: 'sans-restriction' },
@@ -132,15 +164,28 @@ function selectionSpeciale(cle: 'sansIdentiteCommune' | 'sansParticipation') {
   } }
 }
 
+function effacerLocuteurs() {
+  filtresSynthese.value = {
+    ...filtresSynthese.value,
+    locuteurs: { selection: { mode: 'sans-restriction' }, sansIdentiteCommune: false, sansParticipation: false },
+  }
+}
+
 function variableCochee(variableId: string, modaliteId: string) {
   return filtresSynthese.value.variables[variableId]?.modaliteIds.includes(modaliteId) === true
 }
 
-function modalite(variableId: string, modaliteId: string) {
+function filtreVariable(variableId: string) {
   const variable = variables.value.find((item) => item.id === variableId)
-  if (!variable) return
+  if (!variable) return null
+  return filtresSynthese.value.variables[variableId]
+    ?? { portee: variable.portee === 'participation' ? 'participation' as const : variable.portee, modaliteIds: [], nonRenseigne: false }
+}
+
+function modalite(variableId: string, modaliteId: string) {
+  const actuel = filtreVariable(variableId)
+  if (!actuel) return
   const filtres = { ...filtresSynthese.value.variables }
-  const actuel = filtres[variableId] ?? { portee: variable.portee === "participation" ? 'participation' as const : variable.portee, modaliteIds: [], nonRenseigne: false }
   const modaliteIds = actuel.modaliteIds.includes(modaliteId)
     ? actuel.modaliteIds.filter((item) => item !== modaliteId)
     : [...actuel.modaliteIds, modaliteId]
@@ -150,10 +195,9 @@ function modalite(variableId: string, modaliteId: string) {
 }
 
 function nonRenseigne(variableId: string) {
-  const variable = variables.value.find((item) => item.id === variableId)
-  if (!variable) return
+  const actuel = filtreVariable(variableId)
+  if (!actuel) return
   const filtres = { ...filtresSynthese.value.variables }
-  const actuel = filtres[variableId] ?? { portee: variable.portee === "participation" ? 'participation' as const : variable.portee, modaliteIds: [], nonRenseigne: false }
   if (actuel.nonRenseigne && !actuel.modaliteIds.length) delete filtres[variableId]
   else filtres[variableId] = { ...actuel, nonRenseigne: !actuel.nonRenseigne }
   filtresSynthese.value = { ...filtresSynthese.value, variables: filtres }
@@ -161,117 +205,156 @@ function nonRenseigne(variableId: string) {
 </script>
 
 <template>
-  <div class="criteres cote-synthese" aria-label="Critères de synthèse">
-    <nav class="onglets" role="tablist" aria-label="Dimensions de sélection">
+  <div class="criteres" aria-label="Critères de synthèse">
+    <section v-for="section in sectionsSynthese" :key="section" class="section" :class="{ ouverte: ouverte(section) }">
       <button
-        v-for="item in ongletsCriteresSynthese"
-        :key="item"
-        role="tab"
-        :data-tour="`onglet-${item}-synthese`"
-        :aria-selected="onglet === item"
-        :class="{ actif: onglet === item }"
-        @click="onglet = item"
+        class="tete"
+        :data-tour="`section-${section}-synthese`"
+        :aria-expanded="ouverte(section)"
+        @click="basculerSectionSynthese(section)"
       >
-        <span>{{ libellesOnglets[item] }}</span>
-        <strong class="badge" :class="{ applique: ongletFiltreActif(item) }">{{ nombreSelectionsOnglet(item) }}</strong>
+        <span class="chevron" aria-hidden="true"></span>
+        <span class="titre">{{ libelles[section] }}</span>
+        <span class="resume" :class="resume(section).ton">{{ resume(section).texte }}</span>
       </button>
-    </nav>
 
-    <div class="ligne-info">
-      <BoutonInfo v-model="aideOuverte" libelle="Comment les choix se combinent" />
-      <label class="role">
-        <input
-          type="checkbox"
-          :checked="filtresSynthese.inclureEnqueteurs"
-          @change="filtresSynthese = { ...filtresSynthese, inclureEnqueteurs: !filtresSynthese.inclureEnqueteurs }"
-        >
-        Inclure les paroles des enquêteurs
-      </label>
-    </div>
-    <div v-if="aideOuverte" class="gabarit-aide combinaison">
-      <p><strong>Comment les choix se combinent</strong></p>
-      <p>Dans une liste, un passage peut correspondre à l’un ou l’autre des choix. Entre plusieurs onglets, il doit répondre à tous les critères.</p>
-      <p>Le chiffre affiché à côté de chaque onglet indique le nombre de choix qui y sont appliqués ; un onglet sans choix ne retire aucun passage.</p>
-      <p>Il faut au moins un thème, ou un cas s’il en existe, pour calculer la synthèse. Les résultats s’affichent à droite, en vue d’ensemble ou sous forme d’extraits.</p>
-    </div>
+      <div v-if="ouverte(section)" class="corps">
+        <template v-if="section === 'themes'">
+          <p v-if="!codebook.length" class="discret">Aucun thème dans ce corpus.</p>
+          <label v-for="item in themes" :key="item.id" class="choix" :data-tour="`theme-synthese-${item.id}`" :style="{ paddingLeft: `${item.profondeur * 0.9}rem` }">
+            <input
+              type="checkbox"
+              :checked="etatTheme(item.id) === 'coche'"
+              :indeterminate="etatTheme(item.id) === 'partiel'"
+              @change="choixTheme(item.id)"
+            >
+            <span class="pastille" :style="{ backgroundColor: item.couleur || '#788596' }"></span>
+            <span>{{ item.nom }}</span>
+          </label>
+          <fieldset v-if="nombreThemes > 1" class="correspondance">
+            <legend>Garder les passages</legend>
+            <label class="choix"><input v-model="filtresSynthese.correspondanceThemes" type="radio" value="au-moins-un"> avec au moins un de ces thèmes</label>
+            <label class="choix"><input v-model="filtresSynthese.correspondanceThemes" type="radio" value="tous-au-meme-endroit"> où tous ces thèmes se croisent</label>
+          </fieldset>
+          <div v-if="codebook.length" class="liens">
+            <button @click="toutCocher('themes')">Tout cocher</button>
+            <button data-tour="vider-themes-synthese" @click="toutDecocher('themes')">Tout décocher</button>
+          </div>
+        </template>
 
-    <section v-if="onglet === 'entretiens'" role="tabpanel">
-      <h3>Entretiens</h3>
-      <p class="etat-selection" :class="{ applique: ongletFiltreActif('entretiens') }">{{ nombreSelectionsOnglet('entretiens') }} entretien(s) sélectionné(s) sur {{ Object.keys(membership).length }}.</p>
-      <div class="actions-liste"><button data-tour="tous-entretiens-synthese" @click="toutSelectionner('entretiens')">Tout sélectionner</button><button @click="toutDeselectionner('entretiens')">Tout désélectionner</button></div>
-      <label v-for="(item, id) in membership" :key="id" class="choix"><input type="checkbox" :checked="entretienCoche(id)" @change="choix('entretiens', id)"> {{ item.titre }}</label>
-    </section>
+        <template v-else-if="section === 'cas'">
+          <label v-for="item in Object.values(cas)" :key="item.id" class="choix">
+            <input type="checkbox" :checked="coche(filtresSynthese.cas, item.id)" @change="choix('cas', item.id)"> {{ item.nom }}
+          </label>
+          <div class="liens">
+            <button @click="toutCocher('cas')">Tout cocher</button>
+            <button @click="toutDecocher('cas')">Tout décocher</button>
+          </div>
+        </template>
 
-    <section v-if="onglet === 'themes'" role="tabpanel">
-      <h3>Thèmes</h3>
-      <p class="etat-selection" :class="{ applique: ongletFiltreActif('themes') }">{{ nombreSelectionsOnglet('themes') ? `${nombreSelectionsOnglet('themes')} thème(s) sélectionné(s).` : 'Aucun thème sélectionné.' }}</p>
-      <fieldset class="correspondance-themes">
-        <legend>Correspondance des thèmes</legend>
-        <label class="choix"><input v-model="filtresSynthese.correspondanceThemes" type="radio" value="au-moins-un"> Au moins un thème sélectionné</label>
-        <label class="choix"><input v-model="filtresSynthese.correspondanceThemes" type="radio" value="tous-au-meme-endroit"> Tous les thèmes sélectionnés au même endroit</label>
-      </fieldset>
-      <p class="discret">{{ casDisponiblesSynthese ? 'Au moins un thème ou un cas doit être choisi pour calculer la synthèse.' : 'Choisissez au moins un thème pour calculer la synthèse.' }}</p>
-      <div class="actions-liste"><button @click="toutSelectionner('themes')">Tout sélectionner</button><button data-tour="vider-themes-synthese" @click="toutDeselectionner('themes')">Tout désélectionner</button></div>
-      <label v-for="item in themes" :key="item.id" class="choix" :data-tour="`theme-synthese-${item.id}`" :style="{ paddingLeft: `${0.3 + item.profondeur * 0.8}rem` }"><input type="checkbox" :checked="coche(filtresSynthese.themes, item.id)" @change="choix('themes', item.id)"><span class="pastille" :style="{ backgroundColor: item.couleur || '#788596' }"></span>{{ item.nom }}</label>
-    </section>
+        <template v-else-if="section === 'entretiens'">
+          <label v-for="(item, id) in membership" :key="id" class="choix">
+            <input type="checkbox" :checked="entretienCoche(id)" @change="choix('entretiens', id)"> {{ item.titre }}
+          </label>
+          <div class="liens">
+            <button data-tour="tous-entretiens-synthese" @click="toutCocher('entretiens')">Tout cocher</button>
+            <button @click="toutDecocher('entretiens')">Tout décocher</button>
+          </div>
+        </template>
 
-    <section v-if="onglet === 'cas'" role="tabpanel">
-      <h3>Cas</h3>
-      <p class="etat-selection" :class="{ applique: ongletFiltreActif('cas') }">{{ nombreSelectionsOnglet('cas') ? `${nombreSelectionsOnglet('cas')} cas sélectionné(s).` : 'Aucun cas sélectionné.' }}</p>
-      <div class="actions-liste"><button @click="toutSelectionner('cas')">Tout sélectionner</button><button @click="toutDeselectionner('cas')">Tout désélectionner</button></div>
-      <label v-for="item in Object.values(cas)" :key="item.id" class="choix"><input type="checkbox" :checked="coche(filtresSynthese.cas, item.id)" @change="choix('cas', item.id)"> {{ item.nom }}</label>
-    </section>
+        <template v-else-if="section === 'locuteurs'">
+          <label class="choix">
+            <input
+              type="checkbox"
+              :checked="filtresSynthese.inclureEnqueteurs"
+              @change="filtresSynthese = { ...filtresSynthese, inclureEnqueteurs: !filtresSynthese.inclureEnqueteurs }"
+            > Inclure les enquêteurs
+          </label>
+          <template v-if="locuteursSynthese.length">
+            <p class="sous-titre">Seulement certains locuteurs</p>
+            <label v-for="item in locuteursSynthese" :key="item.id" class="choix">
+              <input type="checkbox" :checked="coche(filtresSynthese.locuteurs.selection, item.id)" @change="locuteur(item.id)"> {{ item.nom }}
+            </label>
+          </template>
+          <label class="choix"><input type="checkbox" :checked="filtresSynthese.locuteurs.sansIdentiteCommune" @change="selectionSpeciale('sansIdentiteCommune')"> Locuteurs non associés</label>
+          <label class="choix"><input type="checkbox" :checked="filtresSynthese.locuteurs.sansParticipation" @change="selectionSpeciale('sansParticipation')"> Passages sans locuteur</label>
+          <div v-if="nombreLocuteurs" class="liens"><button @click="effacerLocuteurs">Effacer la sélection</button></div>
+        </template>
 
-    <section v-if="onglet === 'locuteurs'" role="tabpanel">
-      <h3>Locuteurs</h3>
-      <p class="etat-selection" :class="{ applique: ongletFiltreActif('locuteurs') }">{{ nombreSelectionsOnglet('locuteurs') ? `${nombreSelectionsOnglet('locuteurs')} choix de locuteur appliqué(s).` : 'Aucun filtre de locuteur.' }}</p>
-      <div v-if="nombreSelectionsOnglet('locuteurs')" class="actions-liste"><button @click="filtresSynthese = { ...filtresSynthese, locuteurs: { selection: { mode: 'sans-restriction' }, sansIdentiteCommune: false, sansParticipation: false } }">Effacer la sélection</button></div>
-      <label v-for="item in locuteursSynthese" :key="item.id" class="choix"><input type="checkbox" :checked="coche(filtresSynthese.locuteurs.selection, item.id)" @change="locuteur(item.id)"> {{ item.nom }}</label>
-      <hr>
-      <label class="choix"><input type="checkbox" :checked="filtresSynthese.locuteurs.sansIdentiteCommune" @change="selectionSpeciale('sansIdentiteCommune')"> Locuteurs non associés</label>
-      <label class="choix"><input type="checkbox" :checked="filtresSynthese.locuteurs.sansParticipation" @change="selectionSpeciale('sansParticipation')"> Passages sans locuteur</label>
-    </section>
-
-    <section v-if="onglet === 'variables'" role="tabpanel">
-      <h3>Variables</h3>
-      <p class="etat-selection" :class="{ applique: ongletFiltreActif('variables') }">{{ nombreSelectionsOnglet('variables') ? `${nombreSelectionsOnglet('variables')} critère(s) de variable appliqué(s).` : 'Aucun filtre de variable.' }}</p>
-      <div v-if="nombreSelectionsOnglet('variables')" class="actions-liste"><button @click="filtresSynthese = { ...filtresSynthese, variables: {} }">Effacer la sélection</button></div>
-      <article v-for="variable in variables" :key="variable.id" class="variable">
-        <strong>{{ variable.lib }}</strong><small>{{ variable.portee === 'entretien' ? 'Entretien' : 'Locuteur' }}</small>
-        <label v-for="item in variable.modalites" :key="item.id"><input type="checkbox" :checked="variableCochee(variable.id, item.id)" @change="modalite(variable.id, item.id)"> {{ item.lib }}</label>
-        <label><input type="checkbox" :checked="filtresSynthese.variables[variable.id]?.nonRenseigne === true" @change="nonRenseigne(variable.id)"> Non renseigné</label>
-      </article>
+        <template v-else>
+          <p v-if="!variables.length" class="discret">Aucune variable dans ce corpus.</p>
+          <div v-for="variable in variables" :key="variable.id" class="variable">
+            <p class="sous-titre">{{ variable.lib }} <small>· {{ variable.portee === 'entretien' ? 'entretien' : 'locuteur' }}</small></p>
+            <label v-for="item in variable.modalites" :key="item.id" class="choix">
+              <input type="checkbox" :checked="variableCochee(variable.id, item.id)" @change="modalite(variable.id, item.id)"> {{ item.lib }}
+            </label>
+            <label class="choix"><input type="checkbox" :checked="filtresSynthese.variables[variable.id]?.nonRenseigne === true" @change="nonRenseigne(variable.id)"> Non renseigné</label>
+          </div>
+          <div v-if="nombreVariables" class="liens"><button @click="filtresSynthese = { ...filtresSynthese, variables: {} }">Effacer la sélection</button></div>
+        </template>
+      </div>
     </section>
   </div>
 </template>
 
 <style scoped>
-.criteres { min-width: 0; }
-h3 { margin: 0; font-size: 0.95rem; }
-.onglets { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; padding: 0.15rem 0.15rem 0.45rem; gap: 0.25rem; background: #fff; border-bottom: 1px solid #d8dbe3; }
-.onglets button { flex: 1 1 30%; padding: 0.42rem 0.25rem; }
-.onglets button.actif { color: #124d8b; font-weight: 700; background: #e7f0fc; border-color: #3976b8; box-shadow: inset 0 -2px #3976b8; }
-.badge { display: block; margin-top: 0.15rem; font-size: 0.63rem; color: #4f5968; background: #e9ecf1; border-radius: 8px; padding: 0.05rem 0.3rem; }
-.badge.applique { color: #6b4100; background: #ffedb3; font-weight: 700; }
-.ligne-info { display: flex; align-items: center; gap: 0.5rem; margin: 0.65rem 0.25rem; }
-.ligne-info .role { flex: 1; margin: 0; }
-.combinaison { margin: 0 0.25rem 0.65rem; }
-.combinaison p + p { margin-top: 0.3rem; }
-section, .role { margin: 0.65rem 0.25rem; }
-section, .variable { display: grid; gap: 0.42rem; }
-label { font-size: 0.84rem; }
-.role { display: block; padding: 0.45rem; background: #f2f5fa; }
-.actions-liste { display: flex; flex-wrap: wrap; gap: 0.4rem; margin: 0.1rem 0; }
-.actions-liste button { font-size: 0.68rem; padding: 0.25rem 0.4rem; }
-.choix { display: flex; align-items: flex-start; gap: 0.3rem; padding: 0.28rem 0.3rem; }
-.choix:hover { background: #f3f6fb; }
-.choix input { margin-top: 0.15rem; }
-.pastille { width: 0.68rem; height: 0.68rem; flex: none; margin-top: 0.22rem; border: 1px solid rgba(0, 0, 0, 0.25); border-radius: 50%; }
-.discret { color: #657083; font-size: 0.8rem; }
-.etat-selection { margin: 0.1rem 0; padding: 0.45rem 0.55rem; border-left: 3px solid #8b96a6; background: #f1f3f6; color: #4d5663; font-size: 0.76rem; line-height: 1.35; }
-.etat-selection.applique { border-left-color: #c18408; background: #fff5d6; color: #5d4105; }
-.correspondance-themes { margin: 0.15rem 0; padding: 0.45rem; border: 1px solid #c9d7ea; border-radius: 5px; }
-.correspondance-themes legend { padding: 0 0.25rem; color: #465166; font-size: 0.76rem; font-weight: 700; }
-.variable { padding: 0.6rem 0; border-top: 1px solid #e2e5eb; }
-.variable small { color: #657083; }
+.criteres {
+  min-width: 0;
+  padding: 0.3rem 0.6rem;
+  background: #f7f7f5;
+  border-radius: 8px;
+}
+.section + .section { border-top: 1px solid #e3e3df; }
+.tete {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  width: 100%;
+  padding: 0.6rem 0.15rem;
+  border: 0;
+  background: none;
+  color: #222;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.tete:focus-visible { outline: 2px solid #2e73d8; outline-offset: 1px; border-radius: 4px; }
+.chevron {
+  width: 0.45rem;
+  height: 0.45rem;
+  flex: none;
+  margin: 0 0.15rem;
+  border-right: 1.5px solid #444;
+  border-bottom: 1.5px solid #444;
+  transform: rotate(-45deg);
+  transition: transform 0.12s;
+}
+.ouverte .chevron { transform: rotate(45deg) translate(-2px, -1px); }
+.titre { flex: 1; font-size: 0.88rem; font-weight: 600; }
+.resume { font-size: 0.76rem; color: #6b6b66; white-space: nowrap; }
+.resume.requis, .resume.choisi { padding: 0.08rem 0.5rem; border-radius: 10px; font-weight: 600; }
+.resume.requis { background: #fbe7b4; color: #7a5200; }
+.resume.choisi { background: #dbe8fb; color: #1d4f91; }
+.corps { display: grid; gap: 0.1rem; padding: 0 0 0.65rem 0.2rem; }
+.choix {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.4rem;
+  padding: 0.18rem 0.2rem;
+  border-radius: 4px;
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+.choix:hover { background: #ececea; }
+.choix input { margin: 0.15rem 0 0; }
+.pastille { width: 0.62rem; height: 0.62rem; flex: none; margin-top: 0.28rem; border-radius: 50%; }
+.correspondance { margin: 0.4rem 0 0; padding: 0.3rem 0.4rem; border: 1px solid #deded9; border-radius: 6px; }
+.correspondance legend { padding: 0 0.2rem; color: #555; font-size: 0.76rem; }
+.liens { display: flex; flex-wrap: wrap; gap: 0.7rem; margin-top: 0.3rem; padding-left: 0.2rem; }
+.liens button { padding: 0; border: 0; background: none; color: #1d5fae; font-size: 0.76rem; cursor: pointer; }
+.liens button:hover { text-decoration: underline; }
+.sous-titre { margin: 0.45rem 0 0.1rem; color: #444; font-size: 0.78rem; font-weight: 600; }
+.sous-titre small { color: #777; font-weight: 400; }
+.variable + .variable { margin-top: 0.2rem; }
+.discret { margin: 0; color: #6b6b66; font-size: 0.8rem; }
 </style>

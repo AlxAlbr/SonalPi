@@ -21,9 +21,9 @@ export function regrouperCiblesAnon(cibles: CibleRegleAnon[]): {
       continue
     }
     existante.toutes = existante.toutes || cible.toutes
-    for (const cle of ['plages', 'retirer', 'exception', 'retirerException'] as const) {
+    for (const cle of ['plages', 'variantes', 'retirer', 'exception', 'retirerException'] as const) {
       const uniques = new Map([...(existante[cle] ?? []), ...(cible[cle] ?? [])].map((p) => [`${p.from}:${p.to}`, { ...p }]))
-      existante[cle] = [...uniques.values()]
+      ;(existante as Record<typeof cle, unknown>)[cle] = [...uniques.values()]
     }
   }
   return { groupes, echecs: [...refus].map(([id, raison]) => ({ id, raison })) }

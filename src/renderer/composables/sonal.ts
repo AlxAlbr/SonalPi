@@ -1,3 +1,4 @@
+import type { DemandeEditionRegleCorpus } from './entretien/useAnonymisationEntretien'
 import { computed, ref, watch, nextTick, onMounted, onScopeDispose, provide, inject, type InjectionKey } from 'vue'
 import { compterValeursVariable } from '../../shared/corpus/requetes'
 import { useRetoursContextuels } from './useRetoursContextuels'
@@ -59,6 +60,9 @@ export function creerSonal() {
     entite: string,
   ) => Promise<boolean> = async () => false
   const demandeDissociationAnon = ref<{ regleId: string; revision: number } | null>(null)
+  let demanderEditionRegleCorpus: (demande: DemandeEditionRegleCorpus) => Promise<boolean> = async () => false
+  /** Modification globale d'une règle demandée depuis un entretien, ouverte ensuite dans l'écran Corpus. */
+  const demandeEditionRegleAnon = ref<(DemandeEditionRegleCorpus & { revision: number }) | null>(null)
   // Le cycle du corpus est créé avant le guide.
   // Ce rappel lui transmet ensuite l'identité et les acquis du corpus ouvert.
   let raccrocherModeCorpus: (
@@ -104,6 +108,7 @@ export function creerSonal() {
     rafraichirReglesCorpus: () => corpus.rafraichirReglesAnon(),
     publierAvantSuppressionDefinition: () => publierAvantSuppressionDefinition(),
     demanderDissociationCorpus: (id, cible, entite) => demanderDissociationCorpus(id, cible, entite),
+    demanderEditionRegleCorpus: (demande) => demanderEditionRegleCorpus(demande),
     prioriteAnon: () => corpus.paramsAnon.value.prioriteValidation, // étape 4a : portée d'Entrée
     // Mots de liaison : suggestion d'entité-cœur à la validation d'une entité à affixe.
     motsLiaison: () =>
@@ -427,6 +432,8 @@ export function creerSonal() {
   const {
     idDistantCourant,
     dernierTirage,
+    derniereSynchro,
+    noterSynchro,
     tirageEnCours,
     progressionDistant,
     pourcentageProgression,
@@ -516,6 +523,7 @@ export function creerSonal() {
       rafraichirOrphelins,
       quitter: quitterDistant,
       appliquerStatutSession,
+      noterSynchro,
     },
     effets: {
       reinitialiserSelection: reinitialiserSelectionCorpus,
@@ -559,7 +567,23 @@ export function creerSonal() {
     fermerEntretien,
     reprendre,
   } = cycleCorpus
-  watch(revisionCorpus, () => { demandeDissociationAnon.value = null })
+  watch(revisionCorpus, () => { demandeDissociationAnon.value = null; demandeEditionRegleAnon.value = null })
+  // L'entretien est enregistré et fermé : le bilan global lit tous les entretiens à jour.
+  demanderEditionRegleCorpus = async (demande) => {
+    if (lectureSeule.value || !ent.ouvertId.value) return false
+    let engage = false
+    const executee = await lancerOperationGlobale(async () => {
+      await ent.sauver()
+      const revision = revisionCorpus.value
+      await retourCorpus()
+      if (vue.value !== 'corpus' || revisionCorpus.value !== revision) return
+      await corpus.rafraichirReglesAnon(false)
+      if (revisionCorpus.value !== revision) return
+      demandeEditionRegleAnon.value = { ...demande, revision }
+      engage = true
+    }, { confirmation: 'deja-confirmee', message: '' })
+    return executee && engage
+  }
   demanderDissociationCorpus = async (regleId, cible, entite) => {
     if (!gesteDisponible('dissociationGlobale') || lectureSeule.value) return false
     const entretienId = ent.ouvertId.value
@@ -627,6 +651,7 @@ export function creerSonal() {
       donneesExport: ent.donneesExport,
       fusionPossible: ent.fusionPossible,
       absorberFusion: ent.absorberFusion,
+      remplacerParCopie: ent.remplacerParCopie,
       allerAuTexte: ent.allerAuTexte,
     },
     cycle: {
@@ -663,6 +688,7 @@ export function creerSonal() {
     reinitialiserDivergence,
     confirmerFusion,
     jeterDivergence,
+    garderMaVersion,
     plusTardDivergence,
     ajouterEntretien,
     exportOuvert,
@@ -1446,17 +1472,22 @@ export function creerSonal() {
   const etatMenu = computed<EtatMenuApplication>(() => {
     const travail = vue.value !== 'accueil' && dossierCourantDir.value !== null
     const disponible = travail && !exportCorpusEnCours.value
+    // Pendant l'édition d'un entretien, les commandes qui portent sur tout le corpus sont grisées :
+    // on revient d'abord au corpus.
+    const horsEntretien = vue.value !== 'entretien'
+    const corpusDisponible = disponible && horsEntretien
     const nombreEntretiens = Object.keys(corpus.membership.value).length
-    const trier = disponible && !lectureSeule.value && nombreEntretiens > 1
+    const trier = corpusDisponible && !lectureSeule.value && nombreEntretiens > 1
     return {
       travail: disponible,
-      naviguer: !exportCorpusEnCours.value,
+      naviguer: !exportCorpusEnCours.value && horsEntretien,
       enregistrer: disponible && ent.ouvertId.value !== null
         && (!idDistantCourant.value || (!lectureSeule.value && entretienEditable.value)),
-      sauvegarder: disponible && idDistantCourant.value === null,
-      exporter: disponible && nombreEntretiens > 0,
+      sauvegarder: corpusDisponible && idDistantCourant.value === null,
+      renommer: corpusDisponible && !lectureSeule.value && !ouvertureEnCours.value,
+      exporter: corpusDisponible && nombreEntretiens > 0,
       exporterEntretien: disponible && vue.value === 'entretien' && ent.ouvertId.value !== null,
-      ajouter: disponible && ajoutEntretienPossible.value,
+      ajouter: corpusDisponible && ajoutEntretienPossible.value,
       trier,
       trierContenu: trier && gesteDisponible('triContenu')
         && (idDistantCourant.value === null || ent.ouvertId.value === null),
@@ -1476,6 +1507,10 @@ export function creerSonal() {
       'exporter-corpus': etatMenu.value.exporter,
       'exporter-entretien': etatMenu.value.exporterEntretien,
       'sauvegarde-zip': etatMenu.value.sauvegarder,
+      'renommer-corpus': etatMenu.value.renommer,
+      'nouveau-corpus': etatMenu.value.naviguer,
+      'ouvrir-corpus': etatMenu.value.naviguer,
+      'ouvrir-distant': etatMenu.value.naviguer,
     }
     if (disponibles[action] === false) return
     try {
@@ -1528,6 +1563,9 @@ export function creerSonal() {
           await ouvrirAjoutEntretien()
           break
         }
+        case 'renommer-corpus':
+          await ouvrirRenommage()
+          break
         case 'trier-entretiens': {
           const modes: readonly ModeTriEntretiens[] = ['alpha', 'ajout', 'modif', 'longueur']
           if (!modeTri || !modes.includes(modeTri)) throw new Error('Mode de tri inconnu.')
@@ -1573,7 +1611,7 @@ export function creerSonal() {
     }
   })
   window.sonal.menu.surOuvrirRecent((entree) => {
-    if (exportCorpusEnCours.value) return
+    if (!etatMenu.value.naviguer) return
     void ouvrirRecent(entree).catch((erreur) =>
       afficherErreurGlobale(erreur, 'L’ouverture du corpus récent a échoué'),
     )
@@ -1684,7 +1722,9 @@ export function creerSonal() {
     dossierCourantDir,
     revisionCorpus,
     demandeDissociationAnon,
+    demandeEditionRegleAnon,
     dernierTirage,
+    derniereSynchro,
     tirageEnCours,
     progressionDistant,
     pourcentageProgression,
@@ -1726,6 +1766,7 @@ export function creerSonal() {
     divergenceProposee,
     confirmerFusion,
     jeterDivergence,
+    garderMaVersion,
     plusTardDivergence,
     ouvrirAuSegment,
     allerSaisieDonnees,

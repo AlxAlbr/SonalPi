@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { basculerBrancheTheme, etatCocheTheme } from '../../../../shared/corpus/categories'
 import { utiliserSonal } from '../../../composables/sonal'
 
 // Panneau gauche des analyses croisées : thèmes et entretiens à croiser.
@@ -15,9 +16,16 @@ const onglet = computed({
 })
 
 function coche(liste: string[], id: string): boolean { return liste.includes(id) }
-function basculer(cle: 'themes' | 'entretiens', id: string): void {
-  const cible = cle === 'themes' ? themesAnalyseCroisee : entretiensAnalyseCroisee
-  cible.value = cible.value.includes(id) ? cible.value.filter((item) => item !== id) : [...cible.value, id]
+function basculerEntretien(id: string): void {
+  const liste = entretiensAnalyseCroisee.value
+  entretiensAnalyseCroisee.value = liste.includes(id) ? liste.filter((item) => item !== id) : [...liste, id]
+}
+function etatTheme(id: string) {
+  return etatCocheTheme(codebook.value, themesAnalyseCroisee.value, id)
+}
+/** Cocher un thème coche aussi ses sous-thèmes ; le décocher les décoche aussi. */
+function basculerTheme(id: string): void {
+  themesAnalyseCroisee.value = basculerBrancheTheme(codebook.value, themesAnalyseCroisee.value, id)
 }
 function tous(cle: 'themes' | 'entretiens', valeur: boolean): void {
   if (cle === 'themes') themesAnalyseCroisee.value = valeur ? codebook.value.map((item) => item.id) : []
@@ -45,12 +53,12 @@ function profondeur(idTheme: string): number {
     <section v-if="onglet === 'themes'">
       <h3>Thèmes</h3>
       <div class="actions-liste"><button @click="tous('themes', true)">Tout sélectionner</button><button data-tour="vider-themes-analyse" @click="tous('themes', false)">Tout désélectionner</button></div>
-      <label v-for="theme in codebook" :key="theme.id" :data-tour="`theme-analyse-${theme.id}`" class="choix" :style="{ paddingLeft: `${0.35 + profondeur(theme.id) * 0.8}rem` }"><input type="checkbox" :checked="coche(themesAnalyseCroisee, theme.id)" @change="basculer('themes', theme.id)"><span class="pastille" :style="{ backgroundColor: theme.couleur || '#788596' }"></span>{{ theme.nom }}</label>
+      <label v-for="theme in codebook" :key="theme.id" :data-tour="`theme-analyse-${theme.id}`" class="choix" :style="{ paddingLeft: `${0.35 + profondeur(theme.id) * 0.8}rem` }"><input type="checkbox" :checked="etatTheme(theme.id) === 'coche'" :indeterminate="etatTheme(theme.id) === 'partiel'" @change="basculerTheme(theme.id)"><span class="pastille" :style="{ backgroundColor: theme.couleur || '#788596' }"></span>{{ theme.nom }}</label>
     </section>
     <section v-else>
       <h3>Entretiens</h3>
       <div class="actions-liste"><button data-tour="tous-entretiens-analyse" @click="tous('entretiens', true)">Tout sélectionner</button><button @click="tous('entretiens', false)">Tout désélectionner</button></div>
-      <label v-for="(entretien, id) in membership" :key="id" class="choix"><input type="checkbox" :checked="coche(entretiensAnalyseCroisee, id)" @change="basculer('entretiens', id)">{{ entretien.titre }}</label>
+      <label v-for="(entretien, id) in membership" :key="id" class="choix"><input type="checkbox" :checked="coche(entretiensAnalyseCroisee, id)" @change="basculerEntretien(id)">{{ entretien.titre }}</label>
     </section>
   </div>
 </template>

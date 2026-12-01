@@ -180,7 +180,7 @@ async function jouerScenarioMasseDeuxPostes(davMax: string, davOlivier: string, 
   // OlivieR libère ; la règle est ré-appliquée sur e3 → succès.
   await pOlivier.liberer(cheminVerrouE3)
   const res2 = await max.tx.appliquerRegleLot([{ entretienId: 'e3', regleId: 'reg-1', toutes: true }])
-  expect(res2.succes).toEqual([{ id: 'e3', nb: 2, titre: 'Entretien trois', actions: { poses: 2, retraits: 0, exceptionsAjoutees: 0, exceptionsRetirees: 0 } }])
+  expect(res2.succes).toEqual([{ id: 'e3', nb: 2, titre: 'Entretien trois', actions: { poses: 2, retraits: 0, variantes: 0, exceptionsAjoutees: 0, exceptionsRetirees: 0 } }])
   expect(res2.echecs).toEqual([])
 
   // COEXISTENCE finale sur e3 : l'annotation d'olivier + les DEUX posées en masse ; rien n'a été écrasé par le second passage.

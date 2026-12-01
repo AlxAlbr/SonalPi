@@ -47,6 +47,7 @@ Les transitions importantes sont les suivantes :
 | Entretien → corpus | Crée ou rejoint une règle partagée et rattache les décisions concernées. |
 | Corpus → entretien | Dissocie la règle : les décisions et leurs choix sont conservés localement. |
 | Corpus → brouillon | Dissocie, puis retire dans l’entretien les décisions de la définition tout en conservant sa mémoire locale complète. |
+| Corpus → entretien seul | L’entretien quitte la règle pour ce nom : ses décisions perdent leur lien et prennent le nouveau pseudo ; une définition locale marquée `remplaceRegle` prend le relais. Les autres entretiens gardent la règle. |
 
 Une sortie depuis la portée corpus commence toujours par un inventaire global
 frais. Si seul l’entretien courant utilise la règle, l’application peut être

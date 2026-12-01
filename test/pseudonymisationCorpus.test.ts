@@ -42,7 +42,7 @@ describe('diff de pseudonymisation corpus', () => {
     etats.exceptions.e1['1:5'] = true
     etats.exceptions.e1['20:24'] = false
     const diff = construireDiff('r1', details, etats.cochees, etats.exceptions)
-    expect(diff).toMatchObject({ poses: 0, retraits: 1, exceptionsAjoutees: 1, exceptionsRetirees: 1 })
+    expect(diff).toMatchObject({ poses: 0, retraits: 1, variantes: 0, exceptionsAjoutees: 1, exceptionsRetirees: 1 })
     expect(diff.cibles).toHaveLength(1)
     expect(diff.cibles[0].plages).toEqual([])
   })

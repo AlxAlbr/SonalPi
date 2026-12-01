@@ -8,6 +8,8 @@ import ThemesOpsCorpus from './ThemesOpsCorpus.vue'
 import { operationGlobaleEnCours } from '../../../operationGlobaleCorpus'
 import LocuteursCorpus from './LocuteursCorpus.vue'
 import CadreOndeCorpus from './CadreOndeCorpus.vue'
+import BandeResumeThematique from './BandeResumeThematique.vue'
+import ZoomEntretiens from '../../app/ZoomEntretiens.vue'
 import NotesCorpus from './NotesCorpus.vue'
 import CommentairesCorpus from './CommentairesCorpus.vue'
 import BarreOngletCorpus from './BarreOngletCorpus.vue'
@@ -16,11 +18,11 @@ import { vHauteurDisponible } from '../../../directives/hauteurDisponible'
 import type { OngletCorpus } from '../../../composables/espaces'
 import TableDonnees from '../partages/donnees/TableDonnees.vue'
 import { utiliserSonal } from '../../../composables/sonal'
+import { useZoomEntretiens } from '../../../composables/useZoomEntretiens'
 import { rechercherDansCorpsTexte, transcriptAvecOccurrences } from '../../../editor/rechercheCorpus'
 import { visiblesThemes } from '../../../../shared/corpus/categories'
 import type { EtatVerrouPublic } from '../../../../shared/distant'
 import type { OccurenceRecherche, ResultatRecherche, SegmentTranscript } from '../../../editor/rechercheCorpus'
-import type { SegmentThematique } from '../../../../shared/format'
 // Icônes des onglets, partagées avec la vue Entretien.
 import icoThemes from '../../../assets/icones/themes.png'
 import icoDonnees from '../../../assets/icones/tableau.svg'
@@ -34,20 +36,17 @@ import icoCommentaires from '../../../assets/icones/commentaires.svg'
 
 const {
   vue,
-  ouvrirRenommage,
-  ouvertureEnCours,
   ongletCorpus,
   enregistrerNavigationCorpus,
   revisionCorpus,
   demandeDissociationAnon,
+  demandeEditionRegleAnon,
   enregistrerNavigationParcours,
   selectionnerParcours,
   // thèmes (codebook corpus) — CONSULTATION ; l'édition passe par la modale (crayon)
   codebook,
   usages,
   couleurHex,
-  peintureSegment,
-  nomTheme,
   arbreThemes,
   modifierTheme,
   resumes,
@@ -81,7 +80,7 @@ const {
   pasAPas,
   // Corpus distant : synchro (barre haute) + lecture seule (grisage)
   idDistantCourant,
-  dernierTirage,
+  derniereSynchro,
   tirageEnCours,
   actualiserDistant,
   lectureSeule,
@@ -98,38 +97,20 @@ const {
   presencesSur,
 } = utiliserSonal()
 
-/** Densité d'affichage de la liste des entretiens, mémorisée sur ce poste. */
-/** Le curseur « Zoom » est continu, du plus serré (0, à gauche) au plus aéré (2, à droite, par défaut).
- *  La disposition suit l'état le plus proche ;
- *  la hauteur des cartes et leur espacement glissent d'un état à l'autre.
- */
-const DENSITES = ['tres-compact', 'compact', 'aere'] as const
-const LIBELLES_DENSITE = ['Très compact', 'Compact', 'Aéré']
-const HAUTEURS_CARTE = [22, 40, 67]
-const ECARTS_CARTES = [2, 5, 8]
-const ZOOM_MAX = DENSITES.length - 1
-/** Le réglage est gardé dans le profil de l'utilisateur et repris au prochain démarrage. */
-const zoom = ref(ZOOM_MAX)
-window.sonal.profil.zoomEntretiens().then(
-  (z) => { if (z !== null) zoom.value = z },
-  () => { /* Réglage facultatif : on garde l'affichage aéré. */ }
-)
-/** Enregistré au relâchement du curseur, pas à chaque pas du glissement. */
-function memoriserZoom(): void {
-  window.sonal.profil.memoriserZoomEntretiens(zoom.value).catch(() => { /* Réglage facultatif. */ })
+// Le bandeau des médias introuvables peut être fermé ;
+// il revient si la liste des fichiers manquants change.
+const bandeauAudioMasquePour = ref<string | null>(null)
+const cleAudiosManquants = computed(() => Object.keys(audiosManquants.value).sort().join('|'))
+const bandeauAudioVisible = computed(() =>
+  cleAudiosManquants.value !== '' && cleAudiosManquants.value !== bandeauAudioMasquePour.value)
+function masquerBandeauAudio() {
+  bandeauAudioMasquePour.value = cleAudiosManquants.value
 }
-const indiceDensite = computed(() => Math.round(zoom.value))
-const densite = computed(() => DENSITES[indiceDensite.value])
-/** Valeur interpolée entre les états voisins du zoom courant. */
-function interpoler(valeurs: number[]): number {
-  const bas = Math.min(Math.floor(zoom.value), ZOOM_MAX - 1)
-  const t = zoom.value - bas
-  return valeurs[bas] + (valeurs[bas + 1] - valeurs[bas]) * t
-}
-const styleListe = computed(() => ({
-  '--h-carte': interpoler(HAUTEURS_CARTE) + 'px',
-  '--ecart-cartes': interpoler(ECARTS_CARTES) + 'px'
-}))
+
+// La hauteur des cartes suit le curseur « Zoom » directement sur la liste.
+// Seul un changement de disposition redessine l'écran Corpus.
+const listeCartes = ref<HTMLElement | null>(null)
+const { densite } = useZoomEntretiens(listeCartes)
 
 /** Heure locale courte d'un horodatage ISO (« HH:MM »). */
 const heureDe = (iso: string | null | undefined) =>
@@ -210,7 +191,7 @@ function basculerToutesDescriptionsThemes() {
 }
 
 const pseudonymisation = ref<InstanceType<typeof PseudonymisationCorpus> | null>(null)
-watch(() => demandeDissociationAnon?.value, (demande) => { if (demande) void choisirOnglet('anon') }, { flush: 'post' })
+watch(() => demandeDissociationAnon?.value ?? demandeEditionRegleAnon?.value, (demande) => { if (demande) void choisirOnglet('anon') }, { flush: 'post' })
 
 async function choisirOnglet(onglet: OngletCorpus): Promise<boolean> {
   const revision = revisionCorpus.value
@@ -310,7 +291,7 @@ function raccourciRecherche(event: KeyboardEvent) {
 let arreterNavigationParcours: (() => void) | null = null
 let arreterNavigationCorpus: (() => void) | null = null
 onMounted(() => {
-  if (demandeDissociationAnon?.value) void choisirOnglet('anon')
+  if (demandeDissociationAnon?.value || demandeEditionRegleAnon?.value) void choisirOnglet('anon')
   window.addEventListener('keydown', raccourciRecherche)
   arreterNavigationParcours = enregistrerNavigationParcours(afficherParcours)
   arreterNavigationCorpus = enregistrerNavigationCorpus(choisirOnglet)
@@ -427,26 +408,13 @@ function effacerRecherche() {
 const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
   { id: 'accueil', libelle: 'Entretiens', icone: icoEntretiens },
   { id: 'locuteurs', libelle: 'Locuteurs', icone: icoPersonnes },
+  { id: 'donnees', libelle: 'Données', icone: icoDonnees },
   { id: 'anon', libelle: 'Pseudonymisation', icone: icoAnon },
   { id: 'themes', libelle: 'Thèmes', icone: icoThemes },
   { id: 'commentaires', libelle: 'Commentaires', icone: icoCommentaires },
   { id: 'notes', libelle: 'Notes', icone: icoNotes },
-  { id: 'donnees', libelle: 'Données', icone: icoDonnees },
 ]
 
-/** Style d'un segment du calque des cartes : position/largeur en % du TEXTE,
- *  peinture partagée `peintureSegment` (useCorpus). */
-function styleSegment(s: SegmentThematique): Record<string, string> {
-  const p = peintureSegment(s.codes)
-  const style: Record<string, string> = {
-    left: s.deb + '%',
-    width: s.fin - s.deb + '%',
-  }
-  if (p.background) style.background = p.background
-  if (p.borderBottom) style.borderBottom = p.borderBottom
-  if (p.masque) style.display = 'none'
-  return style
-}
 </script>
 
 <template>
@@ -456,7 +424,7 @@ function styleSegment(s: SegmentThematique): Record<string, string> {
       <div v-if="idDistantCourant" class="corpus-barre">
         <span class="synchro-zone">
           <span class="dernier-tirage" title="Copie locale synchronisée avec le serveur">
-            ☁ dernière synchro {{ heureDe(dernierTirage) }}
+            ☁ dernière synchro {{ heureDe(derniereSynchro) }}
           </span>
           <!-- Aucun badge affiché ne signifie RIEN quand l'observation a échoué :
                l'interface le dit, et l'ouverture d'un entretien reste vérifiée
@@ -472,12 +440,10 @@ function styleSegment(s: SegmentThematique): Record<string, string> {
         </span>
       </div>
 
-      <!-- Les onglets et le renommage du corpus partagent la même ligne. -->
+      <!-- Onglets du corpus ; le renommage se fait depuis le menu Corpus. -->
       <div class="ligne-onglets-corpus">
         <OngletsEspace class="onglets-corpus" aria-label="Navigation du corpus" :onglets="ONGLETS" :actif="ongletCorpus" @choisir="choisirOnglet" />
-        <span class="zone-renommer-corpus">
-          <button v-if="!lectureSeule" class="renommer-corpus" :disabled="ouvertureEnCours" @click="ouvrirRenommage">Renommer le corpus</button>
-        </span>
+        <span class="fin-ligne-onglets" aria-hidden="true"></span>
       </div>
       <!-- Les messages du parcours disposent toujours d'une cible dans la vue Corpus. -->
       <div v-if="pasAPas" data-tour="ancre-guide-corpus"></div>
@@ -487,29 +453,17 @@ function styleSegment(s: SegmentThematique): Record<string, string> {
         titre="Thèmes"
         aide="Le codebook du corpus. Le codage se fait dans les entretiens ; ici, on réorganise les codages."
       >
-        <button v-if="!lectureSeule" class="crayon editer-themes" :disabled="operationGlobaleEnCours" @click="editerThemes = true">✏️ Éditer les thèmes</button>
+        <button v-if="!lectureSeule" class="editer-themes" :disabled="operationGlobaleEnCours" @click="editerThemes = true">✏️ Éditer les thèmes</button>
       </BarreOngletCorpus>
 
       <BarreOngletCorpus
         v-if="ongletCorpus === 'accueil' || ongletCorpus === 'recherche'"
         titre="Entretiens"
       >
-        <label class="mini densite-liste" :title="'Densité de la liste : ' + LIBELLES_DENSITE[indiceDensite]">
-          <span class="densite-libelle">Zoom</span>
-          <input
-            v-model.number="zoom"
-            type="range"
-            min="0"
-            :max="ZOOM_MAX"
-            step="0.01"
-            @change="memoriserZoom"
-            aria-label="Densité de la liste des entretiens"
-            :aria-valuetext="LIBELLES_DENSITE[indiceDensite]"
-          />
-        </label>
+        <ZoomEntretiens class="mini" />
         <!-- La recherche remplace la fiche dans le panneau gauche, le temps de la consulter. -->
         <button
-          class="mini ouvrir-recherche-corpus"
+          class="ouvrir-recherche-corpus"
           :class="{ actif: ongletCorpus === 'recherche' }"
           :aria-pressed="ongletCorpus === 'recherche'"
           title="Rechercher dans tous les entretiens (Ctrl+F)"
@@ -548,7 +502,7 @@ function styleSegment(s: SegmentThematique): Record<string, string> {
               <li><span>Locuteurs</span><b>{{ corpusSelMeta.nbParticipations }}</b></li>
               <li><span>Valeurs saisies</span><b>{{ corpusSelMeta.nbValeurs }}</b></li>
               <li><span>Audio</span><b>{{ corpusSelMeta.audio ? 'lié' : '—' }}</b></li>
-              <li><span>Srt</span><b>{{ corpusSelMeta.srt ? 'lié' : '—' }}</b></li>
+              <li><span>SRT</span><b>{{ corpusSelMeta.srt ? 'lié' : '—' }}</b></li>
             </ul>
             <p v-else class="vide">Lecture…</p>
             <div v-if="corpusSelMeta?.audio" class="audio-actions">
@@ -567,7 +521,7 @@ function styleSegment(s: SegmentThematique): Record<string, string> {
               :disabled="!metaEditables(corpusSelId)"
               :title="titreChampMeta(corpusSelId)"
               @click="demanderSrt"
-            >Assigner un srt…</button>
+            >Assigner un SRT…</button>
             <p v-if="srtMessage" class="srt-err">{{ srtMessage }}</p>
             <div v-if="srtASurEcrire" class="confirm-suppr srt-confirm">
               L'éditeur contient déjà du texte : assigner un SRT remplacera le contenu existant.
@@ -759,7 +713,8 @@ function styleSegment(s: SegmentThematique): Record<string, string> {
             <!-- Bandeau d'intégrité : des audios référencés sont introuvables,
                  fichier déplacé/supprimé. Calculé à l'ouverture du corpus ;
                  clic = ouvrir l'entretien → le lecteur propose de ré-assigner. -->
-            <div v-if="Object.keys(audiosManquants).length > 0" class="bandeau-audio" data-tour="bandeau-audio">
+            <div v-if="bandeauAudioVisible" class="bandeau-audio" data-tour="bandeau-audio">
+              <button class="bandeau-audio-fermer" title="Fermer ce message" aria-label="Fermer le message sur les médias introuvables" @click="masquerBandeauAudio">×</button>
               <span class="bandeau-audio-titre">
                 ⚠️ {{ Object.keys(audiosManquants).length }} fichier(s) média introuvable(s) — déplacé(s) ou supprimé(s) ?
               </span>
@@ -773,7 +728,7 @@ function styleSegment(s: SegmentThematique): Record<string, string> {
             </div>
 
             <p v-if="listeEntretiens().length === 0" class="vide">Aucun entretien — « + Ajouter un entretien ».</p>
-            <ul class="cartes-ent" :class="'densite-' + densite" :style="styleListe" aria-label="Entretiens du corpus">
+            <ul class="cartes-ent" ref="listeCartes" :class="'densite-' + densite" aria-label="Entretiens du corpus">
               <template v-for="e in listeEntretiens()" :key="e.id">
               <li
                 class="carte-ent"
@@ -824,14 +779,12 @@ function styleSegment(s: SegmentThematique): Record<string, string> {
                        TEXTE ; clic = ouvrir l'entretien à cet endroit.
                        Les ondes empilées sur toute la largeur forment le « mur » d'ondes. -->
                   <CadreOndeCorpus :source="urlWaveform(e.id)">
-                    <span
-                      v-for="(s, i) in resumes[e.id] ?? []"
-                      :key="i"
-                      class="xtr-graph"
-                      :style="styleSegment(s)"
-                      :title="s.codes.map(nomTheme).join(' + ')"
-                      @click.stop="ouvrirAuSegment(e.id, s.pos)"
-                    ></span>
+                    <BandeResumeThematique
+                      v-if="resumes[e.id]"
+                      :entretien-id="e.id"
+                      :segments="resumes[e.id]"
+                      @ouvrir="ouvrirAuSegment"
+                    />
                     <!-- Marqueurs de recherche : une pastille par occurrence, à sa place dans le texte.
                          Le clic déplie le transcript sous la carte, sans ouvrir l'entretien. -->
                     <span
@@ -973,37 +926,10 @@ function styleSegment(s: SegmentThematique): Record<string, string> {
   align-items: stretch;
   margin-bottom: 0.75rem;
 }
-/* Le bouton suit le dernier onglet ; la ligne des onglets se prolonge jusqu'au bord. */
-.zone-renommer-corpus {
-  display: flex;
-  align-items: center;
+/* La ligne des onglets se prolonge jusqu'au bord. */
+.fin-ligne-onglets {
   flex: 1;
-  padding: 0 0 6px 0.75rem;
   border-bottom: 1px solid #e2e4ec;
-}
-.renommer-corpus {
-  padding: 0.3rem 0.7rem;
-  border: 1px solid #d5d9e4;
-  border-radius: 6px;
-  background: #fff;
-  color: #4a5068;
-  font: inherit;
-  font-size: 0.8rem;
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s, color 0.15s;
-}
-.renommer-corpus:hover:not(:disabled) {
-  border-color: #2e73d8;
-  background: #f0f6ff;
-  color: #1565c0;
-}
-.renommer-corpus:focus-visible {
-  outline: 2px solid #2e73d8;
-  outline-offset: 2px;
-}
-.renommer-corpus:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 
 /* Respiration sous l'en-tête de l'appli (fil d'Ariane) : les onglets
@@ -1012,24 +938,6 @@ function styleSegment(s: SegmentThematique): Record<string, string> {
   padding-top: 0.7rem;
 }
 /* --- Onglet Recherche : recherche plein texte du corpus --- */
-.ouvrir-recherche-corpus {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.35rem;
-  /* Même gabarit que « + Ajouter un entretien », en graisse normale. */
-  font-size: 0.88rem;
-  padding: 0.28rem 0.65rem;
-}
-.ouvrir-recherche-corpus img {
-  width: 1rem;
-  height: 1rem;
-}
-.ouvrir-recherche-corpus:hover,
-.ouvrir-recherche-corpus.actif {
-  border-color: #2e73d8;
-  background: #f0f6ff;
-}
 .barre-recherche {
   display: flex;
   gap: 0.35rem;
@@ -1301,6 +1209,16 @@ function styleSegment(s: SegmentThematique): Record<string, string> {
   display: block;
   font-weight: 600;
 }
+.bandeau-audio-fermer {
+  float: right;
+  border: none;
+  background: none;
+  color: inherit;
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 0.2rem;
+}
 .bandeau-audio-liste {
   list-style: none;
   margin: 0.35rem 0 0;
@@ -1338,6 +1256,10 @@ function styleSegment(s: SegmentThematique): Record<string, string> {
   padding: 0.3rem 0.5rem;
   background: #fff;
   cursor: pointer;
+  /* Les cartes hors de l'écran ne sont ni mises en page ni dessinées :
+     un gros corpus s'affiche sans attendre ses dizaines de bandes de thèmes. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 4.5rem;
 }
 .carte-ent:hover {
   border-color: #b9c7bb;
@@ -1374,19 +1296,6 @@ function styleSegment(s: SegmentThematique): Record<string, string> {
   border-radius: 8px;
   background: #e2ecff;
   color: #1d4fa1;
-}
-.xtr-graph {
-  position: absolute;
-  top: 1px;
-  bottom: 1px;
-  opacity: 0.55; /* la couleur reste celle du thème, l'onde reste lisible dessous */
-  cursor: pointer;
-  box-sizing: border-box;
-  border-radius: 2px;
-}
-.xtr-graph:hover {
-  opacity: 0.8; /* au survol, le segment s'affirme (clic = rouvrir au texte) */
-  border: 1px solid #030303;
 }
 /* Marqueur de RECHERCHE sur le « mur » d'ondes : barre JAUNE vif, tour ROUGE
    gras, qui dépasse un peu du cadre, bien visible. Centrée sur la position %
@@ -1448,7 +1357,7 @@ function styleSegment(s: SegmentThematique): Record<string, string> {
   color: #b3261e;
   font-size: 0.78rem;
 }
-/* Bouton « Assigner un srt… » : même gabarit que l'audio, monté de 0.6rem
+/* Bouton « Assigner un SRT… » : même gabarit que l'audio, monté de 0.6rem
    comme les autres gestes du panneau. */
 .assigner-srt {
   margin-top: 0.6rem;
@@ -1634,46 +1543,6 @@ function styleSegment(s: SegmentThematique): Record<string, string> {
 }
 .carte-actions .ouvrir-ent:hover {
   background: #1f63c6;
-}
-
-/* Curseur de densité de la liste, dans la barre d'onglets. */
-.densite-liste {
-  display: inline-flex;
-  align-items: center;
-  align-self: stretch; /* même hauteur que les boutons voisins */
-  /* Mêmes marges intérieures et taille de texte que « Rechercher » et « Ajouter ». */
-  gap: 0.35rem;
-  padding: 0 0.65rem;
-  font-size: 0.88rem;
-  color: #666;
-}
-.densite-libelle {
-  white-space: nowrap;
-}
-.densite-liste input {
-  appearance: none;
-  width: 7.5rem;
-  height: 16px;
-  margin: 0;
-  background: transparent;
-  cursor: pointer;
-}
-.densite-liste input::-webkit-slider-runnable-track {
-  height: 3px;
-  border-radius: 2px;
-  background: #d6d6d6;
-}
-.densite-liste input::-webkit-slider-thumb {
-  appearance: none;
-  width: 14px;
-  height: 14px;
-  margin-top: -5.5px;
-  border-radius: 50%;
-  background: #111;
-}
-.densite-liste input:focus-visible {
-  outline: 2px solid #2e73d8;
-  outline-offset: 2px;
 }
 
 /* Le zoom fixe la hauteur des cartes et leur espacement ;

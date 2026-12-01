@@ -108,3 +108,70 @@ describe('mémoire minimale des définitions locales', () => {
     expect(toRaw(b.entretien.annotations)).toEqual([])
   })
 })
+
+describe('entretien détaché d’une règle du corpus', () => {
+  function bancRegle(texte = 'Karine.') {
+    const ed = new Editor({ extensions: [StarterKit], content: `<p>${texte}</p>` }); editeurs.push(ed)
+    const entretien: Entretien = { annotations: [], ancres: [], reperesPassages: [] }
+    const regles = [{ id: 'personne', entite: ['Karine'], pseudos: ['Claire'] }]
+    let anon!: ReturnType<typeof useAnonymisationEntretien>
+    anon = useAnonymisationEntretien({ entretien, locuteurs: ref([]), ouvertId: ref('e1'), ongletDroite: ref('anon'), lireEditeur: () => ed,
+      reglesAnon: () => regles, prioriteAnon: () => 'entretien', rafraichirDecorations: vi.fn(), planifierSauvegarde: vi.fn(),
+      rafraichirProjections: () => anon.rafraichirLignesAnon(),
+    })
+    entretien.annotations.push({ id: 'a1', type: 'anon', from: 1, to: 7, auteur: 'test', pseudo: 'Claire', etat: 'anonymise', regle: 'personne' })
+    anon.rafraichirLignesAnon()
+    return { entretien, anon }
+  }
+  test('« seulement ici » détache les passages et ne déclenche plus « Pseudo divergent »', () => {
+    const b = bancRegle()
+    expect(b.anon.detacherDeRegleCorpus('Karine', 'Rebecca')).toBe(true)
+    expect(b.entretien.annotations[0]).toMatchObject({ pseudo: 'Rebecca' })
+    expect(b.entretien.annotations[0].regle).toBeUndefined()
+    expect(b.anon.definitionsAnonLocales.value).toEqual([{ entite: ['Karine'], pseudos: ['Rebecca'], etat: 'declaration', remplaceRegle: 'personne' }])
+    expect(b.anon.detecterDivergencesPostTirage()).toBe(0)
+    expect(b.anon.dialoguePorteeCorpus.value).toBeNull()
+  })
+  test('un écart non voulu avec la règle reste signalé', () => {
+    const b = bancRegle()
+    delete b.entretien.annotations[0].regle
+    b.entretien.annotations[0].pseudo = 'Rebecca'
+    b.anon.rafraichirLignesAnon()
+    expect(b.anon.detecterDivergencesPostTirage()).toBe(1)
+  })
+})
+
+describe('champ « Pseudo » d’une ligne propre à l’entretien', () => {
+  test('renommer remplace la variante au lieu d’en ajouter une', () => {
+    const b = banc()
+    b.anon.validerAnon('Karine', 'Claire')
+    expect(b.anon.modifierPseudosLigne('Karine', 'Autre')).toBe(true)
+    expect(b.anon.definitionsAnonLocales.value[0].pseudos).toEqual(['Autre'])
+    expect(b.entretien.annotations.map((a) => a.pseudo)).toEqual(['Autre'])
+  })
+  test('effacer une des deux variantes la retire et ses passages prennent l’autre', () => {
+    const b = banc('Karine. Karine.')
+    b.anon.validerAnon('Karine', 'Claire / Rebecca')
+    b.entretien.annotations[1].pseudo = 'Rebecca'
+    expect(b.anon.modifierPseudosLigne('Karine', 'Claire')).toBe(true)
+    expect(b.anon.definitionsAnonLocales.value[0].pseudos).toEqual(['Claire'])
+    expect(b.entretien.annotations.map((a) => a.pseudo)).toEqual(['Claire', 'Claire'])
+    expect(b.anon.lignesAnon.value[0].pseudo).toBe('Claire')
+  })
+  test('renommer une des deux variantes ne touche que ses passages', () => {
+    const b = banc('Karine. Karine.')
+    b.anon.validerAnon('Karine', 'Claire / Rebecca')
+    b.entretien.annotations[1].pseudo = 'Rebecca'
+    expect(b.anon.modifierPseudosLigne('Karine', 'Claire / Nadia')).toBe(true)
+    expect(b.anon.definitionsAnonLocales.value[0].pseudos).toEqual(['Claire', 'Nadia'])
+    expect(b.entretien.annotations.map((a) => a.pseudo)).toEqual(['Claire', 'Nadia'])
+  })
+  test('ajouter une variante reste possible, deux changements à la fois sont refusés', () => {
+    const b = banc()
+    b.anon.validerAnon('Karine', 'Claire')
+    expect(b.anon.modifierPseudosLigne('Karine', 'Claire / Rebecca')).toBe(true)
+    expect(b.anon.definitionsAnonLocales.value[0].pseudos).toEqual(['Claire', 'Rebecca'])
+    expect(b.anon.modifierPseudosLigne('Karine', 'Marie / Nadia')).toBe(false)
+    expect(b.anon.definitionsAnonLocales.value[0].pseudos).toEqual(['Claire', 'Rebecca'])
+  })
+})

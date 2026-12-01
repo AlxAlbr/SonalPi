@@ -56,9 +56,12 @@ test('tableau corpus : quatre colonnes, filtres, variantes et garde des changeme
     expect(positionOutils.x).toBeGreaterThan(positionActualiser.x + positionActualiser.width)
     expect(await page.locator('.pseudo-table tbody tr').first().locator('td').evaluateAll((tds) => tds.slice(0, 3).map((td) => getComputedStyle(td).textAlign))).toEqual(['center', 'center', 'center'])
     const legende = page.locator('.pseudo-legende')
-    await expect(legende).toHaveAttribute('open', '')
-    await legende.locator('summary').click(); await expect(legende).not.toHaveAttribute('open')
-    await legende.locator('summary').press('Enter'); await expect(legende).toHaveAttribute('open', '')
+    const infoLegende = page.getByRole('button', { name: 'Légende et aide', exact: true })
+    await expect(legende).toHaveCount(0); await expect(infoLegende).toHaveAttribute('aria-expanded', 'false')
+    await infoLegende.click(); await expect(legende).toBeVisible(); await expect(infoLegende).toHaveAttribute('aria-expanded', 'true')
+    await infoLegende.press('Enter'); await expect(legende).toHaveCount(0)
+    await expect(page.locator('aside.pseudo-gauche')).toBeVisible()
+    await expect(page.locator('section.pseudo-droite')).toBeVisible()
     const absente = page.locator('.pseudo-table tbody tr', { hasText: 'Absente' })
     await expect(absente).toHaveClass(/neutre/)
     await expect(absente).not.toHaveClass(/\bok\b/)
@@ -73,9 +76,9 @@ test('tableau corpus : quatre colonnes, filtres, variantes et garde des changeme
     await page.getByLabel('Rechercher une règle').fill('')
     await page.locator('.pseudo-table tbody tr', { hasText: 'Karine' }).getByRole('button', { name: 'Voir les entretiens' }).click()
     await page.locator('.acc-tete').last().getByRole('button').press('Enter')
-    await expect(page.locator('.occ-pseudo', { hasText: '[Rebecca]' })).toBeVisible()
-    await expect(page.locator('.occ input[type="checkbox"]').nth(0)).toBeDisabled()
-    await expect(page.locator('.occ input[type="checkbox"]').nth(1)).toBeDisabled()
+    // Règle à deux variantes : chaque passage modifiable propose son menu de variante.
+    await expect.poll(() => page.locator('.occ-variante').evaluateAll((menus) => menus.map((m) => (m as HTMLSelectElement).value))).toContain('Rebecca')
+    await expect(page.locator('.occ input[type="checkbox"]:not([disabled])').first()).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('pseudonymisation-normal.png') })
     const ratioInitial = await page.evaluate(() => window.devicePixelRatio)
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.setZoomFactor(1.25))
@@ -125,8 +128,8 @@ test('renommage global local : annulation, source périmée, inventaire confirm�
     await page.getByRole('button', { name: 'Pseudonymisation', exact: true }).click()
     const ouvrirRenommage = async () => {
       await page.getByRole('button', { name: 'Modifier les pseudonymes de Karine', exact: true }).click()
-      const edition = page.getByRole('dialog', { name: 'Modifier les pseudonymes', exact: true })
-      await edition.getByLabel('Pseudonymes', { exact: true }).fill('Nouvelle / Rebecca')
+      const edition = page.getByRole('dialog', { name: 'Modifier la règle', exact: true })
+      await edition.getByLabel('Pseudonyme', { exact: true }).fill('Nouvelle')
       await edition.getByRole('button', { name: 'Enregistrer', exact: true }).click()
     }
     await ouvrirRenommage()
@@ -183,23 +186,27 @@ test('ajouter depuis un corpus sans règle crée seulement la définition et res
     await expect(page.locator('.pseudo-vide')).toContainText('Aucune règle')
     await page.getByRole('button', { name: 'Ajouter une règle', exact: true }).click()
     const formulaire = page.getByRole('dialog', { name: 'Ajouter une règle au corpus' })
-    await formulaire.getByLabel('Entité originale / alias').fill('Lyon / Lyons')
-    await formulaire.getByLabel('Pseudonymes', { exact: true }).fill('Ville / Cité')
+    await formulaire.getByLabel('Entité originale', { exact: true }).fill('Lyon / Lyons')
+    await formulaire.getByLabel('Pseudonyme', { exact: true }).fill('Ville')
     await formulaire.getByRole('button', { name: 'Créer la définition' }).click()
-    await expect(formulaire.getByRole('alert')).toContainText('plusieurs alias')
+    await expect(formulaire.getByRole('alert')).toContainText('« / »')
     expect(await page.evaluate(() => window.sonal.corpus.reglesAnon())).toEqual([])
     await formulaire.getByRole('button', { name: 'Annuler', exact: true }).click()
     await page.getByRole('button', { name: 'Ajouter une règle', exact: true }).click()
-    await formulaire.getByLabel('Entité originale / alias').fill('Lyon / Lyons')
-    await formulaire.getByLabel('Pseudonymes', { exact: true }).fill('Ville')
+    await formulaire.getByLabel('Entité originale', { exact: true }).fill('Lyon')
+    await formulaire.getByRole('button', { name: '+ Ajouter un alias' }).click()
+    await expect(formulaire.getByLabel('Alias 2', { exact: true })).toBeFocused()
+    await formulaire.getByLabel('Alias 2', { exact: true }).fill('Lyons')
+    await expect(formulaire.getByRole('button', { name: '+ Ajouter une variante' })).toBeDisabled()
+    await formulaire.getByLabel('Pseudonyme', { exact: true }).fill('Ville')
     await formulaire.getByRole('button', { name: 'Créer la définition' }).click()
     await expect(formulaire).not.toBeVisible()
     await expect(page.locator('.pseudo-table tbody tr', { hasText: 'Lyon / Lyons' })).toHaveClass(/todo/)
     const apres = await page.evaluate(() => window.sonal.corpus.lireEntretien('e1'))
     expect(apres).toEqual(avant)
     await page.getByRole('button', { name: 'Ajouter une règle', exact: true }).click()
-    await formulaire.getByLabel('Entité originale / alias').fill('Nouvelle entité')
-    await formulaire.getByLabel('Pseudonymes', { exact: true }).fill('Remplacement')
+    await formulaire.getByLabel('Entité originale', { exact: true }).fill('Nouvelle entité')
+    await formulaire.getByLabel('Pseudonyme', { exact: true }).fill('Remplacement')
     await formulaire.getByRole('button', { name: 'Annuler', exact: true }).click()
     expect(await page.evaluate(() => window.sonal.corpus.reglesAnon())).toHaveLength(1)
   } finally { await app.close() }
@@ -216,33 +223,37 @@ test('ajout de variante local : annulation, définition périmée refusée puis 
     await page.getByRole('button', { name: 'Pseudonymisation', exact: true }).click()
     const ouvrirAjout = () => page.getByRole('button', { name: 'Modifier les pseudonymes de Karine', exact: true }).click()
     await ouvrirAjout()
-    const modal = page.getByRole('dialog', { name: 'Modifier les pseudonymes', exact: true })
-    await expect(modal.getByLabel('Pseudonymes', { exact: true })).toHaveValue('Claire')
+    const modal = page.getByRole('dialog', { name: 'Modifier la règle', exact: true })
+    const ajouterVariante = async (pseudo: string) => {
+      if (!(await modal.getByLabel('Nouvelle variante', { exact: true }).count())) await modal.getByRole('button', { name: '+ Ajouter une variante', exact: true }).click()
+      await modal.getByLabel('Nouvelle variante', { exact: true }).fill(pseudo)
+    }
+    await expect(modal.getByLabel('Pseudonyme', { exact: true })).toHaveValue('Claire')
     await expect(page.locator('.pseudo-table')).not.toContainText('+ Variante')
-    await modal.getByLabel('Pseudonymes', { exact: true }).fill('Claire / Rebecca')
+    await ajouterVariante('Rebecca')
     await modal.getByRole('button', { name: 'Annuler', exact: true }).click()
     expect((await page.evaluate(() => window.sonal.corpus.reglesAnon())).find((r) => r.id === 'personne')!.pseudos).toEqual(['Claire'])
-    await ouvrirAjout(); await modal.getByLabel('Pseudonymes', { exact: true }).fill('Claire / claire')
+    await ouvrirAjout(); await ajouterVariante('claire')
     await modal.getByRole('button', { name: 'Enregistrer', exact: true }).click()
     await expect(modal.getByRole('alert')).toContainText('différents')
-    await modal.getByLabel('Pseudonymes', { exact: true }).fill('Claire / Rebecca')
+    await ajouterVariante('Rebecca')
     await page.evaluate(() => window.sonal.corpus.regleAnonCategoriser('personne', 'Catégorie concurrente'))
     await modal.getByRole('button', { name: 'Enregistrer', exact: true }).click()
     await expect(modal.getByRole('alert')).toContainText('n’a pas pu être confirmé')
     await expect(modal.getByRole('button', { name: 'Enregistrer', exact: true })).toBeDisabled()
     await modal.getByRole('button', { name: 'Fermer', exact: true }).click()
     await page.locator('.actualiser-pseudo').click(); await ouvrirAjout()
-    await modal.getByLabel('Pseudonymes', { exact: true }).fill('Claire / Rebecca')
+    await ajouterVariante('Rebecca')
     await page.screenshot({ path: info.outputPath('ajout-variante-normal.png') })
     await page.setViewportSize({ width: 760, height: 700 })
     await modal.getByRole('button', { name: 'Enregistrer', exact: true }).click()
     await expect(modal).toBeHidden()
     await expect(page.getByRole('button', { name: 'Modifier les pseudonymes de Karine', exact: true })).toHaveText('Claire / Rebecca')
     await ouvrirAjout()
-    await expect(modal.getByLabel('Pseudonymes', { exact: true })).toHaveValue('Claire / Rebecca')
+    await expect(modal.getByLabel('Pseudonyme', { exact: true })).toHaveValue('Claire')
+    await expect(modal.getByLabel('Variante 2', { exact: true })).toHaveValue('Rebecca')
     await page.screenshot({ path: info.outputPath('ajout-variante-reduit.png') })
-    await modal.getByLabel('Pseudonymes', { exact: true }).fill('Claire')
-    await modal.getByRole('button', { name: 'Enregistrer', exact: true }).click()
+    await modal.getByRole('button', { name: 'Retirer la variante Rebecca', exact: true }).click()
     const retrait = page.getByRole('dialog', { name: 'Retirer une variante', exact: true })
     await expect(retrait).toBeVisible()
     await expect(retrait.getByRole('button', { name: 'Remplacer les choix et retirer la variante', exact: true })).toBeDisabled()
@@ -261,8 +272,9 @@ test('ajout de variante local : erreur après écriture reconnue par actualisati
     const avant = await page.evaluate(() => window.sonal.corpus.lireEntretien('e1'))
     await page.getByRole('button', { name: 'Pseudonymisation', exact: true }).click()
     await page.getByRole('button', { name: 'Modifier les pseudonymes de Karine', exact: true }).click()
-    const modal = page.getByRole('dialog', { name: 'Modifier les pseudonymes', exact: true })
-    await modal.getByLabel('Pseudonymes', { exact: true }).fill('Claire / Rebecca')
+    const modal = page.getByRole('dialog', { name: 'Modifier la règle', exact: true })
+    await modal.getByRole('button', { name: '+ Ajouter une variante', exact: true }).click()
+    await modal.getByLabel('Nouvelle variante', { exact: true }).fill('Rebecca')
     await app.evaluate((_electron, cible) => {
       const fs = process.getBuiltinModule('fs') as typeof import('node:fs'), original = fs.renameSync
       let interrompt = true
@@ -425,6 +437,13 @@ test('la sélection alimente une ligne et le brouillon survit au changement d’
   await expect(brouillon).toBeVisible()
   await expect(brouillon.locator('.pseudo-anon')).toHaveValue('Ville témoin')
 
+  // Un nom plus long que la case passe à la ligne : le champ grandit au lieu de masquer la fin.
+  const nom = page.locator('.ligne-anon.saisie-anon .nom-saisie').first()
+  const hauteurUneLigne = (await nom.boundingBox())!.height
+  await nom.fill('Association des habitants du quartier de la Croix-Rousse et des pentes')
+  await expect.poll(async () => (await nom.boundingBox())!.height).toBeGreaterThan(hauteurUneLigne * 1.5)
+  expect(await nom.evaluate((champ: HTMLTextAreaElement) => champ.scrollWidth <= champ.clientWidth)).toBe(true)
+
   await app.close()
 })
 
@@ -445,9 +464,23 @@ test('le texte est pseudonymisé, et comparé seulement dans l’onglet Pseudos'
   await saisie.locator('.pseudo-anon').fill('Ville témoin')
   await saisie.locator('.pseudo-anon').press('Enter')
 
-  // Hors de l'onglet Pseudos, seuls les pseudos restent visibles.
+  // Hors de l'onglet Pseudos, seuls les pseudos restent visibles, entre crochets.
   await page.locator('[data-onglet="themes"]').click()
   await expect(colonne).toHaveClass(/noms-pseudonymise/)
+  // Le pseudo est du vrai texte : sélectionner le paragraphe le reprend, copier donne le pseudo et non le nom.
+  const pseudo = page.locator('.editeur .anon-pseudo', { hasText: '[Ville témoin]' }).first()
+  await expect(pseudo).toBeVisible()
+  await pseudo.click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await expect.poll(() => page.evaluate(() => getSelection()!.toString())).toContain('[Ville témoin]')
+  await app.evaluate(({ clipboard }) => clipboard.clear())
+  await page.keyboard.press('ControlOrMeta+c')
+  await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toContain('[Ville témoin]')
+  expect(await app.evaluate(({ clipboard }) => clipboard.readText())).not.toContain('Lyon')
+  // Un clic droit sur le pseudo propose toujours les gestes de son occurrence.
+  await pseudo.click({ button: 'right' })
+  await expect(page.getByRole('menuitem', { name: /Laisser en clair/ })).toBeVisible()
+  await page.keyboard.press('Escape')
   await page.locator('[data-onglet="anon"]').click()
   await expect(colonne).not.toHaveClass(/noms-pseudonymise/)
 
@@ -519,8 +552,10 @@ test('round-trip anonymisation : import → export → ré-import, règles corpu
   // --- IMPORT de la fixture anonymisée ---
   await ajouterParModale(page, ['texte'])
   await expect(page.locator('.editeur')).toContainText('accepté cet entretien', { timeout: 10_000 })
-  // Les occurrences anon (barrées) et l'exception sont décorées dans le texte.
-  await expect(page.locator('.editeur .anon').first()).toBeVisible()
+  // Les occurrences anon et l'exception sont décorées dans le texte ;
+  // hors de l'onglet Pseudonymisation, le nom est masqué et seul son pseudo s'affiche.
+  await expect(page.locator('.editeur .anon').first()).toBeAttached()
+  await expect(page.locator('.editeur .anon-pseudo').first()).toBeVisible()
   await expect(page.locator('.editeur .anon-exception').first()).toBeVisible()
 
   // L’export individuel passe par le menu Entretiens.
@@ -550,7 +585,8 @@ test('round-trip anonymisation : import → export → ré-import, règles corpu
   }, { fixture: out1, out: out2 })
   await ajouterParModale(page, ['texte'])
   await expect(page.locator('.editeur')).toContainText('accepté cet entretien', { timeout: 10_000 })
-  await expect(page.locator('.editeur .anon').first()).toBeVisible()
+  await expect(page.locator('.editeur .anon').first()).toBeAttached()
+  await expect(page.locator('.editeur .anon-pseudo').first()).toBeVisible()
 
   // --- VÉRIF d'absence de doublon : onglet Pseudonymisation → même nombre de lignes ---
   await retourCorpus(page)
@@ -563,4 +599,164 @@ test('round-trip anonymisation : import → export → ré-import, règles corpu
   await expect(page.locator('.pseudo-table tbody tr', { hasText: 'Karine' })).toHaveCount(1)
 
   await app.close()
+})
+
+test('règle du corpus : ajouter puis retirer un alias depuis la fenêtre de modification', async () => {
+  const { app, page } = await ouvrirSurCorpus('sonal-anon-alias-')
+  try {
+    await page.evaluate(() => window.sonal.corpus.regleAnonCreer('Lyon', ['Ville']))
+    await page.getByRole('button', { name: 'Pseudonymisation', exact: true }).click()
+    const modal = page.getByRole('dialog', { name: 'Modifier la règle', exact: true })
+    // L'entité s'ouvre comme le pseudo ; un champ par valeur, sans « / ».
+    await page.getByRole('button', { name: 'Modifier les alias de Lyon', exact: true }).click()
+    await modal.getByRole('button', { name: '+ Ajouter un alias', exact: true }).click()
+    await modal.getByLabel('Nouvel alias', { exact: true }).fill('Lyons')
+    await expect(modal.getByRole('button', { name: '+ Ajouter une variante', exact: true })).toBeDisabled()
+    await modal.getByRole('button', { name: 'Enregistrer', exact: true }).click()
+    await expect(modal).toBeHidden()
+    await expect(page.getByRole('button', { name: 'Modifier les alias de Lyon / Lyons', exact: true })).toBeVisible()
+    expect((await page.evaluate(() => window.sonal.corpus.reglesAnon()))[0].entite).toEqual(['Lyon', 'Lyons'])
+
+    await page.getByRole('button', { name: 'Modifier les alias de Lyon / Lyons', exact: true }).click()
+    await modal.getByRole('button', { name: 'Retirer l’alias Lyons', exact: true }).click()
+    const retrait = page.getByRole('dialog', { name: 'Retirer un alias', exact: true })
+    await expect(retrait).toContainText('Aucun passage n’est pseudonymisé sous « Lyons »')
+    await expect(retrait.getByRole('button', { name: 'Retirer l’alias', exact: true })).toBeDisabled()
+    await retrait.getByRole('checkbox').check()
+    await retrait.getByRole('button', { name: 'Retirer l’alias', exact: true }).click()
+    await expect(retrait).toBeHidden()
+    await expect(page.locator('.pseudo-message')).toContainText('Alias « Lyons » retiré')
+    expect((await page.evaluate(() => window.sonal.corpus.reglesAnon()))[0].entite).toEqual(['Lyon'])
+  } finally { await app.close() }
+})
+
+test('entretien : modifier le pseudo d’une règle du corpus demande où l’appliquer', async () => {
+  const { app, page } = await ouvrirSurCorpus('sonal-anon-portee-')
+  try {
+    const ids = await importerFixtureNative(page, fixtureRenommageAnon())
+    await page.reload(); await page.getByRole('button', { name: 'corpus', exact: true }).click()
+    await page.locator('.carte-ent', { hasText: 'Entretien e1' }).locator('.crayon').click()
+    await page.locator('[data-onglet="anon"]').click()
+    const champ = page.locator('.ligne-anon.etat-corpus[data-cle-anon="karine"] .pseudo-anon')
+    await expect(champ).toHaveValue('Claire / Rebecca')
+    const dialogue = page.getByRole('dialog', { name: '« Karine » vient d’une règle du corpus', exact: true })
+    // Annuler remet la valeur de la règle.
+    await champ.fill('Claire / Nouvelle'); await champ.press('Tab')
+    await expect(dialogue).toContainText('Vous remplacez « Rebecca » par « Nouvelle »')
+    await dialogue.getByRole('button', { name: 'Annuler', exact: true }).click()
+    await expect(champ).toHaveValue('Claire / Rebecca')
+
+    // Effacer une des deux variantes propose son retrait, pour tout le corpus ou cet entretien seulement.
+    await champ.fill('Claire'); await champ.press('Tab')
+    await expect(dialogue).toContainText('Vous retirez la variante « Rebecca » : ses passages prendront « Claire »')
+    await dialogue.getByRole('button', { name: 'Annuler', exact: true }).click()
+    await expect(champ).toHaveValue('Claire / Rebecca')
+
+    // Seulement dans cet entretien : la ligne devient locale, les autres entretiens gardent la règle.
+    await champ.fill('Claire / Nouvelle'); await champ.press('Tab')
+    await dialogue.getByRole('button', { name: /Seulement dans cet entretien/ }).click()
+    await expect(page.locator('.ligne-anon[data-cle-anon="karine"]')).toHaveClass(/etat-entretien/)
+    await expect(page.locator('.tete .etat')).toHaveText('à jour')
+    const [e1, e2] = await page.evaluate(async (ids) => Promise.all(ids.map((id) => window.sonal.corpus.lireEntretien(id))), ids)
+    if (!e1.ok || !e2.ok) throw new Error('Entretiens illisibles.')
+    const regle = (await page.evaluate(() => window.sonal.corpus.reglesAnon())).find((r) => r.entite[0] === 'Karine')!
+    expect(e1.data.annotations.some((a) => a.regle === regle.id)).toBe(false)
+    expect(e1.data.definitionsAnonLocales).toContainEqual(expect.objectContaining({ entite: ['Karine'], pseudos: ['Nouvelle'], remplaceRegle: regle.id }))
+    expect(e2.data.annotations.some((a) => a.regle === regle.id)).toBe(true)
+    expect(regle.pseudos).toEqual(['Claire', 'Rebecca'])
+
+    // Dans tout le corpus : l'entretien est fermé et le bilan du renommage s'ouvre, déjà rempli.
+    await retourCorpus(page)
+    await page.locator('.carte-ent', { hasText: 'Entretien e2' }).locator('.crayon').click()
+    await page.locator('[data-onglet="anon"]').click()
+    const champ2 = page.locator('.ligne-anon.etat-corpus[data-cle-anon="karine"] .pseudo-anon')
+    await champ2.fill('Claire / Nouvelle'); await champ2.press('Tab')
+    await dialogue.getByRole('button', { name: /Dans tout le corpus/ }).click()
+    const renommage = page.getByRole('dialog', { name: 'Renommer une variante corpus' })
+    await expect(renommage).toBeVisible()
+    await expect(page.locator('.corpus-ecran')).toBeVisible()
+    await expect(renommage.getByLabel('Nouveau pseudonyme')).toHaveValue('Nouvelle')
+    await renommage.getByRole('button', { name: 'Annuler', exact: true }).click()
+
+    // Le nom d'une ligne 🌐 ouvre la règle ; retirer une variante affiche son bilan dans l'écran Corpus.
+    await page.locator('.onglets-corpus').getByRole('button', { name: 'Entretiens', exact: true }).click()
+    await page.locator('.carte-ent', { hasText: 'Entretien e2' }).locator('.crayon').click()
+    await page.locator('[data-onglet="anon"]').click()
+    await page.getByRole('button', { name: 'Modifier la règle du corpus Karine', exact: true }).click()
+    const edition = page.getByRole('dialog', { name: 'Modifier la règle', exact: true })
+    await expect(edition.getByRole('button', { name: '+ Ajouter un alias', exact: true })).toBeDisabled()
+    await edition.getByRole('button', { name: 'Retirer la variante Rebecca', exact: true }).click()
+    const retrait = page.getByRole('dialog', { name: 'Retirer une variante', exact: true })
+    await expect(retrait).toBeVisible()
+    await expect(page.locator('.corpus-ecran')).toBeVisible()
+    await retrait.getByRole('button', { name: 'Annuler', exact: true }).click()
+  } finally { await app.close() }
+})
+
+test('entretien : ajouter un alias à une règle du corpus sans quitter l’entretien', async () => {
+  const { app, page } = await ouvrirSurCorpus('sonal-anon-alias-entretien-')
+  try {
+    const f = fixtureRenommageAnon()
+    f.corpus.reglesAnon.personne.pseudos = ['Claire']
+    for (const source of f.sources) for (const a of source.data.annotations) if (a.regle === 'personne') a.pseudo = 'Claire'
+    await importerFixtureNative(page, f)
+    await page.reload(); await page.getByRole('button', { name: 'corpus', exact: true }).click()
+    await page.locator('.carte-ent', { hasText: 'Entretien e1' }).locator('.crayon').click()
+    await page.locator('[data-onglet="anon"]').click()
+    await page.getByRole('button', { name: 'Modifier la règle du corpus Karine', exact: true }).click()
+    const regle = page.getByRole('dialog', { name: 'Modifier la règle', exact: true })
+    await regle.getByRole('button', { name: '+ Ajouter un alias', exact: true }).click()
+    await regle.getByLabel('Nouvel alias', { exact: true }).fill('Karin')
+    await regle.getByRole('button', { name: 'Enregistrer', exact: true }).click()
+    await expect(regle).toBeHidden()
+    await expect(page.locator('.editeur')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Modifier la règle du corpus Karine/Karin', exact: true })).toBeVisible()
+    expect((await page.evaluate(() => window.sonal.corpus.reglesAnon())).find((r) => r.entite[0] === 'Karine')!.entite).toEqual(['Karine', 'Karin'])
+  } finally { await app.close() }
+})
+
+test('corpus : choisir la variante d’un passage dans le détail d’une règle à deux variantes', async () => {
+  const { app, page } = await ouvrirSurCorpus('sonal-anon-variante-passage-')
+  try {
+    const ids = await importerFixtureNative(page, fixtureRenommageAnon())
+    await page.reload(); await page.getByRole('button', { name: 'corpus', exact: true }).click()
+    await page.getByRole('button', { name: 'Pseudonymisation', exact: true }).click()
+    await page.locator('.pseudo-table tbody tr', { hasText: 'Karine' }).getByRole('button', { name: 'Voir les entretiens' }).click()
+    await expect(page.locator('.pseudo-aide')).toContainText('choisissez la variante de chaque passage')
+    await page.locator('.acc', { hasText: 'Entretien e1' }).locator('.acc-titre').click()
+    // Le cinquième « Karine » est encore à traiter : choisir Rebecca le coche.
+    const rang = await page.locator('.occ').evaluateAll((lignes) => lignes.findIndex((l) => {
+      const c = l.querySelector<HTMLInputElement>('input[type="checkbox"]')
+      return !!c && !c.checked && !c.disabled
+    }))
+    const occurrence = page.locator('.occ').nth(rang)
+    await occurrence.locator('.occ-variante').selectOption('Rebecca')
+    await expect(occurrence.locator('input[type="checkbox"]')).toBeChecked()
+    await page.getByRole('button', { name: 'Valider', exact: true }).click()
+    await expect(page.locator('.pseudo-message')).toContainText('1 anonymisée(s)')
+    const lecture = await page.evaluate((id) => window.sonal.corpus.lireEntretien(id), ids[0])
+    if (!lecture.ok) throw new Error('Entretien illisible.')
+    expect(lecture.data.annotations.filter((a) => a.regle && a.pseudo === 'Rebecca')).toHaveLength(2)
+  } finally { await app.close() }
+})
+
+test('entretien : effacer ou renommer une variante d’une ligne propre à l’entretien', async () => {
+  const { app, page } = await ouvrir('sonal-anon-variante-locale-')
+  try {
+    await page.locator('[data-onglet="anon"]').click()
+    const saisie = page.locator('.ligne-anon.saisie-anon').first()
+    await saisie.locator('.nom-saisie').fill('Lyon')
+    await saisie.locator('.pseudo-anon').fill('Ville / Cité')
+    // Maj+Entrée choisit la portée de l'entretien (la priorité par défaut est le corpus).
+    await saisie.locator('.pseudo-anon').press('Shift+Enter')
+    const ligne = page.locator('.ligne-anon[data-cle-anon="lyon"]')
+    await expect(ligne).toHaveClass(/etat-entretien/)
+    const champ = ligne.locator('.pseudo-anon')
+    await expect(champ).toHaveValue('Ville / Cité')
+    await champ.fill('Ville'); await champ.press('Enter')
+    await expect(champ).toHaveValue('Ville')
+    await champ.fill('Bourg'); await champ.press('Enter')
+    await expect(champ).toHaveValue('Bourg')
+    await expect(page.locator('.editeur .anon-pseudo', { hasText: '[Bourg]' }).first()).toBeVisible()
+  } finally { await app.close() }
 })

@@ -21,7 +21,10 @@ export interface FiltresLexico {
   entretiens: SelectionLexico
   variables: Record<string, FiltreVariableLexico>
   locuteurs: FiltreLocuteursLexico
+  /** « Sans restriction » vaut ici « tous les thèmes cochés ». */
   themes: SelectionLexico
+  /** Garder aussi les passages qui n'ont aucun thème. */
+  passagesSansTheme: boolean
   cas: SelectionLexico
   inclureEnqueteurs: boolean
 }
@@ -105,6 +108,7 @@ export function filtresLexicoParDefaut(): FiltresLexico {
       sansParticipation: false,
     },
     themes: selectionSansRestriction(),
+    passagesSansTheme: true,
     cas: selectionSansRestriction(),
     inclureEnqueteurs: false,
   }

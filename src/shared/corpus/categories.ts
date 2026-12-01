@@ -214,3 +214,36 @@ export function visiblesThemes(arbre: NoeudTheme[], replies: ReadonlySet<string>
   }
   return out
 }
+
+// ── Cases à cocher d'une liste de thèmes ────────────────────────────────────
+
+type ThemeArbre = Pick<Categorie, 'id' | 'parent'>
+
+/** Le thème et tous ses sous-thèmes, à toute profondeur. */
+export function brancheTheme(themes: readonly ThemeArbre[], id: string): string[] {
+  const ids = [id]
+  for (let i = 0; i < ids.length; i++) {
+    for (const theme of themes) {
+      if (theme.parent === ids[i] && !ids.includes(theme.id)) ids.push(theme.id)
+    }
+  }
+  return ids
+}
+
+/** État de la case d'un thème : une branche cochée en partie s'affiche avec un tiret. */
+export function etatCocheTheme(themes: readonly ThemeArbre[], choisis: readonly string[], id: string): 'coche' | 'partiel' | 'vide' {
+  const ids = brancheTheme(themes, id)
+  const cochees = ids.filter((item) => choisis.includes(item)).length
+  return cochees === 0 ? 'vide' : cochees === ids.length ? 'coche' : 'partiel'
+}
+
+/**
+ *  Clic sur la case d'un thème : cocher coche aussi ses sous-thèmes, décocher les décoche aussi.
+ *  Une branche cochée en partie se coche entièrement.
+ */
+export function basculerBrancheTheme(themes: readonly ThemeArbre[], choisis: readonly string[], id: string): string[] {
+  const ids = brancheTheme(themes, id)
+  return etatCocheTheme(themes, choisis, id) === 'coche'
+    ? choisis.filter((item) => !ids.includes(item))
+    : [...choisis, ...ids.filter((item) => !choisis.includes(item))]
+}

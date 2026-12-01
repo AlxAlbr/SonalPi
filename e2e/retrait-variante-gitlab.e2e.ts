@@ -51,9 +51,8 @@ async function rouvrir(page: Page, shim: InterceptionOuvertureUrl, session: Sess
 }
 async function dialogueRetrait(page: Page) {
   await page.getByRole('button', { name: 'Modifier les pseudonymes de Karine', exact: true }).click()
-  const edition = page.getByRole('dialog', { name: 'Modifier les pseudonymes', exact: true })
-  await edition.getByLabel('Pseudonymes', { exact: true }).fill('Rebecca')
-  await edition.getByRole('button', { name: 'Enregistrer', exact: true }).click()
+  const edition = page.getByRole('dialog', { name: 'Modifier la règle', exact: true })
+  await edition.getByRole('button', { name: 'Retirer la variante Claire', exact: true }).click()
   const dialogue = page.getByRole('dialog', { name: 'Retirer une variante', exact: true })
   await expect(dialogue).toBeVisible()
   return dialogue
@@ -232,7 +231,7 @@ test.describe('Retrait de variante GitLab — parcours normal dans l’applicati
       await b.bob.liberer(tenu.droit)
       await page.getByRole('button', { name: 'Modifier les pseudonymes de Karine', exact: true }).click()
       const reprise = page.getByRole('dialog', { name: 'Retirer une variante', exact: true })
-      await expect(page.getByRole('dialog', { name: 'Modifier les pseudonymes', exact: true })).toHaveCount(0)
+      await expect(page.getByRole('dialog', { name: 'Modifier la règle', exact: true })).toHaveCount(0)
       await reprise.getByRole('button', { name: 'Recalculer la reprise', exact: true }).click()
       await expect(reprise).toContainText('3 choix à remplacer dans 1 entretien(s)', { timeout: 30_000 })
       await expect(reprise.getByRole('checkbox')).not.toBeChecked(); await confirmer(reprise)

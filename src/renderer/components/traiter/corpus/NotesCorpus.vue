@@ -112,6 +112,8 @@ const verticale = ref(false)
 const replie = ref(false)
 const cleLargeur = 'sonalpi.notesCorpus.largeurGauche'
 let observateur: ResizeObserver | undefined
+/** Largeur maximale des filtres, relevée quand le panneau change de taille. */
+const largeurMax = ref(240)
 
 function borner(valeur: number): number {
   return Math.max(240, Math.min(valeur, Math.max(240, (panneau.value?.clientWidth ?? 800) - 420)))
@@ -173,6 +175,7 @@ onMounted(() => {
   observateur = new ResizeObserver(() => {
     const disponible = panneau.value?.clientWidth ?? 0
     if (!disponible) return
+    largeurMax.value = borner(Infinity)
     verticale.value = disponible < 760
     if (!verticale.value) largeur.value = borner(largeur.value)
   })
@@ -325,7 +328,7 @@ onBeforeUnmount(() => observateur?.disconnect())
         tabindex="0"
         :aria-valuenow="largeur"
         :aria-valuemin="240"
-        :aria-valuemax="borner(Infinity)"
+        :aria-valuemax="largeurMax"
         @pointerdown="($event.currentTarget as HTMLElement).setPointerCapture($event.pointerId)"
         @pointermove="redimensionner"
         @pointerup="terminer"
@@ -475,12 +478,6 @@ onBeforeUnmount(() => observateur?.disconnect())
 
 <style scoped>
 .notes-corpus { min-width: 0; }
-.modes-notes { display: flex; }
-.modes-notes button { border: 1px solid #b8c3cf; background: #fff; }
-.modes-notes button + button { margin-left: -1px; }
-.modes-notes button:first-child { border-radius: 5px 0 0 5px; }
-.modes-notes button:last-child { border-radius: 0 5px 5px 0; }
-.modes-notes button[aria-pressed="true"] { position: relative; color: #0d4f91; background: #e8f2fc; border-color: #4385c5; }
 button { cursor: pointer; padding: 6px 10px; }
 button:disabled { cursor: default; }
 .deux-colonnes-notes { display: grid; grid-template-columns: var(--largeur-notes) 6px minmax(0, 1fr); gap: 12px; margin-top: 16px; }

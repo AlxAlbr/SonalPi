@@ -742,8 +742,8 @@ test.describe('Consultation GitLab à deux profils', () => {
       await expect(bouton).toBeEnabled()
       const ouvrirRenommage = async () => {
         await bouton.click()
-        const edition = page.getByRole('dialog', { name: 'Modifier les pseudonymes', exact: true })
-        await edition.getByLabel('Pseudonymes', { exact: true }).fill('Nouvelle / Rebecca')
+        const edition = page.getByRole('dialog', { name: 'Modifier la règle', exact: true })
+        await edition.getByLabel('Pseudonyme', { exact: true }).fill('Nouvelle')
         await edition.getByRole('button', { name: 'Enregistrer', exact: true }).click()
       }
       const chemin = 'entretiens/e2.json'

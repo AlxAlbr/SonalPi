@@ -73,6 +73,9 @@ export function resumerFiltresLexico(
     lignes.push(`Locuteurs : ${enumerer(choix) || 'aucun'}`)
   }
   if (filtres.themes.mode === 'choix') lignes.push(`Dans les thèmes : ${enumerer(noms(filtres.themes, contexte.themes)) || 'aucun'}`)
+  if (filtres.themes.mode === 'choix' || !filtres.passagesSansTheme) {
+    lignes.push(filtres.passagesSansTheme ? 'Passages sans thème inclus' : 'Passages sans thème exclus')
+  }
   if (filtres.cas.mode === 'choix') lignes.push(`Dans les matériaux des cas : ${enumerer(noms(filtres.cas, contexte.cas)) || 'aucun'}`)
   lignes.push(filtres.inclureEnqueteurs ? 'Paroles des enquêteurs incluses' : 'Paroles des enquêteurs exclues')
   lignes.push('Texte pseudonymisé')
@@ -83,7 +86,7 @@ export function nombreCriteresLexico(filtres: FiltresLexico): number {
   return Number(filtres.entretiens.mode === 'choix')
     + Object.keys(filtres.variables).length
     + Number(filtres.locuteurs.selection.mode === 'choix')
-    + Number(filtres.themes.mode === 'choix')
+    + Number(filtres.themes.mode === 'choix' || !filtres.passagesSansTheme)
     + Number(filtres.cas.mode === 'choix')
     + Number(!filtres.inclureEnqueteurs)
 }

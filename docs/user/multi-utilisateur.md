@@ -98,23 +98,47 @@ rien dire. Vous pouvez toujours ouvrir un entretien — c'est le serveur, à ce
 moment-là, qui vérifiera si vous êtes le second. Le message disparaît dès
 qu'une actualisation réussit.
 
-## Si le serveur refuse votre publication (« divergence »)
+## Si l'entretien est modifié ailleurs pendant que vous travaillez
 
-C'est rare : cela arrive si quelqu'un a modifié le fichier **en contournant l'application**
-(édition via l'interface web du serveur). Rien n'est perdu :
+Sans le verrouillage natif de Nextcloud, rien n'empêche de modifier un entretien ouvert dans
+SonalPi **en dehors de l'application**, par exemple dans l'éditeur du site Nextcloud.
+SonalPi le détecte dans la minute, et au plus tard à l'envoi suivant. Rien n'est perdu :
 
-- votre travail a été mis de côté localement ;
-- en rouvrant l'entretien, l'application propose de **fusionner** votre contribution (codes,
-  annotations, valeurs…) avec la version actuelle — automatiquement si le texte n'a pas changé
-  des deux côtés ;
-- sinon, vous choisissez : garder de côté (« Plus tard ») ou jeter la copie. Le texte lui-même
-  n'est jamais fusionné automatiquement.
+- l'édition s'arrête aussitôt et un bandeau l'explique ; vos modifications non envoyées
+  sont gardées sur ce poste ;
+- le bouton **Rouvrir pour choisir** affiche la version actuelle du serveur, puis une fenêtre
+  propose de :
+  - **Voir ma version** : son texte, avec les passages qui diffèrent signalés, et un bouton
+    pour le copier ;
+  - **Garder ma version** : elle remplace la version actuelle ; les modifications faites
+    ailleurs sont perdues ;
+  - **Ajouter mes annotations** (seulement si le texte est le même des deux côtés) :
+    vos thèmes, commentaires et valeurs rejoignent la version actuelle ;
+  - **Garder la version actuelle** : votre version est supprimée de ce poste ;
+  - **Décider plus tard** : votre version reste gardée et la question revient à la prochaine
+    ouverture.
+
+Le texte n'est jamais fusionné automatiquement. Pour empêcher ces modifications parallèles,
+l'administrateur du serveur peut activer l'application Nextcloud *files_lock* :
+SonalPi l'utilise alors de lui-même et Nextcloud bloque l'édition des entretiens ouverts.
 
 ## Après un crash ou une fermeture brutale
 
-À la réouverture du corpus distant, l'application détecte les verrous restés coincés par VOTRE
-machine et propose : **Reprendre et publier** (votre dernière version part sur le serveur puis
-le verrou se libère) ou **Abandonner** (libérer sans publier).
+À la réouverture du corpus distant, l'application liste les entretiens restés ouverts sur VOTRE
+machine et propose : **Envoyer mes modifications** (votre dernière version part sur le serveur,
+c'est le choix habituel) ou **Ne pas les envoyer** (le serveur garde la version précédente ;
+la copie locale reste conservée). Après une libération réussie, l'entretien redevient disponible pour tous.
+
+Si la fermeture brutale a eu lieu pendant une modification des définitions du corpus (règles,
+thèmes…), la réservation correspondante est libérée automatiquement à la réouverture,
+une fois expirée, pourvu qu'aucune opération ne reste à reprendre sur ce poste.
+Si le serveur refuse de la libérer, SonalPi ne passe pas outre : actualisez le corpus puis réessayez.
+
+Une copie locale détectée comme endommagée peut être remplacée par celle du serveur,
+mais son contenu d'origine est d'abord conservé sur votre poste pour permettre une récupération.
+Les copies d'entretiens ouverts ou restant à reprendre ne sont pas remplacées automatiquement.
+Pour l'assistance, les sauvegardes portent une extension `.bak` dans le dossier
+`recuperation-miroir/` de la copie de travail locale ; elles ne sont pas envoyées au serveur.
 
 Si une modification des définitions a été envoyée au serveur sans que la réponse
 ne revienne, l'application ne la rejoue pas et ne l'annule pas non plus : elle

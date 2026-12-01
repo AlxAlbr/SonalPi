@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { utiliserSonal } from '../../composables/sonal'
 import SyntheseCote from './synthese/SyntheseCote.vue'
 import SynthesePanneau from './synthese/SynthesePanneau.vue'
@@ -13,6 +14,7 @@ import icoAnalysesCroisees from '../../assets/icones/analyses-croisees.svg'
 
 // Les onglets sont en haut ; leurs commandes à gauche, les résultats à droite.
 // Les outils restent montés pour conserver leurs critères et leurs résultats.
+// Les critères de « Tri et synthèse » et de « Lexico » restent toujours visibles, dans une colonne plus étroite.
 const {
   sousEspaceAnalyse,
   panneauAnalyseVisible,
@@ -32,12 +34,16 @@ function choisirOnglet(id: OngletAnalyse) {
   else if (id === 'lexico') afficherLexico()
   else afficherAnalysesCroisees()
 }
+const colonneEtroite = computed(() => sousEspaceAnalyse.value === 'synthese' || sousEspaceAnalyse.value === 'lexico')
 </script>
 
 <template>
   <section
     class="espace-analyse"
-    :class="{ 'panneau-masque': !panneauAnalyseVisible }"
+    :class="{
+      'panneau-masque': !panneauAnalyseVisible && !colonneEtroite,
+      'colonne-etroite': colonneEtroite,
+    }"
     aria-label="Analyser et interpréter"
   >
     <OngletsEspace
@@ -79,6 +85,7 @@ function choisirOnglet(id: OngletAnalyse) {
 .onglets-analyse {
   grid-column: 1 / -1;
 }
+.espace-analyse.colonne-etroite { grid-template-columns: 270px minmax(0, 1fr); }
 /* Critères masqués : les résultats prennent toute la largeur, les onglets restent en haut. */
 .espace-analyse.panneau-masque { grid-template-columns: minmax(0, 1fr); }
 .panneau-masque .cote-analyse { display: none; }
@@ -103,7 +110,7 @@ function choisirOnglet(id: OngletAnalyse) {
   flex-direction: column;
 }
 @media (max-width: 780px) {
-  .espace-analyse, .espace-analyse.panneau-masque { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .espace-analyse, .espace-analyse.panneau-masque, .espace-analyse.colonne-etroite { grid-template-columns: minmax(0, 1fr); height: auto; }
   .cote-analyse { overflow: visible; }
   .cote-corps { overflow: visible; }
 }

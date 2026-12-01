@@ -35,7 +35,7 @@ describe('contrats de validation des occurrences', () => {
     const resultat = appliquerRegleAnonEntretienAvecBilan(data, regle, {
       empreinte, retirer: [{ from: 1, to: 5 }], retirerException: [{ from: 7, to: 12 }], plages: [{ from: 7, to: 12 }],
     })
-    expect(resultat).toEqual({ nb: 3, actions: { poses: 1, retraits: 1, exceptionsAjoutees: 0, exceptionsRetirees: 1 } })
+    expect(resultat).toEqual({ nb: 3, actions: { poses: 1, retraits: 1, variantes: 0, exceptionsAjoutees: 0, exceptionsRetirees: 1 } })
   })
 
   test.each(['sans-empreinte', 'position-invalide', 'decision-independante', 'actions-incompatibles'] as const)(

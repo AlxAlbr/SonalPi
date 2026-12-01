@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - baseV2
+      - travail-julie
       - max-suite-aide2
       - essai-crp-multionglet
   workflow_dispatch:

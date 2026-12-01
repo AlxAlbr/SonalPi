@@ -123,3 +123,39 @@ describe('ajout de variante sans publication d’entretien', () => {
     expect(() => exigerGeste(provider, 'anon.ajouter-variante')).not.toThrow()
   })
 })
+
+describe('ajout d’alias à une règle du corpus', () => {
+  const demandeAlias = (f: ReturnType<typeof fixture>, alias: string) => ({ regleAvant: structuredClone(f.corpus.reglesAnon.vide), alias })
+  test('seuls les alias de la règle changent ; entretiens et autres règles intacts', () => {
+    const f = fixture(), avant = structuredClone(f)
+    const r = ajouterVarianteAnon(f.corpus, demandeAlias(f, '  Absénte bis '))
+    expect(r).toMatchObject({ ajoute: true, regle: { id: 'vide', entite: ['Absente', 'Absénte bis'], pseudos: ['Inutilisée'] } })
+    avant.corpus.reglesAnon.vide.entite.push('Absénte bis')
+    expect(f).toEqual(avant)
+  })
+  test.each(['Absente', ' absente '])('alias déjà déclaré %j : aucune mutation', (alias) => {
+    const f = fixture(), avant = structuredClone(f.corpus)
+    expect(ajouterVarianteAnon(f.corpus, demandeAlias(f, alias)).ajoute).toBe(false); expect(f.corpus).toEqual(avant)
+  })
+  test.each([['', 'non vide'], ['A/B', '« / »'], ['karine', 'déjà un alias']])('alias %j refusé avant mutation', (alias, message) => {
+    const f = fixture(), avant = structuredClone(f.corpus)
+    expect(() => ajouterVarianteAnon(f.corpus, demandeAlias(f, alias))).toThrow(message); expect(f.corpus).toEqual(avant)
+  })
+  test('règle à deux variantes : alias refusé', () => {
+    const f = fixture(), avant = structuredClone(f.corpus)
+    expect(() => ajouterVarianteAnon(f.corpus, { regleAvant: structuredClone(f.corpus.reglesAnon.personne), alias: 'Karin' })).toThrow('plusieurs alias')
+    expect(f.corpus).toEqual(avant)
+  })
+  test('définition périmée refusée', () => {
+    const f = fixture(), demande = demandeAlias(f, 'Autre')
+    f.corpus.reglesAnon.vide.pseudos[0] = 'Changée'
+    expect(() => ajouterVarianteAnon(f.corpus, demande)).toThrow('a changé')
+  })
+  test('le corpus local écrit seulement corpus.crp', () => {
+    const b = banc(), avant = b.fichiers()
+    const r = b.store.regleAnonAjouterVariante({ regleAvant: structuredClone(b.f.corpus.reglesAnon.vide), alias: 'Absente bis' })
+    expect(r.ajoute).toBe(true)
+    expect(b.corpus().reglesAnon.vide.entite).toEqual(['Absente', 'Absente bis'])
+    expect(b.fichiers()).toEqual(avant)
+  })
+})

@@ -1,34 +1,59 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { ref } from 'vue'
 import type { ExtraitSynthese } from '../../../../shared/synthese/types'
+import { useZoomEntretiens } from '../../../composables/useZoomEntretiens'
+import CadreOndeCorpus from '../../traiter/corpus/CadreOndeCorpus.vue'
 
-const props = defineProps<{
+/**
+ *  Tous les entretiens du corpus, présentés comme dans le Corpus :
+ *  l'onde de chaque entretien porte ses extraits, placés en % du texte.
+ *  Un entretien qui ne correspond pas aux critères reste visible, en retrait.
+ */
+export interface LigneEnsembleSynthese {
+  id: string
+  titre: string
   extraits: ExtraitSynthese[]
-  entretiens: Array<{ id: string; titre: string; longueurSource: number | null }>
-  afficherSansExtrait: boolean
+  /** Faux si l'entretien est exclu par les critères ou n'a aucun extrait. */
+  correspond: boolean
+  /** Texte court affiché à droite du titre. */
+  compte: string
+}
+
+defineProps<{
+  lignes: LigneEnsembleSynthese[]
   selection: string | null
+  urlOnde: (entretienId: string) => string | null
   nomTheme: (id: string) => string
   couleurTheme: (id: string) => string
 }>()
-const emit = defineEmits<{ selectionner: [extrait: ExtraitSynthese] }>()
-const lignes = computed(() => props.entretiens.flatMap((entretien) => {
-  const extraits = props.extraits.filter((extrait) => extrait.entretienId === entretien.id)
-  if (!props.afficherSansExtrait && !extraits.length) return []
-  return [{ ...entretien, extraits }]
-}))
-function fond(extrait: ExtraitSynthese) {
-  const couleurs = extrait.themeIds.map(props.couleurTheme)
+const emit = defineEmits<{ selectionner: [extrait: ExtraitSynthese]; ouvrir: [entretienId: string] }>()
+
+const liste = ref<HTMLElement | null>(null)
+const { densite } = useZoomEntretiens(liste)
+
+/** Un extrait à plusieurs thèmes est rayé de leurs couleurs. */
+function fond(extrait: ExtraitSynthese, couleurTheme: (id: string) => string) {
+  const couleurs = extrait.themeIds.map(couleurTheme)
   if (couleurs.length < 2) return couleurs[0] ?? '#65758b'
-  return `linear-gradient(90deg, ${couleurs.map((item, index) => `${item} ${index * 100 / couleurs.length}% ${(index + 1) * 100 / couleurs.length}%`).join(',')})`
+  return `linear-gradient(180deg, ${couleurs.map((item, index) => `${item} ${index * 100 / couleurs.length}% ${(index + 1) * 100 / couleurs.length}%`).join(',')})`
 }
 </script>
 
 <template>
-  <section class="mur" aria-label="Répartition des extraits dans les transcriptions">
-    <article v-for="ligne in lignes" :key="ligne.id" class="ligne">
-      <header><strong>{{ ligne.titre }}</strong><span>{{ ligne.extraits.length }} extrait(s)</span></header>
-      <div v-if="ligne.longueurSource !== null" class="barre" :class="{ vide: !ligne.extraits.length }" title="Progression dans la transcription, et non durée audio">
-        <span v-if="!ligne.extraits.length">Aucun extrait pour les critères calculés</span>
+  <ul ref="liste" class="cartes" :class="'densite-' + densite" aria-label="Entretiens et extraits">
+    <li
+      v-for="ligne in lignes"
+      :key="ligne.id"
+      class="carte"
+      :class="{ hors: !ligne.correspond }"
+      title="Double-clic : ouvrir l’entretien"
+      @dblclick="emit('ouvrir', ligne.id)"
+    >
+      <div class="carte-entete">
+        <span class="ent-titre" :title="ligne.titre">{{ ligne.titre }}</span>
+        <span v-if="ligne.compte" class="compte">{{ ligne.compte }}</span>
+      </div>
+      <CadreOndeCorpus :source="urlOnde(ligne.id)">
         <button
           v-for="(extrait, rang) in ligne.extraits"
           :key="extrait.id"
@@ -36,27 +61,98 @@ function fond(extrait: ExtraitSynthese) {
           :class="{ selection: extrait.id === selection }"
           :style="{
             left: `${100 * extrait.from / Math.max(1, extrait.longueurSource)}%`,
-            width: `${Math.max(0.8, 100 * (extrait.to - extrait.from) / Math.max(1, extrait.longueurSource))}%`,
-            background: fond(extrait),
+            width: `${100 * (extrait.to - extrait.from) / Math.max(1, extrait.longueurSource)}%`,
+            background: fond(extrait, couleurTheme),
           }"
-          :aria-label="`${extrait.titreEntretien}, extrait ${rang + 1}, ${extrait.themeIds.map(nomTheme).join(', ') || 'sans thème'}`"
-          :title="`${extrait.from}–${extrait.to} · ${extrait.themeIds.map(nomTheme).join(', ')}`"
-          @click="emit('selectionner', extrait)"
+          :aria-label="`${ligne.titre}, extrait ${rang + 1} : ${extrait.themeIds.map(nomTheme).join(', ') || 'sans thème'}`"
+          :title="extrait.themeIds.map(nomTheme).join(' + ')"
+          @click.stop="emit('selectionner', extrait)"
+          @dblclick.stop
         />
-      </div>
-      <p v-else class="source-indisponible">Source indisponible</p>
-    </article>
-    <p v-if="!lignes.length" class="message-vide">Aucun extrait ne correspond aux critères calculés.</p>
-  </section>
+      </CadreOndeCorpus>
+    </li>
+    <li v-if="!lignes.length" class="vide">Aucun entretien ne correspond aux critères.</li>
+  </ul>
 </template>
 
 <style scoped>
-.mur { display: grid; gap: .8rem; }
-.ligne { border: 1px solid #d9deea; border-radius: 7px; padding: .65rem; }
-header { display: flex; justify-content: space-between; gap: 1rem; font-size: .85rem; }
-header span { color: #657083; }
-.barre { position: relative; height: 2rem; margin-top: .5rem; border-radius: 4px; background: #edf0f5; overflow: hidden; }.barre.vide { display: flex; align-items: center; justify-content: center; color: #687080; font-size: .72rem; background: repeating-linear-gradient(135deg, #f1f3f6, #f1f3f6 8px, #e8ebf0 8px, #e8ebf0 16px); }
-.zone { position: absolute; top: .2rem; bottom: .2rem; min-width: 7px; border: 1px solid #6b7280; border-radius: 3px; cursor: pointer; }
-.zone:focus-visible, .zone.selection { outline: 3px solid #172554; outline-offset: 1px; z-index: 2; }
-.message-vide, .source-indisponible { color: #657083; text-align: center; }.source-indisponible { margin: .5rem 0 0; font-size: .75rem; }
+.cartes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ecart-cartes, 0.5rem);
+}
+.carte {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  height: var(--h-carte, auto);
+  padding: 0.3rem 0.5rem;
+  border: 1px solid #e0e0ea;
+  border-radius: 6px;
+  background: #fff;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 4.5rem;
+}
+.carte.hors { opacity: 0.45; }
+.carte-entete { display: flex; align-items: center; gap: 0.5rem; flex: none; }
+.ent-titre {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.compte { flex: none; color: #6b6b66; font-size: 0.74rem; white-space: nowrap; }
+.carte .spectro-cadre { flex: 1 1 0; min-height: 0; height: auto; }
+.zone {
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  min-width: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  opacity: 0.7;
+  cursor: pointer;
+}
+.zone:hover { opacity: 0.95; outline: 1px solid #111; }
+.zone:focus-visible, .zone.selection { opacity: 1; outline: 2px solid #172554; outline-offset: 1px; z-index: 2; }
+
+/* Compact : titre dans une colonne fixe, onde au milieu, compte à droite. */
+.densite-compact .carte,
+.densite-tres-compact .carte { flex-direction: row; align-items: center; }
+.densite-compact .carte-entete,
+.densite-tres-compact .carte-entete { display: contents; }
+.densite-compact .spectro-cadre,
+.densite-tres-compact .spectro-cadre { order: 1; align-self: stretch; }
+.densite-compact .compte { order: 2; flex-basis: 5.5rem; text-align: right; }
+.densite-compact .carte { gap: 0.5rem; padding: 3px 0.5rem 3px 0.6rem; border-radius: 8px; }
+.densite-compact .ent-titre { flex: 0 0 10rem; }
+
+/* Très compact : une fine bande par entretien, titre posé sur l'onde. */
+.densite-tres-compact .carte { position: relative; padding: 1px; border-radius: 8px; }
+.densite-tres-compact .spectro-cadre { border-radius: 7px; }
+.densite-tres-compact :deep(.spectro) { border-radius: 7px; }
+.densite-tres-compact .ent-titre {
+  position: absolute;
+  left: 0.6rem;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 5;
+  max-width: 40%;
+  padding: 0 0.3rem;
+  font-size: 0.72rem;
+  font-weight: 500;
+  line-height: 1.2;
+  background: rgba(255, 255, 255, 0.92);
+  pointer-events: none;
+}
+.densite-tres-compact .compte { display: none; }
+.vide { padding: 1rem; color: #6b6b66; text-align: center; font-size: 0.85rem; }
 </style>

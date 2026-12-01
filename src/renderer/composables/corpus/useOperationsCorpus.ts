@@ -1,5 +1,6 @@
 import { ref, type Ref } from 'vue'
 import { importerFichier } from '../../formatSonal/sas'
+import { avecAttente } from '../../attente'
 import type { VueApplication } from '../espaces'
 import {
   enregistrerRapportPseudonymisation,
@@ -80,6 +81,7 @@ interface EntretienOperations {
   }
   fusionPossible: (copie: EntretienFichier) => boolean
   absorberFusion: (copie: EntretienFichier) => Promise<unknown>
+  remplacerParCopie: (copie: EntretienFichier) => Promise<void>
   allerAuTexte: (pos: number) => void
 }
 
@@ -216,6 +218,16 @@ export function useOperationsCorpus(deps: {
   async function jeterDivergence(): Promise<void> {
     const divergence = divergenceProposee.value
     if (!divergence) return
+    await window.sonal.distant.supprimerDivergence(divergence.chemin)
+    divergenceProposee.value = null
+  }
+
+  /** Garde la version mise de côté sur ce poste : elle remplace celle du serveur dans l'entretien ouvert,
+   *  puis sera envoyée comme une modification ordinaire. */
+  async function garderMaVersion(): Promise<void> {
+    const divergence = divergenceProposee.value
+    if (!divergence) return
+    await deps.entretien.remplacerParCopie(divergence.contenu as EntretienFichier)
     await window.sonal.distant.supprimerDivergence(divergence.chemin)
     divergenceProposee.value = null
   }
@@ -467,7 +479,7 @@ export function useOperationsCorpus(deps: {
     const titre = (evenement.target as HTMLInputElement).value.trim()
     if (titre) {
       deps.corpus.membership.value = (
-        await window.sonal.corpus.renommerEntretien(id, titre)
+        await avecAttente('Renommage de l’entretien…', () => window.sonal.corpus.renommerEntretien(id, titre))
       ).membership
     }
   }
@@ -478,6 +490,13 @@ export function useOperationsCorpus(deps: {
   }
 
   async function supprimer(
+    id: string,
+    impact?: ImpactSuppressionEntretien,
+  ): Promise<void> {
+    await avecAttente('Suppression de l’entretien…', () => supprimerSansAttente(id, impact))
+  }
+
+  async function supprimerSansAttente(
     id: string,
     impact?: ImpactSuppressionEntretien,
   ): Promise<void> {
@@ -548,6 +567,7 @@ export function useOperationsCorpus(deps: {
     },
     confirmerFusion,
     jeterDivergence,
+    garderMaVersion,
     plusTardDivergence,
     ajouterEntretien,
     exportOuvert,

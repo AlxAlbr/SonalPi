@@ -1,5 +1,6 @@
-import { ref, shallowRef, reactive, onBeforeUnmount } from 'vue'
-import { Extension } from '@tiptap/core'
+import type { DemandeEditionRegleCorpus } from './entretien/useAnonymisationEntretien'
+import { ref, shallowRef, reactive, onBeforeUnmount, toRaw } from 'vue'
+import { Extension, type Editor } from '@tiptap/core'
 import { useEditor } from '@tiptap/vue-3'
 import StarterKit from '@tiptap/starter-kit'
 import { BlocAttributs } from '../editor/schema'
@@ -8,6 +9,7 @@ import { pluginDecorations, decorationsPluginKey } from '../editor/decorations'
 import { pluginGouttiere, gouttierePluginKey } from '../editor/locuteursGutter'
 import { pluginLecture } from '../editor/lecture'
 import { pluginMenuContexte } from '../editor/menuContexte'
+import { pluginCopiePseudonymisee } from '../editor/copiePseudonymisee'
 import { pluginCommentairesMarge } from '../editor/commentairesMarge'
 import { pluginReperage } from '../editor/reperage'
 import { pluginRecherche } from '../editor/recherche'
@@ -168,6 +170,8 @@ export function useEntretien(deps: {
     cible: 'entretien' | 'brouillon',
     entite: string,
   ) => Promise<boolean>
+  /** Ouvre, depuis l'entretien, le bilan d'une modification globale de la règle dans l'écran Corpus. */
+  demanderEditionRegleCorpus?: (demande: DemandeEditionRegleCorpus) => Promise<boolean>
   /** Priorité de validation définie dans `corpus.crp.paramsAnon` : la portée
    *  qu'applique ENTRÉE sur une ligne du tableau ; Maj+Entrée fait l'inverse. */
   prioriteAnon: () => 'corpus' | 'entretien'
@@ -291,6 +295,7 @@ export function useEntretien(deps: {
     rafraichirReglesCorpus: deps.rafraichirReglesCorpus,
     publierAvantSuppressionDefinition: deps.publierAvantSuppressionDefinition,
     demanderDissociationCorpus: deps.demanderDissociationCorpus,
+    demanderEditionRegleCorpus: deps.demanderEditionRegleCorpus,
     prioriteAnon: deps.prioriteAnon,
     motsLiaison: deps.motsLiaison,
     thematiques: deps.thematiques,
@@ -327,6 +332,11 @@ export function useEntretien(deps: {
     supprimerAnon,
     supprimerLigneAnon,
     changerPorteeAnon,
+    modifierPseudosLigne,
+    detacherDeRegleCorpus,
+    renommerRegleCorpus,
+    demanderEditionRegleCorpus,
+    apresAjoutRegleCorpus,
     validerAvecPriorite,
     categorieDeLigne,
     categoriserLigne,
@@ -499,6 +509,7 @@ export function useEntretien(deps: {
         pluginReperage(),
         pluginRecherche(),
         pluginMenuContexte(entretien, annotationsEntretien.ouvrirMenuContexte),
+        pluginCopiePseudonymisee(entretien),
         pluginCommentairesMarge(entretien, editerCommentaire),
       ]
     },
@@ -619,7 +630,8 @@ export function useEntretien(deps: {
       blocs.push({ pos: offset + 1, longueur: node.content.size, loc: (node.attrs.loc ?? null) as number | null })
       offsets.push(offset)
     })
-    const ancres = entretien.ancres
+    // Lecture hors réactivité : recalculé à chaque frappe, sur des milliers d'ancres.
+    const ancres = toRaw(entretien.ancres)
     const tours: TourBarre[] = toursHorodates(blocs, ancres).map((t) => ({
       posBloc: offsets[t.premierBloc],
       loc: blocs[t.premierBloc].loc,
@@ -693,9 +705,14 @@ export function useEntretien(deps: {
     rafraichirJournal() // l'annulabilité dépend du doc et des annotations
     anonymisationEntretien.rafraichirLignesAnon()
     const ed = editor.value
-    resumeOuvert.value = ed
-      ? resumeThematique({ corpsTexte: ed.getJSON(), annotations: entretien.annotations })
-      : []
+    // Le résumé ne lit que le texte des blocs : inutile de sérialiser tout le document.
+    const corpsTexte = { content: [] as Array<{ content: Array<{ text?: string }> }> }
+    ed?.state.doc.forEach((noeud) => {
+      const enfants: Array<{ text?: string }> = []
+      noeud.forEach((enfant) => enfants.push({ text: enfant.text }))
+      corpsTexte.content.push({ content: enfants })
+    })
+    resumeOuvert.value = ed ? resumeThematique({ corpsTexte, annotations: toRaw(entretien.annotations) }) : []
     const blocs: BlocParole[] = []
     ed?.state.doc.forEach((noeud, offset) => {
       if (noeud.type.name === 'paragraph') {
@@ -1145,26 +1162,7 @@ export function useEntretien(deps: {
     editionNomsSuspendue.value = false; renommageEnCours.value = false
     renommageOuvert.reinitialiser()
     recherche.reinitialiser()
-    // Ordre : vider le modèle AVANT de remplacer le doc (le remap ne mappe rien),
-    // puis recharger le doc, puis reposer les annotations (positions valides par
-    // construction contre ce doc), puis redessiner.
-    entretien.annotations.splice(0, entretien.annotations.length)
-    entretien.ancres.splice(0, entretien.ancres.length)
-    entretien.reperesPassages.splice(0, entretien.reperesPassages.length)
-    locuteurs.value = res.data.participations
-    locuteursEntretien.reinitialiser()
-    ed.commands.setContent(res.data.corpsTexte as Record<string, unknown>, { emitUpdate: false })
-    reinitialiserHistoriqueFrappe(ed)
-    for (const a of res.data.annotations) entretien.annotations.push(a)
-    for (const a of res.data.ancres ?? []) entretien.ancres.push(a)
-    for (const repere of res.data.reperesPassages ?? []) entretien.reperesPassages.push(repere)
-    meta.valeursGen = { ...res.data.meta.valeursGen }
-    meta.audioRef = res.data.meta.audioRef
-    meta.audioDistant = res.data.meta.audioDistant ?? null
-    anonymisationEntretien.reinitialiser()
-    anonymisationEntretien.charger(res.data.brouillonsAnon, res.data.pseudosDeclares, res.data.definitionsAnonLocales)
-    notesEntretien.charger(res.data.notes)
-    legacyCourant.value = (res.data.legacy as LegacyBlobs | undefined) ?? { tabAnon: null, notes: '' }
+    chargerContenu(ed, res.data)
     ouvertId.value = id
     chargement = false
     // Le statut d'accès est obligatoire ; l'absence d'identité du détenteur
@@ -1173,7 +1171,7 @@ export function useEntretien(deps: {
       verrouAutrui.value =
         ouverture.acces === 'lecture-seule'
           ? (ouverture.verrouTenuParAutrui ?? {
-              userId: 'un autre utilisateur',
+              userId: 'un détenteur que le serveur n’a pas pu indiquer',
               machineId: '',
               acquiredAt: '',
             })
@@ -1191,6 +1189,47 @@ export function useEntretien(deps: {
     selectionPassage.value = selectionPassageCourante()
     return true
   }
+  /** Place un contenu d'entretien dans l'éditeur et le modèle.
+   *  Ordre : vider le modèle AVANT de remplacer le doc (le remap ne mappe rien),
+   *  puis recharger le doc, puis reposer les annotations (positions valides par
+   *  construction contre ce doc). L'appelant redessine ensuite. */
+  function chargerContenu(ed: Editor, data: EntretienFichier) {
+    entretien.annotations.splice(0, entretien.annotations.length)
+    entretien.ancres.splice(0, entretien.ancres.length)
+    entretien.reperesPassages.splice(0, entretien.reperesPassages.length)
+    locuteurs.value = data.participations
+    locuteursEntretien.reinitialiser()
+    ed.commands.setContent(data.corpsTexte as Record<string, unknown>, { emitUpdate: false })
+    reinitialiserHistoriqueFrappe(ed)
+    for (const a of data.annotations) entretien.annotations.push(a)
+    for (const a of data.ancres ?? []) entretien.ancres.push(a)
+    for (const repere of data.reperesPassages ?? []) entretien.reperesPassages.push(repere)
+    meta.valeursGen = { ...data.meta.valeursGen }
+    meta.audioRef = data.meta.audioRef
+    meta.audioDistant = data.meta.audioDistant ?? null
+    anonymisationEntretien.reinitialiser()
+    anonymisationEntretien.charger(data.brouillonsAnon, data.pseudosDeclares, data.definitionsAnonLocales)
+    notesEntretien.charger(data.notes)
+    legacyCourant.value = (data.legacy as LegacyBlobs | undefined) ?? { tabAnon: null, notes: '' }
+  }
+
+  /** Remplace l'entretien ouvert par une version gardée sur ce poste, puis l'enregistre.
+   *  Sert à garder sa propre version quand l'entretien a été modifié ailleurs entre-temps. */
+  async function remplacerParCopie(copie: EntretienFichier): Promise<void> {
+    const ed = editor.value
+    if (!ed || !ouvertId.value) return
+    annulerSaisiesValeurs()
+    chargement = true
+    try { chargerContenu(ed, copie) } finally { chargement = false }
+    eteindrePlageLue()
+    rafraichir()
+    rafraichirDecorations()
+    rafraichirGouttiere()
+    annotationsEntretien.reinitialiser()
+    selectionPassage.value = selectionPassageCourante()
+    planifierSauvegarde()
+  }
+
   /** Réinitialise à vide (changement de corpus / suppression de l'entretien ouvert). */
   function reinitialiser() {
     annulerSaisiesValeurs()
@@ -1474,6 +1513,11 @@ export function useEntretien(deps: {
     majBrouillonLigne,
     supprimerLigneAnon,
     changerPorteeAnon,
+    modifierPseudosLigne,
+    detacherDeRegleCorpus,
+    renommerRegleCorpus,
+    demanderEditionRegleCorpus,
+    apresAjoutRegleCorpus,
     validerAvecPriorite,
     categorieDeLigne,
     categoriserLigne,
@@ -1505,6 +1549,7 @@ export function useEntretien(deps: {
     detecterDivergencesPostTirage,
     fusionPossible,
     absorberFusion,
+    remplacerParCopie,
     entiteExisteDeja,
     // cycle de vie / persistance
     ouvrir,

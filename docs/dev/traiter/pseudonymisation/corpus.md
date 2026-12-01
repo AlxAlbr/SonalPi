@@ -44,15 +44,21 @@ L’application en lot depuis le corpus écrit chaque entretien séparément. Le
 poses, retraits, ajouts d’exception et retraits d’exception sont explicites ; une
 liste vide ne signifie jamais « appliquer partout ».
 
+Pour une règle à deux variantes, une pose peut préciser sa variante
+(`plages[].pseudo`) et `variantes[]` change celle d’un passage déjà pseudonymisé
+par la règle. Sans précision, la première variante est posée. Le moteur refuse
+une variante qui n’appartient plus à la règle.
+
 ## Vue d’ensemble des opérations
 
 | Opération | Lit les entretiens | Modifie les décisions | Modifie la règle |
 |---|---:|---:|---:|
 | Créer ou importer une règle | non | non | oui |
 | Appliquer une règle | cibles | oui | non |
-| Ajouter une variante | non | non | oui |
+| Ajouter une variante ou un alias | non | non | oui |
 | Renommer une variante | tous | choix liés à l’ancien pseudo | oui |
 | Retirer une variante | tous | replie les choix liés vers la variante conservée | oui |
+| Retirer un alias | tous | détache ou retire les choix liés posés sur cet alias | oui |
 | Dissocier une règle | tous | retire uniquement les liens `regle` | supprime la règle |
 | Supprimer partout | tous | retire les décisions liées | supprime la règle |
 
@@ -103,6 +109,29 @@ elles mémorisent cette variante.
 
 Les décisions indépendantes, les choix historiques différents et les mémoires
 locales ne sont pas rattachés implicitement.
+
+### Ajouter un alias
+
+L’ajout d’alias suit le même chemin que l’ajout de variante
+(`DemandeAjoutVarianteAnon` avec `alias` au lieu de `pseudo`), pour les trois
+fournisseurs. Il refuse un alias déjà porté par une autre règle et une règle à
+deux variantes. Seul `corpus.crp` change : les occurrences du nouvel alias
+apparaissent « À anonymiser ».
+
+### Retirer un alias
+
+Le retrait exige un bilan et un choix pour les décisions liées à la règle dont
+le texte est exactement cet alias :
+
+- `conserver` : elles perdent leur lien `regle` et une définition locale
+  `[alias] → pseudo` est ajoutée à l’entretien. Une définition locale différente
+  ou un brouillon sur ce nom est un obstacle ;
+- `retirer` : elles sont supprimées et le texte redevient visible.
+
+Une règle garde toujours au moins un alias. Le moteur pur est dans
+`src/shared/corpus/retraitAliasAnon.ts` ; le service local dans
+`src/main/retraitsAliasAnon.ts`. Ce geste n’est pas encore disponible pour
+GitLab et WebDAV.
 
 ## Renommer une variante
 

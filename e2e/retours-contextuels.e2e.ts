@@ -52,9 +52,8 @@ test('Lexico → source → cas → source se dépile avec les sélections, filt
     await expect(lexico.locator('tr.selectionnee')).toContainText('travail')
     expect(await lexico.locator('.resultats').evaluate((el) => el.scrollTop)).toBe(defilement)
     await expect(page.locator('.retour-contexte')).toHaveCount(0)
-    await expect(lexico).toContainText('Les sources ont changé.')
-
-    await lexico.getByRole('button', { name: 'Actualiser', exact: true }).click()
+    // Les sources ont changé : Lexico se met à jour seul avant de rouvrir une occurrence.
+    await expect(lexico.locator('.concordance').first()).toBeEnabled()
     await lexico.locator('.concordance').first().click()
     await expect(page.locator('.retour-contexte')).toBeVisible()
     await ouvrirOrganisation(page)

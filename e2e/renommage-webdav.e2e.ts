@@ -51,12 +51,12 @@ async function connecter(page: Page, url: string, nouveau: boolean) {
 }
 async function ouvrirDialogue(page: Page, pseudo = 'Claire') {
   await page.getByRole('button', { name: 'Modifier les pseudonymes de Karine', exact: true }).click()
-  await expect(page.getByRole('dialog', { name: /^(Modifier les pseudonymes|Renommer une variante corpus)$/ })).toBeVisible()
-  const edition = page.getByRole('dialog', { name: 'Modifier les pseudonymes', exact: true })
+  await expect(page.getByRole('dialog', { name: /^(Modifier la règle|Renommer une variante corpus)$/ })).toBeVisible()
+  const edition = page.getByRole('dialog', { name: 'Modifier la règle', exact: true })
   if (await edition.isVisible()) {
-    const champ = edition.getByLabel('Pseudonymes', { exact: true })
-    const pseudos = (await champ.inputValue()).split('/').map((p) => p.trim() === pseudo ? 'Nouvelle' : p.trim())
-    await champ.fill(pseudos.join(' / '))
+    // Chaque variante a son champ : on renomme celle qui porte le pseudonyme visé.
+    const champs = edition.locator('.champs-pseudo input')
+    for (let i = 0; i < await champs.count(); i++) if (await champs.nth(i).inputValue() === pseudo) await champs.nth(i).fill('Nouvelle')
     await edition.getByRole('button', { name: 'Enregistrer', exact: true }).click()
   }
   const modal = page.getByRole('dialog', { name: 'Renommer une variante corpus', exact: true })

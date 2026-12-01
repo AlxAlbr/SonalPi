@@ -304,9 +304,9 @@ test('entretien sans fichier : création immédiate pour prendre des notes', asy
   await retourCorpus(page)
   await page.locator('.carte-ent', { hasText: 'Notes avant collecte' }).click()
   await expect(page.locator('.meta-infos li', { hasText: 'Audio' })).toContainText('—')
-  await expect(page.locator('.meta-infos li', { hasText: 'Srt' })).toContainText('—')
+  await expect(page.locator('.meta-infos li', { hasText: 'SRT' })).toContainText('—')
   await expect(page.getByRole('button', { name: 'Assigner un audio…', exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Assigner un srt…', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Assigner un SRT…', exact: true })).toBeVisible()
 
   await app.close()
 })
@@ -354,6 +354,18 @@ test('J3 : audio référencé supprimé après assignation → bandeau d’inté
   await page.locator('.editeur').click()
   await page.keyboard.type('La transcription reste utilisable.')
   await expect(page.locator('.editeur')).toContainText('La transcription reste utilisable.')
+
+  // Le message se ferme : la bande colorée reprend sa place, avec le bouton d'ajout.
+  await page.getByRole('button', { name: 'Fermer le message sur l’audio', exact: true }).click()
+  await expect(page.locator('.lecteur-erreur')).toHaveCount(0)
+  await expect(page.locator('.lecteur-audio.sans-audio .bande')).toBeVisible()
+  await expect(page.locator('.lecteur-audio.sans-audio').getByRole('button', { name: 'Ajouter un audio…', exact: true })).toBeEnabled()
+
+  // Le bandeau du corpus se ferme aussi.
+  await retourCorpus(page)
+  await expect(page.locator('.bandeau-audio')).toBeVisible()
+  await page.getByRole('button', { name: 'Fermer le message sur les médias introuvables', exact: true }).click()
+  await expect(page.locator('.bandeau-audio')).toHaveCount(0)
 
   await app.close()
 })

@@ -4,13 +4,14 @@ import { parserAliases } from './alias'
 import { cleEntite } from './brouillonsAnon'
 import { estOrpheline, type Annotation } from '../annotation'
 import { classerPlage, empreinteAnon, matchesAliases, textePlage } from './classification'
+import { regleRemplacee } from './definitionsLocales'
 
 export interface InstructionsMasse {
   poser: Array<{ id: string; from: number; to: number; pseudo: string; regle: string }>
   nb: number
 }
 
-export const bilanAnonVide = (): BilanMutationAnon => ({ poses: 0, retraits: 0, exceptionsAjoutees: 0, exceptionsRetirees: 0 })
+export const bilanAnonVide = (): BilanMutationAnon => ({ poses: 0, retraits: 0, variantes: 0, exceptionsAjoutees: 0, exceptionsRetirees: 0 })
 const totalActions = (bilan: BilanMutationAnon) => Object.values(bilan).reduce((total, nb) => total + nb, 0)
 const genIdDefaut = () => 'a-' + Math.random().toString(36).slice(2, 9)
 const clePlage = (p: Plage) => `${p.from}:${p.to}`
@@ -34,11 +35,15 @@ export function instructionsAppliquerRegle(entretien: EntretienFichier, regle: R
   return { poser, nb: poser.length }
 }
 
-/** Une liste absente ou vide ne pose rien ; l'application entière est explicite. */
-export function poserDansPlages(poser: InstructionsMasse['poser'], plages?: Plage[], toutes = false): InstructionsMasse['poser'] {
+/** Une liste absente ou vide ne pose rien ; l'application entière est explicite.
+ *  Une plage qui précise sa variante la pose à la place de la première. */
+export function poserDansPlages(poser: InstructionsMasse['poser'], plages?: Array<Plage & { pseudo?: string }>, toutes = false): InstructionsMasse['poser'] {
   if (toutes) return poser
-  const cibles = new Set((plages ?? []).map(clePlage))
-  return poser.filter((o) => cibles.has(clePlage(o)))
+  const cibles = new Map((plages ?? []).map((p) => [clePlage(p), p]))
+  return poser.filter((o) => cibles.has(clePlage(o))).map((o) => {
+    const pseudo = cibles.get(clePlage(o))!.pseudo
+    return pseudo ? { ...o, pseudo } : o
+  })
 }
 
 /** Modifie uniquement les annotations liées ; les compteurs mesurent les mutations obtenues. */
@@ -75,11 +80,11 @@ export function appliquerDiffAnon(annotations: Annotation[], regleId: string, re
   return totalActions(appliquerDiffAnonAvecBilan(annotations, regleId, retirer, exception, retirerException))
 }
 
-type DiffAnon = Pick<CibleRegleAnon, 'plages' | 'retirer' | 'exception' | 'retirerException' | 'empreinte' | 'toutes'>
+type DiffAnon = Pick<CibleRegleAnon, 'plages' | 'variantes' | 'retirer' | 'exception' | 'retirerException' | 'empreinte' | 'toutes'>
 
 /** Vérifie la fraîcheur et l'état attendu de toutes les cibles avant mutation. */
 function verifierDiff(entretien: EntretienFichier, regle: RegleAnon, cible: DiffAnon): void {
-  const cles = ['plages', 'retirer', 'exception', 'retirerException'] as const
+  const cles = ['plages', 'variantes', 'retirer', 'exception', 'retirerException'] as const
   const positionnel = cles.some((cle) => cible[cle]?.length)
   if (positionnel && !cible.empreinte) throw new Error('Un aperçu frais est requis pour modifier ces occurrences.')
   if (cible.empreinte && cible.empreinte !== empreinteAnon(entretien, regle)) {
@@ -102,6 +107,13 @@ function verifierDiff(entretien: EntretienFichier, regle: RegleAnon, cible: Diff
         throw new Error('Une décision indépendante ou incluse ne peut pas être modifiée par cette règle.')
       }
       if (cle === 'retirer' && decision.etat !== 'anon') throw new Error('L’occurrence à retirer n’est pas anonymisée.')
+      if (cle === 'variantes' && (decision.etat !== 'anon' || decision.annotation?.regle !== regle.id)) {
+        throw new Error('Seul un passage pseudonymisé par cette règle peut changer de variante.')
+      }
+      const pseudo = (plage as { pseudo?: unknown }).pseudo
+      if ((cle === 'variantes' || pseudo !== undefined) && (typeof pseudo !== 'string' || !regle.pseudos.includes(pseudo))) {
+        throw new Error('La variante choisie n’appartient plus à la règle. Actualisez les occurrences.')
+      }
       if (cle === 'retirerException' && decision.etat !== 'exc') throw new Error('L’exception à retirer n’existe plus.')
       if ((cle === 'plages' || cle === 'exception') && entretien.annotations.some((a) =>
         a.type === 'anon' && !estOrpheline(a) && a.etat === 'exception' && chevauche(a, plage) && clePlage(a) !== clePlage(plage))) {
@@ -124,9 +136,14 @@ export function appliquerRegleAnonEntretienAvecBilan(
   entretien: EntretienFichier, regle: RegleAnon, cible: DiffAnon, genId = genIdDefaut,
 ): ResultatMutationAnon {
   if (!regle.pseudos[0]?.trim()) throw new Error('La règle ne contient pas de pseudonyme exploitable.')
+  if (regleRemplacee(entretien, regle.id)) throw new Error('Cet entretien gère ce nom lui-même : la règle du corpus ne s’y applique plus.')
   verifierDiff(entretien, regle, cible)
   const annotations = structuredClone(entretien.annotations)
   const actions = appliquerDiffAnonAvecBilan(annotations, regle.id, cible.retirer, cible.exception, cible.retirerException, genId)
+  for (const v of uniques(cible.variantes) as Array<Plage & { pseudo: string }>) {
+    const a = annotations.find((x) => x.type === 'anon' && x.regle === regle.id && x.etat !== 'exception' && clePlage(x) === clePlage(v))
+    if (a && a.pseudo !== v.pseudo) { a.pseudo = v.pseudo; actions.variantes++ }
+  }
   const candidate = { ...entretien, annotations }
   const instructions = instructionsAppliquerRegle(candidate, regle, genId)
   const poser = poserDansPlages(instructions.poser, cible.plages, cible.toutes)
