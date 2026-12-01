@@ -335,6 +335,17 @@ export class ContexteGitLab {
     return this.renommages.preparerReprise(operationId)
   }
 
+  /** Une analyse doit signaler les copies locales non encore publiées. */
+  exigerEntretiensFermesPredetection(ids: string[]): void {
+    if (this.termine) throw new Error('Le contexte distant est fermé.')
+    const chemins = new Set(ids.map((id) => `entretiens/${id}.json`))
+    this.store.exigerEntretiensFermes(ids)
+    if (this.cheminsRecuperables.some((chemin) => chemins.has(chemin)) ||
+      [...this.sessions.values()].some((s) => s.protege && chemins.has(s.chemin))) {
+      throw new Error('Enregistrez et fermez les entretiens sélectionnés avant l’analyse IA.')
+    }
+  }
+
   instantaneCorrespondances() {
     if (this.termine || !this.correspondances) throw new Error('Lecture publiée des correspondances GitLab indisponible.')
     return this.correspondances.instantane()

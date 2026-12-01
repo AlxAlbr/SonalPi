@@ -89,6 +89,8 @@ import type { DemandeOuvertureExterne, PontOuvertureFichier } from '../shared/ou
 import type { DossierFichiersExercice, EtatExemples, InstallationExemple, TravailExemple } from '../shared/exemples'
 import type { ApiMigrationGitLab, ProgressionMigrationGitLab } from '../shared/corpus/migrationGitLab'
 import { CORPUS_SUPPRIME } from '../shared/format'
+import type { ApiPredetection, BilanPredetection, DemandePredetection, EvenementPredetection, PreparationPredetection, ReglagesPredetectionPublics } from '../shared/predetection/api'
+import type { ConfigurationPredetection } from '../shared/predetection/types'
 
 // Invocation IPC avec garde « corpus courant supprimé » :
 // tout appel qui échoue avec la sentinelle CORPUS_SUPPRIME déclenche une bascule.
@@ -111,6 +113,20 @@ function invoquer<T>(canal: string, ...args: unknown[]): Promise<T> {
 // tout passe par le main process.
 contextBridge.exposeInMainWorld('sonal', {
   platform: process.platform,
+  predetection: {
+    reglages: (): Promise<ReglagesPredetectionPublics> => invoquer('predetection:reglages'),
+    enregistrer: (configuration: ConfigurationPredetection, cle?: string): Promise<ReglagesPredetectionPublics> =>
+      invoquer('predetection:enregistrer', configuration, cle),
+    tester: (): Promise<void> => invoquer('predetection:tester'),
+    preparer: (): Promise<PreparationPredetection> => invoquer('predetection:preparer'),
+    lancer: (demande: DemandePredetection): Promise<BilanPredetection> => invoquer('predetection:lancer', demande),
+    annuler: (id: string): Promise<void> => invoquer('predetection:annuler', id),
+    surProgression: (cb: (etat: EvenementPredetection) => void): (() => void) => {
+      const ecouter = (_e: Electron.IpcRendererEvent, etat: EvenementPredetection) => cb(etat)
+      ipcRenderer.on('predetection:progression', ecouter)
+      return () => ipcRenderer.removeListener('predetection:progression', ecouter)
+    },
+  } satisfies ApiPredetection,
   application: {
     ouvrirKitPedagogique: (): Promise<void> => invoquer('application:ouvrirKitPedagogique'),
     ouvrirDocumentation: (entree: 'guide' | 'faq' | 'pseudonymisation'): Promise<void> => invoquer('application:ouvrirDocumentation', entree),

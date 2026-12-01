@@ -42,6 +42,7 @@ import { ClientWebDAV, ErreurHttp } from './webdav/client'
 import { profilerServeur, sonderFilesLock } from './webdav/sondes'
 import {
   coffreReel,
+  chiffreurReel,
   type ConfigCorpusDistant,
 } from './distant/coffre'
 import { poserValeurLotLocal, appliquerRegleLotLocal } from './distant/transactions'
@@ -188,6 +189,10 @@ import { MENU_ACCUEIL, type EtatMenuApplication } from '../shared/menuApplicatio
 import { ouvrirDocumentation, ouvrirKitPedagogique } from './documentation'
 import { extraireTexteEntretien, lireFichierEntretien } from './importEntretien'
 import { EXT_TEXTE_ENTRETIEN } from '../shared/importEntretien'
+import { ReglagesPredetection } from './predetection/reglages'
+import { ServicePredetection, empreinteMembresPredetection } from './predetection/service'
+import { ErreurPredetection } from '../shared/predetection/types'
+import type { DemandePredetection } from '../shared/predetection/api'
 
 // Le protocole qui SERT les médias du corpus au renderer : en dev,
 // le renderer est en http://localhost (Vite) et ne lit pas file:// ;
@@ -526,6 +531,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
   // Il n'est remplacé qu'après fermeture réussie de l'ancien.
   type ContexteDistantActif = ContexteCorpusDistant | ContexteGitLab
   const contextesDistants = new RegistreContexteCourant<ContexteDistantActif>()
+  let predetection: ServicePredetection | undefined
   const relaisMediaDistant = new RelaisMediaDistant(({ id, chemin, motif }) => {
     try {
       const contexte = contextesDistants.actuel
@@ -579,6 +585,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
   /** Ferme l'ancien contexte avant toute bascule. Une publication ou une
    *  libération bloquée refuse la transition et conserve le contexte intact. */
   async function fermerContexteActuel(): Promise<void> {
+    predetection?.invalider()
     await contextesDistants.actuel?.fermer()
     relaisMediaDistant.invaliderTout()
   }
@@ -931,6 +938,73 @@ function enregistrerIpcCorpus(): () => Promise<void> {
     if (contexte) return 'webdav'
     return 'local'
   }
+
+  predetection = new ServicePredetection({
+    reglages: new ReglagesPredetection(join(app.getPath('userData'), 'predetection-ia.json'), chiffreurReel()),
+    contexte: () => {
+      const capture = capturerCorpusCourant()
+      const verifier = () => {
+        try { verifierCorpusCourant(capture) } catch { throw new ErreurPredetection('perimee') }
+        exigerGeste(fournisseurCourant(), 'anon.creer-regle')
+      }
+      verifier()
+      return {
+        verifier,
+        exigerEntretiensFermes: (ids) => {
+          verifier()
+          if (capture.contexte) capture.contexte.exigerEntretiensFermesPredetection(ids)
+          else capture.store.exigerEntretiensFermes(ids)
+        },
+        lire: async () => {
+          verifier()
+          const instantane = capture.contexte
+            ? await capture.contexte.instantaneCorrespondances()
+            : capture.store.instantaneCorrespondances(true, 64 * 1024 * 1024)
+          verifier()
+          return instantane
+        },
+        enregistrer: async (lignes, empreinte, membres, verifierExecution) => {
+          verifier()
+          return await executerDefinitions('anon.creer-regle', (cible) => {
+            verifier(); verifierExecution()
+            if (empreinteMembresPredetection(cible.ouvrir()) !== membres) throw new ErreurPredetection('perimee')
+            return cible.importerDefinitionsAnon(lignes, Object.fromEntries(lignes.map((l) => [l.id, 'ajouter' as const])), empreinte).ajouts
+          })
+        },
+      }
+    },
+  })
+  const fenetresPredetection = new Set<number>()
+  function surveillerPredetection(e: IpcMainInvokeEvent) {
+    if (fenetresPredetection.has(e.sender.id)) return
+    const id = e.sender.id
+    fenetresPredetection.add(id)
+    e.sender.once('destroyed', () => { fenetresPredetection.delete(id); predetection?.fermerFenetre(id) })
+  }
+  async function commandePredetection<T>(operation: () => T | Promise<T>): Promise<T> {
+    try { return await operation() }
+    catch (erreur) {
+      throw new Error(erreur instanceof ErreurPredetection ? erreur.message : 'L’opération IA n’a pas pu être terminée. Actualisez le corpus et vérifiez les réglages.')
+    }
+  }
+  ipcMain.handle('predetection:reglages', () => commandePredetection(() => predetection!.reglages()))
+  ipcMain.handle('predetection:enregistrer', (_e, configuration: unknown, cle?: string) =>
+    commandePredetection(() => predetection!.enregistrer(configuration, cle)))
+  ipcMain.handle('predetection:tester', (e) => {
+    surveillerPredetection(e)
+    return commandePredetection(() => predetection!.tester(e.sender.id))
+  })
+  ipcMain.handle('predetection:preparer', (e) => {
+    surveillerPredetection(e)
+    return commandePredetection(() => predetection!.preparer(e.sender.id))
+  })
+  ipcMain.handle('predetection:lancer', (e, demande: DemandePredetection) => {
+    surveillerPredetection(e)
+    return commandePredetection(() => predetection!.lancer(e.sender.id, demande, (etat) => {
+      if (!e.sender.isDestroyed()) e.sender.send('predetection:progression', etat)
+    }))
+  })
+  ipcMain.handle('predetection:annuler', (e, id: string) => predetection!.annuler(e.sender.id, id))
 
   const handlersThemes = creerHandlersOperationsThemes({
     store: () => store,
@@ -3115,6 +3189,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
   })
 
   return async () => {
+    predetection?.invalider()
     await fileTransitions
     await abandonnerMigration()
     clearInterval(minuteurSessionsGitLab)

@@ -935,8 +935,8 @@ export function migrerReferencesProfil(
   ecrireJsonAtomique(fichier, settings)
 }
 
-/** Coffre pré-branché sur le vrai `safeStorage` d'Electron. */
-export function coffreReel(dirUserData: string): CoffreComptes {
+/** Chiffrement du profil, désactivé si le système ne fournit pas de trousseau sûr. */
+export function chiffreurReel(): Chiffreur {
   // eslint-disable-next-line @typescript-eslint/no-var-requires -- import paresseux : ce module n'est chargé que dans Electron.
   const { safeStorage } = require('electron') as typeof import('electron')
   const disponible = (): boolean => {
@@ -956,10 +956,15 @@ export function coffreReel(dirUserData: string): CoffreComptes {
           ? Buffer.from(chiffre.slice(4), 'base64').toString('utf8')
           : safeStorage.decryptString(Buffer.from(chiffre, 'base64')),
   }
+  return chiffreur
+}
+
+/** Coffre pré-branché sur le vrai `safeStorage` d'Electron. */
+export function coffreReel(dirUserData: string): CoffreComptes {
   const fichier = join(dirUserData, 'comptes-distant.json')
   const coffre = new CoffreComptes(
     fichier,
-    chiffreur,
+    chiffreurReel(),
     (migrations) => migrerReferencesProfil(dirUserData, migrations),
   )
   coffre.lister()

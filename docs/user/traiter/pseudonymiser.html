@@ -32,6 +32,7 @@
         <li><a href="#exceptions">Laisser une occurrence en clair</a></li>
         <li><a href="#verifier-entretien">Vérifier les occurrences dans l’entretien</a></li>
         <li><a href="#verifier-corpus">Contrôler les règles dans le corpus</a></li>
+        <li><a href="#predetection-ia">Prédétecter avec l’IA</a></li>
         <li><a href="#exporter">Préparer une sortie pseudonymisée</a></li>
       </ul>
     </nav>
@@ -108,6 +109,24 @@
     </figure>
     <p>Si vous tentez de quitter ce panneau avec des changements en attente, SonalPi propose de les valider, de les abandonner ou de rester. Un entretien verrouillé ou une session en lecture seule reste consultable, mais ses décisions ne sont pas modifiables.</p>
     <p>Les règles sans usage sont conservées avec un tiret. Un astérisque signale des occurrences masquées par une décision plus large ; ouvrez l’entretien pour comprendre leur contexte. Les filtres permettent d’afficher seulement les règles à traiter, avec exceptions, entièrement traitées ou inutilisées.</p>
+    <h2 id="predetection-ia">Prédétecter avec l’IA</h2>
+    <p>Dans le panneau de pseudonymisation du corpus, le bouton <strong>Prédétecter avec l’IA</strong>, à côté d’Actualiser, peut préparer des règles à partir des transcriptions. Il recherche aussi des éléments moins évidents, comme une fonction rare ou un parcours singulier, et propose des pseudonymes ou des formulations plus générales.</p>
+    <ol>
+      <li>Enregistrez et fermez les entretiens que vous souhaitez analyser, puis ouvrez <strong>Prédétecter avec l’IA</strong>.</li>
+      <li>Renseignez le service Open WebUI, la clé d’accès, le modèle et sa fenêtre contextuelle en tokens. L’adresse de l’API doit se terminer par <strong>/api</strong>. La fenêtre contextuelle indique la quantité de texte que le modèle peut traiter ; SonalPi découpe les transcriptions longues en conservant une réserve pour la réponse.</li>
+      <li>Vous pouvez <strong>Tester la connexion sans envoyer le corpus</strong>. Ce test utilise seulement un message synthétique.</li>
+      <li>Sélectionnez les entretiens et vérifiez le service destinataire. Cochez l’autorisation d’envoi et de création des règles, puis cliquez sur <strong>Analyser et créer les règles</strong>.</li>
+    </ol>
+    <p class="retenir"><strong>Les transcriptions sélectionnées quittent SonalPi.</strong> Elles sont transmises à l’instance Open WebUI et, selon ses réglages, au fournisseur du modèle. Vérifiez leurs conditions de confidentialité avant d’utiliser des données privées. Les titres, notes, commentaires, variables et médias ne sont pas analysés par cet outil.</p>
+    <p>Les nouvelles règles valides sont créées directement, sans deuxième validation préalable. Le bilan se lit en trois rubriques, que vous pouvez déplier :</p>
+    <ul>
+      <li><strong>À remplacer</strong> : l’IA considère l’élément comme clairement identifiant.</li>
+      <li><strong>À examiner</strong> : le caractère identifiant ou le remplacement proposé dépend du contexte. Une règle valide peut déjà avoir été créée ; un signalement sans remplacement simple ne crée pas de règle.</li>
+      <li><strong>Examiné mais non retenu</strong> : un candidat plausible a été écarté par l’IA ; aucune règle n’est créée pour lui. Il ne s’agit pas d’une vérification humaine.</li>
+    </ul>
+    <p>Les justifications et extraits sont accessibles à la demande. Les conflits et échecs sont signalés séparément ; les règles existantes ne sont pas écrasées. Fermer le bilan conserve les règles enregistrées, mais pas le détail temporaire de l’analyse.</p>
+    <p class="retenir"><strong>Aucune occurrence n’est automatiquement pseudonymisée.</strong> Les nouvelles correspondances restent <strong>À anonymiser</strong> dans le panneau habituel. Vérifiez-les avant de les appliquer, y compris si elles apparaissent dans d’autres entretiens du corpus. L’IA peut oublier des éléments, se tromper ou confondre des homonymes.</p>
+    <p>Vous pouvez arrêter l’analyse. Les textes déjà envoyés ne sont pas retirés du service ; les règles dont l’enregistrement est déjà confirmé restent conservées. Les réglages du service restent sur votre poste, hors du corpus. Sans stockage sécurisé disponible, la clé n’est conservée que pendant la session.</p>
     <h2 id="exporter">Préparer une sortie pseudonymisée</h2>
     <p>Dans <strong>Exporter cet entretien</strong>, choisissez le format puis vérifiez l’option <strong>Appliquer la pseudonymisation</strong>. Lorsqu’elle est activée, vous pouvez demander le <strong>rapport de pseudonymisation avant l’export</strong>. Il récapitule les remplacements configurés, les éléments conservés et ceux qui demandent une vérification manuelle.</p>
     <p>Dans le fichier produit, une occurrence décidée utilise son pseudonyme ; une exception reste en clair. Exporter ne modifie pas l’entretien source.</p>

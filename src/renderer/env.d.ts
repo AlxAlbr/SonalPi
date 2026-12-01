@@ -12,6 +12,7 @@ import type { EtatMenuApplication } from '../shared/menuApplication'
 import type { VueLocuteursCorpus } from '../shared/corpus/repertoireLocuteurs'
 import type { DetailsLocuteurs } from '../shared/corpus/detailsLocuteurs'
 import type { SuiviCorrectionLocuteurs } from '../shared/corpus/suiviCorrectionsLocuteurs'
+import type { ApiPredetection } from '../shared/predetection/api'
 
 declare module '*.vue' {
   import type { DefineComponent } from 'vue'
@@ -95,6 +96,7 @@ declare global {
   interface Window {
     sonal: {
       platform: string
+      predetection: ApiPredetection
       application: {
         ouvrirKitPedagogique: () => Promise<void>
         ouvrirDocumentation: (entree: 'guide' | 'faq' | 'pseudonymisation') => Promise<void>

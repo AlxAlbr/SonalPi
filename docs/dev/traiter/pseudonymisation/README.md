@@ -121,6 +121,7 @@ mais ne leur donne pas une identité métier commune.
 | Détection, classification et compteurs | `src/shared/entretien/anon/` |
 | Définitions et opérations corpus pures | `src/shared/corpus/*Anon.ts` |
 | Scan global | `src/shared/corpus/scanAnon.ts` |
+| Prédétection IA et bilan | `src/shared/predetection/`, `src/main/predetection/` |
 | Projection visible commune | `src/shared/entretien/anon/projectionTexte.ts` |
 | Services locaux reprenables | `src/main/*Anon.ts` |
 | Protocoles GitLab | `src/main/gitlab/*Anon.ts` |
@@ -142,6 +143,8 @@ autorité pour une opération globale.
   journaux et reprise.
 - [sorties.md](sorties.md) : projection pseudonymisée, rapports et formats de
   sortie.
+- [predetection-ia.md](predetection-ia.md) : Open WebUI, création directe de règles,
+  bilan et limites de confidentialité.
 
 Pour le modèle de données général, voir aussi
 [`../../modele-objet.md`](../../modele-objet.md#pseudonymisation). Pour les capacités et

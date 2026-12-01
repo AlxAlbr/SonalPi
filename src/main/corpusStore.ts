@@ -369,6 +369,13 @@ export class CorpusStore {
     if (!this.lectureSeule) this.sessionsLocalesFermees.add(id)
   }
 
+  /** Une analyse externe ne doit pas ignorer les modifications d’un entretien en édition. */
+  exigerEntretiensFermes(ids: string[]): void {
+    if (ids.some((id) => this.ecrituresAutorisees.has(id))) {
+      throw new Error('Fermez les entretiens sélectionnés avant de les analyser avec l’IA.')
+    }
+  }
+
   private verifierEcritureEntretien(id: string): void {
     this.verifierEntretienLisible(id)
     if (this.transactionsFichiers.journalPresent()) throw new Error('Une modification reste à terminer. Rouvrez le corpus avant de modifier un entretien.')

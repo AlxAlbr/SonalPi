@@ -350,6 +350,14 @@ export class ContexteCorpusDistant {
     }
   }
 
+  /** Une analyse doit signaler les copies locales non encore publiées. */
+  exigerEntretiensFermesPredetection(ids: string[]): void {
+    this.exigerOuvert()
+    this.store.exigerEntretiensFermes(ids)
+    const locaux = [...this.sessions.idsTenus(), ...this.sessions.idsRecuperablesLocalement(), ...this.operationsParEntretien.keys()]
+    if (locaux.some((id) => ids.includes(id))) throw new Error('Enregistrez et fermez les entretiens sélectionnés avant l’analyse IA.')
+  }
+
   async instantaneCorrespondances() {
     this.exigerOuvert()
     return this.transactions.instantaneCorrespondances()

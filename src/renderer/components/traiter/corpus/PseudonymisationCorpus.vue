@@ -6,6 +6,8 @@ import BarreOngletCorpus from './BarreOngletCorpus.vue'
 import { vHauteurDisponible } from '../../../directives/hauteurDisponible'
 import BadgesAnon from './BadgesAnon.vue'
 import FormulaireRegleAnon from './FormulaireRegleAnon.vue'
+import PredetectionIA from './PredetectionIA.vue'
+import type { BilanPredetection } from '../../../../shared/predetection/api'
 import EditionPseudosAnon from './EditionPseudosAnon.vue'
 import RetraitVarianteAnon from './RetraitVarianteAnon.vue'
 import RetraitAliasAnon from './RetraitAliasAnon.vue'
@@ -519,6 +521,27 @@ async function apresDissociation(bilan: BilanDissociationAnon) {
   try { await charger(true) }
   catch { messagePseudo.value += ' Relisez le corpus, sans rejouer la dissociation.' }
 }
+const predetectionOuverte = ref(false)
+const predetectionEnCours = ref(false)
+async function ouvrirPredetection() {
+  if (!creationDisponible.value || !(await autoriserSortie())) return
+  predetectionOuverte.value = true
+}
+async function apresPredetection(bilan: BilanPredetection) {
+  if (!bilan.reglesCreees && !bilan.enregistrementNonConfirme) return
+  const revision = revisionCorpus.value
+  perimerScanAnon()
+  generationDetails++; details.value = {}; cochees.value = {}; exceptions.value = {}; variantesChoisies.value = {}
+  try {
+    await rafraichirReglesAnon()
+    if (revision !== revisionCorpus.value) return
+    await rafraichirScanAnon(true)
+  } catch {
+    if (revision === revisionCorpus.value) messagePseudo.value = bilan.enregistrementNonConfirme
+      ? 'L’enregistrement doit être vérifié. Actualisez le corpus avant de relancer une analyse.'
+      : 'Les règles ont été créées. Actualisez le panneau pour afficher leurs occurrences.'
+  }
+}
 const creationOuverte = ref(false)
 const creationEnCours = ref(false)
 const erreurCreation = ref<string | null>(null)
@@ -708,7 +731,7 @@ function choisirGarde(choix: 'valider' | 'abandonner' | 'rester') {
   resoudreGarde = null
 }
 async function autoriserSortie(): Promise<boolean> {
-  if (retraitAlias.value || retraitAliasEnCours.value || retraitVariante.value || retraitVarianteEnCours.value || ajoutVariante.value || ajoutVarianteEnCours.value || validationEnCours.value || creationEnCours.value || echangesEnCours.value || renommage.value || renommageEnCours.value || dissociation.value || dissociationEnCours.value || suppression.value || suppressionEnCours.value || gardeOuverte.value) return false
+  if (predetectionOuverte.value || predetectionEnCours.value || retraitAlias.value || retraitAliasEnCours.value || retraitVariante.value || retraitVarianteEnCours.value || ajoutVariante.value || ajoutVarianteEnCours.value || validationEnCours.value || creationEnCours.value || echangesEnCours.value || renommage.value || renommageEnCours.value || dissociation.value || dissociationEnCours.value || suppression.value || suppressionEnCours.value || gardeOuverte.value) return false
   if (!aDesChangements.value) return true
   const choix = await demanderChoix()
   if (choix === 'rester') return false
@@ -788,6 +811,7 @@ watch(() => [props.actif, demandeDissociationAnon?.value], async () => {
   if (props.actif && revisionCorpus.value === demande.revision) await ouvrirDissociation(demande.regleId)
 }, { immediate: true })
 watch(() => [props.actif, revisionCorpus.value, fournisseurCourant?.value], () => {
+  predetectionOuverte.value = false; predetectionEnCours.value = false
   generationSuiviRetrait++; suiviRetraitVariante.value = null; erreurSuiviRetraitVariante.value = null
   retraitVariante.value = null; retraitVarianteEnCours.value = false
   void lireSuiviRetraitVariante()
@@ -859,6 +883,7 @@ onUnmounted(() => {
         aide="Les règles partagées par tous les entretiens du corpus."
       >
           <button class="actualiser-pseudo" :disabled="scanAnonEnCours" @click="actualiserPanneau">{{ scanAnonEnCours ? 'Actualisation…' : '⟳ Actualiser' }}</button>
+          <button :disabled="!creationDisponible || predetectionEnCours || scanAnonEnCours" @click="ouvrirPredetection">Prédétecter avec l’IA</button>
           <div class="pseudo-outils-regles">
             <button aria-label="Import règles" title="Importer des règles ou des pseudonymes depuis un fichier" @click="ouvrirEchanges('import')">Import règles <span aria-hidden="true">📥</span></button>
             <button aria-label="Export règles" title="Exporter une table de règles et de pseudonymes" @click="ouvrirEchanges('export')">Export règles <span aria-hidden="true">📤</span></button>
@@ -866,6 +891,7 @@ onUnmounted(() => {
           </div>
           <BoutonInfo v-model="legendeOuverte" libelle="Légende et aide" />
       </BarreOngletCorpus>
+      <PredetectionIA v-if="predetectionOuverte" :contexte="revisionCorpus" :disponible="creationDisponible" @fermer="predetectionOuverte = false" @activite="predetectionEnCours = $event" @termine="apresPredetection" />
       <LegendeAnon v-if="legendeOuverte" />
       <section ref="panneau" v-hauteur-disponible class="pseudo-panneau pseudo-deux-col" :class="{ vertical: dispositionVerticale }" :style="{ '--pseudo-gauche-w': largeurGauche + 'px' }" :aria-busy="scanAnonEnCours">
         <div class="pseudo-haut">
