@@ -6,7 +6,7 @@ on:
       - baseV2
       - travail-julie
       - max-suite-aide2
-      - essai-crp-multionglet
+      - testIaPseudo
   workflow_dispatch:
 
 permissions:
