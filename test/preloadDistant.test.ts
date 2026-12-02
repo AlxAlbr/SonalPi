@@ -128,6 +128,64 @@ describe('pont IPC des corpus distants', () => {
     expect(api.gitlab).not.toHaveProperty('chargerProjet')
   })
 
+  it('actualise le suivi après une opération ciblée, y compris si elle échoue', async () => {
+    const recevoir = vi.fn(), arreter = api.corpus.surFinOperation(recevoir)
+    try {
+      await api.corpus.executerOperationTheme('operation', demandeTheme, optionsThemes)
+      expect(recevoir).toHaveBeenCalledTimes(1)
+      electron.ipcRenderer.invoke.mockRejectedValueOnce(new Error('Modification interrompue'))
+      await expect(api.corpus.executerOperationTheme('operation', demandeTheme, optionsThemes)).rejects.toThrow('Modification interrompue')
+      expect(recevoir).toHaveBeenCalledTimes(2)
+      await api.corpus.reconcilierOperationTheme('operation')
+      expect(recevoir).toHaveBeenCalledTimes(3)
+      arreter()
+      await api.corpus.abandonnerOperationTheme('operation')
+      expect(recevoir).toHaveBeenCalledTimes(3)
+    } finally { arreter() }
+  })
+
+  it('les consultations et actualisations sans suivi ne déclenchent plus de bilan', async () => {
+    const recevoir = vi.fn(), arreter = api.corpus.surFinOperation(recevoir)
+    try {
+      electron.ipcRenderer.invoke.mockResolvedValueOnce([])
+      await api.corpus.operationsAterminer()
+      await api.corpus.ouvrir()
+      await api.corpus.lireEntretien('entretien')
+      await api.corpus.ouvrirEntretienPourEdition('entretien')
+      await api.corpus.scanAnon()
+      await api.corpus.matrice()
+      await api.corpus.suiviCorrectionLocuteurs()
+      await api.corpus.analyserOperationTheme(demandeTheme)
+      await api.corpus.etatSession('entretien')
+      for (let i = 0; i < 10; i++) await api.distant.tirer()
+      electron.ipcRenderer.invoke.mockRejectedValueOnce(new Error('Lecture impossible'))
+      await expect(api.corpus.lireEntretien('entretien')).rejects.toThrow('Lecture impossible')
+      expect(recevoir).not.toHaveBeenCalled()
+    } finally { arreter() }
+  })
+
+  it('une actualisation relit le bilan si un suivi est connu, puis cesse après sa résolution', async () => {
+    const recevoir = vi.fn(), arreter = api.corpus.surFinOperation(recevoir)
+    try {
+      electron.ipcRenderer.invoke.mockResolvedValueOnce([{ type: 'publication', titre: 'Enregistrement', destination: 'actualiser' }])
+      await api.corpus.operationsAterminer()
+      expect(recevoir).not.toHaveBeenCalled()
+      await api.distant.tirer()
+      expect(recevoir).toHaveBeenCalledTimes(1)
+      electron.ipcRenderer.invoke.mockResolvedValueOnce([])
+      await api.corpus.operationsAterminer()
+      await api.distant.tirer()
+      expect(recevoir).toHaveBeenCalledTimes(1)
+      electron.ipcRenderer.invoke.mockRejectedValueOnce(new Error('Actualisation interrompue'))
+      await expect(api.distant.tirer()).rejects.toThrow('Actualisation interrompue')
+      expect(recevoir).toHaveBeenCalledTimes(2)
+    } finally {
+      arreter()
+      electron.ipcRenderer.invoke.mockResolvedValueOnce([])
+      await api.corpus.operationsAterminer()
+    }
+  })
+
   it('relaie les erreurs du main sans second appel', async () => {
     const erreur = new Error('Destination inaccessible.')
     electron.ipcRenderer.invoke.mockRejectedValueOnce(erreur)

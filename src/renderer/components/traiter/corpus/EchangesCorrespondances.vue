@@ -195,12 +195,14 @@ onUnmounted(() => { generation++; vivant = false; emit('activite', false); if (f
         <section v-if="suivi" aria-labelledby="reprise-titre">
           <h4 id="reprise-titre">Import WebDAV à reprendre</h4>
           <p role="status">{{ suivi.confirmes }} fichier(s) confirmé(s), {{ suivi.restants }} à reprendre. <strong v-if="suivi.indeterminee">Un envoi reste indéterminé.</strong></p>
-          <p>Les succès acquis restent publiés. Aucun nouvel import ni autre écriture n’est autorisé avant la fin de cette reprise. Il n’y a pas de compensation automatique.</p>
+          <p>Les changements déjà enregistrés sont conservés. Terminez cet import pour pouvoir modifier à nouveau le corpus.</p>
           <p>Lot préparé : {{ suivi.bilanPrevu.entretiens?.definitionsLocales ?? 0 }} définition(s) locale(s), {{ suivi.bilanPrevu.entretiens?.locuteurs ?? 0 }} libellé(s) de locuteur ; {{ suivi.definitionsCorpus ? 'définitions corpus également modifiées' : 'définitions corpus inchangées' }}.</p>
           <ul><li v-for="c in suivi.cibles" :key="c.entretienId">{{ c.titre }} ({{ c.entretienId }}) — {{ etatsReprise[c.etat] }}</li></ul>
+          <details><summary>Informations pour l’assistance</summary>
           <p class="attention">Après un arrêt brutal, des verrous peuvent rester tenus. Vérifiez les autres postes et faites libérer les verrous par leur détenteur ou l’administrateur. Le même compte Nextcloud peut être actif ailleurs : aucun verrou natif n’est forcé ni libéré automatiquement.</p>
           <p>La reprise relit tout le lot et refuse un contenu modifié, même déjà confirmé. En cas de refus concurrent, conservez ce suivi et faites examiner le conflit ; n’écrasez pas le fichier pour contourner le contrôle.</p>
-          <label><input v-model="repriseConfirmee" type="checkbox" :disabled="enCours || suiviIndisponible || !importDisponible" /> Je confirme la reprise de ce lot préparé, sans rejouer les succès acquis.</label>
+          </details>
+          <label><input v-model="repriseConfirmee" type="checkbox" :disabled="enCours || suiviIndisponible || !importDisponible" /> Je souhaite terminer l’import. Les étapes déjà enregistrées ne seront pas répétées.</label>
           <button :disabled="enCours || suiviIndisponible || !importDisponible || !repriseConfirmee" @click="reprendre">Reprendre l’import WebDAV</button>
         </section>
         <p v-if="suiviIndisponible && !enCours" role="status">Le suivi n’a pas pu être relu ; aucune application n’est autorisée.</p>

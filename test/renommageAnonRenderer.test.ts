@@ -103,7 +103,9 @@ test('GitLab décrit les baux ciblés et le lot non atomique, jamais une transac
   expect(document.body.textContent).toContain('un commit publié, jamais le miroir')
   expect(document.body.textContent).toContain('seuls ceux à modifier reçoivent des baux courts')
   expect(document.body.textContent).toContain('le lot n’est pas atomique')
-  expect(document.body.textContent).toContain('sans rejouer le renommage')
+  expect(document.body.textContent).toContain('les changements enregistrés sont conservés et un suivi permet de continuer')
+  const assistance = [...document.querySelectorAll('details')].find((d) => d.textContent?.includes('baux courts'))
+  expect(assistance?.open).toBe(false)
   expect(document.body.textContent).not.toContain('Publication locale par journal durable')
 })
 test('suivi indisponible : aucun aperçu ni reprise avant une nouvelle lecture', async () => {

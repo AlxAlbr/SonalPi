@@ -98,18 +98,21 @@ onUnmounted(() => { vivant = false; clearInterval(minuterie); emit('activite', f
 <template>
   <div class="renommage-fond" role="dialog" aria-modal="true" aria-labelledby="renommage-titre" @keydown="clavier">
     <div ref="boite" class="renommage-boite" tabindex="-1" :aria-busy="enCours">
-      <header><h3 id="renommage-titre">Renommer une variante corpus</h3><button :disabled="enCours" @click="emit('fermer')">Annuler</button></header>
+      <header><h3 id="renommage-titre">Changer un pseudonyme dans le corpus</h3><button :disabled="enCours" @click="emit('fermer')">{{ suivi ? 'Fermer et reprendre plus tard' : 'Annuler' }}</button></header>
       <p>{{ (apercu?.regle ?? regle).entite.join(' / ') }} — variante actuelle : <strong>{{ apercu?.demande.ancienPseudo ?? ancienPseudo }}</strong>.</p>
       <p>Seuls les usages textuels déjà pseudonymisés et liés à cette règle seront renommés, y compris les usages masqués. Aucune occurrence en attente n’est appliquée. Exceptions, autres variantes, décisions indépendantes et locuteurs restent intacts.</p>
       <section v-if="suivi" class="attention">
         <h4>Lot {{ nomFournisseur }} à reprendre</h4>
-        <p>Règle {{ suivi.demande.regleId }} : {{ suivi.demande.ancienPseudo }} → {{ suivi.demande.nouveauPseudo }}. {{ suivi.bilan.annotations }} annotation(s) publiée(s) dans {{ suivi.bilan.entretiens }} entretien(s).</p>
+        <p>{{ suivi.demande.ancienPseudo }} → {{ suivi.demande.nouveauPseudo }}. {{ suivi.bilan.entretiens }} entretien(s) mis à jour.</p>
+        <p>Les changements déjà enregistrés sont conservés. Préparez la suite, puis confirmez les entretiens restant à modifier.</p>
+        <p v-if="suivi.indeterminee">Le résultat d’un enregistrement reste à vérifier avant de continuer.</p>
+        <details><summary>Informations pour l’assistance</summary>
         <p v-if="suivi.indeterminee && fournisseur === 'webdav'">Une publication reste indéterminée. Le recalcul cherche son image publiée sans rejouer le PUT. Relire l’original ne prouve pas un refus. Les verrous persistants ne sont jamais repris de force ; une intervention de leur détenteur peut être nécessaire.</p>
         <p v-else-if="suivi.indeterminee">Une publication reste indéterminée. Le recalcul réconcilie son intention sans rejouer le commit.</p>
         <ul><li v-for="c in suivi.cibles.filter(c => c.etat !== 'confirme')" :key="c.id">{{ c.id }} : {{ c.motif || 'restant à publier' }}</li></ul>
         <p v-if="suivi.bilan.nouvellesCibles?.length">Nouveaux usages à examiner et confirmer : {{ suivi.bilan.nouvellesCibles.join(', ') }}.</p>
         <p v-if="suivi.bilan.ciblesRetirees?.length">Cibles sans usage restant, retirées lors d’un nouveau consentement : {{ suivi.bilan.ciblesRetirees.join(', ') }}.</p>
-        <p>Les succès sont acquis. Une reprise demande un nouvel inventaire et une nouvelle confirmation ; aucune source concurrente n’est écrasée.</p>
+        </details>
       </section>
       <button v-if="!suiviLu || suivi" :disabled="enCours" @click="chargerSuivi">Relire le suivi {{ nomFournisseur }}</button>
       <label>Nouveau pseudonyme<textarea v-model="nouveau" rows="2" :disabled="enCours || !disponible || !!suivi || !suiviLu" @keydown.enter.exact.prevent="analyser" /></label>
@@ -117,9 +120,12 @@ onUnmounted(() => { vivant = false; clearInterval(minuterie); emit('activite', f
       <template v-if="apercu">
         <p role="status">{{ apercu.renommages }} annotation(s) à renommer, dont {{ apercu.inclusesRenommees }} masquée(s), dans {{ apercu.entretiensModifies }} entretien(s). La définition conserve ses autres variantes.</p>
         <p v-if="!apercu.definitionModifiee">Aucune modification : le libellé est inchangé.</p>
+        <p v-if="apercu.lecture !== 'local'">Les entretiens sont modifiés un par un. En cas d’interruption, les changements enregistrés sont conservés et un suivi permet de continuer.</p>
+        <details v-if="apercu.lecture !== 'local'"><summary>Informations pour l’assistance</summary>
         <p v-if="apercu.lecture === 'gitlab'">Cet inventaire lit un commit publié, jamais le miroir. Tous les entretiens sont lus, mais seuls ceux à modifier reçoivent des baux courts. Les autres entretiens peuvent rester ouverts et être publiés. La définition est publiée d’abord, puis les entretiens consentis ; le lot n’est pas atomique.</p>
         <p v-if="apercu.lecture === 'webdav'">Cet inventaire lit les fichiers publiés sur le serveur, jamais le miroir. Tous les entretiens sont lus ; chaque écriture tient brièvement le verrou corpus puis celui de sa seule cible. Les entretiens non ciblés peuvent rester ouverts. La définition est publiée d’abord, puis les entretiens consentis ; le lot n’est pas atomique et chaque PUT reste conditionnel.</p>
-        <p v-if="!apercu.applicationDisponible" class="attention">Terminez la transaction en attente puis recalculez l’inventaire. En local, fermez les entretiens en édition.</p>
+        </details>
+        <p v-if="!apercu.applicationDisponible" class="attention">Terminez la modification en attente avant de continuer. En local, fermez l’entretien ouvert.</p>
         <ul v-if="apercu.disponibilites?.length"><li v-for="d in apercu.disponibilites" :key="d.id">{{ d.id }} : {{ d.etat === 'session-locale' ? 'session locale ou ouverture en cours' : d.etat === 'tenu-autrui' ? 'tenu par un autre poste' : d.etat === 'inconnu' ? 'disponibilité inconnue' : 'observé libre' }}.</li></ul>
         <p v-if="apercu.lecture !== 'local'">Les droits observés ne réservent rien. Les cibles tenues ou changées seront différées, pas écrasées.</p>
         <p v-if="apercu.collisions.length" class="attention">Le nouveau pseudo est aussi déclaré par {{ apercu.collisions.length }} autre(s) règle(s). Ces identités restent indépendantes ; aucune fusion n’est effectuée.</p>
@@ -128,8 +134,7 @@ onUnmounted(() => { vivant = false; clearInterval(minuterie); emit('activite', f
           <tr v-for="e in apercu.entretiens" :key="e.id"><td>{{ e.titre }} ({{ e.id }})<details v-if="e.usages.length"><summary>Décisions liées</summary><p v-for="u in e.usages" :key="u.annotationId">{{ u.annotationId }} · {{ u.from }}–{{ u.to }} · {{ u.extrait || 'Plage invalide' }} : {{ u.etat === 'exception' ? 'exception préservée' : u.renomme ? 'à renommer' : 'pseudonymisé préservé' }}<span v-if="u.etat !== 'exception' && u.pseudo"> · {{ u.pseudo }}{{ u.renomme ? ` → ${apercu.demande.nouveauPseudo}` : '' }}</span>{{ u.incluse ? ' · masquée' : '' }}</p></details></td><td>{{ e.renommages }} / {{ e.inclusesRenommees }}</td><td>{{ e.exceptions }} exception(s), {{ e.autresVariantes }} autre(s) variante(s), {{ e.independantes }} décision(s) indépendante(s), {{ e.attentes }} occurrence(s) en attente.</td></tr>
         </tbody></table></div>
         <label><input v-model="confirme" type="checkbox" :disabled="enCours || !apercu.faisable || !apercu.applicationDisponible || !apercu.definitionModifiee" /> Je confirme cette variante et ses seuls usages textuels liés, sans modifier les locuteurs.</label>
-        <p v-if="apercu.lecture !== 'local'">Un journal privé conserve les étapes acquises et les cibles différées. Relisez le suivi et confirmez chaque reprise, sans rejouer le renommage. Si le miroir reste incomplet, rouvrez ce corpus pour relire le serveur.</p>
-        <p v-else>Publication locale par journal durable, entretiens puis corpus. Une interruption conserve l’intention pour reprise à la réouverture ; aucune source concurrente n’est écrasée.</p>
+        <p>La préparation seule ne change aucun pseudonyme.</p>
         <button :disabled="!applicationPossible" @click="appliquer">Confirmer le renommage global</button>
       </template>
       <p v-if="enCours" role="status">{{ progression ? `${progression.bilan.entretiens} entretien(s) publié(s) ; ${progression.cibles.filter(c => c.etat !== 'confirme').length} restant(s).` : 'Préparation ou publication en cours…' }}</p><p v-if="erreur" role="alert" class="erreur">{{ erreur }}</p>

@@ -48,6 +48,7 @@ const TOUTES_CAPACITES: CapacitesCorpus = {
 
 interface EffetsDistantCorpus {
   annulerPreparation?: () => Promise<void>
+  actualisationBloqueeParSuivi?: () => boolean
   rafraichirCorpusSansFermer: () => Promise<void>
   nettoyerMiroirChange: () => void
   detecterDivergencesAnon: () => void
@@ -257,6 +258,10 @@ export function useDistantCorpus(deps: {
 
   async function actualiserDistant(silencieux = false): Promise<boolean> {
     if (!idDistantCourant.value || tirageEnCours.value || (silencieux && (tirageAutomatiqueSuspendu.value || deps.entretien.correctionLocuteursEnCours?.()))) return false
+    if (deps.effets.actualisationBloqueeParSuivi?.()) {
+      if (!silencieux) throw new Error('Une modification reste à terminer. Consultez le suivi en haut de la fenêtre avant d’actualiser le corpus.')
+      return false
+    }
     tirageEnCours.value = true
     try {
       const tirage = await window.sonal.distant.tirer()

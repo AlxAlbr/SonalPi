@@ -18,6 +18,17 @@ afterEach(() => {
   Object.defineProperty(globalThis, 'window', { value: fenetreInitiale, configurable: true })
 })
 
+test('une modification en attente ne fait pas passer le corpus hors ligne et laisse la reprise disponible', async () => {
+  const tirer = vi.fn(async () => null), b = creerContexte(tirer)
+  b.distant.activerDistant('webdav', [])
+  b.effets.actualisationBloqueeParSuivi.mockReturnValue(true)
+  await expect(b.distant.actualiserDistant()).rejects.toThrow('Consultez le suivi en haut de la fenêtre')
+  await expect(b.distant.actualiserDistant(true)).resolves.toBe(false)
+  expect(tirer).not.toHaveBeenCalled()
+  expect(b.distant.enLigne.value).toBe(true)
+  expect(b.distant.repriseCorrectionLocuteursPossible()).toBe(true)
+})
+
 function creerContexte(tirer: () => Promise<ResultatTiragePublic | null>) {
   let signalerProgression: (progression: {
     sens: 'rapatriement' | 'televersement'
@@ -34,6 +45,7 @@ function creerContexte(tirer: () => Promise<ResultatTiragePublic | null>) {
   const annulerSauvegarde = vi.fn(async () => {})
   const viderSauvegarde = vi.fn(async () => {})
   const effets = {
+    actualisationBloqueeParSuivi: vi.fn(() => false),
     rafraichirCorpusSansFermer: vi.fn(async () => {}),
     nettoyerMiroirChange: vi.fn(),
     detecterDivergencesAnon: vi.fn(),

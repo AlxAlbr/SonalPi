@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import type { EntretienFichier, ParticipationLocuteur, PayloadEntretien } from '../src/shared/format'
 import { useRenommageLocuteurOuvert } from '../src/renderer/composables/entretien/useRenommageLocuteurOuvert'
 import { verifierRelectureRenommage } from '../src/shared/entretien/renommageGlobal'
+import { messageAttente } from '../src/renderer/attente'
 
 afterEach(() => vi.unstubAllGlobals())
 function banc() {
@@ -35,6 +36,7 @@ test('préparer et annuler ne renomment pas le modèle ; les autres entretiens s
   const b = banc()
   await b.outils.preparer(reference, 'Nouveau nom')
   expect(b.sauver).toHaveBeenCalledOnce()
+  expect(messageAttente.value).toBeNull()
   expect(b.participations.value[0].nom).toBe('Nom local')
   expect(b.outils.demande.value?.apercu?.participations.map((p) => p.entretienId)).toEqual(['A', 'B'])
   b.outils.annuler()
@@ -42,6 +44,21 @@ test('préparer et annuler ne renomment pas le modèle ; les autres entretiens s
   expect(b.renommer).not.toHaveBeenCalled()
   expect(b.suspendre).not.toHaveBeenCalled()
   expect(b.apresValidation).not.toHaveBeenCalled()
+})
+
+test('l’enregistrement est signalé, sans annulation ni double envoi en cours de modification', async () => {
+  const b = banc()
+  let finir!: (resultat: EntretienFichier) => void
+  b.renommer.mockImplementationOnce(() => new Promise((resolve) => { finir = resolve }))
+  await b.outils.preparer(reference, 'Nouveau nom')
+  const travail = b.outils.confirmer()
+  await Promise.resolve()
+  expect(messageAttente.value).toBe('Enregistrement du nom dans les entretiens…')
+  b.outils.annuler(); await b.outils.confirmer()
+  expect(b.outils.demande.value).not.toBeNull()
+  expect(b.renommer).toHaveBeenCalledOnce()
+  finir(b.apres); await travail
+  expect(messageAttente.value).toBeNull()
 })
 
 test('un seul entretien : le champ suffit, sans étape de confirmation', async () => {

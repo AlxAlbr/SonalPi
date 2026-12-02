@@ -97,6 +97,7 @@ import type { CommandeTraitementsLexico } from '../shared/lexico/traitements'
 import type { ImpactSuppressionEntretien } from '../shared/corpus/suppressionEntretien'
 import { executerCommandeCas, deduireSourcesCas } from './casOrchestration'
 import { creerHandlersOperationsThemes } from './ipcOperationsThemes'
+import { lireOperationsAterminer } from './distant/operationsAterminer'
 import type { DemandeOperationTheme, OptionsExecutionOperationTheme } from '../shared/corpus/themes'
 import type {
   Categorie,
@@ -1509,6 +1510,22 @@ function enregistrerIpcCorpus(): () => Promise<void> {
     const resultat = await execution
     if (!resultat.courant) throw new Error('Le corpus a changé pendant la correction. Actualisez sa liste de locuteurs.')
     return resultat.valeur
+  })
+  ipcMain.handle('corpus:operationsAterminer', () => {
+    const contexte = contextesDistants.actuel
+    if (!contexte) return []
+    const webdav = estContexteNextcloud(contexte) ? contexte : null
+    return lireOperationsAterminer({
+      locuteurs: webdav ? () => webdav.lireSuiviCorrectionLocuteurs() : undefined,
+      themes: () => contexte.lireSuiviOperationTheme(),
+      import: webdav ? () => webdav.lireSuiviImportCorrespondances() : undefined,
+      renommage: () => contexte.lireSuiviRenommageAnon(),
+      dissociation: () => contexte.lireSuiviDissociationAnon(),
+      suppression: () => contexte.lireSuiviSuppressionAnon(),
+      retrait: () => contexte.lireSuiviRetraitVarianteAnon(),
+      'ajout-variante': webdav ? () => webdav.transactions.lireAjoutVariante() : undefined,
+      publication: webdav ? () => webdav.transactions.lirePublicationEntretien() : undefined,
+    })
   })
   ipcMain.handle('corpus:suiviCorrectionLocuteurs', async () => {
     const execution = executerContexteCommun(async (contexte) => estContexteNextcloud(contexte) ? contexte.lireSuiviCorrectionLocuteurs() : null)

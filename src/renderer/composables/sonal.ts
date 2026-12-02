@@ -30,6 +30,9 @@ import { useSyntheseCorpus } from './corpus/useSyntheseCorpus'
 import { useSourcesAnalyseCorpus } from './corpus/useSourcesAnalyseCorpus'
 import { useAnalysesCroisees } from './corpus/useAnalysesCroisees'
 import { useEspacesTravail } from './useEspacesTravail'
+import { useOperationsAterminer } from './corpus/useOperationsAterminer'
+import type { OperationAterminer } from '../../shared/corpus/operationsAterminer'
+import { avecAttente } from '../attente'
 import type { SousEspaceAnalyse, SousEspaceOrganisation, SousEspacePreparation, VueApplication } from './espaces'
 import { useEntretien } from './useEntretien'
 import { CATALOGUE_ONGLETS, ongletsAffiches, ouvrirChoixOnglets, type OngletEntretien } from './entretien/ongletsEntretien'
@@ -433,6 +436,7 @@ export function creerSonal() {
       annulerPreparation: () => annulerMigration(),
       rafraichirCorpusSansFermer: () => rafraichirCorpusDepuisDistant(),
       nettoyerMiroirChange: () => nettoyerMiroirDepuisDistant(),
+      actualisationBloqueeParSuivi: (): boolean => operationsInterrompues.operations.value.some((op) => op.type === 'locuteurs' || op.type === 'import'),
       detecterDivergencesAnon: ent.detecterDivergencesPostTirage,
       majAudiosInaccessibles,
       reinitialiserDivergence: () => reinitialiserDivergenceDepuisDistant(),
@@ -581,7 +585,27 @@ export function creerSonal() {
     fermerEntretien,
     reprendre,
   } = cycleCorpus
-  watch(revisionCorpus, () => { demandeDissociationAnon.value = null; demandeEditionRegleAnon.value = null })
+  const operationsInterrompues = useOperationsAterminer({ revision: revisionCorpus, distant: idDistantCourant })
+  const demandeSuiviOperation = ref<'import' | 'renommage' | null>(null)
+  watch(revisionCorpus, () => { demandeDissociationAnon.value = null; demandeEditionRegleAnon.value = null; demandeSuiviOperation.value = null })
+  async function consulterOperationInterrompue(operation: OperationAterminer): Promise<void> {
+    const revision = revisionCorpus.value
+    try {
+      if (operation.destination === 'actualiser') {
+        await avecAttente('Vérification de l’enregistrement…', () => actualiserDistant())
+      } else {
+        if (vue.value === 'entretien') await retourCorpus()
+        if (revision !== revisionCorpus.value) return
+        const onglet = operation.destination === 'import' ? 'anon' : operation.destination
+        if (!(await choisirOngletCorpus(onglet)) || revision !== revisionCorpus.value) return
+        vue.value = 'corpus'
+        if (operation.type === 'import' || operation.type === 'renommage') demandeSuiviOperation.value = operation.type
+        if (operation.type === 'locuteurs') await corpus.rafraichirSuiviLocuteurs()
+      }
+    } catch (e) {
+      afficherErreurGlobale(e, 'Impossible d’ouvrir le suivi pour le moment')
+    } finally { if (revision === revisionCorpus.value) await operationsInterrompues.actualiser() }
+  }
   // L'entretien est enregistré et fermé : le bilan global lit tous les entretiens à jour.
   demanderEditionRegleCorpus = async (demande) => {
     if (lectureSeule.value || !ent.ouvertId.value) return false
@@ -1742,6 +1766,12 @@ export function creerSonal() {
     idDistantCourant,
     dossierCourantDir,
     revisionCorpus,
+    operationsAterminer: operationsInterrompues.operations,
+    erreurOperationsAterminer: operationsInterrompues.erreur,
+    lectureOperationsAterminer: operationsInterrompues.lecture,
+    actualiserOperationsAterminer: operationsInterrompues.actualiser,
+    consulterOperationInterrompue,
+    demandeSuiviOperation,
     demandeDissociationAnon,
     demandeEditionRegleAnon,
     dernierTirage,

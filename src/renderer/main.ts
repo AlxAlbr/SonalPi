@@ -1,6 +1,6 @@
 import { createApp } from 'vue'
 import App from './App.vue'
-import { installerErreursGlobales } from './erreurs'
+import { installerErreursGlobales, installerErreursVue } from './erreurs'
 import './styles/base.css'
 import './styles/editeur.css'
 import './styles/panneauxEntretien.css'
@@ -13,4 +13,6 @@ window.addEventListener('drop', (e) => e.preventDefault())
 // divergence) s'affichent au lieu de mourir dans la console.
 installerErreursGlobales()
 
-createApp(App).mount('#app')
+const app = createApp(App)
+installerErreursVue(app)
+app.mount('#app')
