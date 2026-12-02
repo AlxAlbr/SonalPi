@@ -1,4 +1,4 @@
-import { computed, ref, toRaw, watch, type Ref } from 'vue'
+import { computed, ref, shallowRef, toRaw, watch, type Ref } from 'vue'
 import type { Categorie, EntretienFichier, EntretienRef, Variable } from '../../../shared/format'
 import type { Locuteur } from '../../../shared/locuteurs'
 import type { Cas } from '../../../shared/corpus/cas'
@@ -51,8 +51,9 @@ export function useSyntheseCorpus(deps: {
   const selectionExtraitSynthese = ref<string | null>(null)
   const locuteursSynthese = ref<Locuteur[]>([])
   const entretiensCalculSynthese = ref<Array<{ id: string; titre: string; longueurSource: number | null }>>([])
-  const extraitsBrutsSynthese = ref<ExtraitSyntheseBrut[]>([])
-  const sourcesSynthese = ref<Map<string, SourcePassagePreparee>>(new Map())
+  // Gros volumes : pas de réactivité en profondeur, seules les nouvelles valeurs comptent.
+  const extraitsBrutsSynthese = shallowRef<ExtraitSyntheseBrut[]>([])
+  const sourcesSynthese = shallowRef<Map<string, SourcePassagePreparee>>(new Map())
   const diagnosticsSynthese = ref<DiagnosticSynthese[]>([])
   const resultatPerimeSynthese = ref(false)
   const calculeLeSynthese = ref<Date | null>(null)

@@ -2,28 +2,27 @@
 import { computed, ref, watch } from 'vue'
 import { utiliserSonal } from '../../../composables/sonal'
 import type { LigneLexico, OccurrenceLexico } from '../../../../shared/lexico/types'
+import { formaterEntierLexico } from '../../../../shared/lexico/comparaison'
 
 // Volet droit de Lexico : les occurrences de la forme choisie, dans leur contexte.
 // Un clic sur une occurrence ouvre l'entretien à cet endroit.
 const props = defineProps<{ ligne: LigneLexico | null }>()
 const emit = defineEmits<{ fermer: [] }>()
-const { reglagesLexico, voirOccurrenceLexico, contexteOriginalLexico, resultatsPerimesLexico } = utiliserSonal()
+const { reglagesLexico, voirOccurrenceLexico, contexteOccurrenceLexico, resultatsPerimesLexico } = utiliserSonal()
 
 const PAS = 100
 const limite = ref(PAS)
 watch(() => props.ligne?.forme, () => { limite.value = PAS })
 
-const original = computed(() => reglagesLexico.value.modeTexte === 'original')
 const occurrences = computed(() => (props.ligne?.details.slice(0, limite.value) ?? [])
   .map((occurrence) => ({ occurrence, contexte: contexte(occurrence) })))
 
 /**
  *  Quelques mots de chaque côté suffisent à situer l'occurrence dans une colonne étroite.
- *  Le texte original n'est lu dans la source qu'à l'affichage, jamais copié dans l'index.
+ *  Le contexte n'est lu dans la source que pour les occurrences affichées.
  */
 function contexte(occurrence: OccurrenceLexico) {
-  const source = (original.value ? contexteOriginalLexico(occurrence) : null)
-    ?? { avant: occurrence.avant, texte: occurrence.texte, apres: occurrence.apres }
+  const source = contexteOccurrenceLexico(occurrence, reglagesLexico.value.modeTexte)
   const avant = source.avant.split(/\s+/).filter(Boolean)
   const apres = source.apres.split(/\s+/).filter(Boolean)
   return {
@@ -45,7 +44,7 @@ function contexte(occurrence: OccurrenceLexico) {
     </template>
     <template v-else>
       <header>
-        <h3>{{ ligne.forme }} <small>{{ ligne.occurrences.toLocaleString('fr-FR') }} occ.</small></h3>
+        <h3>{{ ligne.forme }} <small>{{ formaterEntierLexico(ligne.occurrences) }} occ.</small></h3>
         <button class="fermer" aria-label="Fermer les occurrences" title="Fermer" @click="emit('fermer')">×</button>
       </header>
       <ul>
@@ -62,7 +61,7 @@ function contexte(occurrence: OccurrenceLexico) {
         </li>
       </ul>
       <button v-if="ligne.details.length > limite" class="plus" @click="limite += PAS">
-        Afficher plus ({{ (ligne.details.length - limite).toLocaleString('fr-FR') }} restantes)
+        Afficher plus ({{ formaterEntierLexico(ligne.details.length - limite) }} restantes)
       </button>
       <p class="aide">Clic sur une occurrence : ouvrir l’entretien</p>
     </template>

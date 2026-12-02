@@ -54,18 +54,20 @@ const colonneEtroite = computed(() => sousEspaceAnalyse.value === 'synthese' || 
       @choisir="choisirOnglet"
     />
     <aside class="cote-analyse">
+      <!-- Le masquage porte sur un conteneur : posé sur le composant, il forcerait
+           à redessiner les trois outils à chaque changement d'onglet. -->
       <div class="cote-corps">
-        <SyntheseCote v-show="sousEspaceAnalyse === 'synthese'" class="panneau" />
-        <LexicoCote v-show="sousEspaceAnalyse === 'lexico'" class="panneau" />
-        <AnalysesCote v-show="sousEspaceAnalyse === 'analyses-croisees'" class="panneau" />
+        <div v-show="sousEspaceAnalyse === 'synthese'"><SyntheseCote class="panneau" /></div>
+        <div v-show="sousEspaceAnalyse === 'lexico'"><LexicoCote class="panneau" /></div>
+        <div v-show="sousEspaceAnalyse === 'analyses-croisees'"><AnalysesCote class="panneau" /></div>
       </div>
     </aside>
 
     <section class="principal">
       <div data-tour="ancre-guide-analyse"></div>
-      <SynthesePanneau v-show="sousEspaceAnalyse === 'synthese'" />
-      <LexicoPanneau v-show="sousEspaceAnalyse === 'lexico'" />
-      <AnalysesPanneau v-show="sousEspaceAnalyse === 'analyses-croisees'" />
+      <div v-show="sousEspaceAnalyse === 'synthese'" class="contenant"><SynthesePanneau /></div>
+      <div v-show="sousEspaceAnalyse === 'lexico'" class="contenant"><LexicoPanneau /></div>
+      <div v-show="sousEspaceAnalyse === 'analyses-croisees'" class="contenant"><AnalysesPanneau /></div>
     </section>
   </section>
 </template>
@@ -109,6 +111,8 @@ const colonneEtroite = computed(() => sousEspaceAnalyse.value === 'synthese' || 
   display: flex;
   flex-direction: column;
 }
+.contenant { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.contenant > * { flex: 1; min-height: 0; }
 @media (max-width: 780px) {
   .espace-analyse, .espace-analyse.panneau-masque, .espace-analyse.colonne-etroite { grid-template-columns: minmax(0, 1fr); height: auto; }
   .cote-analyse { overflow: visible; }

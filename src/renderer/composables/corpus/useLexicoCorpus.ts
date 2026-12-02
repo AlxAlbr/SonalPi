@@ -9,14 +9,9 @@ import { nombreCriteresLexico, resumerFiltresLexico } from '../../../shared/lexi
 import { repartirLexico, type GroupeLexico, type ValeurColonneLexico } from '../../../shared/lexico/comparaison'
 import { brancheTheme } from '../../../shared/corpus/categories'
 import { extraireOccurrencesLexico } from '../../editor/lexico'
-import { preparerSourcesPassages, type SourcePassageChargee, type SourcePassagePreparee } from '../../editor/passages'
+import { textePassage, type ModeTextePassage, type SourcePassagePreparee } from '../../editor/passages'
 import { projeterCasDepuisSourcesPreparees } from "../../editor/cas"
-
-interface SourceLexico {
-  id: string
-  reference: EntretienRef
-  lecture: SourcePassageChargee
-}
+import type { SourcesAnalyseCorpus } from './useSourcesAnalyseCorpus'
 
 /** Section de critères de la colonne de gauche. */
 export type SectionCriteresLexico = 'entretiens' | 'themes' | 'locuteurs' | 'variables' | 'cas'
@@ -55,10 +50,20 @@ export function useLexicoCorpus(deps: {
   ouvertId: Ref<string | null>
   sourceOuverte: () => EntretienFichier | null
   ouvrirSource: (entretienId: string, pos: number) => Promise<void> | void
+  sources: SourcesAnalyseCorpus
 }) {
   const chargementLexico = ref(false)
-  const progressionLexico = ref({ faits: 0, total: 0 })
-  const occurrencesLexico = ref<OccurrenceLexico[]>([])
+  /** Lecture des entretiens, puis construction de l'index : deux étapes montrées à l'écran. */
+  const etapeLexico = ref<'lecture' | 'analyse'>('lecture')
+  const analyseLexico = ref({ faits: 0, total: 0 })
+  const progressionLexico = computed(() => ({
+    etape: etapeLexico.value,
+    ...(etapeLexico.value === 'lecture' ? deps.sources.progressionSourcesAnalyse.value : analyseLexico.value),
+  }))
+  /** Les gros tableaux ne sont pas rendus réactifs en profondeur : ce serait des dizaines de fois plus lent. */
+  const occurrencesLexico = shallowRef<OccurrenceLexico[]>([])
+  /** Index déjà construit pour chaque source lue ; une source modifiée est un nouvel objet. */
+  let indexParSource = new WeakMap<object, OccurrenceLexico[]>()
   const diagnosticsSourcesLexico = ref<DiagnosticLexico[]>([])
   const diagnosticsCasLexico = ref<Record<string, DiagnosticLexico[]>>({})
   const locuteursLexico = ref<Locuteur[]>([])
@@ -66,6 +71,22 @@ export function useLexicoCorpus(deps: {
   /** Sources lues au dernier calcul ; l'index, lui, ne garde que le texte pseudonymisé. */
   const sourcesLexico = shallowRef<Map<string, SourcePassagePreparee>>(new Map())
   const filtresLexico = ref<FiltresLexico>(filtresLexicoParDefaut())
+  /**
+   *  Critères appliqués au tableau, recopiés en données simples peu après chaque clic :
+   *  la case cochée et le tableau grisé s'affichent d'abord, le recalcul vient ensuite.
+   */
+  const copierFiltres = (filtres: FiltresLexico): FiltresLexico => JSON.parse(JSON.stringify(filtres)) as FiltresLexico
+  const filtresAppliquesLexico = shallowRef<FiltresLexico>(filtresLexicoParDefaut())
+  const miseAJourFiltresLexico = ref(false)
+  let minuterieFiltres: ReturnType<typeof setTimeout> | undefined
+  watch(filtresLexico, () => {
+    miseAJourFiltresLexico.value = true
+    clearTimeout(minuterieFiltres)
+    minuterieFiltres = setTimeout(() => {
+      filtresAppliquesLexico.value = copierFiltres(filtresLexico.value)
+      miseAJourFiltresLexico.value = false
+    }, 120)
+  }, { deep: true })
   /** Sections de critères dépliées ; état de vue, réinitialisé avec le corpus. */
   const sectionsOuvertesLexico = ref<SectionCriteresLexico[]>([])
   const casDisponiblesLexico = computed(() => Object.keys(deps.cas.value).length > 0)
@@ -106,7 +127,7 @@ export function useLexicoCorpus(deps: {
   ))
   const occurrencesRetenuesLexico = computed(() => selectionnerOccurrencesLexico(
     occurrencesTraiteesLexico.value,
-    filtresLexico.value,
+    filtresAppliquesLexico.value,
     contexteSelection.value,
   ))
   const diagnosticsLexico = computed(() => {
@@ -137,7 +158,7 @@ export function useLexicoCorpus(deps: {
     const occurrences = occurrencesRetenuesLexico.value
     if (comparaison === 'themes') {
       // Sans thème choisi, on compare les thèmes de premier niveau, sous-thèmes compris.
-      const choisis = filtresLexico.value.themes.mode === 'choix' ? filtresLexico.value.themes.ids : null
+      const choisis = filtresAppliquesLexico.value.themes.mode === 'choix' ? filtresAppliquesLexico.value.themes.ids : null
       const themes = deps.codebook.value.filter((theme) => choisis
         ? choisis.includes(theme.id)
         : !theme.parent || !deps.codebook.value.some((parent) => parent.id === theme.parent))
@@ -148,10 +169,14 @@ export function useLexicoCorpus(deps: {
         }
       })
       return repartirLexico(occurrences, themes.map((theme) => ({ id: theme.id, libelle: theme.nom.trim() || 'Thème sans nom' })),
-        (occurrence) => new Set(occurrence.themeIds.flatMap((id) => groupesParTheme.get(id) ?? [])))
+        (occurrence) => {
+          // Cas courant, zéro ou un thème : pas d'ensemble à créer pour chacune des occurrences.
+          if (occurrence.themeIds.length < 2) return groupesParTheme.get(occurrence.themeIds[0]) ?? []
+          return new Set(occurrence.themeIds.flatMap((id) => groupesParTheme.get(id) ?? []))
+        })
     }
     if (comparaison === 'cas') {
-      const choisis = filtresLexico.value.cas.mode === 'choix' ? filtresLexico.value.cas.ids : null
+      const choisis = filtresAppliquesLexico.value.cas.mode === 'choix' ? filtresAppliquesLexico.value.cas.ids : null
       const liste = Object.values(deps.cas.value)
         .filter((item) => !choisis || choisis.includes(item.id))
         .sort((a, b) => a.nom.localeCompare(b.nom, 'fr'))
@@ -193,44 +218,13 @@ export function useLexicoCorpus(deps: {
     && !chargementLexico.value
     && diagnosticsLexico.value.length === 0)
 
-  async function chargerSources(jeton: number): Promise<SourceLexico[]> {
-    const entrees = Object.entries(deps.membership.value)
-    progressionLexico.value = { faits: 0, total: entrees.length }
-    const resultats = new Array<SourceLexico>(entrees.length)
-    let suivant = 0
-    async function travailleur() {
-      for (;;) {
-        const index = suivant++
-        if (index >= entrees.length || jeton !== generation) return
-        const [id, reference] = entrees[index]
-        let lecture: SourcePassageChargee
-        if (id === deps.ouvertId.value) {
-          const data = deps.sourceOuverte()
-          lecture = data ? { ok: true, data } : { ok: false, raison: 'La source ouverte ne peut pas être lue.' }
-        } else {
-          try {
-            const resultat = await window.sonal.corpus.lireEntretien(id)
-            lecture = resultat.ok
-              ? { ok: true, data: resultat.data }
-              : { ok: false, raison: resultat.raison, invalide: resultat.raison === 'version' }
-          } catch (erreur) {
-            lecture = { ok: false, raison: erreur instanceof Error ? erreur.message : String(erreur) }
-          }
-        }
-        resultats[index] = { id, reference, lecture }
-        if (jeton === generation) progressionLexico.value = {
-          faits: progressionLexico.value.faits + 1,
-          total: entrees.length,
-        }
-      }
-    }
-    await Promise.all(Array.from({ length: Math.min(4, entrees.length) }, travailleur))
-    return resultats.filter(Boolean)
-  }
+  /** Laisse l'écran se redessiner pendant un long calcul. */
+  const pause = () => new Promise<void>((resoudre) => setTimeout(resoudre, 0))
 
   async function actualiserLexico(): Promise<void> {
     const jeton = ++generation
     chargementLexico.value = true
+    etapeLexico.value = 'lecture'
     const diagnostics: DiagnosticLexico[] = []
     try {
       let locuteurs: Locuteur[] = []
@@ -241,26 +235,37 @@ export function useLexicoCorpus(deps: {
       } catch (erreur) {
         diagnostics.push({ titre: 'Locuteurs', message: erreur instanceof Error ? erreur.message : String(erreur) })
       }
-      const sources = await chargerSources(jeton)
+      const entrees = Object.entries(deps.membership.value)
+      // Les lectures sont partagées avec Tri et synthèse : un entretien inchangé n'est pas relu.
+      const preparees = await deps.sources.chargerSourcesAnalyse(entrees.map(([id]) => id))
       if (jeton !== generation) return
-      const index: OccurrenceLexico[] = []
-      const parId = new Map<string, SourcePassageChargee>()
-      for (const source of sources) {
-        parId.set(source.id, source.lecture)
-        if (!source.lecture.ok) {
-          diagnostics.push({ entretienId: source.id, titre: source.reference.titre, message: source.lecture.raison })
+      etapeLexico.value = 'analyse'
+      analyseLexico.value = { faits: 0, total: entrees.length }
+      await pause()
+      const morceaux: OccurrenceLexico[][] = []
+      let dernierePause = performance.now()
+      for (const [rang, [id, reference]] of entrees.entries()) {
+        const source = preparees.get(id)
+        if (!source?.ok) {
+          diagnostics.push({ entretienId: id, titre: reference.titre, message: source?.raison ?? 'Source indisponible.' })
           continue
         }
         try {
-          index.push(...extraireOccurrencesLexico(source.id, source.reference, source.lecture.data))
+          // L'index d'un entretien inchangé est repris tel quel.
+          let occurrences = indexParSource.get(source)
+          if (!occurrences || occurrences[0]?.titreEntretien !== reference.titre) {
+            occurrences = extraireOccurrencesLexico(id, reference, source.data)
+            indexParSource.set(source, occurrences)
+          }
+          morceaux.push(occurrences)
           const erreursValeurs: string[] = []
-          for (const [variableId, modaliteId] of Object.entries(source.lecture.data.meta?.valeursGen ?? {})) {
+          for (const [variableId, modaliteId] of Object.entries(source.data.meta?.valeursGen ?? {})) {
             const variable = deps.variables.value.find((candidate) => candidate.id === variableId)
             if (!variable || variable.portee !== 'entretien' || !variable.modalites.some((modalite) => modalite.id === modaliteId)) {
               erreursValeurs.push(variable?.lib ?? variableId)
             }
           }
-          for (const locuteur of source.lecture.data.participations) {
+          for (const locuteur of source.data.participations) {
             for (const [variableId, modaliteId] of Object.entries(locuteur.valeursLoc ?? {})) {
               const variable = deps.variables.value.find((candidate) => candidate.id === variableId)
               if (!variable || variable.portee !== "participation" || !variable.modalites.some((modalite) => modalite.id === modaliteId)) {
@@ -269,16 +274,23 @@ export function useLexicoCorpus(deps: {
             }
           }
           if (erreursValeurs.length) diagnostics.push({
-            entretienId: source.id,
-            titre: source.reference.titre,
+            entretienId: id,
+            titre: reference.titre,
             message: `Valeur(s) de variable invalide(s) : ${[...new Set(erreursValeurs)].join(', ')}.`,
           })
         } catch {
-          diagnostics.push({ entretienId: source.id, titre: source.reference.titre, message: 'La transcription ne peut pas être analysée.' })
+          diagnostics.push({ entretienId: id, titre: reference.titre, message: 'La transcription ne peut pas être analysée.' })
+        }
+        if (performance.now() - dernierePause > 40) {
+          analyseLexico.value = { faits: rang + 1, total: entrees.length }
+          await pause()
+          if (jeton !== generation) return
+          dernierePause = performance.now()
         }
       }
+      analyseLexico.value = { faits: entrees.length, total: entrees.length }
+      const index = morceaux.flat()
 
-      const preparees = preparerSourcesPassages(parId)
       const locuteursParId = Object.fromEntries(locuteurs.map((locuteur) => [locuteur.id, locuteur]))
       const variablesParId = Object.fromEntries(deps.variables.value.map((variable) => [variable.id, variable]))
       const plagesCas: Record<string, PlageLexico[]> = {}
@@ -334,6 +346,9 @@ export function useLexicoCorpus(deps: {
 
   function reinitialiserSelectionLexico(): void {
     filtresLexico.value = filtresLexicoParDefaut()
+    clearTimeout(minuterieFiltres)
+    filtresAppliquesLexico.value = filtresLexicoParDefaut()
+    miseAJourFiltresLexico.value = false
   }
 
   async function enregistrerTraitementsLexico(
@@ -450,8 +465,10 @@ export function useLexicoCorpus(deps: {
   function reinitialiserLexico(): void {
     generation++
     chargementLexico.value = false
-    progressionLexico.value = { faits: 0, total: 0 }
+    etapeLexico.value = 'lecture'
+    analyseLexico.value = { faits: 0, total: 0 }
     occurrencesLexico.value = []
+    indexParSource = new WeakMap()
     formeSelectionneeLexico.value = ''
     diagnosticsSourcesLexico.value = []
     diagnosticsCasLexico.value = {}
@@ -459,6 +476,9 @@ export function useLexicoCorpus(deps: {
     plagesCasLexico.value = {}
     sourcesLexico.value = new Map()
     filtresLexico.value = filtresLexicoParDefaut()
+    clearTimeout(minuterieFiltres)
+    filtresAppliquesLexico.value = filtresLexicoParDefaut()
+    miseAJourFiltresLexico.value = false
     sectionsOuvertesLexico.value = []
     comparaisonLexico.value = 'themes'
     reglagesLexico.value = reglagesLexicoParDefaut()
@@ -470,19 +490,19 @@ export function useLexicoCorpus(deps: {
   }
 
   /**
-   *  Contexte d'une occurrence dans le texte original, lu dans la source seulement à l'affichage.
-   *  Renvoie null si la source n'est plus disponible.
+   *  Contexte d'une occurrence, lu dans la source seulement à l'affichage,
+   *  avec les mêmes règles de pseudonymisation que les exports.
    */
-  function contexteOriginalLexico(occurrence: OccurrenceLexico): { avant: string; texte: string; apres: string } | null {
+  function contexteOccurrenceLexico(occurrence: OccurrenceLexico, mode: ModeTextePassage): { avant: string; texte: string; apres: string } {
     const source = sourcesLexico.value.get(occurrence.entretienId)
-    if (!source?.ok) return null
-    const doc = source.doc
-    const fin = doc.content.size
-    if (occurrence.from < 0 || occurrence.to > fin || occurrence.from >= occurrence.to) return null
-    const texte = (debut: number, arret: number) => doc.textBetween(Math.max(0, debut), Math.min(fin, arret), ' ', ' ')
+    const fin = source?.ok ? source.doc.content.size : 0
+    if (!source?.ok || occurrence.from < 0 || occurrence.to > fin || occurrence.from >= occurrence.to) {
+      return { avant: '', texte: occurrence.texte, apres: '' }
+    }
+    const texte = (debut: number, arret: number) => textePassage(source.doc, source.data, Math.max(0, debut), Math.min(fin, arret), mode)
     return {
       avant: texte(occurrence.from - 200, occurrence.from),
-      texte: texte(occurrence.from, occurrence.to),
+      texte: mode === 'original' ? texte(occurrence.from, occurrence.to) : occurrence.texte,
       apres: texte(occurrence.to, occurrence.to + 200),
     }
   }
@@ -500,7 +520,7 @@ export function useLexicoCorpus(deps: {
     filtreCasIndisponibleLexico, retirerFiltreCasLexico,
     comparaisonLexico, optionsComparaisonLexico, comparaisonEffectiveLexico, repartitionLexico,
     reglagesLexico,
-    filtresLexico, traitementsLexico, historiqueTraitementsLexico, enregistrementTraitementsLexico,
+    filtresLexico, filtresAppliquesLexico, miseAJourFiltresLexico, traitementsLexico, historiqueTraitementsLexico, enregistrementTraitementsLexico,
     resultatsPerimesLexico, calculeLeLexico,
     entretiensAvecResultatsLexico, lignesResumeLexico, criteresActifsLexico,
     exportLexicoPossible, preparerLexico, actualiserLexico,
@@ -510,6 +530,6 @@ export function useLexicoCorpus(deps: {
     regrouperFormesLexico, retirerRegroupementLexico,
     ajouterConcatenationLexico, retirerConcatenationLexico,
     annulerTraitementLexico, reinitialiserTraitementsLexico,
-    voirOccurrenceLexico, contexteOriginalLexico,
+    voirOccurrenceLexico, contexteOccurrenceLexico,
   }
 }

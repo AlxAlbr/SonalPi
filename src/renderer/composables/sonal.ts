@@ -806,6 +806,7 @@ export function creerSonal() {
     ouvertId: ent.ouvertId,
     sourceOuverte: ent.donneesSourceOuverte,
     ouvrirSource: ouvrirSourceLiee,
+    sources: sourcesAnalyseCorpus,
   })
   const syntheseCorpus = useSyntheseCorpus({
     membership: corpus.membership,

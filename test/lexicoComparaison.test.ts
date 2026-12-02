@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, ref } from 'vue'
 import { useLexicoCorpus } from '../src/renderer/composables/corpus/useLexicoCorpus'
+import { useSourcesAnalyseCorpus } from '../src/renderer/composables/corpus/useSourcesAnalyseCorpus'
 import {
   abregerLibelles, celluleMarquanteLexico, cellulesLexico, formaterCelluleLexico, repartirLexico, specificiteLexico,
 } from '../src/shared/lexico/comparaison'
@@ -13,7 +14,7 @@ function occurrence(forme: string, themeIds: string[], from = 0, extra: Partial<
   return {
     id: `${forme}-${from}`, forme, texte: forme, entretienId: 'e1', titreEntretien: 'E1', from, to: from + forme.length,
     participationIndex: 0, locuteurId: null, interviewer: false, valeursEntretien: {}, valeursParticipation: {},
-    themeIds, avant: '', apres: '', pseudonyme: false, ...extra,
+    themeIds, pseudonyme: false, ...extra,
   }
 }
 
@@ -97,7 +98,7 @@ describe('Lexico — filtre des thèmes', () => {
 describe('Lexico — texte original des concordances', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('l’index reste pseudonymisé ; le texte original est lu dans la source seulement à la demande', async () => {
+  it('l’index reste pseudonymisé ; le contexte est lu dans la source seulement à la demande', async () => {
     const texte = 'Bonjour Jean merci'
     const data = {
       corpsTexte: { type: 'doc', content: [{ type: 'paragraph', attrs: { loc: 1 }, content: [{ type: 'text', text: texte }] }] },
@@ -110,17 +111,25 @@ describe('Lexico — texte original des concordances', () => {
       lireEntretien: async () => ({ ok: true, data }),
     } } })
     const scope = effectScope()
-    const lexico = scope.run(() => useLexicoCorpus({
-      membership: ref({ e1: { titre: 'E1', date: null, lastModified: '' } }), variables: ref([]), codebook: ref([]), cas: ref({}),
-      traitements: ref(traitementsLexicoParDefaut()), ouvertId: ref(null), sourceOuverte: () => null, ouvrirSource: vi.fn(),
-    }))!
+    const lexico = scope.run(() => {
+      const deps = {
+        membership: ref({ e1: { titre: 'E1', date: null, lastModified: '' } }), variables: ref([]), codebook: ref([]), cas: ref({}),
+        traitements: ref(traitementsLexicoParDefaut()), ouvertId: ref(null), sourceOuverte: () => null, ouvrirSource: vi.fn(),
+      }
+      return useLexicoCorpus({ ...deps, sources: useSourcesAnalyseCorpus(deps) })
+    })!
     await lexico.actualiserLexico()
     expect(JSON.stringify(lexico.occurrencesLexico.value)).not.toContain('Jean')
     const merci = lexico.occurrencesRetenuesLexico.value.find((item) => item.forme === 'merci')!
-    expect(merci.avant).toBe('Bonjour [Paul]')
-    expect(lexico.contexteOriginalLexico(merci)).toEqual({ avant: 'Bonjour Jean ', texte: 'merci', apres: '' })
+    expect(lexico.contexteOccurrenceLexico(merci, 'pseudonymise')).toEqual({ avant: 'Bonjour [Paul] ', texte: 'merci', apres: '' })
+    expect(lexico.contexteOccurrenceLexico(merci, 'original')).toEqual({ avant: 'Bonjour Jean ', texte: 'merci', apres: '' })
     const pseudo = lexico.occurrencesRetenuesLexico.value.find((item) => item.pseudonyme)!
-    expect(lexico.contexteOriginalLexico(pseudo)?.texte).toBe('Jean')
+    expect(lexico.contexteOccurrenceLexico(pseudo, 'pseudonymise').texte).toBe('[Paul]')
+    expect(lexico.contexteOccurrenceLexico(pseudo, 'original').texte).toBe('Jean')
+    // Une seconde mise à jour reprend l'index de l'entretien inchangé sans le reconstruire.
+    const avant = lexico.occurrencesLexico.value[0]
+    await lexico.actualiserLexico()
+    expect(lexico.occurrencesLexico.value[0]).toBe(avant)
     scope.stop()
   })
 })

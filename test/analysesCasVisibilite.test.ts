@@ -16,7 +16,7 @@ function creer() {
   return scope.run(() => ({
     cas,
     synthese: useSyntheseCorpus({ ...deps, sources: useSourcesAnalyseCorpus(deps) }),
-    lexico: useLexicoCorpus({ ...deps, traitements: ref(traitementsLexicoParDefaut()) }),
+    lexico: useLexicoCorpus({ ...deps, sources: useSourcesAnalyseCorpus(deps), traitements: ref(traitementsLexicoParDefaut()) }),
   }))!
 }
 afterEach(() => {

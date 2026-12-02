@@ -6,12 +6,13 @@ import { utiliserSonal } from '../../../composables/sonal'
 import ZoomEntretiens from '../../app/ZoomEntretiens.vue'
 import ListeExtraitsSynthese from './ListeExtraitsSynthese.vue'
 import VueEnsembleSynthese, { type LigneEnsembleSynthese } from './VueEnsembleSynthese.vue'
+import ProgressionCalcul from '../ProgressionCalcul.vue'
 
 // Panneau droit de la synthèse : bilan, double vue et export.
 // Les critères sont dans SyntheseCote.vue ; le résultat se met à jour seul quand ils changent.
 const {
   vue, sousEspaceAnalyse,
-  chargementSynthese, enregistrerContextePanneau,
+  chargementSynthese, progressionSynthese, enregistrerContextePanneau,
   modeTexteSynthese, representationSynthese, selectionExtraitSynthese,
   extraitsSynthese, diagnosticsSynthese, resultatPerimeSynthese,
   calculeLeSynthese, entretiensAvecExtraitsSynthese,
@@ -146,6 +147,13 @@ function basculerModeTexte() {
       </template>
     </div>
 
+    <ProgressionCalcul
+      v-if="chargementSynthese"
+      class="progression"
+      :libelle="progressionSynthese.faits < progressionSynthese.total ? 'Lecture des entretiens' : 'Calcul des extraits'"
+      :faits="progressionSynthese.faits"
+      :total="progressionSynthese.faits < progressionSynthese.total ? progressionSynthese.total : 0"
+    />
     <main class="resultats" :class="{ attente: chargementSynthese || resultatPerimeSynthese }">
       <ListeExtraitsSynthese
         v-if="!vueEnsemble"
@@ -232,6 +240,7 @@ function basculerModeTexte() {
 .etat { margin: 0.55rem 0 0; padding: 0.4rem 0.65rem; border-radius: 6px; background: #edf5ff; font-size: 0.8rem; }
 .avertissement { background: #fff2d9; }
 .etat ul { margin: 0.3rem 0 0; padding-left: 1.1rem; }
+.progression { margin-bottom: 0.55rem; }
 .resultats { flex: 1; min-height: 0; overflow: auto; padding-top: 0.15rem; border-top: 1px solid #ececea; }
 .resultats > :first-child { margin-top: 0.55rem; }
 .resultats.attente { opacity: 0.6; transition: opacity 0.2s 0.15s; }

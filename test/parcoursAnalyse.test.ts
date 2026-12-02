@@ -109,7 +109,7 @@ describe('parcours d’analyse du corpus annoté', () => {
     const occurrence: OccurrenceLexico = { id: 'o1', forme: 'enfants', texte: 'enfants',
       entretienId: 'e0', titreEntretien: '1Coordinatrice', from: 1, to: 8, participationIndex: 1,
       locuteurId: null, interviewer: false, valeursEntretien: {}, valeursParticipation: {}, themeIds: [],
-      avant: 'aider les', apres: 'à apprendre', pseudonyme: false }
+      pseudonyme: false }
     deps.lexico.lignesLexico.value = [{ forme: 'enfants', occurrences: 1, entretiens: 1, details: [occurrence] }]
     expect(parcours.etapes[1].fait()).toBe(false)
     deps.lexico.formeSelectionneeLexico.value = 'enfants'

@@ -134,35 +134,16 @@ export function importerTraitementsLexicoV1(
   }
 }
 
-function recalculerContextes(occurrences: OccurrenceLexico[]): void {
-  const parEntretien = new Map<string, OccurrenceLexico[]>()
-  for (const occurrence of occurrences) {
-    const liste = parEntretien.get(occurrence.entretienId) ?? []
-    liste.push(occurrence)
-    parEntretien.set(occurrence.entretienId, liste)
-  }
-  for (const liste of parEntretien.values()) {
-    liste.sort((a, b) => a.from - b.from || a.to - b.to || a.id.localeCompare(b.id))
-    for (let index = 0; index < liste.length; index++) {
-      liste[index].avant = liste.slice(Math.max(0, index - 10), index)
-        .map((item) => item.texte).join(' ')
-      liste[index].apres = liste.slice(index + 1, index + 11)
-        .map((item) => item.texte).join(' ')
-    }
-  }
-}
-
 function concatener(
   occurrences: OccurrenceLexico[],
   traitements: TraitementsLexico,
 ): OccurrenceLexico[] {
-  let resultat = occurrences.map((occurrence) => ({
-    ...occurrence,
-    themeIds: [...occurrence.themeIds],
-  }))
   const regles = [...traitements.concatenations]
     .filter((regle) => regle.sequence.length >= 2)
     .sort((a, b) => b.sequence.length - a.sequence.length || a.id.localeCompare(b.id))
+  // Sans concaténation, rien à fusionner : on évite de copier tout l'index.
+  if (!regles.length) return occurrences
+  let resultat = occurrences
   for (const regle of regles) {
     const sequence = regle.sequence.map(normaliserFormeLexico)
     const suivant: OccurrenceLexico[] = []
@@ -211,20 +192,17 @@ export function appliquerTraitementsLexico(
     }
   }
   const motsOutils = new Set(traitements.motsOutils.map(normaliserFormeLexico))
-  const resultat = concatenees.flatMap((occurrence) => {
+  const resultat: OccurrenceLexico[] = []
+  for (const occurrence of concatenees) {
     const formeAvantGroupe = occurrence.forme
     const groupe = groupes.get(formeAvantGroupe)
     const forme = groupe ?? formeAvantGroupe
-    if (motsOutils.has(formeAvantGroupe) || motsOutils.has(forme)) return []
-    return [{
-      ...occurrence,
-      forme,
-      ...(groupe && groupe !== formeAvantGroupe
-        ? { formeOriginale: occurrence.formeOriginale ?? formeAvantGroupe }
-        : {}),
-    }]
-  })
-  recalculerContextes(resultat)
+    if (motsOutils.has(formeAvantGroupe) || motsOutils.has(forme)) continue
+    // Seules les occurrences regroupées sont copiées ; les autres sont reprises telles quelles.
+    resultat.push(groupe && groupe !== formeAvantGroupe
+      ? { ...occurrence, forme, formeOriginale: occurrence.formeOriginale ?? formeAvantGroupe }
+      : occurrence)
+  }
   return resultat
 }
 
