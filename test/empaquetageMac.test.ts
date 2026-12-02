@@ -7,6 +7,7 @@ const requireUniversal = createRequire(require.resolve('@electron/universal'))
 const { minimatch } = requireUniversal('minimatch') as {
   minimatch: (chemin: string, regle: string, options: { matchBase: boolean }) => boolean
 }
+const { load } = require('js-yaml') as { load: (contenu: string) => any }
 const { build } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
 const regle = build.mac.x64ArchFiles
 const dossier = 'Contents/Resources/app.asar.unpacked/node_modules/@napi-rs'
@@ -17,6 +18,22 @@ function conserveSansFusion(chemin: string): boolean {
 }
 
 describe('paquet macOS universel', () => {
+  test('les contrôles lipo placent le fichier avant les architectures', () => {
+    const workflow = load(readFileSync(new URL('../.github/workflows/_package.yml', import.meta.url), 'utf8'))
+    const controle = workflow.jobs.package.steps.find((etape: { name: string }) =>
+      etape.name === 'Vérifier le paquet macOS universel')
+    expect(controle.if).toBe("runner.os == 'macOS'")
+    const commandes = controle.run.replace(/ *\\\r?\n\s*/g, ' ').split('\n')
+      .map((ligne: string) => ligne.trim()).filter((ligne: string) => ligne.startsWith('lipo '))
+    expect(commandes.map((ligne: string) => ligne.match(/^lipo "([^"]+)" -verify_arch (.+)$/)?.slice(1)))
+      .toEqual([
+        ['$app/Contents/MacOS/Sonal V2', 'x86_64 arm64'],
+        ['$app/Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework', 'x86_64 arm64'],
+        ['$natives/canvas-darwin-x64/skia.darwin-x64.node', 'x86_64'],
+        ['$natives/canvas-darwin-arm64/skia.darwin-arm64.node', 'arm64'],
+      ])
+  })
+
   test('le DMG et le ZIP ciblent Intel et Apple Silicon', () => {
     expect(build.mac.target).toEqual([
       { target: 'dmg', arch: ['universal'] },

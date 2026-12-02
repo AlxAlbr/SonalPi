@@ -39,9 +39,12 @@ d'éviter le refus de chargement des bibliothèques signées localement. Contrai
 La CI vérifie ensuite la signature et les deux architectures avant l'upload.
 Il faudra revoir ces réglages pour une distribution signée et notarisée par Apple.
 
-L'import PDF utilise la dépendance native `@napi-rs/canvas`. La CI installe ses
-variantes macOS Intel et ARM, à la version du module JavaScript installé, avant
-l'empaquetage. L'installation forcée se fait dans un dossier temporaire, sans
+Le lecteur PDF `pdfjs-dist` déclare la dépendance native optionnelle
+`@napi-rs/canvas` pour le rendu et les compléments graphiques côté Node.js.
+L'application utilise ce lecteur pour extraire le texte des transcriptions PDF ;
+l'aperçu des documents PDF utilise, lui, les fonctions graphiques du navigateur.
+La CI conserve pour l'instant Canvas et installe ses variantes macOS Intel et ARM,
+à la version du module JavaScript installé, avant l'empaquetage. L'installation forcée se fait dans un dossier temporaire, sans
 modifier les dépendances ni le verrou du projet. Les deux variantes sont ensuite
 copiées dans `node_modules/@napi-rs/` ; cette préparation est aussi nécessaire
 pour fabriquer localement un paquet universel.
@@ -51,8 +54,8 @@ choisit celle du Mac au lancement. La règle `mac.x64ArchFiles`, malgré son nom
 autorise uniquement ces deux fichiers identiques entre les paquets intermédiaires
 à rester séparés, sans fusion binaire. Les autres bibliothèques restent soumises
 aux vérifications habituelles. La CI contrôle aussi l'architecture de chacun des
-deux fichiers Canvas dans l'application finale, pour ne pas distribuer un paquet
-universel privé de l'import PDF sur Intel ou ARM.
+deux fichiers Canvas dans l'application finale, pour vérifier la présence des
+deux variantes annoncées.
 
 ## CI GitHub
 

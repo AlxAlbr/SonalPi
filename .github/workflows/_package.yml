@@ -81,12 +81,12 @@ jobs:
           set -euo pipefail
           app="dist/mac-universal/Sonal V2.app"
           codesign --verify --deep --strict --verbose=2 "$app"
-          lipo -verify_arch x86_64 arm64 "$app/Contents/MacOS/Sonal V2"
-          lipo -verify_arch x86_64 arm64 \
-            "$app/Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework"
+          lipo "$app/Contents/MacOS/Sonal V2" -verify_arch x86_64 arm64
+          lipo "$app/Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework" \
+            -verify_arch x86_64 arm64
           natives="$app/Contents/Resources/app.asar.unpacked/node_modules/@napi-rs"
-          lipo -verify_arch x86_64 "$natives/canvas-darwin-x64/skia.darwin-x64.node"
-          lipo -verify_arch arm64 "$natives/canvas-darwin-arm64/skia.darwin-arm64.node"
+          lipo "$natives/canvas-darwin-x64/skia.darwin-x64.node" -verify_arch x86_64
+          lipo "$natives/canvas-darwin-arm64/skia.darwin-arm64.node" -verify_arch arm64
 
       - name: Uploader les artefacts
         uses: actions/upload-artifact@v4
