@@ -264,6 +264,12 @@ contextBridge.exposeInMainWorld('sonal', {
      *  la copie locale a été mise de côté, JAMAIS écrasée. */
     publierEntretien: (id: string): Promise<{ ok: boolean; raison?: string }> =>
       invoquer('distant:publierEntretien', id),
+    versionServeurConflit: (id: string): Promise<EntretienFichier | null> =>
+      invoquer('distant:versionServeurConflit', id),
+    garderMaVersion: (id: string): Promise<{ ok: boolean; raison?: string }> =>
+      invoquer('distant:garderMaVersion', id),
+    prendreVersionServeur: (id: string): Promise<EntretienFichier> =>
+      invoquer('distant:prendreVersionServeur', id),
     ecrireEntretien: (id: string, p: PayloadEntretien): Promise<string> =>
       invoquer('corpus:ecrireEntretien', id, p),
     preserverEntretienDegrade: (id: string, p: PayloadEntretien): Promise<boolean> =>

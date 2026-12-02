@@ -1213,9 +1213,9 @@ export function useEntretien(deps: {
     legacyCourant.value = (data.legacy as LegacyBlobs | undefined) ?? { tabAnon: null, notes: '' }
   }
 
-  /** Remplace l'entretien ouvert par une version gardée sur ce poste, puis l'enregistre.
-   *  Sert à garder sa propre version quand l'entretien a été modifié ailleurs entre-temps. */
-  async function remplacerParCopie(copie: EntretienFichier): Promise<void> {
+  /** Remplace l'entretien ouvert par une autre version, puis l'enregistre si demandé.
+   *  Sert à reprendre sa propre version mise de côté, ou à afficher celle du serveur choisie par l'utilisateur. */
+  async function remplacerParCopie(copie: EntretienFichier, enregistrer = true): Promise<void> {
     const ed = editor.value
     if (!ed || !ouvertId.value) return
     annulerSaisiesValeurs()
@@ -1227,7 +1227,8 @@ export function useEntretien(deps: {
     rafraichirGouttiere()
     annotationsEntretien.reinitialiser()
     selectionPassage.value = selectionPassageCourante()
-    planifierSauvegarde()
+    if (enregistrer) planifierSauvegarde()
+    else etatSauvegarde.value = 'à jour'
   }
 
   /** Réinitialise à vide (changement de corpus / suppression de l'entretien ouvert). */

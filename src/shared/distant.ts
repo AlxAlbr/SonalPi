@@ -156,7 +156,13 @@ export type RaisonDegradationSession =
 /** État d'une session d'écriture distante exposé au renderer. */
 export type EtatSessionPublic =
   | { etat: 'aucune' }
-  | { etat: 'a-nous'; dernierPubli: string | null; sale: boolean }
+  | {
+      etat: 'a-nous'
+      dernierPubli: string | null
+      sale: boolean
+      /** Date à laquelle on a vu l'entretien modifié ailleurs ; l'envoi attend le choix de l'utilisateur. */
+      conflitDistant?: string
+    }
   | { etat: 'degrade'; raison?: RaisonDegradationSession }
 
 /** Résultat explicite d'une fermeture de session d'écriture. */

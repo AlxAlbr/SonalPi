@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CorpusStore } from '../../src/main/corpusStore'
@@ -34,7 +34,7 @@ for (const natif of [false, true]) {
         return natif ? new ProviderFilesLock(propre ? client : tiers, () => id) : new ProviderPutConditionnel(propre ? client : tiers, () => id)
       }
       const chemin = natif ? 'entretiens/e1.json' : 'verrous/e1.lock.json'
-      return { serveur, client, tx, store, publier, provider, chemin }
+      return { serveur, client, tx, store, publier, provider, chemin, dir: miroir.dirLocal }
     }
 
     for (const type of definitionsSupprimees) {
@@ -57,12 +57,22 @@ for (const natif of [false, true]) {
         expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
       })
 
-      test(`${type} : refuse notre propre édition sans publication automatique`, async () => {
+      test(`${type} : notre propre entretien ouvert n'empêche pas la suppression et n'est pas envoyé`, async () => {
         const b = await banc(true)
         const avant = b.serveur.contenuDe('corpus.crp')
-        await expect(b.tx.executerSuppressionDefinitions(() => supprimerDefinitionTest(b.store, type))).rejects.toThrow(/fermez/)
-        expect(b.serveur.contenuDe('corpus.crp')).toBe(avant)
+        const source = b.serveur.contenuDe('entretiens/e1.json')
+        expect((await b.tx.executerSuppressionDefinitions(() => supprimerDefinitionTest(b.store, type))).ok).toBe(true)
+        expect(b.serveur.contenuDe('corpus.crp')).not.toBe(avant)
+        expect(b.serveur.contenuDe('entretiens/e1.json')).toBe(source)
         expect(b.publier).not.toHaveBeenCalled()
+      })
+
+      test(`${type} : un usage dans notre copie de travail ouverte reste bloquant`, async () => {
+        const b = await banc(true)
+        const avant = b.serveur.contenuDe('corpus.crp')
+        writeFileSync(join(b.dir, 'entretiens/e1.json'), JSON.stringify(entretienSuppressionDefinitions(type)))
+        expect(await b.tx.executerSuppressionDefinitions(() => supprimerDefinitionTest(b.store, type))).toEqual({ ok: false, usages: 1 })
+        expect(b.serveur.contenuDe('corpus.crp')).toBe(avant)
       })
 
       test(`${type} : un usage publié dans un entretien fermé reste bloquant`, async () => {

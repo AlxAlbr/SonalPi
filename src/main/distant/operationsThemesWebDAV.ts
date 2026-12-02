@@ -287,7 +287,10 @@ export class OperationsThemesWebDAV {
     let verrou = connu
     if (!verrou) {
       const debut = Date.now(), acquisition = await demande.provider.acquerir(demande.chemin)
-      if (!acquisition.ok) throw new RefusOperationTheme(`Verrou tenu par ${acquisition.tenuPar?.userId ?? 'un autre utilisateur'}.`)
+      if (!acquisition.ok) {
+        console.warn('[verrou] opération sur les thèmes refusée :', demande.chemin, 'détenteur :', JSON.stringify(acquisition.tenuPar))
+        throw new RefusOperationTheme(`Verrou tenu par ${acquisition.tenuPar?.userId ?? 'un autre utilisateur'}.`)
+      }
       verrou = { ...demande, echeance: debut + acquisition.dureeGarantieMs }
     }
     const verifier = async () => {

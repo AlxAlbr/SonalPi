@@ -4,18 +4,15 @@
  *
  *   Poste MAX tient le verrou entretien et travaille localement ; un TIERS
  *   contourne le verrou (écriture « UI web ») ; la publication de max finit
- *   en 412 → RÉTROGRADATION avec copie de divergence mise de côté HORS
- *   serveur. Puis :
+ *   en 412 → l'envoi est mis en pause et l'entretien reste sur la version de max.
+ *   Puis :
  *
- *   1. l'API copies de divergence liste/lit la copie (= la version LOCALE,
- *      jamais celle du serveur) ;
- *   2. la FUSION : le texte est identique des deux côtés → fusion
- *      automatique proposée — les apports de la copie (annotation de max)
- *      rejoignent la version serveur (qui porte celle du tiers) — JAMAIS de
+ *   1. la version du serveur est consultable sans remplacer celle de max ;
+ *   2. la RÉUNION : le texte est identique des deux côtés, les apports du
+ *      serveur (annotation du tiers) rejoignent la version de max ; JAMAIS de
  *      merge de texte, JAMAIS d'écrasement ;
- *   3. reprise sous verrou (après « Abandonner » sur le verrou résiduel de la
- *      session dégradée), publication de la fusion → le serveur porte LES
- *      DEUX annotations ; copie jetée explicitement ;
+ *   3. « garder ma version » envoie la réunion → le serveur porte LES DEUX
+ *      annotations ;
  *   4. réconciliation POST-PULL : une règle corpus
  *      poussée par olivier PENDANT la session apparaît au prochain tirage —
  *      la ligne locale (brouillon « St-Anne ») diverge de la règle (« HSA »)
@@ -207,56 +204,38 @@ async function jouerScenarioDivergenceE3b(base: string, verrouNatif: boolean): P
     }
     await clientOlivier.putTexte(`entretiens/${ID}.json`, versionOlivier)
 
-    // 3. Publication de max → 412 → RÉTROGRADATION, copie mise de côté.
+    // 3. Publication de max → 412 : l'envoi est mis en pause, l'entretien reste ouvert sur la version de max.
     const r = await sessions.publier(ID)
-    expect(r).toEqual({ ok: false, raison: 'divergence' })
-    expect(retrogrades).toEqual([ID])
-    expect(sessions.etat(ID).etat).toBe('degrade')
-
-    // 4. L'API copies de divergence : la copie existe, identifiée, et
-    //    son contenu est LA VERSION LOCALE de max (pas celle du serveur).
-    const copies = sessions.listerDivergences()
-    expect(copies).toHaveLength(1)
-    expect(copies[0]).toMatchObject({ id: ID, sessionId: 's-MAX-E3B' })
-    const copie = sessions.lireDivergence(copies[0].chemin) as EntretienFichier
+    expect(r).toEqual({ ok: false, raison: 'conflit-distant' })
+    expect(retrogrades).toEqual([])
+    expect(sessions.etat(ID)).toMatchObject({ etat: 'a-nous', conflitDistant: expect.any(String) })
+    expect(sessions.listerDivergences()).toEqual([])
+    const copie = lireFichierLocal(max.miroir.dirLocal)
     expect(copie.annotations.map((a) => a.id)).toEqual(['anno-max'])
     expect(copie.meta.valeursGen['var-lieu']).toBe('mod-max')
 
-    // 5. FUSION : tirer la version serveur (celle du tiers), vérifier la
-    //    garde « même texte », fusionner — les apports de la copie s'ajoutent,
-    //    ceux du serveur sont conservés. JAMAIS d'écrasement.
-    await max.miroir.tirer()
-    const courant = lireFichierLocal(max.miroir.dirLocal)
-    expect(courant.annotations.map((a) => a.id)).toEqual(['anno-olivier'])
-    expect(corpsIdentiques(courant.corpsTexte, copie.corpsTexte)).toBe(true)
-    const { fusion, ajouts } = fusionnerEntretiens(courant, copie)
+    // 4. La version du serveur (celle du tiers) est consultable, sans remplacer celle de max.
+    const serveur = sessions.versionServeurEnConflit(ID) as EntretienFichier
+    expect(serveur.annotations.map((a) => a.id)).toEqual(['anno-olivier'])
+
+    // 5. RÉUNION : même texte des deux côtés, les apports du serveur rejoignent la version de max.
+    //    JAMAIS de merge de texte, JAMAIS d'écrasement.
+    expect(corpsIdentiques(serveur.corpsTexte, copie.corpsTexte)).toBe(true)
+    const { fusion, ajouts } = fusionnerEntretiens(copie, serveur)
     expect(ajouts.annotations).toBe(1)
-    expect(ajouts.valeurs).toBeGreaterThanOrEqual(1)
     expect(fusion.annotations.map((a) => a.id).sort()).toEqual(['anno-max', 'anno-olivier'])
 
-    // 6. REPRISE sous verrou.
-    // Le verrou résiduel est d'abord abandonné.
-    // La fermeture acquitte ensuite l'alerte avant réouverture.
-    const cheminVerrou = verrouNatif ? `entretiens/${ID}.json` : `verrous/${ID}.lock.json`
-    await sessions.abandonnerOrphelin(cheminVerrou)
-    expect(await sessions.fermer(ID)).toEqual({ fermee: true })
-    expect(sessions.etat(ID).etat).toBe('aucune')
-    expect((await sessions.ouvrir(ID)).etat).toBe('a-nous')
-
-    // 7. La fusion est écrite localement puis PUBLIÉE : le serveur porte LES
-    //    DEUX annotations — ni le travail de max ni celui du tiers n'est perdu.
+    // 6. Écrite localement puis envoyée par « garder ma version » :
+    //    le serveur porte LES DEUX annotations, ni le travail de max ni celui du tiers n'est perdu.
     writeFichierLocal(max.miroir.dirLocal, JSON.stringify(fusion))
     sessions.noterSale(ID)
-    expect(await sessions.publier(ID)).toEqual({ ok: true })
+    expect(await sessions.garderMaVersion(ID)).toEqual({ ok: true })
     const apresFusion = await entretienServeur(base)
     expect(apresFusion.annotations.map((a) => a.id).sort()).toEqual(['anno-max', 'anno-olivier'])
+    expect(apresFusion.meta.valeursGen['var-lieu']).toBe('mod-max')
 
-    // 8. La copie absorbée est JETÉE explicitement (jamais automatique).
-    sessions.supprimerDivergence(copies[0].chemin)
-    expect(sessions.listerDivergences()).toEqual([])
-
-    // 9. Fermeture dans l'ordre invariant : plus aucun verrou résiduel.
-    await sessions.fermer(ID)
+    // 7. Fermeture dans l'ordre invariant : plus aucun verrou résiduel.
+    expect(await sessions.fermer(ID)).toEqual({ fermee: true })
     if (verrouNatif) {
       expect(await max.client.etatVerrouNatif(`entretiens/${ID}.json`)).toBeNull()
     } else {

@@ -12,6 +12,7 @@ import { appliquerStatutSession as appliquerStatutSessionApplication } from '../
 import { nettoyerMessage } from '../../erreurs'
 import { tirageAutomatiqueSuspendu } from '../../tirageAutomatique'
 import { annoncerFermeture } from '../../attente'
+import type { EntretienFichier } from '../../../shared/format'
 import type { VueApplication } from '../espaces'
 
 /** Un corpus local sait tout faire : c'est la référence des capacités. */
@@ -63,6 +64,8 @@ interface EntretienDistantCorpus {
   preserverEtAnnulerSauvegarde: () => Promise<boolean>
   annulerEtAttendreSauvegarde: () => Promise<void>
   correctionLocuteursEnCours?: () => boolean
+  /** Affiche une autre version de l'entretien ouvert, sans l'enregistrer. */
+  afficherVersion?: (version: EntretienFichier) => Promise<void>
 }
 
 /** Le tri par contenu se calcule sur les versions publiées de tous les
@@ -339,6 +342,36 @@ export function useDistantCorpus(deps: {
     }
   }
 
+  /* Entretien modifié ailleurs pendant son ouverture : l'envoi attend le choix de l'utilisateur. */
+
+  /** Version du serveur, pour la comparer à celle affichée. */
+  async function lireVersionServeurConflit(): Promise<EntretienFichier | null> {
+    const id = deps.entretien.ouvertId.value
+    return id ? await window.sonal.corpus.versionServeurConflit(id) : null
+  }
+
+  /** La version affichée remplace celle modifiée ailleurs. */
+  async function garderMaVersionConflit(): Promise<void> {
+    const id = deps.entretien.ouvertId.value
+    if (!id) return
+    await deps.entretien.viderSauvegarde()
+    const resultat = await window.sonal.corpus.garderMaVersion(id)
+    if (resultat.ok) noterSynchro()
+    else publiErreur.value = `Votre version n’a pas pu être envoyée : ${resultat.raison ?? 'raison inconnue'}. Elle reste sur ce poste.`
+    await rafraichirStatutSession()
+  }
+
+  /** La version du serveur remplace celle affichée ; les modifications de ce poste depuis l'ouverture sont abandonnées. */
+  async function prendreVersionServeurConflit(): Promise<void> {
+    const id = deps.entretien.ouvertId.value
+    if (!id) return
+    await deps.entretien.annulerEtAttendreSauvegarde()
+    const version = await window.sonal.corpus.prendreVersionServeur(id)
+    await deps.entretien.afficherVersion?.(version)
+    noterSynchro()
+    await rafraichirStatutSession()
+  }
+
   async function publierMaintenant(): Promise<boolean> {
     const id = deps.entretien.ouvertId.value
     if (!id || !idDistantCourant.value) return true
@@ -346,7 +379,8 @@ export function useDistantCorpus(deps: {
     publiErreur.value = null
     try {
       const resultat = await window.sonal.corpus.publierEntretien(id)
-      if (!resultat.ok) {
+      // Le bandeau du conflit explique déjà la situation et propose les choix.
+      if (!resultat.ok && resultat.raison !== 'conflit-distant') {
         const messages: Record<string, string> = {
           conflit:
             'Le serveur a changé pendant notre session. Vos modifications ont été mises de côté localement — rien n’a été écrasé.',
@@ -498,5 +532,8 @@ export function useDistantCorpus(deps: {
     abandonnerOrphelin,
     appliquerStatutSession,
     publierMaintenant,
+    lireVersionServeurConflit,
+    garderMaVersionConflit,
+    prendreVersionServeurConflit,
   }
 }

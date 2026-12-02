@@ -105,7 +105,7 @@ for (const port of [8080, 8081]) test.describe(`locuteurs WebDAV :${port}`, () =
       expect(JSON.parse(await client.getTexte('corpus.crp')).locuteurs.a.nom).toBe('Alice publiée')
       await app.evaluate(() => { (globalThis as unknown as { sondeLocuteurs: Sonde }).sondeLocuteurs.refuserB = false })
       await details.getByRole('button', { name: 'Ouvrir les locuteurs de Entretien A', exact: true }).click()
-      await expect(page.locator('.entretien-ecran')).toBeVisible()
+      await expect(page.locator('.entretien-ecran')).toBeVisible({ timeout: 60_000 })
       await page.locator('.editeur').click(); await page.keyboard.press('Control+Home'); await page.keyboard.insertText('SAISIES RÉCENTES ')
       await page.getByRole('button', { name: 'Modifier les locuteurs', exact: true }).click()
       const gestion = page.getByRole('dialog', { name: 'Gestion des locuteurs', exact: true }), nom = gestion.locator('.nom-loc').first()

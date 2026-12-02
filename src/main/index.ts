@@ -2709,6 +2709,25 @@ function enregistrerIpcCorpus(): () => Promise<void> {
       : { ok: false as const, raison: 'contexte-remplace' }
   })
 
+  // Entretien modifié ailleurs pendant son ouverture : consultation et choix de l'utilisateur.
+  ipcMain.handle('distant:versionServeurConflit', (_e, id: string) => {
+    const contexte = contextesDistants.actuel
+    return estContexteNextcloud(contexte) ? contexte.versionServeurEnConflit(id) : null
+  })
+  ipcMain.handle('distant:garderMaVersion', async (_e, id: string) => {
+    const execution = executerContexteDistant((courant) => courant.garderMaVersion(id))
+    if (!execution) return { ok: false as const, raison: 'aucune session' }
+    const resultat = await execution
+    return resultat.courant ? resultat.valeur : { ok: false as const, raison: 'contexte-remplace' }
+  })
+  ipcMain.handle('distant:prendreVersionServeur', async (_e, id: string) => {
+    const execution = executerContexteDistant((courant) => courant.prendreVersionServeur(id))
+    if (!execution) throw new Error('Aucun corpus en ligne ouvert.')
+    const resultat = await execution
+    if (!resultat.courant) throw new Error('Le corpus a changé pendant la commande.')
+    return resultat.valeur
+  })
+
   /** Orphelins détectables après un crash. */
   ipcMain.handle('distant:orphelins', async (): Promise<OrphelinDistant[] | null> => {
     if (contextesDistants.actuel instanceof ContexteGitLab) return []

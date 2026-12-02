@@ -538,6 +538,10 @@ export function useCycleCorpus(deps: {
     const resultat = await window.sonal.corpus.fermerEntretien(id)
     if (!resultat.fermee) {
       const geste = resultat.raison === 'publication' ? 'publier les modifications' : 'libérer le verrou'
+      if (resultat.message === 'conflit-distant') {
+        throw new Error('Cet entretien a été modifié ailleurs pendant que vous travailliez dessus. '
+          + 'Choisissez d’abord quelle version garder, dans le bandeau en haut de l’entretien.')
+      }
       throw new Error(resultat.message ?? `Impossible de ${geste}.`)
     }
     if (deps.distant.idCourant.value) {

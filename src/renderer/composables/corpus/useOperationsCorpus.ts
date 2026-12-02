@@ -81,7 +81,7 @@ interface EntretienOperations {
   }
   fusionPossible: (copie: EntretienFichier) => boolean
   absorberFusion: (copie: EntretienFichier) => Promise<unknown>
-  remplacerParCopie: (copie: EntretienFichier) => Promise<void>
+  remplacerParCopie: (copie: EntretienFichier, enregistrer?: boolean) => Promise<void>
   allerAuTexte: (pos: number) => void
 }
 
