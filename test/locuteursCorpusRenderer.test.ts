@@ -49,7 +49,6 @@ async function monter(options: { actif?: boolean; distant?: boolean; lire?: Retu
   injection.contexte = {
     lireLocuteursCorpus: lire, ouvrirAuSegment, actualiserDistant, dossierCourantDir: dossier,
     urlWaveform: (id: string) => id === 'A' ? '/onde-A.png' : null,
-    allerLocuteurs: vi.fn(async () => {}),
     revisionLocuteursCorpus: revision, dernierTirage, vue, idDistantCourant: distant,
     lectureSeule: ref(false), lireApercuLocuteurs: vi.fn(), corrigerLocuteurs: vi.fn(),
     gesteDisponible: () => !distant.value,
@@ -342,13 +341,13 @@ test('la validation pendant une composition ne crée pas de tag et le retrait re
   expect(document.activeElement).toBe(champ)
 })
 
-test('les entrées à vérifier ouvrent les locuteurs de leur entretien sans correction dans le corpus', async () => {
+test('les entrées à vérifier nomment leur entretien, sans bouton ni correction dans le corpus', async () => {
   const vue = donnees()
   vue.aVerifier.push({ entretienId: 'A', entretienTitre: 'Entretien A', participationId: 'ancien', nom: 'Ancien' })
   const b = await monter({ lire: vi.fn(async () => vue) })
   expect(b.host.querySelector('.verification-locuteurs')?.textContent).toContain('vérification')
-  bouton(b.host, 'Ouvrir les locuteurs de Entretien A').click(); await nextTick()
-  expect(injection.contexte.allerLocuteurs).toHaveBeenCalledWith('A')
+  expect(b.host.querySelector('.verification-locuteurs li')?.textContent).toBe('Entretien A')
+  expect(b.host.querySelector('.verification-locuteurs button')).toBeNull()
   expect(injection.contexte.corrigerLocuteurs).not.toHaveBeenCalled()
   expect(b.host.textContent).not.toContain('Conserver séparément')
 })

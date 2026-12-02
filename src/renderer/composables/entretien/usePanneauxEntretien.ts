@@ -1,15 +1,19 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, type Ref } from 'vue'
+import { ONGLETS_PAR_DEFAUT, type OngletEntretien } from './ongletsEntretien'
 
-export type OngletEntretien = 'locuteurs' | 'anon' | 'themes' | 'commentaires'
+export type { OngletEntretien }
 type Zone = 'haut' | 'bas'
-const ONGLETS: OngletEntretien[] = ['locuteurs', 'anon', 'themes', 'commentaires']
 
-/** Organisation des outils en une ou deux zones, sans recréer leurs contenus. */
-export function usePanneauxEntretien(ongletDemande: Ref<OngletEntretien>) {
+/** Organisation des outils en une ou deux zones, sans recréer leurs contenus.
+ *  Un outil masqué n'apparaît jamais : une demande qui le vise est ignorée. */
+export function usePanneauxEntretien(
+  ongletDemande: Ref<OngletEntretien>,
+  affiches: Ref<readonly OngletEntretien[]> = ref(ONGLETS_PAR_DEFAUT),
+) {
   const ongletsBas = ref<OngletEntretien[]>([])
-  const ongletsHaut = computed(() => ONGLETS.filter((id) => !ongletsBas.value.includes(id)))
   const actifHaut = ref<OngletEntretien>(ongletDemande.value)
   const actifBas = ref<OngletEntretien | null>(null)
+  const ongletsHaut = computed(() => affiches.value.filter((id) => !ongletsBas.value.includes(id)))
   const partage = computed(() => ongletsBas.value.length > 0)
   const proportionHaut = ref(50)
   const colonne = ref<HTMLElement | null>(null)
@@ -28,10 +32,20 @@ export function usePanneauxEntretien(ongletDemande: Ref<OngletEntretien>) {
   }
 
   function selectionner(id: OngletEntretien) {
+    if (!affiches.value.includes(id)) return
     if (ongletsBas.value.includes(id)) actifBas.value = id
     else actifHaut.value = id
   }
   watch(ongletDemande, selectionner, { immediate: true })
+
+  // Après un changement d'onglets, l'outil retiré laisse place au premier outil restant.
+  watch(affiches, (onglets) => {
+    ongletsBas.value = ongletsBas.value.filter((id) => onglets.includes(id))
+    if (ongletsBas.value.length === onglets.length) ongletsBas.value = []
+    if (actifBas.value && !ongletsBas.value.includes(actifBas.value)) actifBas.value = ongletsBas.value[0] ?? null
+    if (!onglets.includes(actifHaut.value)) actifHaut.value = onglets.find((id) => !ongletsBas.value.includes(id))!
+    if (!onglets.includes(ongletDemande.value)) ongletDemande.value = actifHaut.value
+  })
 
   function cliquer(id: OngletEntretien) {
     if (ignorerClic) return
@@ -45,7 +59,7 @@ export function usePanneauxEntretien(ongletDemande: Ref<OngletEntretien>) {
       // Une zone vide en haut rendrait le retour aux autres outils ambigu.
       if (ongletsHaut.value.length === 1) return
       ongletsBas.value.push(id)
-      if (actifHaut.value === id) actifHaut.value = ongletsHaut.value[0]
+      if (actifHaut.value === id) actifHaut.value = ongletsHaut.value.find((onglet) => onglet !== id)!
       actifBas.value = id
       ongletDemande.value = id
     } else if (zone === 'haut' && enBas) {

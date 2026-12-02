@@ -30,7 +30,7 @@ import {
   type InterceptionOuvertureUrl,
   type SessionQualification,
 } from './qualification/connexionOAuth'
-import { lancer, attendreAccueil, attendreCorpus, fermerAiguillage, retourCorpus } from './util'
+import { ouvrirEntretienParTitre, lancer, attendreAccueil, attendreCorpus, fermerAiguillage, retourCorpus } from './util'
 import { ClientWebDAV } from '../src/main/webdav/client'
 import { fixtureRenommageAnon } from '../test/fixtures/renommageAnon'
 import { fixtureLocuteursDistants } from '../test/fixtures/locuteursDistants'
@@ -493,7 +493,7 @@ test.describe('Consultation GitLab à deux profils', () => {
       expect(await page.evaluate(() => Object.hasOwn(window.sonal.corpus, 'personnesCommander'))).toBe(false)
       expect(await app.evaluate(({ ipcMain }) =>
         (ipcMain as unknown as { _invokeHandlers: Map<string, unknown> })._invokeHandlers.has('corpus:personnesCommander'))).toBe(false)
-      await details.getByRole('button', { name: 'Ouvrir les locuteurs de Entretien A', exact: true }).click()
+      await ouvrirEntretienParTitre(page, 'Entretien A')
       await expect(page.locator('.entretien-ecran')).toBeVisible()
       await page.locator('.editeur').click(); await page.keyboard.press('Control+Home'); await page.keyboard.insertText('SAISIES RÉCENTES ')
       await page.getByRole('button', { name: 'Modifier les locuteurs', exact: true }).click()

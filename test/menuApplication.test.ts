@@ -25,7 +25,7 @@ import { MENU_ACCUEIL } from '../src/shared/menuApplication'
 
 const MENU_TRAVAIL = {
   travail: true, naviguer: true, enregistrer: true, sauvegarder: true, renommer: true,
-  exporter: true, exporterEntretien: true, ajouter: true, trier: true, trierContenu: true,
+  exporter: true, exporterEntretien: true, ongletsEntretien: true, ajouter: true, trier: true, trierContenu: true,
 }
 
 function sousMenu(item: MenuItemConstructorOptions): MenuItemConstructorOptions[] {
@@ -49,6 +49,21 @@ describe('menu applicatif des entretiens', () => {
     appliquerMenu([], undefined, MENU_ACCUEIL)
     const inactif = sousMenu(electron.template.find((item) => item.label === 'Entretiens')!)
     expect(inactif.find((item) => item.label === 'Exporter cet entretien…')!.enabled).toBe(false)
+  })
+
+  test('le réglage des onglets n’est proposé que dans un entretien ouvert', () => {
+    appliquerMenu([], undefined, { ...MENU_TRAVAIL, ongletsEntretien: false })
+    const ferme = sousMenu(electron.template.find((item) => item.label === 'Entretiens')!)
+    expect(ferme.find((item) => item.label === 'Choisir les onglets de l’entretien…')!.enabled).toBe(false)
+    appliquerMenu([], undefined, MENU_TRAVAIL)
+    const entretiens = sousMenu(electron.template.find((item) => item.label === 'Entretiens')!)
+    const choix = entretiens.find((item) => item.label === 'Choisir les onglets de l’entretien…')!
+    expect(choix.enabled).toBe(true)
+    ;(choix.click as () => void)()
+    expect(electron.send).toHaveBeenCalledWith('menu:action', 'choisir-onglets-entretien')
+    appliquerMenu([], undefined, MENU_ACCUEIL)
+    const inactif = sousMenu(electron.template.find((item) => item.label === 'Entretiens')!)
+    expect(inactif.find((item) => item.label === 'Choisir les onglets de l’entretien…')!.enabled).toBe(false)
   })
 
   test('les quatre tris transmettent leur mode au renderer', () => {

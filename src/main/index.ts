@@ -420,7 +420,8 @@ app.on('open-file', (evenement, chemin) => {
   evenement.preventDefault()
   recevoirFichiers([chemin])
 })
-const instancePrincipale = app.requestSingleInstanceLock()
+// En développement, chaque lancement ouvre sa propre fenêtre.
+const instancePrincipale = app.isPackaged ? app.requestSingleInstanceLock() : true
 if (!instancePrincipale) app.exit(0)
 else {
   ouvertureInitiale.retenir(demandeDepuisFichiers(fichiersDesArguments(process.argv, process.cwd(), !app.isPackaged)))

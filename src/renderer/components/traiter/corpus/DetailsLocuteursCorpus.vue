@@ -14,7 +14,7 @@ import { libelleRole } from '../../../../shared/entretien/locuteurs'
 const props = defineProps<{ actif: boolean; selection: LigneRepertoireLocuteurs[] }>()
 const emit = defineEmits<{ fermer: []; selectionner: [references: ReferenceParticipation[]]; termine: [references: ReferenceParticipation[]] }>()
 const { lireDetailsLocuteurs, corrigerLocuteurs, dossierCourantDir, revisionLocuteursCorpus, dernierTirage, vue, idDistantCourant,
-  lectureSeule, gesteDisponible, suiviLocuteurs, erreurSuiviLocuteurs, suiviLocuteursCharge, allerNotes, allerLocuteurs } = utiliserSonal()
+  lectureSeule, gesteDisponible, suiviLocuteurs, erreurSuiviLocuteurs, suiviLocuteursCharge, allerNotes } = utiliserSonal()
 const vide = (): InventaireIdentitesLocuteurs => ({ locuteurs: [], participations: [], notes: [], indisponibles: [] })
 const inventaire = ref(vide()), charge = ref(false), lecture = ref(false), preparation = ref(false), enregistrement = ref(false)
 const erreur = ref(''), message = ref(''), limite = ref(100)
@@ -142,7 +142,6 @@ onBeforeUnmount(() => { contexte++; lectures++; preparations++; dialogue.value?.
         <p v-if="p.locuteurRef && !inventaire.locuteurs.some((l) => l.id === p.locuteurRef)">L’ancien locuteur associé n’existe plus. Vérifiez ce locuteur dans son entretien.</p>
         <dl v-if="Object.keys(p.valeursLoc).length"><template v-for="(mod, id) in p.valeursLoc" :key="id"><dt>{{ variable(String(id))?.lib ?? 'Ancienne donnée' }}</dt><dd>{{ valeur(String(id), mod) }}</dd></template></dl>
         <button v-if="p.locuteurRef && inventaire.locuteurs.some((l) => l.id === p.locuteurRef) && inventaire.participations.some((a) => a.locuteurRef === p.locuteurRef && a.entretienId !== p.entretienId)" type="button" :disabled="bloque" @click="preparer('Reprendre des informations locales', `Choisissez les informations à reprendre pour « ${p.nom} » dans « ${p.entretienTitre} ». Les noms, notes et associations resteront inchangés. Les changements futurs ne seront pas recopiés.`, { type: 'reprendreInformations', reference: { entretienId: p.entretienId, participationId: p.participationId }, source: { entretienId: '', participationId: '' }, choix: { pseudo: true, interviewer: true, variables: [], remplacer: false }, attendu: '' })">Reprendre des informations…</button>
-        <button type="button" :disabled="enregistrement" @click="ouvrir(() => allerLocuteurs(p.entretienId))">Ouvrir les locuteurs de {{ p.entretienTitre }}</button>
       </article>
       <section aria-label="Notes liées à la sélection"><h3>Notes liées</h3>
         <p v-if="!notes.length">Aucune note liée à ces locuteurs.</p>

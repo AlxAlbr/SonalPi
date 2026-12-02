@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ClientWebDAV } from '../src/main/webdav/client'
 import { fixtureLocuteursDistants } from '../test/fixtures/locuteursDistants'
-import { lancer, attendreAccueil, fermerAiguillage, retourCorpus } from './util'
+import { ouvrirEntretienParTitre, lancer, attendreAccueil, fermerAiguillage, retourCorpus } from './util'
 
 type Sonde = { perdu: boolean; nomPerdu?: string; refuserB: boolean; publications: string[] }
 async function perdreUneReponse(app: ElectronApplication, racine: string) {
@@ -104,7 +104,7 @@ for (const port of [8080, 8081]) test.describe(`locuteurs WebDAV :${port}`, () =
       expect(JSON.parse(await client.getTexte('entretiens/B.json')).participations[0].nom).toBe('Alice publiée')
       expect(JSON.parse(await client.getTexte('corpus.crp')).locuteurs.a.nom).toBe('Alice publiée')
       await app.evaluate(() => { (globalThis as unknown as { sondeLocuteurs: Sonde }).sondeLocuteurs.refuserB = false })
-      await details.getByRole('button', { name: 'Ouvrir les locuteurs de Entretien A', exact: true }).click()
+      await ouvrirEntretienParTitre(page, 'Entretien A')
       await expect(page.locator('.entretien-ecran')).toBeVisible()
       await page.locator('.editeur').click(); await page.keyboard.press('Control+Home'); await page.keyboard.insertText('SAISIES RÉCENTES ')
       await page.getByRole('button', { name: 'Modifier les locuteurs', exact: true }).click()

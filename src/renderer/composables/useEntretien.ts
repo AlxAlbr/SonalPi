@@ -27,6 +27,7 @@ import { useRechercheEntretien } from './entretien/useRechercheEntretien'
 import { useJournalEntretien } from './entretien/useJournalEntretien'
 import { useValeursEntretien } from './entretien/useValeursEntretien'
 import { useNotesEntretien } from './entretien/useNotesEntretien'
+import { ongletsAffiches } from './entretien/ongletsEntretien'
 import { useLocuteursEntretien } from './entretien/useLocuteursEntretien'
 import { useRenommageLocuteurOuvert } from './entretien/useRenommageLocuteurOuvert'
 import { verifierRelectureRenommage, verifierRelectureRenommageParticipation, signaturePayloadEntretien } from '../../shared/entretien/renommageGlobal'
@@ -252,8 +253,8 @@ export function useEntretien(deps: {
     valeursGen: {},
     audioRef: null,
   })
-  // L'entretien s'ouvre sur le premier onglet de travail.
-  const ongletDroite = ref<'themes' | 'locuteurs' | 'donnees' | 'journal' | 'anon' | 'notes' | 'commentaires'>('locuteurs')
+  // L'entretien s'ouvre sur le premier onglet de travail affiché.
+  const ongletDroite = ref<'themes' | 'locuteurs' | 'donnees' | 'journal' | 'anon' | 'notes' | 'commentaires'>(ongletsAffiches.value[0])
   // Sélection courante pour l'onglet Anon (texte + plage snappée au mot) :
   // c'est elle qui peuple le « Nom » de la ligne de saisie. REQUÊTE, jamais
   // stockée — recalculée au moindre déplacement du curseur.

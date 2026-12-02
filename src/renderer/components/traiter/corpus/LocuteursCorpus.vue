@@ -17,7 +17,7 @@ import { cleParticipationCorrection } from '../../../../shared/corpus/apercusCor
 
 const props = defineProps<{ actif: boolean }>()
 const { lireLocuteursCorpus, ouvrirAuSegment, dossierCourantDir, revisionLocuteursCorpus,
-  dernierTirage, vue, idDistantCourant, gesteDisponible, actualiserDistant, urlWaveform, allerLocuteurs } = utiliserSonal()
+  dernierTirage, vue, idDistantCourant, gesteDisponible, actualiserDistant, urlWaveform } = utiliserSonal()
 const vide = (): VueLocuteursCorpus => ({ locuteurs: [], entretiens: [], aVerifier: [], indisponibles: [] })
 const donnees = ref<VueLocuteursCorpus>(vide())
 const selection = ref<SelectionListeLocuteurs>({ cles: [], ancre: null })
@@ -104,9 +104,6 @@ async function retirerTag(tag: string) {
   tags.value = tags.value.filter((t) => t !== tag)
   await nextTick()
   champRecherche.value?.focus()
-}
-async function ouvrirVerification(id: string) {
-  try { await allerLocuteurs(id) } catch (e) { erreur.value = e instanceof Error ? e.message : String(e) }
 }
 const nombreEntretiens = (participations: { entretienId: string }[]) => new Set(participations.map((p) => p.entretienId)).size
 
@@ -267,8 +264,8 @@ onBeforeUnmount(() => { generation++; observateur?.disconnect() })
           </fieldset>
           <details v-if="entretiensAVerifier.length" class="verification-locuteurs">
             <summary>Certains locuteurs nécessitent une vérification dans leur entretien.</summary>
-            <p>Voir les entretiens concernés :</p>
-            <ul><li v-for="p in entretiensAVerifier" :key="p.entretienId"><button type="button" @click="ouvrirVerification(p.entretienId)">Ouvrir les locuteurs de {{ p.entretienTitre }}</button></li></ul>
+            <p>Entretiens concernés :</p>
+            <ul><li v-for="p in entretiensAVerifier" :key="p.entretienId">{{ p.entretienTitre }}</li></ul>
           </details>
           <div ref="liste" class="liste-locuteurs" role="listbox" aria-label="Locuteurs" aria-multiselectable="true">
             <button v-for="(locuteur, index) in affiches" :key="locuteur.cle" type="button" role="option"

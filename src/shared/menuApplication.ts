@@ -7,6 +7,7 @@ export interface EtatMenuApplication {
   renommer: boolean
   exporter: boolean
   exporterEntretien: boolean
+  ongletsEntretien: boolean
   ajouter: boolean
   trier: boolean
   trierContenu: boolean
@@ -20,6 +21,7 @@ export const MENU_ACCUEIL: EtatMenuApplication = {
   renommer: false,
   exporter: false,
   exporterEntretien: false,
+  ongletsEntretien: false,
   ajouter: false,
   trier: false,
   trierContenu: false,

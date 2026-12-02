@@ -40,3 +40,52 @@ test('les onglets de gauche affichent leur libellé sous l’icône dans la mêm
     await app.close()
   }
 })
+
+const ordre = (page: import('@playwright/test').Page) =>
+  page.locator('.colonne-gauche .onglets button').evaluateAll((boutons) => boutons.map((b) => b.getAttribute('data-onglet')))
+
+test('le bouton Onglets ouvre le réglage dans le volet de droite : masquer et réordonner, de 2 à 4 onglets', async () => {
+  const { app, page } = await ouvrir('sonal-reglage-onglets-')
+  try {
+    const bouton = page.locator('.outils-editeur [data-tour="reglage-onglets"]')
+    await bouton.click()
+    const volet = page.locator('#panneau-onglets-entretien')
+    await expect(volet).toBeVisible()
+    await expect(bouton).toHaveClass(/actif/)
+    // Les choix s'appliquent tout de suite.
+    await volet.locator('[data-onglet="anon"]').click()
+    await volet.locator('[data-onglet="commentaires"]').click()
+    await expect.poll(() => ordre(page)).toEqual(['locuteurs', 'themes'])
+    // Il en reste deux : ils ne peuvent plus être masqués.
+    await expect(volet.locator('ol [data-onglet="locuteurs"]')).toBeDisabled()
+    await expect(volet.locator('ol [data-onglet="themes"]')).toBeDisabled()
+    await volet.locator('ul [data-onglet="commentaires"]').click()
+    await expect.poll(() => ordre(page)).toEqual(['locuteurs', 'themes', 'commentaires'])
+    await volet.getByRole('button', { name: 'Monter Commentaires' }).click()
+    await expect.poll(() => ordre(page)).toEqual(['locuteurs', 'commentaires', 'themes'])
+    await volet.getByRole('button', { name: 'Onglets par défaut' }).click()
+    await expect.poll(() => ordre(page)).toEqual(['locuteurs', 'anon', 'themes', 'commentaires'])
+    // Même bouton : un second clic referme le volet.
+    await bouton.click()
+    await expect(volet).toHaveCount(0)
+  } finally {
+    await app.close()
+  }
+})
+
+test('le menu Entretiens ouvre le même réglage dans le volet de droite', async () => {
+  const { app, page } = await ouvrir('sonal-menu-onglets-')
+  try {
+    await expect.poll(() => app.evaluate(({ Menu }) => {
+      const entretiens = Menu.getApplicationMenu()!.items.find((item) => item.label === 'Entretiens')!
+      return entretiens.submenu!.items.find((item) => item.label === 'Choisir les onglets de l’entretien…')!.enabled
+    })).toBe(true)
+    await app.evaluate(({ Menu }) => {
+      const entretiens = Menu.getApplicationMenu()!.items.find((item) => item.label === 'Entretiens')!
+      entretiens.submenu!.items.find((item) => item.label === 'Choisir les onglets de l’entretien…')!.click()
+    })
+    await expect(page.locator('#panneau-onglets-entretien')).toBeVisible()
+  } finally {
+    await app.close()
+  }
+})

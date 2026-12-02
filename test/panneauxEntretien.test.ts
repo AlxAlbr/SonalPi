@@ -10,16 +10,17 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-function monter() {
-  const demande = ref<OngletEntretien>('locuteurs')
+function monter(onglets: OngletEntretien[] = ['locuteurs', 'anon', 'themes', 'commentaires']) {
+  const demande = ref<OngletEntretien>(onglets[0])
+  const affiches = ref(onglets)
   let panneaux!: ReturnType<typeof usePanneauxEntretien>
   const app = createApp({ setup() {
-    panneaux = usePanneauxEntretien(demande)
+    panneaux = usePanneauxEntretien(demande, affiches)
     return () => h('div')
   } })
   apps.push(app)
   app.mount(document.body.appendChild(document.createElement('div')))
-  return { ...panneaux, demande }
+  return { ...panneaux, demande, affiches }
 }
 
 function element(rect: { left: number; top: number; right: number; bottom: number }) {
@@ -147,4 +148,36 @@ test('la séparation se règle au pointeur et au clavier, dans les limites prév
     p.redimensionnerAuClavier(new KeyboardEvent('keydown', { key }))
     expect(p.proportionHaut.value).toBe(valeur)
   }
+})
+
+test('seuls les onglets choisis s’affichent ; retirer l’onglet actif passe au premier restant', async () => {
+  const p = monter()
+  p.cliquer('anon')
+  p.affiches.value = ['locuteurs', 'themes', 'commentaires']
+  await nextTick()
+  expect(p.ongletsHaut.value).toEqual(['locuteurs', 'themes', 'commentaires'])
+  expect(p.actifHaut.value).toBe('locuteurs')
+  expect(p.demande.value).toBe('locuteurs')
+  expect(p.visible('anon')).toBe(false)
+})
+
+test('un onglet masqué demandé ailleurs reste invisible et ne change rien', async () => {
+  const p = monter(['locuteurs', 'themes'])
+  p.demande.value = 'commentaires'
+  await nextTick()
+  expect(p.ongletsHaut.value).toEqual(['locuteurs', 'themes'])
+  expect(p.visible('commentaires')).toBe(false)
+  expect(p.actifHaut.value).toBe('locuteurs')
+})
+
+test('les onglets rangés en bas suivent aussi le choix, sans jamais vider le haut', async () => {
+  const p = monter()
+  p.deplacer('themes', 'bas')
+  p.deplacer('commentaires', 'bas')
+  p.affiches.value = ['themes', 'commentaires']
+  await nextTick()
+  expect(p.partage.value).toBe(false)
+  expect(p.ongletsHaut.value).toEqual(['themes', 'commentaires'])
+  expect(['themes', 'commentaires']).toContain(p.actifHaut.value)
+  expect(p.actifBas.value).toBeNull()
 })

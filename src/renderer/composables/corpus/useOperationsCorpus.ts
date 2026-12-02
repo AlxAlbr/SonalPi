@@ -523,7 +523,7 @@ export function useOperationsCorpus(deps: {
 
   async function ouvrirOnglet(
     id: string,
-    onglet: 'locuteurs' | 'notes' | 'donnees',
+    onglet: 'notes' | 'donnees',
   ): Promise<void> {
     await deps.cycle.ouvrirEntretien(id)
     if (deps.entretien.ouvertId.value === id) deps.entretien.ongletDroite.value = onglet
@@ -587,7 +587,6 @@ export function useOperationsCorpus(deps: {
     supprimer,
     ouvrirAuSegment,
     allerSaisieDonnees: (id: string) => ouvrirOnglet(id, 'donnees'),
-    allerLocuteurs: (id: string) => ouvrirOnglet(id, 'locuteurs'),
     allerNotes: (id: string) => ouvrirOnglet(id, 'notes'),
     demanderSuppressionEntretien,
     confirmerSuppressionEntretien,

@@ -32,6 +32,7 @@ import { useAnalysesCroisees } from './corpus/useAnalysesCroisees'
 import { useEspacesTravail } from './useEspacesTravail'
 import type { SousEspaceAnalyse, SousEspaceOrganisation, SousEspacePreparation, VueApplication } from './espaces'
 import { useEntretien } from './useEntretien'
+import { CATALOGUE_ONGLETS, ongletsAffiches, ouvrirChoixOnglets, type OngletEntretien } from './entretien/ongletsEntretien'
 import { useAudio } from './useAudio'
 import { useGuide } from './parcours/useGuide'
 import { useExemples } from './useExemples'
@@ -402,6 +403,11 @@ export function creerSonal() {
   watch(ent.ongletDroite, (v) => {
     if (v === 'donnees') corpus.rafraichirMatrice()
   })
+  // Un outil masqué depuis le menu n'est plus celui qu'on retrouve à l'ouverture d'un entretien.
+  watch(ongletsAffiches, (onglets) => {
+    const onglet = ent.ongletDroite.value
+    if (onglet in CATALOGUE_ONGLETS && !onglets.includes(onglet as OngletEntretien)) ent.ongletDroite.value = onglets[0]
+  })
 
   let rafraichirCorpusDepuisDistant: () => Promise<void> = async () => {}
   let nettoyerMiroirDepuisDistant: () => void = () => {}
@@ -708,7 +714,6 @@ export function creerSonal() {
     supprimer,
     ouvrirAuSegment,
     allerSaisieDonnees,
-    allerLocuteurs,
     allerNotes,
     demanderSuppressionEntretien,
     confirmerSuppressionEntretien,
@@ -1488,6 +1493,7 @@ export function creerSonal() {
       renommer: corpusDisponible && !lectureSeule.value && !ouvertureEnCours.value,
       exporter: corpusDisponible && nombreEntretiens > 0,
       exporterEntretien: disponible && vue.value === 'entretien' && ent.ouvertId.value !== null,
+      ongletsEntretien: disponible && vue.value === 'entretien',
       ajouter: corpusDisponible && ajoutEntretienPossible.value,
       trier,
       trierContenu: trier && gesteDisponible('triContenu')
@@ -1507,6 +1513,7 @@ export function creerSonal() {
       'trier-entretiens': etatMenu.value.trier,
       'exporter-corpus': etatMenu.value.exporter,
       'exporter-entretien': etatMenu.value.exporterEntretien,
+      'choisir-onglets-entretien': etatMenu.value.ongletsEntretien,
       'sauvegarde-zip': etatMenu.value.sauvegarder,
       'renommer-corpus': etatMenu.value.renommer,
       'nouveau-corpus': etatMenu.value.naviguer,
@@ -1518,6 +1525,9 @@ export function creerSonal() {
       switch (action) {
         case 'exporter-entretien':
           ouvrirExport()
+          break
+        case 'choisir-onglets-entretien':
+          ouvrirChoixOnglets()
           break
         case 'annuler-frappe':
         case 'retablir-frappe': {
@@ -1771,7 +1781,6 @@ export function creerSonal() {
     plusTardDivergence,
     ouvrirAuSegment,
     allerSaisieDonnees,
-    allerLocuteurs,
     allerNotes,
     ajouterEntretien,
     exportOuvert,

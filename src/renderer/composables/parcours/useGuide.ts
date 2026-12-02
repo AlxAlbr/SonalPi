@@ -17,6 +17,7 @@ import { etatPresentationParcours, etatsCatalogue, recommanderParcoursSuivant } 
 import { creerCatalogue } from './catalogue'
 import { lireProgressionsDemo, serialiserProgressionsDemo } from './marqueur'
 import { creerParcoursPreparation } from './preparation'
+import { ongletsAffiches } from '../entretien/ongletsEntretien'
 import { creerParcoursAnalyse, type DepsParcoursAnalyse } from './analyse'
 import type { DefinitionParcours, EtapeActive, EtapePasAPas, SurfaceGuide } from './types'
 import { creerParcoursOrganisation, type DepsParcoursOrganisation } from './organisation'
@@ -347,7 +348,8 @@ export function useGuide(deps: DepsGuide) {
       },
       texte: () =>
         deps.vue.value === 'entretien'
-          ? "Ouvrez l'onglet Locuteurs, cliquez sur « Modifier les locuteurs », puis renommez Speaker 0 en « Fatima » et Speaker 1 en « Enquêteur·rice ». Validez avec Entrée ou en quittant le champ."
+          ? (ongletsAffiches.value.includes('locuteurs') ? "Ouvrez l'onglet Locuteurs" : "Affichez l'onglet Locuteurs avec le bouton « Onglets » (en haut à droite), puis ouvrez-le")
+            + ", cliquez sur « Modifier les locuteurs », puis renommez Speaker 0 en « Fatima » et Speaker 1 en « Enquêteur·rice ». Validez avec Entrée ou en quittant le champ."
           : "Ouvrez l'entretien 1Coordinatrice avec le crayon de sa carte.",
       retest: () => "re-renommer les locuteurs (les noms sont déjà corrigés)",
       fini: () =>
@@ -363,6 +365,7 @@ export function useGuide(deps: DepsGuide) {
       // Depuis la liste, on guide vers la carte déterministe de 1Coordinatrice.
       cible: () => {
         if (deps.vue.value !== 'entretien') return '[data-tour="carte-1Coordinatrice"] .crayon'
+        if (!ongletsAffiches.value.includes('themes')) return '[data-tour="reglage-onglets"]'
         return deps.ongletDroite.value === 'themes'
           ? '.panneau.themes-coder'
           : '[data-tour="onglet-themes"]'
@@ -373,7 +376,8 @@ export function useGuide(deps: DepsGuide) {
       },
       texte: () =>
         deps.vue.value === 'entretien'
-          ? "Ouvrez l'onglet Thématiques, sélectionnez un passage du texte, puis cliquez sur un thème pour le coder."
+          ? (ongletsAffiches.value.includes('themes') ? "Ouvrez l'onglet Thématiques" : "Affichez l'onglet Thématiques avec le bouton « Onglets » (en haut à droite), puis ouvrez-le")
+            + ", sélectionnez un passage du texte, puis cliquez sur un thème pour le coder."
           : "Ouvrez l'entretien 1Coordinatrice avec le crayon de sa carte.",
       retest: () => "ajouter ou retirer des annotations",
       fini: () =>
