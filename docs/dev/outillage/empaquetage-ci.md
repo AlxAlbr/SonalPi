@@ -27,8 +27,17 @@ fabrication restent ceux de `package.json`.
 
 Les cibles sont AppImage et deb pour Linux, NSIS pour Windows, DMG et ZIP pour
 macOS. Les icônes viennent de `build/icon.ico` et `build/icon.png`.
-La configuration actuelle ne signe pas les paquets : Windows peut afficher
-« éditeur inconnu » et macOS bloquer le premier lancement.
+Windows peut afficher « éditeur inconnu ». Sur macOS, les deux paquets sont
+universels (Intel et Apple Silicon), comme en V1. La signature locale « ad hoc »
+(`identity: "-"`) scelle l'application finale sans certificat Apple. Elle ne
+certifie pas l'identité de l'éditeur et ne remplace pas la notarisation : macOS
+peut encore bloquer le premier lancement d'une application téléchargée.
+
+Le hardened runtime est désactivé pour ce build de test sans certificat, afin
+d'éviter le refus de chargement des bibliothèques signées localement. Contrairement
+à la V1 (`identity: null`), la V2 est explicitement resignée après l'empaquetage.
+La CI vérifie ensuite la signature et les deux architectures avant l'upload.
+Il faudra revoir ces réglages pour une distribution signée et notarisée par Apple.
 
 ## CI GitHub
 
@@ -66,6 +75,8 @@ appelants n'accordent que la permission `contents: read`. La commande
 `npm run pack` utilise `--publish never`. Le workflow V1 sur `main` reste inchangé.
 
 Des fichiers de workflow manuel existent aussi pour cibler une seule plateforme.
+Sur `build-correct-mac`, chaque push déclenche uniquement le workflow macOS,
+après le typage et les tests communs.
 GitHub exige qu'un workflow avec `workflow_dispatch` soit présent sur la branche
 par défaut pour proposer son déclenchement ; les nouveaux workflows V2 ne sont
 donc pas tous disponibles dans l'interface après leur seul import sur `baseV2`.
@@ -85,6 +96,30 @@ chantiers distincts du déplacement du code source.
 La CI n’exécute pas les recettes Electron ni ne démarre les bancs Docker.
 Un paquet fabriqué et des tests serveur sautés ne qualifient donc pas le parcours
 distant. Pour les règles de push et le rôle de GitHub, voir [remotes](git-remotes.md).
+
+## Essai d'installation sur macOS
+
+Dans l'artefact `sonalpi-macos`, utiliser de préférence
+`Sonal V2-2.0.0-universal.dmg` : l'ouvrir, copier `Sonal V2.app` dans Applications,
+puis lancer cette copie. Le ZIP interne contient la même application ; il ne
+faut pas recompresser son contenu depuis Windows.
+
+Si macOS refuse le lancement, essayer « Ouvrir quand même » dans Réglages système
+→ Confidentialité et sécurité, uniquement si la provenance du paquet est sûre.
+Ne pas désactiver Gatekeeper globalement. Ce build n'est pas notarisé : une
+signature technique valide ne garantit pas son acceptation par Gatekeeper.
+
+Si le message « endommagé » persiste, conserver son texte exact, le modèle du Mac,
+la version de macOS et les sorties de ces commandes :
+
+```sh
+codesign --verify --deep --strict --verbose=2 "/Applications/Sonal V2.app"
+spctl --assess --type execute --verbose=4 "/Applications/Sonal V2.app"
+```
+
+La première vérifie l'intégrité de la signature ; la seconde peut refuser ce
+build même si cette intégrité est correcte, faute de notarisation.
+Un build réussi dans la CI ne valide pas l'installation sur le Mac destinataire.
 
 ## Vérifier un paquet local
 

@@ -1,10 +1,17 @@
 name: Build SonalPi V2 — macOS
 
 on:
+  push:
+    branches:
+      - build-correct-mac
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
