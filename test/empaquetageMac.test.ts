@@ -34,11 +34,18 @@ describe('paquet macOS universel', () => {
       ])
   })
 
-  test('le DMG et le ZIP ciblent Intel et Apple Silicon', () => {
+  test('seul le DMG est fabriqué, pour Intel et Apple Silicon', () => {
     expect(build.mac.target).toEqual([
       { target: 'dmg', arch: ['universal'] },
-      { target: 'zip', arch: ['universal'] },
     ])
+  })
+
+  test.each(['build.yml', 'build-macos.yml'])('%s collecte uniquement le DMG macOS', (fichier) => {
+    const workflow = load(readFileSync(new URL(`../.github/workflows/${fichier}`, import.meta.url), 'utf8'))
+    const plateformes = JSON.parse(workflow.jobs.build.with.matrix) as Array<{ os: string; fichiers: string }>
+    const mac = plateformes.filter((plateforme) => plateforme.os.startsWith('macos-'))
+    expect(mac).toHaveLength(1)
+    expect(mac[0].fichiers).toBe('dist/*.dmg')
   })
 
   test.each(['x64', 'arm64'])('conserve séparément la variante Canvas %s', (arch) => {

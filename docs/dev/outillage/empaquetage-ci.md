@@ -25,10 +25,10 @@ Les ressources sont lues depuis `resources/` en mode empaqueté ; ne pas utilise
 un chemin du dépôt de développement. Les scripts npm d’installation et de
 fabrication restent ceux de `package.json`.
 
-Les cibles sont AppImage et deb pour Linux, NSIS pour Windows, DMG et ZIP pour
+Les cibles sont AppImage et deb pour Linux, NSIS pour Windows et DMG pour
 macOS. Les icônes viennent de `build/icon.ico` et `build/icon.png`.
-Windows peut afficher « éditeur inconnu ». Sur macOS, les deux paquets sont
-universels (Intel et Apple Silicon), comme en V1. La signature locale « ad hoc »
+Windows peut afficher « éditeur inconnu ». Sur macOS, le DMG est
+universel (Intel et Apple Silicon), comme en V1. La signature locale « ad hoc »
 (`identity: "-"`) scelle l'application finale sans certificat Apple. Elle ne
 certifie pas l'identité de l'éditeur et ne remplace pas la notarisation : macOS
 peut encore bloquer le premier lancement d'une application téléchargée.
@@ -82,7 +82,7 @@ l'auteur du push. Un déclenchement manuel reste possible lorsque le workflow
 est disponible. Cette exclusion n'annule pas une exécution déjà lancée.
 
 Chaque exécution fabrique Windows (`.exe`), Linux (`.AppImage`, `.deb`) et macOS
-(`.dmg`, `.zip`) après le typage et les tests. Si un nouveau push arrive sur la
+(`.dmg`) après le typage et les tests. Si un nouveau push arrive sur la
 même branche, son exécution remplace celle encore en cours ; les builds des
 branches différentes restent indépendants. Cela peut consommer davantage de
 minutes GitHub Actions, particulièrement pour Windows et macOS.
@@ -117,10 +117,11 @@ distant. Pour les règles de push et le rôle de GitHub, voir [remotes](git-remo
 
 ## Essai d'installation sur macOS
 
-Dans l'artefact `sonalpi-macos`, utiliser de préférence
+L'artefact `sonalpi-macos` contient uniquement
 `Sonal V2-2.0.0-universal.dmg` : l'ouvrir, copier `Sonal V2.app` dans Applications,
-puis lancer cette copie. Le ZIP interne contient la même application ; il ne
-faut pas recompresser son contenu depuis Windows.
+puis lancer cette copie. GitHub enveloppe toujours l'artefact dans une archive ZIP,
+mais il n'y a plus de seconde distribution ZIP de l'application à l'intérieur.
+Pour le test, envoyer uniquement le DMG, sans recompresser l'application depuis Windows.
 
 Si macOS refuse le lancement, essayer « Ouvrir quand même » dans Réglages système
 → Confidentialité et sécurité, uniquement si la provenance du paquet est sûre.

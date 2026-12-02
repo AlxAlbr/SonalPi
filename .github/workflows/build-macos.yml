@@ -18,4 +18,4 @@ jobs:
     uses: ./.github/workflows/_package.yml
     with:
       matrix: >-
-        [{"os":"macos-latest","artifact":"sonalpi-macos","fichiers":"dist/*.dmg\ndist/*.zip"}]
+        [{"os":"macos-latest","artifact":"sonalpi-macos","fichiers":"dist/*.dmg"}]

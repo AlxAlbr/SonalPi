@@ -21,4 +21,4 @@ jobs:
     uses: ./.github/workflows/_package.yml
     with:
       matrix: >-
-        [{"os":"windows-latest","artifact":"sonalpi-windows","fichiers":"dist/*.exe"},{"os":"ubuntu-latest","artifact":"sonalpi-linux","fichiers":"dist/*.AppImage\ndist/*.deb"},{"os":"macos-latest","artifact":"sonalpi-macos","fichiers":"dist/*.dmg\ndist/*.zip"}]
+        [{"os":"windows-latest","artifact":"sonalpi-windows","fichiers":"dist/*.exe"},{"os":"ubuntu-latest","artifact":"sonalpi-linux","fichiers":"dist/*.AppImage\ndist/*.deb"},{"os":"macos-latest","artifact":"sonalpi-macos","fichiers":"dist/*.dmg"}]
