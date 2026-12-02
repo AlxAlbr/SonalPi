@@ -1,3 +1,4 @@
+import type { OngletDroite } from '../entretien/ongletsEntretien'
 import { ref, type Ref } from 'vue'
 import { importerFichier } from '../../formatSonal/sas'
 import { avecAttente } from '../../attente'
@@ -71,7 +72,7 @@ interface CorpusOperations {
 
 interface EntretienOperations {
   ouvertId: Ref<string | null>
-  ongletDroite: Ref<'themes' | 'locuteurs' | 'donnees' | 'journal' | 'anon' | 'notes' | 'commentaires'>
+  ongletDroite: Ref<OngletDroite>
   editeurDisponible: () => boolean
   sauver: () => Promise<void>
   donneesExport: () => Omit<EntreeExport, 'codebook' | 'variables' | 'reglesAnon'> & {

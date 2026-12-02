@@ -89,3 +89,28 @@ test('le menu Entretiens ouvre le même réglage dans le volet de droite', async
     await app.close()
   }
 })
+
+test('l’onglet Balises, masqué par défaut, insère une balise dans le texte', async () => {
+  const { app, page } = await ouvrir('sonal-balises-')
+  try {
+    // Le volet de réglage permet de l'afficher à la place d'un autre onglet.
+    await page.locator('.outils-editeur [data-tour="reglage-onglets"]').click()
+    const volet = page.locator('#panneau-onglets-entretien')
+    await expect(page.locator('.colonne-gauche .onglets [data-onglet="balises"]')).toHaveCount(0)
+    await volet.locator('ol [data-onglet="commentaires"]').click()
+    await volet.locator('ul [data-onglet="balises"]').click()
+    const onglet = page.locator('.colonne-gauche .onglets [data-onglet="balises"]')
+    await onglet.click()
+    await expect(onglet).toHaveClass(/actif/)
+    await page.locator('.editeur').click()
+    await page.keyboard.press('Control+Home')
+    await page.getByRole('button', { name: '[rire]', exact: true }).click()
+    await expect(page.locator('.editeur')).toContainText('[rire]')
+    // La balise ajoutée par l'utilisateur rejoint la liste.
+    await page.getByLabel('Ajouter votre propre balise').fill('bruit de fond')
+    await page.getByRole('button', { name: 'Ajouter', exact: true }).click()
+    await expect(page.getByRole('button', { name: '[bruit de fond]', exact: true })).toBeVisible()
+  } finally {
+    await app.close()
+  }
+})

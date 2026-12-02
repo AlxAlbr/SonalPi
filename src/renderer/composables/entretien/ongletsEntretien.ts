@@ -3,9 +3,13 @@ import icoThemes from '../../assets/icones/themes.png'
 import icoCommentaires from '../../assets/icones/commentaires.svg'
 import icoLocuteurs from '../../assets/icones/locuteurs.png'
 import icoAnon from '../../assets/icones/anon.png'
+import icoBalises from '../../assets/icones/balises.svg'
 
 /** Outils proposés à gauche du texte de l'entretien. */
-export type OngletEntretien = 'locuteurs' | 'anon' | 'themes' | 'commentaires'
+export type OngletEntretien = 'locuteurs' | 'anon' | 'themes' | 'commentaires' | 'balises'
+
+/** Tout ce que l'écran d'entretien peut afficher : les onglets de gauche et les outils du volet de droite. */
+export type OngletDroite = OngletEntretien | 'donnees' | 'journal' | 'notes'
 
 export interface DescriptionOnglet {
   /** Forme longue quand la colonne a la place, courte sinon. */
@@ -36,6 +40,10 @@ export const CATALOGUE_ONGLETS: Record<OngletEntretien, DescriptionOnglet> = {
   commentaires: {
     libelleLong: 'Commentaires', libelleCourt: 'Comment.', titre: 'Commentaires',
     description: 'Les commentaires posés sur le texte.', icone: icoCommentaires,
+  },
+  balises: {
+    libelleLong: 'Balises', libelleCourt: 'Balises', titre: 'Balises',
+    description: 'Insérer [rire], [inaudible]… dans le texte.', icone: icoBalises,
   },
 }
 

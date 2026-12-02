@@ -14,6 +14,7 @@ import PanneauDonneesEntretien from './PanneauDonneesEntretien.vue'
 import PanneauCommentairesEntretien from './PanneauCommentairesEntretien.vue'
 import PanneauJournalEntretien from './PanneauJournalEntretien.vue'
 import PanneauLocuteursEntretien from './PanneauLocuteursEntretien.vue'
+import PanneauBalisesEntretien from './PanneauBalisesEntretien.vue'
 import PanneauOngletsEntretien from './PanneauOngletsEntretien.vue'
 import PanneauNotesEntretien from './PanneauNotesEntretien.vue'
 import PanneauThemesEntretien from './PanneauThemesEntretien.vue'
@@ -591,6 +592,9 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
           </Teleport>
           <Teleport defer :to="cibleOutil('commentaires')">
             <PanneauCommentairesEntretien v-show="outilVisible('commentaires')" :lecture-seule="roContenu" />
+          </Teleport>
+          <Teleport defer :to="cibleOutil('balises')">
+            <PanneauBalisesEntretien v-show="outilVisible('balises')" :lecture-seule="roContenu" />
           </Teleport>
           <Teleport defer :to="cibleOutil('anon')">
             <PanneauAnonymisationEntretien

@@ -17,7 +17,7 @@ import { etatPresentationParcours, etatsCatalogue, recommanderParcoursSuivant } 
 import { creerCatalogue } from './catalogue'
 import { lireProgressionsDemo, serialiserProgressionsDemo } from './marqueur'
 import { creerParcoursPreparation } from './preparation'
-import { ongletsAffiches } from '../entretien/ongletsEntretien'
+import { ongletsAffiches, type OngletDroite } from '../entretien/ongletsEntretien'
 import { creerParcoursAnalyse, type DepsParcoursAnalyse } from './analyse'
 import type { DefinitionParcours, EtapeActive, EtapePasAPas, SurfaceGuide } from './types'
 import { creerParcoursOrganisation, type DepsParcoursOrganisation } from './organisation'
@@ -38,7 +38,7 @@ export interface DepsGuide {
   /** Onglet actif de l'entretien (useEntretien) :
    *  les étapes qui vivent DANS un panneau guident d'abord vers l'onglet à ouvrir ;
    *  puis vers l'action (le spotlight suit l'état). */
-  ongletDroite: Ref<'themes' | 'locuteurs' | 'donnees' | 'journal' | 'anon' | 'notes' | 'commentaires'>
+  ongletDroite: Ref<OngletDroite>
   variables: Ref<Variable[]> // définitions EAV du corpus (useCorpus)
   /** Notes de l'entretien OUVERT (useEntretien) : l'étape « Prendre des notes à chaud »
    *  se coche dès qu'une note existe. */
