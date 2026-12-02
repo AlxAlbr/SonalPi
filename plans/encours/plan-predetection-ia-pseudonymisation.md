@@ -3,7 +3,7 @@
 > Statut : implémentation principale réalisée sur `testIaPseudo`, point d’arrêt documenté en section 10.
 > Lecture allégée et application automatique ciblée testées ; scan global du panneau différé à l’action Actualiser.
 > Tests locaux, fournisseurs simulés et parcours Electron vérifiés ; détail en section 10.
-> Qualification GitLab et Nextcloud réelle à refaire sur un poste équipé : bancs absents ici.
+> Qualifications GitLab et Nextcloud A/B réelles réussies le 2026-12-02 : trois tests, aucun saut, modèle simulé.
 > L’analyse ne verrouille pas les entretiens ; seules les écritures ciblées utilisent les gardes natives.
 > Recette sur l’instance Open WebUI cible et évaluation du modèle réel encore à faire.
 > Branche de travail : `testIaPseudo`, issue de `baseV2`.
@@ -548,8 +548,9 @@ main `appliquerPredetection()` réutilisent les mêmes moteurs d’annotations e
 de publication, avec une préparation groupée par entretien pour éviter des empreintes
 périmées entre deux règles. Aucune transaction globale sur les entretiens n’est ajoutée.
 
-La qualification réelle reste distincte des fournisseurs simulés. Les tests distants
-existants ont été adaptés, mais ne sont pas annoncés comme réussis sur ce poste.
+La qualification réelle reste distincte des fournisseurs simulés. Les deux fichiers de
+qualification distante adaptés ont été exécutés avec succès le 2026-12-02 sur les bancs
+GitLab et Nextcloud A/B existants, avec un modèle simulé (trois tests, aucun saut).
 
 ### Point d’arrêt de cette session
 
@@ -563,8 +564,10 @@ Dernières vérifications : `npm run typecheck`, `npm run build`, 459 tests réu
 25 fichiers unitaires ou de régression, puis deux scénarios Electron réussis sur le build final.
 Le scénario complet compte les appels du scan global : zéro après la prédétection,
 un après le clic explicite sur **Actualiser**.
-Les fournisseurs GitLab et WebDAV sont couverts par des simulations ; aucune qualification
-réelle ni recette d’un modèle Open WebUI n’est acquise sur ce poste.
+Complément du 2026-12-02 sur `bd6f4fc` : qualifications réelles GitLab et Nextcloud A/B
+réussies après préparation des bancs par `preparer_bancs_docker`, sans téléchargement
+ni reprovisionnement. Deux fichiers, trois tests réussis, aucun saut ; modèle simulé.
+La recette de l’instance Open WebUI cible et du modèle réel reste à effectuer.
 
 Suivi de fin de chantier :
 
@@ -579,8 +582,9 @@ Suivi de fin de chantier :
   et les résultats d’écriture incertains. Les gardes correspondantes sont testées au niveau
   service ; les deux scénarios Electron actuels couvrent le résultat mixte et l’arrêt
   pendant l’analyse, pas encore ces deux interactions spécifiques.
-- [ ] Effectuer les qualifications GitLab et Nextcloud réelles sur un poste équipé,
-  puis la recette Open WebUI sur données synthétiques, comme précisé en E.5.
+- [x] Effectuer les qualifications GitLab et Nextcloud réelles : trois tests réussis
+  sur GitLab et Nextcloud A/B le 2026-12-02, comme précisé en E.5.
+- [ ] Effectuer la recette Open WebUI sur données synthétiques, comme précisé en E.5.
 
 ### Version d’essai livrée — historique avant la nouvelle cible
 
@@ -683,7 +687,7 @@ Documentation : `docs/dev/traiter/pseudonymisation/predetection-ia.md` et sectio
 - [x] Vérifier local, GitLab et WebDAV ainsi que les changements concurrents.
 - [x] Documenter réglages, envois de données, limites et confirmation manuelle.
 
-### E — Analyse sans verrou, application ciblée (implémentées ; qualification réelle restante)
+### E — Analyse sans verrou, application ciblée (implémentées ; GitLab et Nextcloud qualifiés)
 
 Décision : conserver l’allègement des lectures et des gardes pendant toute l’analyse,
 puis appliquer automatiquement les seules occurrences admissibles **À remplacer**.
@@ -851,16 +855,24 @@ Les corrections concurrentes restent protégées par le bail ou les préconditio
   Vérifier l’absence de nouvelle surveillance périodique et mesurer séparément les coûts
   de lecture, d’inférence et d’application, sans ajouter de contrôles continus à l’exécution.
 
-- [ ] Exécuter `test/gitlab/qualificationPredetection.test.ts` et
-  `test/webdav/predetection-nextcloud.test.ts` sur les bancs réels d’un poste équipé.
-  Aucun banc GitLab ou Nextcloud de test n’est disponible sur ce poste ; ne pas en installer
-  ni reprovisionner pour cette session.
+- [x] Exécuter `test/gitlab/qualificationPredetection.test.ts` et
+  `test/webdav/predetection-nextcloud.test.ts` sur les bancs réels : trois tests réussis
+  le 2026-12-02 sur `bd6f4fc`, aucun saut (GitLab, Nextcloud A avec verrou natif,
+  Nextcloud B sans verrou natif). Les bancs existants ont été préparés avec l’outil dédié,
+  sans téléchargement ni reprovisionnement. Le modèle reste simulé.
+  Chaque test vérifie deux règles créées, une occurrence claire appliquée, une occurrence
+  à vérifier et le texte source inchangé ; Nextcloud vérifie aussi le miroir périmé
+  et les deux écritures ciblées (règles puis entretien).
+  Commande exécutée après chargement de `~/TestGitlabLocal/qualification.env`
+  et export de `NODE_EXTRA_CA_CERTS="$GITLAB_CA"` :
+  `npm test -- test/gitlab/qualificationPredetection.test.ts test/webdav/predetection-nextcloud.test.ts --reporter=verbose`.
 - [ ] Qualifier l’instance Open WebUI cible et le modèle réel sur données synthétiques.
 
-La validation locale couvre le typage, la compilation, les tests de prédétection et de
-régression, les fournisseurs simulés et Electron. Elle ne remplace pas les deux qualifications
-externes ci-dessus. Les tests comptent séparément les lectures de sources, appels modèle
-et publications ; aucune nouvelle surveillance périodique n’est introduite.
+La validation couvre le typage, la compilation, les tests de prédétection et de régression,
+les fournisseurs simulés, Electron et désormais les bancs GitLab et Nextcloud réels.
+Elle ne remplace pas la qualification de l’instance Open WebUI et du modèle réel.
+Les tests comptent séparément les lectures de sources, appels modèle et publications ;
+aucune nouvelle surveillance périodique n’est introduite.
 
 ## 11. Tests et critères d’acceptation
 
@@ -884,14 +896,16 @@ et publications ; aucune nouvelle surveillance périodique n’est introduite.
   incertain non appliqué, conservation du texte source et arrêt d’une analyse ; comptage
   réel des appels IPC de scan pour vérifier zéro scan après l’IA, puis un sur **Actualiser**.
 - `test/gitlab/qualificationPredetection.test.ts` et
-  `test/webdav/predetection-nextcloud.test.ts` : attentes de pose adaptées, à exécuter sur
-  les bancs réels avant de déclarer ces qualifications acquises.
+  `test/webdav/predetection-nextcloud.test.ts` : trois tests réussis le 2026-12-02
+  sur GitLab et Nextcloud A/B réels, avec modèle simulé ; règles publiées, application
+  ciblée et conservation du texte source vérifiées.
 
 Dernières vérifications locales : typage et compilation réussis ; 459 tests unitaires ou
 de régression réussis dans 25 fichiers de la sélection finale ; deux scénarios Electron
-avec faux Open WebUI réussis sur le build final. Aucun modèle réel ni serveur GitLab ou
-Nextcloud réel n’a été qualifié sur ce poste. Les compléments de recette d’interface et
-les qualifications externes restent suivis dans le point d’arrêt de la section 10.
+avec faux Open WebUI réussis sur le build final. En complément, les trois tests de
+qualification GitLab et Nextcloud A/B réels ont réussi le 2026-12-02, sans saut.
+Aucun modèle réel n’a été qualifié. Les compléments de recette d’interface et la recette
+Open WebUI restent suivis dans le point d’arrêt de la section 10.
 
 ### Tests déterministes de la cible
 
