@@ -101,6 +101,7 @@
           "arch": ["universal"]
         }
       ],
+      "x64ArchFiles": "Contents/Resources/app.asar.unpacked/node_modules/@napi-rs/canvas-darwin-{arm64/skia.darwin-arm64,x64/skia.darwin-x64}.node",
       "identity": "-",
       "hardenedRuntime": false,
       "notarize": false,

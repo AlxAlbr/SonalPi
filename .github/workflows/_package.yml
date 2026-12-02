@@ -53,6 +53,22 @@ jobs:
       - name: Installer les dépendances
         run: npm ci
 
+      - name: Installer les deux variantes natives de Canvas pour macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./node_modules/@napi-rs/canvas/package.json').version")
+          temporaire=$(mktemp -d)
+          trap 'rm -rf "$temporaire"' EXIT
+          npm install --prefix "$temporaire" --no-save --package-lock=false \
+            --ignore-scripts --force --no-audit --no-fund \
+            "@napi-rs/canvas-darwin-x64@$version" \
+            "@napi-rs/canvas-darwin-arm64@$version"
+          for arch in x64 arm64; do
+            cp -R "$temporaire/node_modules/@napi-rs/canvas-darwin-$arch" node_modules/@napi-rs/
+          done
+
       - name: Compiler puis empaqueter
         run: npm run pack
         env:
@@ -68,6 +84,9 @@ jobs:
           lipo -verify_arch x86_64 arm64 "$app/Contents/MacOS/Sonal V2"
           lipo -verify_arch x86_64 arm64 \
             "$app/Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework"
+          natives="$app/Contents/Resources/app.asar.unpacked/node_modules/@napi-rs"
+          lipo -verify_arch x86_64 "$natives/canvas-darwin-x64/skia.darwin-x64.node"
+          lipo -verify_arch arm64 "$natives/canvas-darwin-arm64/skia.darwin-arm64.node"
 
       - name: Uploader les artefacts
         uses: actions/upload-artifact@v4
