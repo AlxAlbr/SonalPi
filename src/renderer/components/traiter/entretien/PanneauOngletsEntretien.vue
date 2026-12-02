@@ -2,7 +2,8 @@
 import { computed } from 'vue'
 import {
   CATALOGUE_ONGLETS, MAX_ONGLETS, MIN_ONGLETS, ONGLETS_PAR_DEFAUT, ORDRE_ONGLETS,
-  basculerOnglet, deplacerOngletAffiche, ongletsAffiches, reinitialiserOnglets, type OngletEntretien,
+  afficherBarreTour, barreTourAffichee, basculerOnglet, deplacerOngletAffiche, ongletsAffiches, reinitialiserOnglets,
+  type OngletEntretien,
 } from '../../../composables/entretien/ongletsEntretien'
 
 /** Réglage des onglets affichés à gauche du texte : les choix s'appliquent tout de suite. */
@@ -73,6 +74,16 @@ const titre = (id: OngletEntretien) => CATALOGUE_ONGLETS[id].libelleLong
     </template>
     <p class="indication" aria-live="polite">{{ indication }}</p>
     <button type="button" class="defaut" :disabled="parDefaut" @click="reinitialiserOnglets">Onglets par défaut</button>
+    <h4>Au-dessus des onglets</h4>
+    <label class="option-barre">
+      <input
+        type="checkbox"
+        data-option="barre-tour"
+        :checked="barreTourAffichee"
+        @change="afficherBarreTour(($event.target as HTMLInputElement).checked)"
+      />
+      <span><b>Tour de parole en cours</b><small>Le locuteur du passage où se trouve le curseur, avec ses temps de début et de fin.</small></span>
+    </label>
   </aside>
 </template>
 
@@ -88,4 +99,7 @@ const titre = (id: OngletEntretien) => CATALOGUE_ONGLETS[id].libelleLong
 h4 { margin: 0.8rem 0 0; font-size: 0.8rem; color: #555; }
 .indication { min-height: 1.2em; font-size: 0.8rem; color: #555; }
 .defaut { margin-top: 0.3rem; }
+.option-barre { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.3rem; padding: 0.3rem 0.45rem; border: 1px solid #e5e5ef; border-radius: 6px; background: #fff; font-size: 0.8rem; cursor: pointer; }
+.option-barre span { display: grid; min-width: 0; }
+.option-barre small { color: #666; }
 </style>

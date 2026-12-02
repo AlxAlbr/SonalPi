@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { ouvrir } from './util'
+import { ouvrir, ouvrirEntretienParTitre, ouvrirSurCorpus } from './util'
 
 test('les onglets de gauche affichent leur libellé sous l’icône dans la même police que Notes', async () => {
   const { app, page } = await ouvrir('sonal-libelles-onglets-')
@@ -110,6 +110,53 @@ test('l’onglet Balises, masqué par défaut, insère une balise dans le texte'
     await page.getByLabel('Ajouter votre propre balise').fill('bruit de fond')
     await page.getByRole('button', { name: 'Ajouter', exact: true }).click()
     await expect(page.getByRole('button', { name: '[bruit de fond]', exact: true })).toBeVisible()
+  } finally {
+    await app.close()
+  }
+})
+
+test('le réglage permet de masquer le tour de parole en cours au-dessus des onglets', async () => {
+  const { app, page } = await ouvrir('sonal-barre-tour-')
+  try {
+    await page.locator('.outils-editeur [data-tour="reglage-onglets"]').click()
+    const option = page.locator('#panneau-onglets-entretien [data-option="barre-tour"]')
+    await expect(option).toBeChecked()
+    await page.locator('.editeur').click()
+    await expect(page.locator('.barre-tour')).toBeVisible()
+    await option.uncheck()
+    await expect(page.locator('.barre-tour')).toHaveCount(0)
+    await option.check()
+    await expect(page.locator('.barre-tour')).toBeVisible()
+  } finally {
+    await app.close()
+  }
+})
+
+test('les flèches du tour de parole font défiler le texte jusqu’au tour affiché', async () => {
+  const { app, page } = await ouvrirSurCorpus('sonal-fleches-tour-')
+  try {
+    await page.evaluate(async () => {
+      const api = window.sonal.corpus
+      const { id } = await api.creerEntretienVide('Entretien long')
+      const lecture = await api.lireEntretien(id)
+      if (!lecture.ok) throw new Error('Lecture impossible')
+      const { formatVersion: _v, lastModified: _d, ...payload } = lecture.data
+      payload.participations = [
+        { id: 'a', index: 0, nom: 'Alice', locuteurRef: null, valeursLoc: {} },
+        { id: 'b', index: 1, nom: 'Bruno', locuteurRef: null, valeursLoc: {} },
+      ]
+      payload.corpsTexte = { type: 'doc', content: Array.from({ length: 40 }, (_, i) => ({
+        type: 'paragraph', attrs: { loc: i % 2 },
+        content: [{ type: 'text', text: `Tour numéro ${i + 1}. ${'Une phrase assez longue pour occuper la ligne. '.repeat(6)}` }],
+      })) }
+      await api.ecrireEntretien(id, payload)
+    })
+    await ouvrirEntretienParTitre(page, 'Entretien long')
+    const suivant = page.getByRole('button', { name: 'Tour suivant', exact: true })
+    await expect(page.locator('.barre-tour .rang')).toContainText('/ 40')
+    for (let i = 0; i < 25; i++) await suivant.click()
+    await expect(page.locator('.barre-tour .rang')).toContainText('26 / 40')
+    await expect(page.locator('.editeur p', { hasText: 'Tour numéro 26.' })).toBeInViewport({ timeout: 5000 })
   } finally {
     await app.close()
   }

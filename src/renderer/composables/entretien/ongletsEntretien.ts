@@ -118,3 +118,23 @@ export function deplacerOngletAffiche(id: OngletEntretien, sens: -1 | 1): void {
 export function reinitialiserOnglets(): void {
   appliquer(ONGLETS_PAR_DEFAUT)
 }
+
+// Encart du tour de parole courant (locuteur et temps), affiché au-dessus des onglets.
+const CLE_BARRE_TOUR = 'sonalpi.entretien.barreTour'
+
+function lireBarreTour(): boolean {
+  try {
+    return localStorage.getItem(CLE_BARRE_TOUR) !== 'false'
+  } catch {
+    return true
+  }
+}
+
+export const barreTourAffichee = ref(lireBarreTour())
+
+export function afficherBarreTour(affichee: boolean): void {
+  barreTourAffichee.value = affichee
+  try {
+    localStorage.setItem(CLE_BARRE_TOUR, String(affichee))
+  } catch { /* Stockage facultatif. */ }
+}

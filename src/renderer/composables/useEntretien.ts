@@ -690,7 +690,15 @@ export function useEntretien(deps: {
     }
   }
 
-  /** Passe au tour précédent ou suivant (flèches de la barre) sans déplacer le curseur. */
+  /** Fait défiler le texte jusqu'au tour, sans déplacer le curseur d'écriture. */
+  function defilerVersTour(posBloc: number) {
+    const element = editor.value?.view.nodeDOM(posBloc)
+    if (element instanceof HTMLElement) element.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+
+  /** Passe au tour précédent ou suivant (flèches de la barre) :
+   *  le texte défile jusqu'à ce tour et la lecture audio se cale sur son début.
+   *  Le curseur d'écriture ne bouge pas. */
   function allerTourVoisin(sens: 1 | -1) {
     const { tours } = analyserTours()
     const rang = tours.findIndex((t) => t.posBloc === tourAffiche)
@@ -698,6 +706,8 @@ export function useEntretien(deps: {
     if (!voisin) return
     tourAffiche = voisin.posBloc
     rafraichirBarreTour()
+    defilerVersTour(voisin.posBloc)
+    deps.clicTour?.(voisin.posBloc)
   }
 
   function rafraichir() {

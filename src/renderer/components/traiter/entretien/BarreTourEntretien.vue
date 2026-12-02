@@ -1,9 +1,11 @@
 <script setup lang="ts">
 /**
  *  Barre du tour de parole courant, au-dessus des onglets. Elle suit le curseur
- *  dans le texte ; les flèches permettent de passer d'un tour à l'autre sans
- *  déplacer le curseur. Le début et la fin se modifient sur place : on valide
- *  avec Entrée ou en quittant le champ. « Affiner » ouvre la fenêtre des temps du tour.
+ *  dans le texte ; les flèches permettent de passer d'un tour à l'autre :
+ *  le texte défile jusqu'au tour et la lecture audio se cale sur son début,
+ *  sans déplacer le curseur d'écriture.
+ *  Le début et la fin se modifient sur place : on valide avec Entrée ou en quittant le champ.
+ *  « Affiner » ouvre la fenêtre des temps du tour.
  */
 import { nextTick, ref, watch } from 'vue'
 import { utiliserSonal } from '../../../composables/sonal'

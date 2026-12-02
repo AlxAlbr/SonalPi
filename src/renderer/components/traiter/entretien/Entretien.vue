@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { usePanneauxEntretien, type OngletEntretien } from '../../../composables/entretien/usePanneauxEntretien'
-import { CATALOGUE_ONGLETS, choixOngletsDemande, ongletsAffiches } from '../../../composables/entretien/ongletsEntretien'
+import { CATALOGUE_ONGLETS, barreTourAffichee, choixOngletsDemande, ongletsAffiches } from '../../../composables/entretien/ongletsEntretien'
 import { EditorContent } from '@tiptap/vue-3'
 import LecteurAudio from './LecteurAudio.vue'
 import FenetreHorodatageTour from './FenetreHorodatageTour.vue'
@@ -506,7 +506,7 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
           :class="{ partagee: partage, 'glissement-onglet': ongletGlisse }"
         >
           <!-- Tour de parole courant : suit le curseur, flèches pour passer d'un tour à l'autre. -->
-          <BarreTourEntretien />
+          <BarreTourEntretien v-if="barreTourAffichee" />
           <template v-for="zone in zonesGauche" :key="zone.id">
             <div
               v-if="zone.id === 'bas'"
