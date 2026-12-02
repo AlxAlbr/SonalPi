@@ -132,8 +132,21 @@ describe('réponses structurées et preuves IA', () => {
     expect(p.creable).toBe(false)
   })
 
+  test.each(['json', 'JSON', ''])('accepte un unique bloc Markdown %s sans modifier le JSON', (langue) => {
+    const contenu = json([proposition()])
+    expect(lirePropositionsPredetection(` \n\`\`\`${langue}\n${contenu}\n\`\`\`\n `)).toEqual([proposition()])
+    expect(lirePropositionsPredetection(`\`\`\`${langue}\r\n${contenu}\r\n\`\`\``)).toEqual([proposition()])
+  })
+
   test.each([
-    'pas du json', '```json\n{"propositions":[]}\n```', 'null', '[]', '{}',
+    'Voici la réponse :\n```json\n{"propositions":[]}\n```',
+    '```json\n{"propositions":[]}\n```\nExplication.',
+    '```json\n{"propositions":[]}\n```\n```json\n{"propositions":[]}\n```',
+    '```javascript\n{"propositions":[]}\n```',
+    '```json\n{"propositions":[]}',
+    '```json\npas du json\n```',
+    '```json\n' + json([{ ...proposition(), confiance: 0.9 }]) + '\n```',
+    'pas du json', 'null', '[]', '{}',
     JSON.stringify({ propositions: [], cle: 'inventée' }),
     json([{ ...proposition(), debut: 99 }]),
     json([{ ...proposition(), extraits: [] }]),

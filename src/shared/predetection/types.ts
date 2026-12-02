@@ -19,7 +19,7 @@ export const CONFIGURATION_PREDETECTION_INITIALE: ConfigurationPredetection = {
 
 export type CodeErreurPredetection =
   | 'configuration' | 'budget' | 'limite' | 'source' | 'connexion' | 'authentification'
-  | 'modele' | 'contexte' | 'quota' | 'serveur' | 'reponse' | 'tronquee'
+  | 'modele' | 'contexte' | 'test-refuse' | 'quota' | 'serveur' | 'reponse' | 'tronquee'
   | 'delai' | 'annulee' | 'perimee' | 'occupee' | 'texte-modifie' | 'regle-modifiee'
 
 const MESSAGES: Record<CodeErreurPredetection, string> = {
@@ -31,6 +31,7 @@ const MESSAGES: Record<CodeErreurPredetection, string> = {
   authentification: 'Le service a refusé la clé d’accès.',
   modele: 'Le modèle ou la route d’analyse est introuvable.',
   contexte: 'Le service a refusé la requête. Vérifiez notamment la fenêtre contextuelle du modèle.',
+  'test-refuse': 'Le service a refusé le test de connexion. Vérifiez le modèle et les paramètres acceptés par le service.',
   quota: 'Le service limite les requêtes. Réessayez plus tard.',
   serveur: 'Le service n’a pas pu terminer l’analyse.',
   reponse: 'La réponse du service est incompatible ou invalide.',
@@ -45,8 +46,10 @@ const MESSAGES: Record<CodeErreurPredetection, string> = {
 
 /** Les erreurs affichables ne reprennent jamais le contenu renvoyé par le serveur. */
 export class ErreurPredetection extends Error {
-  constructor(public readonly code: CodeErreurPredetection) {
-    super(MESSAGES[code])
+  constructor(public readonly code: CodeErreurPredetection, statutHttp?: number) {
+    const statut = typeof statutHttp === 'number' && Number.isInteger(statutHttp) && statutHttp >= 400 && statutHttp <= 599
+      ? ` (HTTP ${statutHttp})` : ''
+    super(MESSAGES[code] + statut)
     this.name = 'ErreurPredetection'
   }
 }

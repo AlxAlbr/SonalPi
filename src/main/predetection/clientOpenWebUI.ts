@@ -33,10 +33,10 @@ export class ClientOpenWebUI {
     await this.completer([
       { role: 'system', content: 'Réponds uniquement par OK.' },
       { role: 'user', content: 'Test de connexion synthétique SonalPi, sans donnée de recherche.' },
-    ], signal)
+    ], signal, true)
   }
 
-  private async completer(messages: MessagePredetection[], signal?: AbortSignal): Promise<string> {
+  private async completer(messages: MessagePredetection[], signal?: AbortSignal, testConnexion = false): Promise<string> {
     if (signal?.aborted) throw new ErreurPredetection('annulee')
     const controleur = new AbortController()
     const annuler = () => controleur.abort()
@@ -57,7 +57,10 @@ export class ClientOpenWebUI {
         await reponse.body?.cancel().catch(() => undefined)
         if ([401, 403].includes(reponse.status)) throw new ErreurPredetection('authentification')
         if (reponse.status === 404) throw new ErreurPredetection('modele')
-        if ([400, 413, 422].includes(reponse.status)) throw new ErreurPredetection('contexte')
+        if ([400, 413, 422].includes(reponse.status)) {
+          if (testConnexion) throw new ErreurPredetection('test-refuse', reponse.status)
+          throw new ErreurPredetection('contexte')
+        }
         if (reponse.status === 429) throw new ErreurPredetection('quota')
         throw new ErreurPredetection('serveur')
       }

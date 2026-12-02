@@ -137,13 +137,22 @@ ni outils fournis par SonalPi, avec authentification Bearer et `max_tokens`.
 Le modèle est saisi explicitement. Les redirections sont refusées. HTTPS est recommandé ;
 HTTP est permis sur la boucle locale ou après acceptation explicite.
 
+Le test de connexion envoie seulement deux messages synthétiques, avec le modèle et la
+réserve de sortie configurés (`max_tokens`), mais sans la fenêtre contextuelle déclarée.
+Un refus HTTP 400, 413 ou 422 pendant ce test affiche le statut et invite à vérifier
+le modèle et les paramètres acceptés, sans l’attribuer à la taille du contexte.
+Pendant l’analyse, ces statuts conservent le mécanisme de subdivision bornée des fragments.
+
 Ni requêtes, ni réponses brutes, ni clés ne sont journalisées par ce module. Les erreurs
 serveur sont remplacées par des messages fixes. Les traitements et la conservation des
 données côté Open WebUI ou fournisseur restent à vérifier : hébergement local de l’interface
 ne signifie pas inférence locale. Une recette sur l’instance cible reste nécessaire.
 
-Le pipeline est séquentiel. JSON strict, preuves vérifiées, chevauchements dédoublonnés
-et collisions sont traités dans `src/shared/predetection/`. Sans tokenizer propre au
+Le pipeline est séquentiel. Le client accepte un JSON brut ou un unique bloc Markdown
+(`json` ou sans langage) couvrant toute la réponse. Seul cet habillage est retiré ;
+aucun texte autour, JSON incomplet ou schéma invalide n’est réparé. Le JSON reste strict.
+Les preuves vérifiées, chevauchements dédoublonnés et collisions sont traités dans
+`src/shared/predetection/`. Sans tokenizer propre au
 modèle, le budget utilise un token par octet UTF-8 du JSON des messages, réserve de
 protocole, sortie et marge de 10 %. Ce n’est pas une garantie du comptage réel.
 Un refus de contexte permet deux niveaux de subdivision ; pas de réparation silencieuse

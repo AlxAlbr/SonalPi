@@ -17,8 +17,10 @@ function chaine(v: unknown, maximum: number): v is string {
 /** Le JSON du modèle ne fournit ni identité métier, ni position faisant autorité. */
 export function lirePropositionsPredetection(contenu: string): PropositionModele[] {
   if (typeof contenu !== 'string' || contenu.length > 524288) throw new ErreurPredetection('reponse')
+  // Certains modèles entourent le JSON d’un unique bloc Markdown.
+  const bloc = /^```(?:json)?[\t ]*\r?\n([\s\S]*?)\r?\n```$/iu.exec(contenu.trim())
   let brut: unknown
-  try { brut = JSON.parse(contenu) } catch { throw new ErreurPredetection('reponse') }
+  try { brut = JSON.parse(bloc ? bloc[1] : contenu) } catch { throw new ErreurPredetection('reponse') }
   if (!objet(brut) || Object.keys(brut).some((k) => k !== 'propositions') ||
     !Array.isArray(brut.propositions) || brut.propositions.length > 100) throw new ErreurPredetection('reponse')
   return brut.propositions.map((p: unknown) => {

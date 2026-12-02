@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { ClientOpenWebUI } from '../src/main/predetection/clientOpenWebUI'
-import { CONFIGURATION_PREDETECTION_INITIALE } from '../src/shared/predetection/types'
+import { CONFIGURATION_PREDETECTION_INITIALE, ErreurPredetection } from '../src/shared/predetection/types'
 
 const configuration = { ...CONFIGURATION_PREDETECTION_INITIALE, modele: 'modele-test' }
 const resultat = { propositions: [{
@@ -34,7 +34,30 @@ describe('client Open WebUI sans réseau réel', () => {
   test('teste la connexion avec un texte synthétique sans exiger une réponse JSON', async () => {
     const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(reponse('OK'))
     await clientAvec(fetchImpl).testerConnexion()
-    expect(fetchImpl.mock.calls[0][1]?.body).toContain('sans donnée de recherche')
+    const body = JSON.parse(fetchImpl.mock.calls[0][1]!.body as string)
+    expect(body.messages[1].content).toContain('sans donnée de recherche')
+    expect(body).toMatchObject({ model: 'modele-test', max_tokens: 4096, stream: false })
+    expect(body).not.toHaveProperty('contexteTokens')
+  })
+
+  test.each([400, 413, 422])('un test refusé affiche HTTP %i sans incriminer la fenêtre contextuelle', async (status) => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response('Jean ; Bearer secret-test', { status }))
+    await expect(clientAvec(fetchImpl).testerConnexion()).rejects.toMatchObject({
+      code: 'test-refuse',
+      message: `Le service a refusé le test de connexion. Vérifiez le modèle et les paramètres acceptés par le service. (HTTP ${status})`,
+    })
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
+  })
+
+  test.each([
+    [401, 'authentification'], [403, 'authentification'], [404, 'modele'],
+    [429, 'quota'], [500, 'serveur'],
+  ] as const)('le test de connexion conserve le diagnostic HTTP %i', async (status, code) => {
+    const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(new Response('Jean ; Bearer secret-test', { status }))
+    await expect(clientAvec(fetchImpl).testerConnexion()).rejects.toMatchObject({
+      code, message: new ErreurPredetection(code).message,
+    })
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 
   test.each(['', 'avec espace', 'cle\nsecrete', 'x'.repeat(8193)])('refuse une clé mal formée sans la réafficher', (cle) => {
