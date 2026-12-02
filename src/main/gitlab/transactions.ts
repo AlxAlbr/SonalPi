@@ -710,6 +710,19 @@ export class TransactionsGitLab {
     })
   }
 
+  /** Applique les seules annotations préparées par le main sous le bail habituel. */
+  appliquerPredetection(
+    id: string,
+    mutation: (data: EntretienFichier, corpus: CorpusFichier) => ResultatMutationAnon,
+    verifier: () => void,
+  ): Promise<ResultatMutationAnon> {
+    verifier()
+    return this.modifierEntretienCourt(id, (data, corpus) => {
+      verifier()
+      return mutation(data, corpus)
+    }, verifier)
+  }
+
   /** Transaction courte sur un entretien fermé.
    *
    *  Le corpus est une garde inchangée, pas une ressource verrouillée. Si une
@@ -718,6 +731,7 @@ export class TransactionsGitLab {
   private modifierEntretienCourt<T>(
     entretienId: string,
     appliquer: (entretien: EntretienFichier, corpus: CorpusFichier) => T,
+    verifier: () => void = () => {},
   ): Promise<T> {
     return this.options.file.executer(async () => {
       const droit = await this.acquerirBailEntretien(entretienId)
@@ -741,6 +755,7 @@ export class TransactionsGitLab {
           verifierReferencesDefinitions(entretien, frais.corpus, JSON.parse(avant) as EntretienFichier)
           const contenu = JSON.stringify(entretien, null, 2)
           const operationId = this.nouvelleOperation()
+          verifier()
           const resultat = await this.options.publication.publierSousDroit({
             operationId,
             nature: 'transaction-entretien',

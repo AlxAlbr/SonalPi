@@ -46,9 +46,11 @@ const {
 } = utiliserSonal()
 const selectedRegleId = ref<string | null>(null)
 const messagePseudo = ref<string | null>(null)
+// Après l’IA, le bilan global se recalcule à la demande.
+const actualisationDifferee = ref(false)
 
 const scanPourRegle = computed(
-  () => scanAnon.value.find((s) => s.regle.id === selectedRegleId.value) ?? null,
+  () => actualisationDifferee.value ? null : scanAnon.value.find((s) => s.regle.id === selectedRegleId.value) ?? null,
 )
 let generationDetails = 0
 async function selectionnerRegle(id: string) {
@@ -528,16 +530,22 @@ async function ouvrirPredetection() {
   predetectionOuverte.value = true
 }
 async function apresPredetection(bilan: BilanPredetection) {
-  if (!bilan.reglesCreees && !bilan.enregistrementNonConfirme) return
+  if (!bilan.reglesCreees && !bilan.enregistrementNonConfirme && !bilan.occurrencesAppliquees &&
+    !bilan.applications.some((a) => a.etat === 'non-confirmee')) return
   const revision = revisionCorpus.value
+  actualisationDifferee.value = true
   perimerScanAnon()
   generationDetails++; details.value = {}; cochees.value = {}; exceptions.value = {}; variantesChoisies.value = {}
+  selectedRegleId.value = null; deplie.value = null; contexteRetour = null
+  if (filtreEtat.value !== 'collisions') filtreEtat.value = 'toutes'
   try {
     await rafraichirReglesAnon()
     if (revision !== revisionCorpus.value) return
-    await rafraichirScanAnon(true)
+    messagePseudo.value = bilan.enregistrementNonConfirme || bilan.applications.some((a) => a.etat === 'non-confirmee')
+      ? 'L’enregistrement doit être vérifié. Actualisez le corpus avant de relancer une analyse.'
+      : 'Les règles sont à jour. Cliquez sur Actualiser pour vérifier les occurrences restantes dans le corpus.'
   } catch {
-    if (revision === revisionCorpus.value) messagePseudo.value = bilan.enregistrementNonConfirme
+    if (revision === revisionCorpus.value) messagePseudo.value = bilan.enregistrementNonConfirme || bilan.applications.some((a) => a.etat === 'non-confirmee')
       ? 'L’enregistrement doit être vérifié. Actualisez le corpus avant de relancer une analyse.'
       : 'Les règles ont été créées. Actualisez le panneau pour afficher leurs occurrences.'
   }
@@ -771,9 +779,10 @@ async function restaurerContexte() {
   contexteRetour = null
 }
 async function charger(force = false) {
-  if (!(await autoriserSortie())) return
+  if (!(await autoriserSortie()) || (!force && actualisationDifferee.value)) return
   const ok = await rafraichirScanAnon(force)
   if (ok) {
+    actualisationDifferee.value = scanAnonPerime.value
     generationDetails++
     details.value = {}
     cochees.value = {}
@@ -810,6 +819,7 @@ watch(() => [props.actif, demandeDissociationAnon?.value], async () => {
   await charger(true)
   if (props.actif && revisionCorpus.value === demande.revision) await ouvrirDissociation(demande.regleId)
 }, { immediate: true })
+watch([revisionCorpus, () => fournisseurCourant?.value], () => { actualisationDifferee.value = false })
 watch(() => [props.actif, revisionCorpus.value, fournisseurCourant?.value], () => {
   predetectionOuverte.value = false; predetectionEnCours.value = false
   generationSuiviRetrait++; suiviRetraitVariante.value = null; erreurSuiviRetraitVariante.value = null
@@ -835,6 +845,7 @@ watch(vue, (v, avant) => {
   // Un espace simplement masqué conserve les choix non validés.
   else if (!aDesChangements.value) void charger(false)
 })
+watch(scanFrais, (frais) => { if (frais) actualisationDifferee.value = false })
 watch(scanAnonCharge, (charge) => {
   if (charge) return
   generationDetails++
@@ -860,7 +871,13 @@ async function actualiserPanneau() {
   if (props.actif && !retraitVariante.value && !retraitVarianteEnCours.value && !ajoutVarianteEnCours.value) await lireSuiviRetraitVariante()
 }
 watch(dernierTirage, () => {
-  if (props.actif && vue.value === 'corpus') void actualiserPanneau()
+  if (!props.actif || vue.value !== 'corpus') return
+  if (predetectionOuverte.value || predetectionEnCours.value || actualisationDifferee.value) {
+    actualisationDifferee.value = true
+    perimerScanAnon()
+    return
+  }
+  void actualiserPanneau()
 })
 function surResize() { bornerLargeur() }
 onMounted(() => {
@@ -943,7 +960,7 @@ onUnmounted(() => {
             <select aria-label="Filtre d’état" disabled><option>Toutes les règles</option></select>
             <button class="ajouter-regle" :disabled="!creationDisponible || creationEnCours" @click="ouvrirCreation">Ajouter une règle</button>
           </div>
-          <p v-if="scanAnonPerime && scanAnonCharge" class="pseudo-hint" role="status">Résultat périmé : actualisez avant de vous fier aux compteurs.</p>
+          <p v-if="scanAnonPerime && (scanAnonCharge || reglesAnon.length)" class="pseudo-hint" role="status">Compteurs non actualisés : cliquez sur Actualiser pour rechercher les occurrences dans le corpus.</p>
           <p v-if="scanAnonErreur && scanAnonCharge" class="pseudo-erreur" role="alert">{{ scanAnonErreur }} Le dernier résultat lisible reste affiché et peut ne plus être à jour.</p>
           <section v-if="suiviRetraitVariante || erreurSuiviRetraitVariante" class="pseudo-hint" role="status">
             <strong>Retrait de variante {{ libelleFournisseurRetrait }} à reprendre</strong>
@@ -1023,15 +1040,16 @@ onUnmounted(() => {
 
             <!-- Contenu principal : entretiens et occurrences de la règle choisie. -->
             <section ref="detailWrap" class="pseudo-droite" aria-label="Détail de la règle">
+              <p v-if="messagePseudo" class="pseudo-message">{{ messagePseudo }}</p>
               <div v-if="!scanPourRegle" class="pseudo-droite-vide">
-                Clique sur la loupe 🔍 d'une règle pour voir les entretiens concernés et valider les occurrences.
+                <template v-if="actualisationDifferee && selectedRegleId">Cliquez sur Actualiser pour afficher les occurrences de cette règle.</template>
+                <template v-else>Clique sur la loupe 🔍 d'une règle pour voir les entretiens concernés et valider les occurrences.</template>
               </div>
               <template v-else>
                 <div class="pseudo-detail-tete">
                   <b>« {{ scanPourRegle.regle.entite.join(' / ') }} »</b>
                   <span class="pseudo-detail-pseudos">{{ scanPourRegle.regle.pseudos.join(' / ') }}</span>
                 </div>
-                <p v-if="messagePseudo" class="pseudo-message">{{ messagePseudo }}</p>
                 <BadgesAnon :compteurs="scanPourRegle.total" :variantes="scanPourRegle.variantes" :frais="scanFrais" />
                 <p v-if="scanPourRegle.regle.pseudos.length > 1" class="pseudo-aide">
                   Plusieurs variantes : choisissez la variante de chaque passage dans son menu.

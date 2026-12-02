@@ -190,7 +190,8 @@ import { ouvrirDocumentation, ouvrirKitPedagogique } from './documentation'
 import { extraireTexteEntretien, lireFichierEntretien } from './importEntretien'
 import { EXT_TEXTE_ENTRETIEN } from '../shared/importEntretien'
 import { ReglagesPredetection } from './predetection/reglages'
-import { ServicePredetection, empreinteMembresPredetection } from './predetection/service'
+import { ServicePredetection } from './predetection/service'
+import { enregistrerReglesPredetection } from './predetection/application'
 import { ErreurPredetection } from '../shared/predetection/types'
 import type { DemandePredetection } from '../shared/predetection/api'
 
@@ -950,26 +951,27 @@ function enregistrerIpcCorpus(): () => Promise<void> {
       verifier()
       return {
         verifier,
-        exigerEntretiensFermes: (ids) => {
-          verifier()
-          if (capture.contexte) capture.contexte.exigerEntretiensFermesPredetection(ids)
-          else capture.store.exigerEntretiensFermes(ids)
-        },
-        lire: async () => {
+        lire: async (ids) => {
           verifier()
           const instantane = capture.contexte
-            ? await capture.contexte.instantaneCorrespondances()
-            : capture.store.instantaneCorrespondances(true, 64 * 1024 * 1024)
+            ? await capture.contexte.instantaneCorrespondances(ids)
+            : capture.store.instantanePredetection(ids)
           verifier()
           return instantane
         },
-        enregistrer: async (lignes, empreinte, membres, verifierExecution) => {
+        enregistrer: async (lignes, empreinte, verifierExecution) => {
           verifier()
           return await executerDefinitions('anon.creer-regle', (cible) => {
             verifier(); verifierExecution()
-            if (empreinteMembresPredetection(cible.ouvrir()) !== membres) throw new ErreurPredetection('perimee')
-            return cible.importerDefinitionsAnon(lignes, Object.fromEntries(lignes.map((l) => [l.id, 'ajouter' as const])), empreinte).ajouts
+            return enregistrerReglesPredetection(cible, lignes, empreinte, verifierExecution)
           })
+        },
+        appliquer: async (id, mutation, verifierExecution) => {
+          const garder = () => { verifier(); verifierExecution(); exigerGeste(fournisseurCourant(), 'regles.lot') }
+          garder()
+          return capture.contexte
+            ? capture.contexte.appliquerPredetection(id, mutation, garder)
+            : capture.store.appliquerPredetection(id, mutation, garder)
         },
       }
     },

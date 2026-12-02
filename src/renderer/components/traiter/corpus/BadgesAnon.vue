@@ -5,7 +5,7 @@ defineProps<{ compteurs?: StatutScan; variantes?: Record<string, number>; frais?
 
 <template>
   <span class="badges-anon">
-    <span v-if="!compteurs" role="status">En attente…</span>
+    <span v-if="!compteurs" role="status" title="Nombre d’occurrences non calculé. Actualisez le panneau." aria-label="Occurrences non calculées">—</span>
     <template v-else>
       <template v-if="variantes && Object.keys(variantes).length">
         <span v-for="(nb, pseudo) in variantes" :key="pseudo" class="badge anon" :title="`${nb} anonymisée(s) avec ${pseudo}`" :aria-label="`${nb} anonymisée(s) avec ${pseudo}`">{{ nb }}</span>

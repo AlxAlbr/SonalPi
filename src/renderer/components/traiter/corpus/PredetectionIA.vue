@@ -3,7 +3,6 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { CONFIGURATION_PREDETECTION_INITIALE, ErreurPredetection, type CodeErreurPredetection } from '../../../../shared/predetection/types'
 import type { BilanPredetection, ElementBilanPredetection, EvenementPredetection, PreparationPredetection } from '../../../../shared/predetection/api'
 import { nettoyerMessage } from '../../../erreurs'
-import { suspendreTirageAutomatique } from '../../../tirageAutomatique'
 
 const props = defineProps<{ contexte: number; disponible: boolean }>()
 const emit = defineEmits<{ fermer: []; activite: [valeur: boolean]; termine: [bilan: BilanPredetection] }>()
@@ -25,7 +24,6 @@ const erreur = ref<string | null>(null)
 const information = ref('')
 const boite = ref<HTMLElement | null>(null)
 const ouverts = ref<Record<string, boolean>>({})
-const reprendreTirage = suspendreTirageAutomatique()
 let vivant = true
 let focusAvant: HTMLElement | null = null
 let desabonner: (() => void) | undefined
@@ -50,11 +48,22 @@ const resume = computed(() => {
     : `${b.entretiensAnalyses} / ${b.entretiensSelectionnes} entretiens analysés`
   return `${b.enregistrementNonConfirme ? 'Création des règles non confirmée' : regles} · ${entretiens}`
 })
+const resumeApplications = computed(() => {
+  const b = bilan.value
+  if (!b) return ''
+  if (b.applications.some((a) => a.etat === 'non-confirmee')) {
+    return `${b.occurrencesAppliquees} occurrence(s) confirmée(s) · D’autres modifications restent à vérifier`
+  }
+  return `${b.occurrencesAppliquees} occurrence${b.occurrencesAppliquees > 1 ? 's' : ''} pseudonymisée${b.occurrencesAppliquees > 1 ? 's' : ''}` +
+    (b.occurrencesAVerifier === null ? ' · Vérification restante à consulter' : ` · ${b.occurrencesAVerifier} à vérifier`)
+})
+const applicationsAVerifier = computed(() => bilan.value?.applications.filter((a) => a.etat !== 'appliquee') ?? [])
 const httpDistant = computed(() => {
   try { const u = new URL(configuration.value.urlApi); return u.protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(u.hostname) }
   catch { return false }
 })
-const avancement = computed(() => progression.value?.phase === 'enregistrement' ? 'Enregistrement des règles…'
+const avancement = computed(() => progression.value?.phase === 'application' ? 'Pseudonymisation des cas clairs…'
+  : progression.value?.phase === 'enregistrement' ? 'Enregistrement des règles…'
   : progression.value?.phase === 'analyse' ? `${progression.value.traites ?? 0} / ${progression.value.total ?? 0} fragments analysés`
     : 'Préparation des textes…')
 
@@ -129,7 +138,7 @@ onMounted(async () => {
   finally { if (vivant) { occupe.value = false; await nextTick(); boite.value?.focus() } }
 })
 onUnmounted(() => {
-  vivant = false; cle.value = ''; desabonner?.(); reprendreTirage(); emit('activite', false)
+  vivant = false; cle.value = ''; desabonner?.(); emit('activite', false)
   if (preparation.value) void window.sonal.predetection.annuler(preparation.value.id).catch(() => undefined)
   if (focusAvant?.isConnected) focusAvant.focus()
 })
@@ -141,8 +150,10 @@ onUnmounted(() => {
       <header><h3 id="ia-titre">Prédétecter avec l’IA</h3><button :disabled="occupe" @click="emit('fermer')">Fermer</button></header>
       <p v-if="erreur" class="ia-erreur" role="alert">{{ erreur }}</p>
       <template v-if="bilan">
-        <p class="ia-resume"><strong>{{ resume }}</strong></p>
-        <p v-if="bilan.etat !== 'complete'" role="status" class="ia-attention">{{ bilan.etat === 'annulee' ? 'Analyse arrêtée.' : 'Analyse partielle.' }} {{ bilan.enregistrementNonConfirme ? 'Des règles ont peut-être été enregistrées. Actualisez le corpus avant de relancer.' : 'Les règles déjà enregistrées sont conservées.' }}</p>
+        <p class="ia-resume"><strong>{{ resumeApplications }}</strong></p>
+        <p>{{ resume }}</p>
+        <p class="ia-secondaire">Les compteurs concernent les nouvelles règles et les versions analysées, pas tous les éléments identifiants du corpus.</p>
+        <p v-if="bilan.etat !== 'complete'" role="status" class="ia-attention">{{ bilan.etat === 'annulee' ? 'Analyse arrêtée.' : 'Analyse partielle.' }} {{ bilan.enregistrementNonConfirme ? 'Des règles ont peut-être été enregistrées. Actualisez le corpus avant de relancer.' : 'Les règles et occurrences déjà enregistrées sont conservées.' }}</p>
         <details v-for="rubrique in rubriques" :key="rubrique.id" class="ia-rubrique" @toggle="ouvrirRubrique($event, rubrique.id)">
           <summary>{{ rubrique.titre }} <strong>{{ rubrique.elements.length }}</strong></summary>
           <template v-if="ouverts[rubrique.id]">
@@ -150,6 +161,7 @@ onUnmounted(() => {
             <p v-if="!rubrique.elements.length">Aucun élément.</p>
             <ul><li v-for="element in rubrique.elements" :key="element.id">
               <div><strong>{{ element.extraits.join(' + ') }}</strong><template v-if="element.remplacement"> → {{ element.remplacement }}</template> <span class="ia-secondaire">{{ statut(element) }}</span></div>
+              <p v-if="element.collisionsPseudos" class="ia-secondaire">Ce pseudonyme est aussi utilisé pour un autre élément. Vérifiez qu’il convient.</p>
               <details><summary>Pourquoi ?</summary><p>{{ element.raison }}</p>
                 <div v-for="(origine, i) in element.origines" :key="i"><small>{{ titres.get(origine.entretienId) ?? origine.entretienId }}</small>
                   <blockquote v-for="(preuve, j) in origine.preuves" :key="j">{{ preuve.avant }}<mark>{{ preuve.texte }}</mark>{{ preuve.apres }}</blockquote>
@@ -164,17 +176,21 @@ onUnmounted(() => {
             <li v-for="code in bilan.erreursAnalyse" :key="code">{{ new ErreurPredetection(code as CodeErreurPredetection).message }}</li>
           </ul>
         </details>
-        <p>Les occurrences restent <strong>À anonymiser</strong>, à confirmer dans le panneau habituel. Aucun texte ni aucune exception n’a été modifié.</p>
+        <details v-if="applicationsAVerifier.length" class="ia-attention">
+          <summary>{{ applicationsAVerifier.length }} entretien(s) avec des applications à vérifier</summary>
+          <ul><li v-for="application in applicationsAVerifier" :key="application.entretienId">{{ titres.get(application.entretienId) ?? application.entretienId }} : {{ application.motif }}</li></ul>
+        </details>
+        <p>Les cas incertains et les autres correspondances sans décision restent <strong>À anonymiser</strong> dans le panneau habituel. Le texte original et vos choix précédents sont conservés.</p>
         <p class="ia-secondaire">L’IA peut oublier des éléments ou se tromper. Ce bilan n’est pas une garantie d’anonymat.</p>
       </template>
       <template v-else-if="analyseEnCours">
         <p role="status">{{ annulationDemandee ? 'Arrêt demandé…' : avancement }}</p>
         <progress v-if="progression?.total" :value="progression.traites ?? 0" :max="progression.total" aria-label="Progression de l’analyse" />
-        <p>Les occurrences ne sont pas automatiquement pseudonymisées.</p>
-        <button :disabled="annulationDemandee" @click="annuler">Arrêter l’analyse</button>
+        <p>Les cas clairs sont pseudonymisés dans les entretiens analysés. Les cas incertains restent à vérifier.</p>
+        <button :disabled="annulationDemandee" @click="annuler">Arrêter</button>
       </template>
       <template v-else>
-        <p>Repérer les éléments identifiants, y compris les fonctions rares et les parcours singuliers, puis créer leurs règles de pseudonymisation.</p>
+        <p>Repérer les éléments identifiants, créer leurs règles et pseudonymiser les cas clairs. Les cas incertains resteront à vérifier.</p>
         <fieldset :disabled="occupe"><legend>Service Open WebUI</legend>
           <label>URL de l’API <input v-model="configuration.urlApi" type="url" placeholder="https://mon-service/api" autocomplete="off" /></label>
           <label v-if="httpDistant" class="ia-consentement ia-attention"><input v-model="configuration.autoriserHttp" type="checkbox" /> J’accepte cette connexion non chiffrée : la clé et les textes peuvent être lus pendant leur transmission. Préférez HTTPS.</label>
@@ -193,13 +209,14 @@ onUnmounted(() => {
         <fieldset :disabled="occupe || !preparation"><legend>Entretiens à analyser</legend>
           <button type="button" @click="toutSelectionner">{{ selection.length === disponibles.length ? 'Tout désélectionner' : 'Tout sélectionner' }}</button>
           <div class="ia-selection"><label v-for="entretien in preparation?.entretiens" :key="entretien.id">
-            <input v-model="selection" type="checkbox" :value="entretien.id" :disabled="!entretien.disponible" />{{ entretien.titre }}<small v-if="!entretien.disponible"> — indisponible ou ouvert en édition</small>
+            <input v-model="selection" type="checkbox" :value="entretien.id" :disabled="!entretien.disponible" />{{ entretien.titre }}<small v-if="!entretien.disponible"> — indisponible</small>
           </label></div>
-          <p v-if="preparation && !disponibles.length">Aucun entretien disponible. Fermez les entretiens en édition ou vérifiez leur disponibilité, puis rouvrez cette fenêtre.</p>
+          <p v-if="preparation && !disponibles.length">Aucun entretien disponible. Vérifiez le contenu du corpus, puis rouvrez cette fenêtre.</p>
         </fieldset>
+        <p class="ia-secondaire">L’analyse utilise la version enregistrée ou publiée des entretiens, même s’ils sont ouverts. Enregistrez d’abord vos changements si vous souhaitez les inclure. Un entretien en cours d’édition pourra rester à vérifier plutôt qu’être modifié automatiquement.</p>
         <p>Les transcriptions sélectionnées seront envoyées à <strong>{{ configuration.urlApi }}</strong> et au fournisseur du modèle configuré sur cette instance. Vérifiez leurs conditions de confidentialité.</p>
-        <label class="ia-consentement"><input v-model="confirme" type="checkbox" :disabled="occupe" /> J’autorise cet envoi et la création directe des nouvelles règles. Je confirmerai ensuite les occurrences à remplacer.</label>
-        <footer><button :disabled="!peutLancer" @click="lancer">Analyser et créer les règles</button></footer>
+        <label class="ia-consentement"><input v-model="confirme" type="checkbox" :disabled="occupe" /> J’autorise cet envoi, la création des nouvelles règles et la pseudonymisation des cas clairs dans les entretiens sélectionnés. Les autres correspondances, y compris dans le reste du corpus, resteront à vérifier.</label>
+        <footer><button :disabled="!peutLancer" @click="lancer">Analyser et pseudonymiser les cas clairs</button></footer>
       </template>
     </section>
   </div>

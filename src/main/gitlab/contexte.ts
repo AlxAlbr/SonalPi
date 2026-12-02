@@ -98,6 +98,7 @@ export class ContexteGitLab {
   private readonly operationsThemes?: OperationsThemesGitLab
   private readonly correspondances?: CorrespondancesGitLab
   private readonly importsCibles = new Set<string>()
+  private readonly predetectionCibles = new Set<string>()
   private readonly renommages?: RenommagesAnonGitLab
   private renommageEnCours = false
   private readonly renommageCibles = new Set<string>()
@@ -346,9 +347,9 @@ export class ContexteGitLab {
     }
   }
 
-  instantaneCorrespondances() {
+  instantaneCorrespondances(ids?: readonly string[]) {
     if (this.termine || !this.correspondances) throw new Error('Lecture publiée des correspondances GitLab indisponible.')
-    return this.correspondances.instantane()
+    return this.correspondances.instantane(ids)
   }
 
   async importerCorrespondances(preparation: PreparationImportGitLab) {
@@ -630,6 +631,7 @@ export class ContexteGitLab {
     this.dissociations?.exigerMiroirComplet(id)
     if (this.transactions && !this.transactions.transactionReconciliee() && !this.renommages?.publicationDuLotSeule() && !this.dissociations?.publicationDuLotSeule() && !this.suppressionsAnon?.publicationDuLotSeule() && !this.retraitsVariante?.publicationDuLotSeule()) throw new Error('Une publication du corpus reste à réconcilier avant d’ouvrir une session.')
     if (id && this.importsCibles.has(id)) throw new Error('Un import ciblé est en cours : attendez sa fin avant d’ouvrir cet entretien.')
+    if (id && this.predetectionCibles.has(id)) throw new Error('Cet entretien est en cours d’enregistrement. Réessayez dans un instant.')
     const existante = this.sessions.get(ressource)
     if (existante) {
       if (existante.chemin !== cheminRelatif) {
@@ -692,7 +694,7 @@ export class ContexteGitLab {
     if (!this.transactions) {
       throw new Error('Suppression GitLab non configurée pour ce contexte.')
     }
-    if (this.renommageCibles.has(id) || this.renommages?.cibleProtegee(id) || this.suppressions.has(id) || this.importsCibles.has(id)) {
+    if (this.renommageCibles.has(id) || this.renommages?.cibleProtegee(id) || this.suppressions.has(id) || this.importsCibles.has(id) || this.predetectionCibles.has(id)) {
       throw new Error(`Une opération sur « ${id} » est déjà en cours.`)
     }
     this.suppressions.add(id)
@@ -761,6 +763,22 @@ export class ContexteGitLab {
       }
     }
     return { succes, echecs }
+  }
+
+  /** Réutilise la publication courte, sans modifier une session ouverte. */
+  async appliquerPredetection(
+    id: string,
+    mutation: Parameters<TransactionsGitLab['appliquerPredetection']>[1],
+    verifier: () => void,
+  ) {
+    exigerGeste('gitlab', 'regles.lot')
+    if (!this.transactions) throw new Error('Pseudonymisation GitLab indisponible.')
+    const garder = () => { verifier(); this.exigerEntretiensFermesPredetection([id]) }
+    garder()
+    if (this.predetectionCibles.has(id)) throw new Error('Cet entretien est déjà en cours d’enregistrement.')
+    this.predetectionCibles.add(id)
+    try { return await this.transactions.appliquerPredetection(id, mutation, garder) }
+    finally { this.predetectionCibles.delete(id) }
   }
 
   /** Applique les diffs de pseudonymisation entretien par entretien. */

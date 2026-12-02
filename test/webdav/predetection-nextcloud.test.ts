@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import { describe, expect, test } from 'vitest'
 import { ClientWebDAV } from '../../src/main/webdav/client'
 import { preparerContexteNextcloud, type ContexteCorpusDistant } from '../../src/main/distant/contexte'
-import { ServicePredetection, empreinteMembresPredetection } from '../../src/main/predetection/service'
+import { ServicePredetection } from '../../src/main/predetection/service'
+import { enregistrerReglesPredetection } from '../../src/main/predetection/application'
 import { ReglagesPredetection } from '../../src/main/predetection/reglages'
 import { CONFIGURATION_PREDETECTION_INITIALE } from '../../src/shared/predetection/types'
 import { fixturePredetection } from '../fixtures/predetection'
@@ -14,7 +15,7 @@ for (const port of [8080, 8081]) {
   const base = `http://localhost:${port}`
   const pret = await fetch(`${base}/status.php`, { signal: AbortSignal.timeout(800) }).then((r) => r.ok).catch(() => false)
   describe.skipIf(!pret)(`prédétection : règles sur Nextcloud réel :${port}`, () => {
-    test('lit les transcriptions publiées et crée uniquement les règles, sans écrire les entretiens', { timeout: 120000 }, async () => {
+    test('lit les transcriptions publiées et applique les cas clairs sans réécrire le texte', { timeout: 120000 }, async () => {
       const f = fixturePredetection(), contenu = JSON.stringify(f.data)
       const identifiants = { utilisateur: 'max', motDePasse: 'max-max-1234' }
       const parent = new ClientWebDAV({ baseUrl: `${base}/remote.php/dav/files/max/MonCorpus`, identifiants })
@@ -43,13 +44,11 @@ for (const port of [8080, 8081]) {
         const textes: string[] = []
         const service = new ServicePredetection({ reglages,
           client: () => ({ analyser: async (texte) => { textes.push(texte); return f.propositions }, testerConnexion: async () => {} }),
-          contexte: () => ({ verifier: () => {}, exigerEntretiensFermes: (ids) => c.exigerEntretiensFermesPredetection(ids),
-            lire: () => c.instantaneCorrespondances(),
-            enregistrer: async (lignes, empreinte, membres, verifier) => c.executerDefinitions(() => {
-              verifier()
-              expect(empreinteMembresPredetection(c.store.ouvrir())).toBe(membres)
-              return c.store.importerDefinitionsAnon(lignes, Object.fromEntries(lignes.map((l) => [l.id, 'ajouter'])), empreinte).ajouts
-            }),
+          contexte: () => ({ verifier: () => {},
+            lire: (ids) => c.instantaneCorrespondances(ids),
+            enregistrer: async (lignes, empreinte, verifier) => c.executerDefinitions(() =>
+              enregistrerReglesPredetection(c.store, lignes, empreinte, verifier)),
+            appliquer: (id, mutation, verifier) => c.appliquerPredetection(id, mutation, verifier),
           }),
         })
         const preparation = await service.preparer(1)
@@ -58,9 +57,15 @@ for (const port of [8080, 8081]) {
         const bilan = await service.lancer(1, { preparationId: preparation.id, revisionReglages: service.reglages().revision, entretiens: ['e1'], confirme: true }, () => {})
         expect(bilan.reglesCreees).toBe(2)
         expect(textes[0]).toContain('seul vétérinaire du canton')
-        expect(ecritures).toHaveLength(1)
+        expect(ecritures).toHaveLength(2)
         expect(ecritures[0]).toMatch(/corpus\.crp$/u)
-        expect(await origin.getTexte('entretiens/e1.json')).toBe(contenu)
+        expect(ecritures[1]).toMatch(/entretiens\/e1\.json$/u)
+        expect(bilan.occurrencesAppliquees).toBe(1)
+        expect(bilan.occurrencesAVerifier).toBe(1)
+        const entretien = JSON.parse(await origin.getTexte('entretiens/e1.json'))
+        expect(entretien.corpsTexte).toEqual(f.data.corpsTexte)
+        expect(entretien.annotations).toHaveLength(1)
+        expect(entretien.annotations[0]).toMatchObject({ pseudo: 'Paul', etat: 'anonymise' })
         expect(Object.values(JSON.parse(await origin.getTexte('corpus.crp')).reglesAnon)).toHaveLength(2)
         await c.fermer()
       } finally {

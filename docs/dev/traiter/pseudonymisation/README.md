@@ -143,8 +143,8 @@ autorité pour une opération globale.
   journaux et reprise.
 - [sorties.md](sorties.md) : projection pseudonymisée, rapports et formats de
   sortie.
-- [predetection-ia.md](predetection-ia.md) : Open WebUI, création directe de règles,
-  bilan et limites de confidentialité.
+- [predetection-ia.md](predetection-ia.md) : Open WebUI, création de règles et application
+  ciblée des cas clairs, bilan et limites de confidentialité.
 
 Pour le modèle de données général, voir aussi
 [`../../modele-objet.md`](../../modele-objet.md#pseudonymisation). Pour les capacités et

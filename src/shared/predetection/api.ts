@@ -28,12 +28,23 @@ export interface ElementBilanPredetection {
   origines: Array<{ entretienId: string; preuves: PropositionVerifiee['preuves'] }>
   statut: 'cree' | 'existante' | 'signalement' | 'non-retenu' | 'obstacle'
   motif?: string
+  collisionsPseudos?: number
+}
+
+export interface ApplicationPredetection {
+  entretienId: string
+  occurrencesAppliquees: number
+  etat: 'appliquee' | 'a-verifier' | 'non-confirmee'
+  motif?: string
 }
 
 export interface BilanPredetection {
   etat: 'complete' | 'partielle' | 'annulee'
   reglesCreees: number
   enregistrementNonConfirme: boolean
+  occurrencesAppliquees: number
+  occurrencesAVerifier: number | null
+  applications: ApplicationPredetection[]
   entretiensAnalyses: number
   entretiensSelectionnes: number
   fragmentsAnalyses: number
@@ -46,7 +57,7 @@ export interface BilanPredetection {
 
 export interface EvenementPredetection extends Partial<ProgressionPredetection> {
   operationId: string
-  phase: 'preparation' | 'analyse' | 'enregistrement'
+  phase: 'preparation' | 'analyse' | 'enregistrement' | 'application'
 }
 
 export interface ApiPredetection {

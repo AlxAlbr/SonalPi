@@ -1057,7 +1057,7 @@ export class CorpusStore {
   }
 
   /** Inventaire strict sans migration sur disque ni ouverture de session. */
-  private lireInstantaneOperationTheme(limiteOctets?: number): InstantaneOperationTheme {
+  private lireInstantaneOperationTheme(limiteOctets?: number, ids?: readonly string[]): InstantaneOperationTheme {
     this.verifierEntretienLisible()
     if (!existsSync(this.corpusFile)) {
       throw new Error(this.amortissable
@@ -1075,6 +1075,7 @@ export class CorpusStore {
     const corpus = decoderCorpusTheme(lire(this.corpusFile))
     const entretiens: InstantaneOperationTheme['entretiens'] = []
     for (const [id, ref] of Object.entries(corpus.membership)) {
+      if (ids && !ids.includes(id)) continue
       const titre = ref?.titre ?? id
       try {
         if (!id || id === '.' || id === '..' || /[/\\\\\0]/.test(id)) {
@@ -1682,6 +1683,38 @@ export class CorpusStore {
     return { corpus: this.ouvrir(), entretiens: [] }
   }
 
+  /** Lit seulement les sources choisies, sans ouvrir de session ni migrer les fichiers. */
+  instantanePredetection(ids: readonly string[]): InstantaneOperationTheme {
+    this.exigerPredetectionDisponible()
+    return this.lireInstantaneOperationTheme(64 * 1024 * 1024, ids)
+  }
+
+  exigerPredetectionDisponible(): void {
+    if (this.transactionsFichiers.journalPresent()) throw new Error('Une modification reste à terminer. Rouvrez le corpus avant l’analyse.')
+  }
+
+  /** Pose les annotations préparées sur une seule copie courante et fermée. */
+  appliquerPredetection(
+    id: string,
+    mutation: (data: EntretienFichier, corpus: CorpusFichier) => ResultatMutationAnon,
+    verifier: () => void,
+  ): ResultatMutationAnon {
+    verifier()
+    this.exigerEntretiensFermes([id])
+    this.verifierEcritureEntretien(id)
+    const corpus = this.ouvrir()
+    if (!Object.hasOwn(corpus.membership, id)) throw new Error('Cet entretien ne fait plus partie du corpus.')
+    const fichier = this.entretienFile(id)
+    const data = this.adapterEntretienOperationTheme(JSON.parse(readFileSync(fichier, 'utf8')))
+    const resultat = mutation(data, corpus)
+    verifier()
+    if (resultat.nb) {
+      data.lastModified = new Date().toISOString()
+      this.ecrireJsonAtomique(fichier, data)
+    }
+    return resultat
+  }
+
   /** Un renommage global local nécessite la fermeture de toutes les sessions d’édition. */
   renommageAnonGlobalPossible(): boolean {
     return !this.lectureSeule && this.sourcesPreparation === null && !this.transactionsFichiers.journalPresent() && this.ecrituresAutorisees.size === 0
@@ -1764,11 +1797,12 @@ export class CorpusStore {
   }
 
   /** Importe uniquement des définitions partagées ; les décisions et libellés restent intacts. */
-  importerDefinitionsAnon(lignes: LigneImportCorrespondance[], choix: Record<string, ChoixImportCorrespondance>, empreinte: string) {
+  importerDefinitionsAnon(lignes: LigneImportCorrespondance[], choix: Record<string, ChoixImportCorrespondance>, empreinte: string,
+    creation?: (ligneId: string, regle: RegleAnon) => void) {
     this.verifierEcriture()
     const corpus = this.ouvrir()
     if (empreinteDefinitionsCorrespondance(corpus.reglesAnon) !== empreinte) throw new Error('Les règles ont changé depuis l’aperçu. Recalculez avant d’importer.')
-    const resultat = appliquerImportCorrespondances(corpus.reglesAnon, lignes, choix, () => genId('reg'))
+    const resultat = appliquerImportCorrespondances(corpus.reglesAnon, lignes, choix, () => genId('reg'), creation)
     if (resultat.bilan.ajouts + resultat.bilan.variantes + resultat.bilan.remplacements) {
       corpus.reglesAnon = resultat.regles
       this.ecrireJsonAtomique(this.corpusFile, corpus)

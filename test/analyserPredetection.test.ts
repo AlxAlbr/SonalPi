@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from 'vitest'
-import { analyserPredetection, preuvePredetectionFraiche } from '../src/main/predetection/analyser'
+import { createHash } from 'node:crypto'
+import { analyserPredetection } from '../src/main/predetection/analyser'
 import { CONFIGURATION_PREDETECTION_INITIALE, ErreurPredetection, type PropositionModele } from '../src/shared/predetection/types'
 
 const configuration = { ...CONFIGURATION_PREDETECTION_INITIALE, modele: 'modele-test' }
@@ -34,7 +35,8 @@ describe('orchestration de prédétection sans écriture', () => {
     }) }
     const resultat = await analyserPredetection(configuration, source, client)
     expect(client.analyser.mock.calls[1][0]).toBe('Jean est ailleurs.')
-    expect(preuvePredetectionFraiche(resultat.propositions[1], source[1].corpsTexte)).toBe(false)
+    expect(resultat.propositions[1].preuves[0].apres).toBe(' est ailleurs.')
+    expect(resultat.propositions[1].creable).toBe(true)
   })
 
   test('un résultat vide analysé reste distinct d’un échec ou d’une source vide', async () => {
@@ -112,13 +114,14 @@ describe('orchestration de prédétection sans écriture', () => {
     expect(new Set(resultat.propositions.map((p) => p.id)).size).toBe(2)
   })
 
-  test('une preuve devient périmée dès que le texte change', async () => {
+  test('la preuve reste liée à la photographie, même après une correction de la source', async () => {
     const source = sources()[0]
     const resultat = await analyserPredetection(configuration, [source], { analyser: async () => [candidat] })
+    source.corpsTexte = doc('Jean habite ailleurs.')
     const p = resultat.propositions[0]
-    expect(preuvePredetectionFraiche(p, source.corpsTexte)).toBe(true)
-    expect(preuvePredetectionFraiche(p, doc('Jean habite ailleurs.'))).toBe(false)
-    expect(preuvePredetectionFraiche({ ...p, preuves: [{ ...p.preuves[0], texte: 'Paul' }] }, source.corpsTexte)).toBe(false)
+    expect(p.empreinteSource).toBe(createHash('sha256').update('Jean habite ici.').digest('hex'))
+    expect(p.preuves[0]).toMatchObject({ texte: 'Jean', apres: ' habite ici.' })
+    expect(p.creable).toBe(true)
   })
 
   test('un refus de contexte déclenche un redécoupage borné sans perdre de texte', async () => {

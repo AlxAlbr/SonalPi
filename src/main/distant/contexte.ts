@@ -59,6 +59,7 @@ export class ContexteCorpusDistant {
   private termine = false
   private operationsSessions = 0
   private readonly operationsParEntretien = new Map<string, number>()
+  private readonly predetectionCibles = new Set<string>()
   private readonly renommageCibles = new Set<string>()
   private lecturesRenommage = 0
   private readonly dissociationCibles = new Set<string>()
@@ -89,6 +90,9 @@ export class ContexteCorpusDistant {
 
   private async avecSession<T>(action: () => Promise<T>, id?: string, fermetureCorrection = false): Promise<T> {
     this.exigerOuvert()
+    if ((id && this.predetectionCibles.has(id)) || (!id && this.predetectionCibles.size)) {
+      throw new Error('Un entretien est en cours d’enregistrement. Réessayez dans un instant.')
+    }
     if (this.correctionSessionEnCours) throw new Error('Attendez la fin de la correction des locuteurs avant de modifier les sessions.')
     if (!fermetureCorrection) this.transactions.exigerSansImportCorrespondances()
     else if (!id || !this.sessions.correctionLocuteursEnAttente(id)) throw new Error('La session à fermer ne correspond pas à cette correction.')
@@ -358,9 +362,28 @@ export class ContexteCorpusDistant {
     if (locaux.some((id) => ids.includes(id))) throw new Error('Enregistrez et fermez les entretiens sélectionnés avant l’analyse IA.')
   }
 
-  async instantaneCorrespondances() {
+  /** Une analyse peut lire une session ouverte, mais ne publie jamais son travail local. */
+  async appliquerPredetection(
+    id: string,
+    mutation: Parameters<TransactionsCorpus['appliquerPredetection']>[1],
+    verifier: () => void,
+  ) {
+    exigerGeste('webdav', 'regles.lot')
+    const garder = () => {
+      verifier(); this.exigerEntretiensFermesPredetection([id])
+      const sansEntretien = this.operationsSessions - [...this.operationsParEntretien.values()].reduce((n, v) => n + v, 0)
+      if (sansEntretien) throw new Error('Une actualisation est en cours. Cet entretien reste à vérifier.')
+    }
+    garder()
+    if (this.predetectionCibles.has(id)) throw new Error('Cet entretien est déjà en cours d’enregistrement.')
+    this.predetectionCibles.add(id)
+    try { return await this.transactions.appliquerPredetection(id, mutation, garder) }
+    finally { this.predetectionCibles.delete(id) }
+  }
+
+  async instantaneCorrespondances(ids?: readonly string[]) {
     this.exigerOuvert()
-    return this.transactions.instantaneCorrespondances()
+    return this.transactions.instantaneCorrespondances(ids)
   }
 
   async importerCorrespondances(preparation: ReturnType<TablesCorrespondance['consommerImport']>) {

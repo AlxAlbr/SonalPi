@@ -2,134 +2,171 @@
 
 ## Parcours et invariants
 
-Dans le panneau corpus, **Prédétecter avec l’IA** ouvre une configuration de service,
-un choix d’entretiens et une confirmation de l’envoi et de la création des règles.
-L’ouverture seule ne lance aucun appel au modèle. Le test de connexion est synthétique.
+Dans le panneau corpus, **Prédétecter avec l’IA** ouvre les réglages, un choix
+d’entretiens et une confirmation de l’envoi, de la création des règles et de
+l’application ciblée des cas clairs. L’ouverture seule ne lance aucun appel au modèle.
+Le test de connexion est synthétique.
 
-Après l’analyse, les nouvelles définitions compatibles sont créées directement :
-aucune revue préalable n’est imposée. Le bilan comporte trois rubriques repliées :
+Les nouvelles définitions compatibles sont créées directement, sans revue préalable.
+Le bilan distingue trois classements temporaires, qui ne sont ni des états natifs
+ni des probabilités garanties :
 
-- **À remplacer** : candidat considéré comme clairement identifiant par le modèle ;
-- **À examiner** : candidat dépendant du contexte, ou signalement sans règle simple ;
-- **Examiné mais non retenu** : candidat plausible explicitement écarté par le modèle.
+- **À remplacer** : clairement identifiant selon le modèle ; les occurrences admissibles
+  sont appliquées automatiquement après la création confirmée de leur règle.
+- **À examiner** : candidat incertain ou signalement ; une règle valide peut être créée,
+  mais les correspondances sans décision restent **À anonymiser**.
+- **Examiné mais non retenu** : candidat explicitement écarté ; aucune règle créée.
 
-Les deux premières catégories peuvent créer des règles. La troisième n’en crée jamais.
-Un signalement sans remplacement reste consultable mais ne devient pas une règle.
-Ces catégories sont temporaires : elles ne sont ni des états d’annotation ni de nouvelles
-propriétés de `RegleAnon`. Elles ne certifient pas la justesse du jugement du modèle.
+Un signalement sans remplacement simple ne crée pas de règle. Les erreurs techniques
+ne sont jamais assimilées à un jugement de non-identification. Les règles préexistantes
+ne sont pas modifiées et n’autorisent pas de nouvelles poses automatiques.
 
-Le bilan compte des éléments dédoublonnés, pas des occurrences. Les créations effectives
-sont comptées depuis le résultat de la transaction ; règles déjà présentes, signalements
-et obstacles ne sont pas annoncés comme des créations. Les erreurs techniques ne sont
-jamais assimilées à un jugement de non-identification.
+L’application pose les annotations natives : le texte source n’est jamais réécrit.
+Les décisions, exceptions, définitions locales, locuteurs et personnes restent intacts.
+Les annotations automatiques sont consultables et modifiables par les actions habituelles.
+Aucun changement du format natif ni propriété d’activation de règle n’est ajouté.
 
-L’analyse ne modifie aucun texte, annotation, exception, locuteur ou définition locale.
-Les nouvelles correspondances sans décision antérieure apparaissent **À anonymiser**.
-La confirmation des occurrences et le choix d’une éventuelle variante restent dans le
-parcours existant. Les règles peuvent aussi retrouver des occurrences hors des entretiens
-analysés : il ne s’agit pas d’une application limitée au périmètre envoyé au modèle.
+## Lecture et protections
 
-## Service et configuration
+Le dialogue ne suspend pas le téléchargement automatique pendant l’analyse.
+`ContextePredetection.lire(ids)` lit les publications autorisées du fournisseur :
+
+1. `[]` à la préparation : corpus et métadonnées, sans transcription ;
+2. la sélection au lancement : photographie privée des seuls entretiens analysés ;
+3. `[]` après l’inférence : règles courantes, sans relecture globale des entretiens.
+
+Un entretien ouvert est analysable sur sa version enregistrée ou publiée. Les
+changements locaux non enregistrés ne sont pas envoyés. Les membres hors sélection
+ne sont pas inventoriés ; leur indisponibilité n’empêche pas la création des règles.
+Les conflits locaux connus sont calculés depuis les photographies sélectionnées.
+
+Le validateur vérifie les extraits sur les textes effectivement envoyés. Le bilan ne
+recalcule pas une empreinte de transcription pour chaque proposition. Une correction
+ou un changement de membership pendant l’inférence n’invalide pas la création d’une
+règle. Le corpus capturé, le propriétaire, les réglages confirmés et l’annulation restent
+contrôlés. Une transaction locale inachevée bloque la photographie jusqu’à sa reprise.
+
+La création utilise l’import de définitions avec le seul choix `ajouter`, sous transaction
+du fournisseur et empreinte des règles fraîches, sans condition sur tout le membership.
+Le retour privé associe chaque élément à la règle réellement créée ; les identifiants de
+propositions ne sont pas utilisés comme identifiants de règles. Une publication incertaine
+n’autorise aucune application.
+
+## Application ciblée
+
+`src/main/predetection/application.ts` prépare les seules preuves admissibles :
+
+- classement **À remplacer**, preuve unique dans son fragment et remplacement unique ;
+- aucun classement incompatible sur la même plage, aucune ambiguïté ou plage concurrente ;
+- règle effectivement créée par cette exécution, jamais une simple règle déjà présente.
+
+Retrouver toutes les mentions d’un extrait n’autorise pas à les appliquer toutes.
+Les homonymes non résolus, variantes multiples et preuves répétées restent à confirmer.
+Aucune pose n’est propagée à d’autres mentions d’un alias ni aux entretiens hors sélection.
+Les collisions de pseudonymes sont signalées, sans fusion ; elles empêchent la pose automatique.
+
+Chaque entretien ciblé est relu uniquement au moment de son écriture. Si sa transcription
+a changé, la pose est refusée sans relocalisation automatique. Les cibles ouvertes ou
+récupérables localement sont laissées à vérifier, sans fermeture imposée ni publication
+implicite d’une session. Ce refus ne remet pas en cause leur analyse ni les règles créées.
+
+Les preuves du texte plat sont converties en positions ProseMirror par `plageVersPM()`.
+Les décisions courantes, portées locales et définitions attendues sont contrôlées ; les
+listes de poses sont explicites, sans `toutes`, retrait, exception ou changement de variante.
+`appliquerRegleAnonEntretienAvecBilan()` prépare les poses sur une copie avec les empreintes
+natives, en tenant compte des annotations ajoutées par les règles précédentes.
+
+Toutes les poses d’un entretien sont publiées en une seule écriture courte :
+
+- local : copie courante fermée et écriture atomique du store ;
+- GitLab : transaction d’entretien existante, bail court et gardes de commit ;
+- WebDAV : droit corpus puis entretien, lecture serveur, `If-Match` et confirmation par
+  la garde de publication existante avant installation du miroir.
+
+Ce chemin main dédié ne change pas le contrat des lots manuels, qui n’acceptent qu’une
+règle par entretien dans un appel. Il n’introduit pas de transaction globale multi-entretiens.
+Une cible refusée avant écriture ne bloque pas les autres. Une erreur après préparation
+d’une écriture potentielle reste conservativement non confirmée et suspend les poses suivantes.
+
+L’annulation est revérifiée avant les nouvelles écritures. Elle n’annule pas une publication
+déjà engagée ni les acquis confirmés. Relancer une analyse ne recrée pas les règles existantes
+et ne rejoue pas implicitement leurs poses.
+
+## Bilan et interface
+
+Le résumé présente les poses réellement confirmées, puis les vérifications restantes et
+les règles créées. `occurrencesAppliquees` est calculé depuis `actions.poses`, pas depuis
+le nombre de preuves ni les intentions d’écriture. Les résultats d’application sont
+séparés des statuts de création.
+
+Le comptage restant porte sur les correspondances sans décision des nouvelles règles,
+dans les versions analysées, ajustées par les écritures confirmées. Il n’inventorie pas
+le corpus entier et ne mesure pas tous les identifiants oubliés. Une cible modifiée,
+indisponible ou incertaine rend ce total indisponible plutôt que faussement précis.
+Les signalements sans correspondance applicable restent dans **À examiner**.
+
+Les classements sont repliés ; justifications et extraits ne s’ouvrent qu’à la demande.
+Les refus et publications incertaines sont visibles séparément. Après création, pose ou
+résultat incertain, le panneau recharge seulement les règles et invalide ses compteurs.
+Les nouvelles règles sont visibles immédiatement ; leurs compteurs inconnus affichent
+« — », pas zéro. Les anciens compteurs restent signalés comme non actualisés.
+Le bilan détaillé reste en mémoire ; fermer le dialogue ne retire pas les écritures acquises.
+
+Le scan global attend l’action **Actualiser**. Pendant le dialogue et tant que ce scan est
+différé, un tirage invalide seulement les compteurs ; il n’est pas suspendu et ne relance
+pas d’inventaire. Fermer le bilan ou revenir au panneau ne provoque pas de scan différé.
+Les anciennes listes d’occurrences ne sont pas proposées à valider avant actualisation ;
+les règles et leurs opérations indépendantes restent accessibles avec leurs gardes natives.
+Un scan frais demandé explicitement lève le report, même s’il vient d’une autre action.
+Un changement de corpus ne conserve pas le report du corpus précédent.
+
+Les tests renderer couvrent aussi les échecs de scan et les résultats d’écriture incertains.
+Le scénario Electron compte les appels IPC de scan global : zéro après l’IA, un après
+**Actualiser**, avec les compteurs natifs corrects une fois le scan terminé.
+
+## Service, confidentialité et limites
 
 `src/main/predetection/reglages.ts` conserve les réglages dans
 `<userData>/predetection-ia.json`, hors des corpus et miroirs. Le chiffreur système est
-partagé avec le coffre des accès distants. Sans trousseau sûr, la clé reste en mémoire
-pour la session. Les retours publics exposent seulement sa présence, jamais sa valeur.
-Un changement d’URL ne réemploie pas la clé précédente sans nouvelle saisie.
-Une révision opaque lie le lancement aux réglages confirmés : une autre fenêtre ne peut
-pas changer entre-temps le destinataire ou la clé utilisés pour l’envoi.
+partagé avec le coffre des accès distants. Sans trousseau sûr, la clé reste en mémoire.
+Les retours publics exposent sa présence, jamais sa valeur. Une nouvelle URL demande
+une nouvelle clé. Une révision opaque lie le lancement aux réglages confirmés.
 
-L’URL de base doit se terminer par `/api`, par exemple :
+L’URL se termine par `/api`. Le client appelle `/api/chat/completions`, sans streaming
+ni outils fournis par SonalPi, avec authentification Bearer et `max_tokens`.
+Le modèle est saisi explicitement. Les redirections sont refusées. HTTPS est recommandé ;
+HTTP est permis sur la boucle locale ou après acceptation explicite.
 
-```text
-https://mon-openwebui.example/api
-```
+Ni requêtes, ni réponses brutes, ni clés ne sont journalisées par ce module. Les erreurs
+serveur sont remplacées par des messages fixes. Les traitements et la conservation des
+données côté Open WebUI ou fournisseur restent à vérifier : hébergement local de l’interface
+ne signifie pas inférence locale. Une recette sur l’instance cible reste nécessaire.
 
-Le client appelle `/api/chat/completions`, sans streaming ni outils fournis par SonalPi,
-avec authentification Bearer et `max_tokens` pour la réserve de sortie. L’identifiant du
-modèle est saisi explicitement. Les redirections sont refusées. HTTPS est recommandé ;
-HTTP est permis sur la boucle locale ou après acceptation explicite du transport non
-chiffré. L’instance et le modèle réels doivent être qualifiés : tous les serveurs ne
-prennent pas en charge les mêmes paramètres ni la même qualité de sortie structurée.
+Le pipeline est séquentiel. JSON strict, preuves vérifiées, chevauchements dédoublonnés
+et collisions sont traités dans `src/shared/predetection/`. Sans tokenizer propre au
+modèle, le budget utilise un token par octet UTF-8 du JSON des messages, réserve de
+protocole, sortie et marge de 10 %. Ce n’est pas une garantie du comptage réel.
+Un refus de contexte permet deux niveaux de subdivision ; pas de réparation silencieuse
+du JSON ni réessai réseau automatique supplémentaire.
 
-Les requêtes, réponses brutes et clés ne sont pas journalisées par ce module. Les erreurs
-réseau et serveur sont remplacées par des messages fixes. Cela ne maîtrise pas les logs,
-filtres, outils attachés au modèle et fournisseurs configurés dans Open WebUI : leur
-politique de traitement doit être vérifiée par la personne qui configure le service.
-
-## Pipeline
-
-- `src/shared/predetection/types.ts`, `api.ts` : contrats métier et pont public ;
-- `fenetres.ts` : instructions, validation de configuration, budgets et fragments ;
-- `propositions.ts` : JSON strict, preuves, dédoublonnage technique, collisions ;
-- `src/main/predetection/clientOpenWebUI.ts` : transport injectable, délai et annulation ;
-- `analyser.ts` : photographie des textes et appels séquentiels, sans écriture ;
-- `bilan.ts` : classement et préparation des seules nouvelles définitions ;
-- `service.ts` : préparation liée au corpus et à la fenêtre, création puis bilan ;
-- `src/renderer/components/traiter/corpus/PredetectionIA.vue` : dialogue et bilan.
-
-Le modèle fournit un JSON strict avec type, classement, extraits, catégorie, raison et,
-pour une règle, remplacement. Les preuves sont recherchées avec le moteur textuel existant,
-en conservant les positions sources. Un extrait inventé ou incompatible avec les alias ne
-permet aucune création. Les indices éloignés restent des extraits séparés d’un signalement.
-Les extraits et justifications ne sont affichés qu’à la demande dans le bilan.
-
-Sans tokenizer propre au modèle, l’estimation est volontairement conservatrice : un token
-par octet UTF-8 du JSON des messages, réserve de protocole, sortie réservée et marge de 10 %.
-Elle n’est pas une garantie exacte, notamment si Open WebUI ajoute du contexte. Les fragments
-privilégient les paragraphes, avec chevauchement borné et sans couper une paire UTF-16.
-Un refus de requête lié au contexte permet deux niveaux de subdivision, pas une boucle.
-Les autres erreurs ne déclenchent pas de réessai réseau automatique. Les JSON invalides
-ne sont pas réparés silencieusement et une réponse tronquée est signalée.
-
-Bornes principales : 1 000 entretiens et fragments par analyse, 40 millions de caractères
-sources au total, 100 propositions par réponse, 1 Mio par réponse réseau, 10 000 propositions,
-50 000 preuves et 16 Mio de propositions vérifiées par analyse. Les dépassements sont explicites.
-
-## Écriture et fournisseurs
-
-Le renderer ne fournit aucun texte faisant autorité. Une préparation main privée lie sa
-sélection à la fenêtre demandeuse et au corpus capturé ; elle expire et est consommée au
-lancement. Une autre fenêtre ne peut pas la lancer ou l’annuler. Une seule exécution ou
-connexion de test est autorisée à la fois.
-
-Les textes sont lus localement par l’inventaire strict du store, ou depuis les publications
-GitLab/WebDAV via `instantaneCorrespondances()`, jamais depuis un miroir supposé frais.
-Les entretiens sélectionnés encore en édition ou récupérables localement sont exclus.
-Un nouvel inventaire à la fin de l’analyse contrôle la fraîcheur des preuves et les définitions
-locales, y compris les brouillons et décisions indépendantes. Un inventaire incomplet empêche
-la création des nouvelles règles dont les conflits ne pourraient pas être établis.
-
-Le lot réutilise `preparerImportCorrespondances` puis `importerDefinitionsAnon`, avec le seul
-choix `ajouter`. L’écriture locale est atomique ; GitLab et WebDAV passent par leurs transactions
-de définitions existantes. L’empreinte des règles et les membres sont recontrôlés dans la commande
-gardée. L’ordre visuel et les rangs de présentation n’invalident pas une analyse.
-
-La fraîcheur textuelle est vérifiée avant la transaction de définitions. Cette transaction
-ne pose pas de garde atomique sur tous les entretiens distants : un tiers peut ensuite les
-modifier. La règle reste une définition textuelle à confirmer occurrence par occurrence,
-pas une décision sur un état garanti immuable de tout le corpus.
-
-Deux pseudonymes proposés pour le même alias ne sont pas automatiquement interprétés comme
-deux personnes. Le cas est laissé comme obstacle à résoudre. Une règle existante à deux
-variantes reste intacte ; la désambiguïsation contextuelle et la proposition de répartition
-des occurrences sont une évolution distincte.
-
-Changer de corpus ou fermer la fenêtre invalide la préparation et annule les appels en cours.
-L’annulation est revérifiée avant l’écriture gardée. Elle ne retire pas un texte déjà transmis
-ni une publication déjà engagée ; les règles dont l’enregistrement est confirmé restent comptées.
-Une publication non confirmée est signalée comme telle, sans annoncer un succès ni un non-envoi.
-Le résumé ne présente alors pas « zéro règle créée » comme une certitude.
-Le bilan détaillé n’est pas conservé après fermeture du dialogue ; les règles, elles, le sont.
+Bornes : 1 000 entretiens et fragments par analyse, 40 millions de caractères sources,
+100 propositions par réponse, 1 Mio par réponse réseau, 10 000 propositions,
+50 000 preuves et 16 Mio de propositions vérifiées. Les dépassements sont explicites.
 
 ## Tests
 
-- `test/predetection.test.ts`, `clientOpenWebUI.test.ts`, `analyserPredetection.test.ts` ;
-- `test/reglagesPredetection.test.ts`, `servicePredetection.test.ts` ;
-- `e2e/predetection-ia.e2e.ts` : vrai Electron et faux Open WebUI HTTP local ;
-- `test/gitlab/qualificationPredetection.test.ts` : publication GitLab réelle, modèle simulé ;
-- `test/webdav/predetection-nextcloud.test.ts` : piles A et B réelles, modèle simulé.
+- `test/predetection.test.ts`, `clientOpenWebUI.test.ts`, `analyserPredetection.test.ts`,
+  `reglagesPredetection.test.ts` : contrats, transport, photographie et budgets ;
+- `test/servicePredetection.test.ts` : parcours, absence d’inventaire hors sélection,
+  ambiguïtés, concurrence, cibles ouvertes, annulation et succès partiels ;
+- `test/gitlab/predetection.test.ts`, `test/webdav/predetection.test.ts` : publications
+  simulées, garde concurrente, miroir périmé et absence de propagation ;
+- `test/predetectionPanneauRenderer.test.ts` : règles visibles sans scan global, compteurs
+  inconnus, tirages et navigation, résultats incertains et actualisation explicite ;
+- `e2e/predetection-ia.e2e.ts` : Electron, faux Open WebUI HTTP local et appels de scan comptés ;
+- `test/gitlab/qualificationPredetection.test.ts`,
+  `test/webdav/predetection-nextcloud.test.ts` : qualifications sur bancs réels, modèle simulé.
 
-Les tests distants réels sont préparés avec `preparer_bancs_docker`. Aucune image n’est
-retéléchargée. Le scénario Open WebUI simulé ne qualifie pas un modèle réel ; une recette
-sur l’instance cible avec données synthétiques reste nécessaire avant usage sur données privées.
+Les tests distants réels sont préparés avec `preparer_bancs_docker`, sans téléchargement
+d’images. Leur exécution requiert un poste équipé. Une réussite des fournisseurs simulés
+ne vaut pas qualification des serveurs réels ni recette d’un modèle Open WebUI.

@@ -502,9 +502,9 @@ export class TransactionsCorpus {
     }
   }
 
-  async instantaneCorrespondances() {
+  async instantaneCorrespondances(ids?: readonly string[]) {
     this.exigerImportDisponible()
-    return this.correspondances.instantane()
+    return this.correspondances.instantane(ids)
   }
 
   async importerCorrespondances(preparation: ReturnType<TablesCorrespondance['consommerImport']>) {
@@ -1295,7 +1295,8 @@ export class TransactionsCorpus {
           if (resultat.nb) sessions.noterSale(id)
           succes.push({ id, ...resultat, titre })
         } else {
-          const resultat = await this.appliquerRegleHorsSession(id, regle, cible, etagCorpus, providerCorpus)
+          const resultat = await this.modifierAnonHorsSession(id,
+            (data) => appliquerRegleAnonEntretienAvecBilan(data, regle, cible), etagCorpus, providerCorpus)
           succes.push({ id, ...resultat, titre })
         }
       } catch (e) {
@@ -1305,6 +1306,32 @@ export class TransactionsCorpus {
       }
     }
     return { succes, echecs }
+  }
+
+  /** Pose un lot d’annotations sur un entretien fermé avec les protections habituelles. */
+  async appliquerPredetection(
+    id: string,
+    mutation: (data: EntretienFichier, corpus: CorpusFichier) => ResultatMutationAnon,
+    verifier: () => void,
+  ): Promise<ResultatMutationAnon> {
+    return this.avecMutation(async () => {
+      this.exigerPublicationDisponible()
+      const provider = new ProviderPutConditionnel(this.client, this.identite)
+      let tenu = false
+      try {
+        verifier()
+        const acquisition = await provider.acquerir(CHEMIN_VERROU_CORPUS)
+        if (!acquisition.ok) throw new ErreurTransaction('Le corpus est actuellement utilisé sur un autre poste.')
+        tenu = true
+        const etag = await this.rafraichirCorpusLocal()
+        if (!etag) throw new ErreurTransaction('Le corpus distant est introuvable.')
+        const corpus = this.getStore().ouvrir()
+        if (!Object.hasOwn(corpus.membership, id)) throw new ErreurTransaction('Cet entretien ne fait plus partie du corpus.')
+        return await this.modifierAnonHorsSession(id, (data) => mutation(data, corpus), etag, provider, verifier)
+      } finally {
+        if (tenu && !this.gardePseudos.verrouIncertain(provider)) await provider.liberer(CHEMIN_VERROU_CORPUS).catch(() => {})
+      }
+    })
   }
 
   /** Lit la règle dans le corpus rafraîchi sous verrou, avant le verrou d'entretien. */
@@ -1319,12 +1346,12 @@ export class TransactionsCorpus {
    *  écriture THROUGH du miroir ; `liberer` TOUJOURS en `finally` (même sur échec).
    *  Refus de verrou / divergence 412 / réseau : exception propagée à l'appelant (échec nommé,
    *  miroir NON modifié). Rien à poser → aucun PUT, aucun `lastModified` touché. */
-  private async appliquerRegleHorsSession(
+  private async modifierAnonHorsSession(
     id: string,
-    regle: RegleAnon,
-    cible: CibleRegleAnon,
+    mutation: (data: EntretienFichier) => ResultatMutationAnon,
     etagCorpus: string,
     providerCorpus: ProviderPutConditionnel,
+    verifier: () => void = () => {},
   ): Promise<ResultatMutationAnon> {
     const provider = this.providerPourEntretien()
     const cheminVerrou = this.cheminVerrouEntretien(id)
@@ -1342,7 +1369,8 @@ export class TransactionsCorpus {
       if (!etagServeur) throw new ErreurTransaction('L’entretien distant est introuvable. Le miroir n’est pas une source de publication.')
       const brut = await this.client.getTexte(cheminFichier)
       const data = JSON.parse(brut) as EntretienFichier
-      const resultat = appliquerRegleAnonEntretienAvecBilan(data, regle, cible)
+      verifier()
+      const resultat = mutation(data)
       if (resultat.nb === 0) return resultat
       if (await this.etagServeurDe(CHEMIN_CORPUS) !== etagCorpus) {
         throw new ErreurTransaction('La définition corpus a changé pendant la validation. Actualisez avant de recommencer.')
@@ -1350,6 +1378,7 @@ export class TransactionsCorpus {
       data.lastModified = new Date().toISOString()
       const contenu = JSON.stringify(data, null, 2)
       // PUT If-Match : divergence (412) → exception ci-dessus, rien n'est écrasé.
+      verifier()
       const etagFinal = await this.publierEntretienCourt(cheminFichier, contenu, etagServeur, brut, providerCorpus)
       // Écriture THROUGH du MIROIR : le MÊME contenu que le serveur part en local ;
       // compteurs et prochains scans sont à jour sans pull complet.

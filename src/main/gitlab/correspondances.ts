@@ -23,12 +23,12 @@ export class CorrespondancesGitLab {
     this.racine = normaliserRacineGitLab(options.destination.racine)
   }
 
-  instantane(): Promise<InstantaneOperationTheme> {
-    return this.options.file.executer(() => this.lireInstantane())
+  instantane(ids?: readonly string[]): Promise<InstantaneOperationTheme> {
+    return this.options.file.executer(() => this.lireInstantane(true, ids))
   }
 
   /** Lit le serveur sous la file déjà acquise par l’appelant. */
-  async lireInstantane(controlerJournal = true): Promise<InstantaneOperationTheme & { sha: string; sourceCorpus: FichierGitLab }> {
+  async lireInstantane(controlerJournal = true, ids?: readonly string[]): Promise<InstantaneOperationTheme & { sha: string; sourceCorpus: FichierGitLab }> {
     if (controlerJournal) this.exigerReconcilie()
     const sha = await this.options.depot.resoudreTete(this.options.destination.branche)
     const sourceCorpus = await this.lire('corpus.crp', sha)
@@ -36,6 +36,7 @@ export class CorrespondancesGitLab {
     let octets = Buffer.byteLength(sourceCorpus.contenu)
     const entretiens: InstantaneOperationTheme['entretiens'] = []
     for (const [id, membre] of Object.entries(corpus.membership)) {
+      if (ids && !ids.includes(id)) continue
       const titre = typeof membre?.titre === 'string' ? membre.titre : id
       try {
         this.verifierId(id)

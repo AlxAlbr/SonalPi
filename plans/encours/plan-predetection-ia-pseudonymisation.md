@@ -1,20 +1,25 @@
 # Plan — prédétection IA pour la pseudonymisation du corpus
 
-> Statut : version d’essai raccordée et testée en local, GitLab et Nextcloud.
-> Simplification des lectures et protections à réaliser : les entretiens sont seulement lus,
-> seules les règles corpus sont écrites. La section E décrit la nouvelle cible, pas le code actuel.
+> Statut : implémentation principale réalisée sur `testIaPseudo`, point d’arrêt documenté en section 10.
+> Lecture allégée et application automatique ciblée testées ; scan global du panneau différé à l’action Actualiser.
+> Tests locaux, fournisseurs simulés et parcours Electron vérifiés ; détail en section 10.
+> Qualification GitLab et Nextcloud réelle à refaire sur un poste équipé : bancs absents ici.
+> L’analyse ne verrouille pas les entretiens ; seules les écritures ciblées utilisent les gardes natives.
 > Recette sur l’instance Open WebUI cible et évaluation du modèle réel encore à faire.
 > Branche de travail : `testIaPseudo`, issue de `baseV2`.
-> Première livraison : pipeline simple via Open WebUI, propositions de pseudonymes,
+> Cible de la première livraison : pipeline simple via Open WebUI, propositions de pseudonymes,
 > création directe des nouvelles règles valides après lancement explicite de l’analyse,
-> bilan court en trois rubriques, aucune application automatique aux occurrences.
+> application des occurrences admissibles classées « À remplacer », cas incertains laissés
+> « À anonymiser » et bilan court des applications et vérifications restantes.
 
 ## 1. Objectif et décisions retenues
 
 Ajouter un bouton **Prédétecter avec l’IA**, à côté d’**Actualiser** dans la
 pseudonymisation du corpus. L’utilisateur configure un endpoint Open WebUI et un
 modèle, sélectionne les entretiens et lance une analyse. Les nouvelles règles valides
-sont créées directement, sans revue préalable obligatoire, puis un bilan court est affiché.
+sont créées directement, sans revue préalable obligatoire. Les occurrences admissibles
+classées **À remplacer** sont ensuite pseudonymisées automatiquement ; les cas incertains
+restent **À anonymiser**. Un bilan court présente le résultat réel.
 
 La valeur ajoutée recherchée n’est pas seulement une reconnaissance classique des
 noms de personnes, lieux et organisations. Le modèle doit aussi repérer des éléments
@@ -29,22 +34,29 @@ Décisions retenues :
 - découpage des textes trop longs en fonction de ce budget ;
 - proposition d’un pseudonyme ou d’une généralisation dès la première version ;
 - création directe des nouvelles règles valides, y compris celles classées **À examiner** ;
-- bilan rapide : **À remplacer**, **À examiner**, **Examiné mais non retenu** ;
-- contrôle humain au niveau des occurrences, sans double validation systématique ;
-- aucune pose d’annotation par le pipeline IA : les nouvelles correspondances
-  apparaissent **À anonymiser** dans le fonctionnement habituel ;
+- bilan rapide des occurrences pseudonymisées et à vérifier, avec trois classements
+  accessibles : **À remplacer**, **À examiner**, **Examiné mais non retenu** ;
+- application automatique ciblée des occurrences admissibles classées **À remplacer**,
+  sans deuxième confirmation systématique après le lancement explicite ;
+- occurrences **À examiner**, ambiguës ou non appliquées laissées **À anonymiser**,
+  sans réinitialiser les décisions déjà présentes ;
+- aucune propagation automatique par alias à tout le corpus et aucune réécriture du texte source ;
 - pipeline simple initialement, sans agent outillé ni recherche web ;
 - désambiguïsation contextuelle des entités homonymes prévue dans une étape ultérieure.
 
-La création d’une règle et la confirmation de ses occurrences sont deux gestes
-séparés. Créer une règle ne signifie pas appliquer son pseudonyme partout.
-Le dispositif ne garantit ni l’exhaustivité du repérage ni l’anonymat du corpus.
+La création d’une règle et l’application à ses occurrences restent deux opérations
+séparées. Créer une règle ne signifie pas appliquer son pseudonyme partout. Le classement
+**À remplacer** n’est pas une probabilité garantie ni une preuve que toutes les mentions
+d’une même chaîne désignent la même personne. Le dispositif ne garantit ni l’exhaustivité
+du repérage ni l’anonymat du corpus.
 
-Principe de protection retenu : **photographie de lecture des entretiens sélectionnés,
-transaction d’écriture sur les seules règles corpus**. Aucune protection d’entretien
-comparable à une opération de réécriture n’est nécessaire. Une correction ultérieure
-d’une transcription n’invalide pas une proposition issue du texte effectivement analysé ;
-les occurrences seront recherchées et confirmées dans leur état courant.
+Principe de protection retenu : **photographie de lecture sans verrou pendant l’analyse,
+transaction sur les règles corpus, puis écritures ponctuelles sur les entretiens ciblés**.
+Aucun entretien n’est immobilisé pendant l’inférence. Les protections habituelles ne
+s’appliquent qu’au moment de poser les annotations natives, sans réécrire le texte source.
+Une correction de transcription n’invalide pas la règle issue de la photographie analysée ;
+si elle rend l’application incertaine, les occurrences concernées restent à confirmer,
+sans bloquer les autres entretiens ni annuler les règles créées.
 
 ## 2. Appuis dans l’existant
 
@@ -70,8 +82,10 @@ permet déjà de traiter deux homonymes avec une règle à un alias et deux vari
 `Jean → [Paul, Marc]`, puis choix manuel de la variante pour chaque occurrence.
 Cette règle ne signifie pas que les deux personnes ont été fusionnées en une identité.
 
-La création d’une règle n’écrit que sa définition. Le scan est une lecture et les
-annotations ne sont posées que par les actions explicites existantes.
+La création d’une règle n’écrit que sa définition. Le scan reste une lecture.
+L’application automatique doit réutiliser les chemins existants de pose d’annotations,
+avec des plages explicitement ciblées et leurs contrôles de validité. Le lancement
+confirmé du parcours autorise cette application limitée, pas un remplacement global.
 
 Attention : le moteur de création peut renvoyer une règle déjà existante lorsqu’un
 alias est déjà couvert. Le bilan doit distinguer création, règle déjà
@@ -96,13 +110,17 @@ Il ne dépend ni de son SDK agentique ni de ses recherches web.
 - preuves textuelles exactes et justification courte ;
 - contrôle déterministe des preuves, dédoublonnage technique et collisions ;
 - création directe des nouvelles règles valides, sans revue préalable obligatoire ;
-- bilan synthétique en trois rubriques, détails et corrections facultatifs ;
+- application automatique des occurrences admissibles classées **À remplacer**, uniquement
+  dans les entretiens analysés et sur les plages précisément vérifiées ;
+- bilan synthétique des applications et vérifications restantes, trois classements
+  accessibles, détails et corrections facultatifs ;
 - progression, annulation et bilan des résultats partiels ;
 - prise en compte des fournisseurs local, GitLab et WebDAV sans contourner leurs gardes.
 
 ### Exclus
 
-- application automatique aux occurrences ou réécriture du texte source ;
+- application automatique à toutes les correspondances d’un alias ou hors sélection ;
+- réécriture du texte source ;
 - recherche web, évaluation « intrus motivé » et agents autonomes ;
 - résolution automatique des identités entre entretiens ;
 - modification des locuteurs, personnes, exceptions ou définitions locales ;
@@ -162,19 +180,24 @@ la configuration de l’instance, car des fonctions serveur peuvent ajouter des 
 1. Cliquer sur **Prédétecter avec l’IA**.
 2. Configurer ou vérifier le service, le modèle et le budget contextuel.
 3. Choisir les entretiens ; afficher les exclusions et les limites de l’analyse.
-4. Confirmer l’envoi et la création des nouvelles règles, puis lancer l’analyse.
+4. Confirmer l’envoi, la création des nouvelles règles et l’application ciblée des cas
+   clairs dans les entretiens sélectionnés, puis lancer l’analyse.
 5. Suivre la progression par entretien et fragment ; pouvoir annuler.
 6. Le code vérifie les résultats et crée directement les nouvelles règles valides.
-7. Lire le bilan court : **À remplacer**, **À examiner**, **Examiné mais non retenu**.
-8. Ouvrir facultativement les détails, notamment pour les éléments **À examiner**.
-9. Revenir au panneau habituel pour vérifier les occurrences **À anonymiser** et les appliquer.
+7. Le code applique les occurrences admissibles **À remplacer**, avec les contrôles
+   ponctuels des chemins d’écriture existants, sans nouvelle confirmation systématique.
+8. Lire le bilan des occurrences pseudonymisées et à vérifier ; ouvrir facultativement
+   les classements **À remplacer**, **À examiner**, **Examiné mais non retenu**.
+9. Revenir au panneau habituel ; les règles sont visibles immédiatement. Cliquer sur
+   **Actualiser** pour rechercher les occurrences dans tout le corpus, puis vérifier
+   celles restées **À anonymiser** et les appliquer si nécessaire.
 
 Ne pas lancer une analyse silencieusement lors de l’ouverture du panneau.
 Respecter la garde existante sur les changements non validés avant d’ouvrir ce parcours.
 Le bilan reste disponible en mémoire dans le dialogue. La première version ne le
-reprend pas après fermeture du dialogue ; les règles créées, elles, sont enregistrées.
-Fermer le bilan ne supprime pas ces règles. Les éléments non retenus ne sont pas
-mémorisés durablement : une nouvelle analyse peut les reproposer.
+reprend pas après fermeture du dialogue ; les règles créées et annotations appliquées,
+elles, sont enregistrées. Fermer le bilan ne les annule pas. Les éléments non retenus
+ne sont pas mémorisés durablement : une nouvelle analyse peut les reproposer.
 
 ## 6. Pipeline simple
 
@@ -185,8 +208,11 @@ Sélection et photographie des textes sources
   → validation du JSON et vérification locale des preuves
   → dédoublonnage technique et comparaison aux définitions existantes
   → création directe des nouvelles règles valides, sans écrasement des définitions
-  → bilan court en trois rubriques, détails facultatifs
-  → scan existant : occurrences à confirmer manuellement
+  → sélection des occurrences admissibles « À remplacer » sur les preuves vérifiées
+  → application ciblée par entretien via les chemins d’écriture existants
+  → bilan des applications et vérifications restantes, trois classements accessibles
+  → règles visibles, compteurs globaux périmés ou inconnus, sans scan automatique
+  → action Actualiser : scan existant et confirmation manuelle des occurrences restantes
 ```
 
 ### 6.1 Lecture des sources
@@ -203,14 +229,21 @@ si utile une sauvegarde, sans imposer la fermeture de l’entretien. Ne pas envo
 modifications locales non enregistrées à l’insu de l’utilisateur.
 
 Les preuves sont vérifiées dans la photographie effectivement envoyée au modèle.
-Ne pas verrouiller les entretiens, ne pas les relire tous après l’analyse et ne pas
-exiger leur immutabilité jusqu’à la création des règles. Une nouvelle règle peut
-n’avoir plus aucune occurrence si le texte a changé entre-temps : ce n’est pas un échec
-de transaction. Le bilan décrit les versions analysées, pas leurs corrections ultérieures.
+Ne pas verrouiller les entretiens pendant l’analyse, ne pas les relire tous après
+l’inférence et ne pas exiger leur immutabilité jusqu’à la création des règles.
+Une nouvelle règle peut n’avoir plus aucune occurrence si le texte a changé entre-temps :
+ce n’est pas un échec de création. Le bilan distingue les versions analysées des
+applications réellement effectuées.
 
 À l’enregistrement, relire et protéger les règles corpus contre les doublons et les
-écrasements. Un changement de corpus invalide l’exécution ; une simple modification
-ou un téléchargement plus récent d’un entretien ne l’invalide pas.
+écrasements. À l’application, relire seulement les entretiens effectivement ciblés et
+contrôler les préconditions nécessaires aux annotations, selon les chemins existants.
+Si la transcription a changé depuis la photographie, ne pas tenter de replacer les
+plages automatiquement : laisser les occurrences à confirmer. Un entretien ouvert avec
+des changements locaux, retiré, indisponible ou refusé par le chemin d’écriture n’est
+pas forcé ; signaler l’application non réalisée et poursuivre les autres cibles.
+Un changement de corpus invalide l’exécution ; une simple modification ou un téléchargement
+plus récent d’un entretien ne l’invalide pas.
 
 ### 6.2 Fenêtrage et tokens
 
@@ -250,13 +283,21 @@ Une proposition contient au minimum :
 - classement **À remplacer**, **À examiner** ou **Examiné mais non retenu** ;
 - remplacement proposé pour les candidats retenus et textuellement remplaçables ;
 - raison courte de la décision, accessible dans les détails ;
-- preuve et contexte vérifiés par le code, accessibles à la demande ;
+- preuve et contexte textuel exact reconstitués par le code, accessibles à la demande ;
 - éventuel groupe de signalement reliant plusieurs indices d’une même situation.
 
 L’entretien et le fragment sont attribués par le code, pas choisis par le modèle.
 Les identifiants métier et les règles sont également créés par l’application.
 En V1, préférer une chaîne exacte par proposition plutôt qu’un regroupement d’alias
-supposant déjà une résolution d’identité.
+supposant déjà une résolution d’identité. Conserver le classement et la provenance de
+chaque occurrence lors du dédoublonnage : une mention **À remplacer** ne rend pas les
+autres mentions du même alias automatiquement admissibles. Si le contexte fourni ne
+permet pas une localisation unique, la règle peut être créée sans application automatique.
+Le contrat actuel ne demande pas de contexte au modèle : le code retrouve toutes les
+correspondances exactes dans le fragment et extrait leur voisinage. Pour la première
+application automatique, ne retenir qu’une correspondance unique dans son fragment,
+sans désaccord sur la même plage ; les preuves multiples non attribuables restent
+manuelles. Ne pas ajouter de positions fournies par le modèle pour contourner cette limite.
 
 Pour une combinaison d’indices éloignés, conserver plusieurs preuves reliées par un
 signalement. Ne pas fabriquer une chaîne concaténée absente du texte ni retirer
@@ -278,6 +319,14 @@ un choix humain. Une donnée sensible n’est pas automatiquement un identifiant
 Un extrait valide ne prouve pas que toutes ses occurrences désignent la même personne.
 L’interface ne présente donc pas les correspondances textuelles comme des identités.
 Les chevauchements de fragments sont dédoublonnés par provenance et plage vérifiées.
+
+L’admissibilité à l’application automatique est vérifiée séparément du classement IA :
+une preuve retrouvée ne suffit pas à autoriser toutes les correspondances de la chaîne.
+Il faut une occurrence localisée sans ambiguïté dans le contexte analysé, un remplacement
+unique et aucune collision, exception ou décision existante incompatible. Si une même
+preuve correspond à plusieurs plages sans attribution contextuelle fiable, conserver
+ces correspondances **À anonymiser**, sans choisir arbitrairement une plage ni les appliquer
+toutes. Une preuve portant sur une occurrence n’autorise pas les autres mentions du même alias.
 
 ### 6.5 Rapprochement et collisions
 
@@ -308,13 +357,13 @@ variantes explicitement choisies, sans en appliquer aucune.
 Au-delà de deux variantes, ou si plusieurs alias sont également nécessaires, signaler
 la limite actuelle et laisser le cas à examiner, sans tronquer la proposition.
 
-### 6.6 Création et états des occurrences
+### 6.6 Création des règles
 
 Après le lancement explicite de l’analyse, l’étape d’enregistrement crée directement
 les nouvelles règles valides classées **À remplacer** ou **À examiner**. Un candidat
 classé **Examiné mais non retenu** ne crée pas de règle. Un signalement sans remplacement
-simple reste **À examiner**, sans création forcée. Aucun alias n’est ajouté à une règle
-existante et aucune décision textuelle n’est modifiée.
+simple reste **À examiner**, sans création forcée. À cette étape de création, aucun alias
+n’est ajouté à une règle existante et aucune décision textuelle n’est modifiée.
 Revalider dans le main le corpus visé, les demandes, les réglages confirmés et
 l’annulation, puis comparer aux règles fraîchement lues dans la commande d’écriture
 protégée du fournisseur. Conserver une écriture en lot, sans verrou ni écriture sur
@@ -323,38 +372,87 @@ liste des entretiens ; cette liste n’est pas une cible de l’opération.
 Un lot doit avoir un bilan par élément ; aucun succès global ne masque un refus partiel.
 Une nouvelle tentative ne recrée pas une règle déjà écrite.
 
-Pour les nouvelles correspondances sans décision antérieure, le scan affiche
-**À anonymiser**. Les décisions déjà présentes, exceptions, inclusions et définitions
-locales gardent leur fonctionnement : ne pas les réinitialiser pour obtenir ce libellé.
-Une nouvelle règle peut retrouver des occurrences en dehors des entretiens analysés :
-l’indiquer avant création et conserver la confirmation manuelle de chaque occurrence.
+Une règle créée peut retrouver des occurrences au-delà des preuves et des entretiens
+analysés : l’indiquer avant création. Cette détection n’autorise pas leur application.
+Les décisions déjà présentes, exceptions, inclusions et définitions locales gardent
+leur fonctionnement : ne pas les réinitialiser ni les rattacher implicitement.
+
+### 6.7 Application automatique ciblée et états des occurrences
+
+Après la création confirmée des règles, appliquer seulement les occurrences :
+
+- classées **À remplacer**, avec une localisation contextuelle vérifiée sans ambiguïté ;
+- appartenant à un entretien sélectionné dont la transcription n’a pas changé ;
+- liées à une nouvelle règle effectivement créée par cette exécution, toujours conforme
+  à la définition attendue et proposant un remplacement unique ;
+- sans conflit de portée, chevauchement ambigu, décision existante ou exception à écraser ;
+- acceptées par les contrôles habituels du chemin d’écriture du fournisseur.
+
+Une règle déjà présente avant l’exécution n’autorise pas de nouvelle pose automatique.
+Les variantes multiples, homonymes non résolus, remplacements divergents et signalements
+composites restent à vérifier. Le classement de la proposition ne devient pas un état
+« actif » de la règle et ne modifie pas le format natif.
+
+Réutiliser les annotations natives et les commandes existantes avec des listes explicites
+de plages. Ne jamais remplacer directement le texte source ni étendre l’application
+à toutes les correspondances d’un alias, même dans un entretien sélectionné.
+
+Séparer les protections de la création des règles de celles de l’application : aucune
+transaction globale ne doit immobiliser les entretiens pendant l’analyse. Chaque entretien
+ciblé est relu et protégé au moment de son écriture, avec vérification des plages, de la
+règle courante, des décisions et des préconditions du fournisseur. Une modification
+concurrente, une indisponibilité ou un refus n’annule pas les règles créées et ne bloque
+pas les autres entretiens. Ne pas contourner les gardes existantes pour forcer une pose.
+
+Les occurrences **À examiner** et les correspondances non appliquées sans décision
+antérieure restent **À anonymiser** dans le scan habituel. Les occurrences appliquées
+prennent l’état natif de pseudonymisation ; les choix antérieurs restent intacts.
+Le bilan distingue classement IA, règles créées, annotations réellement enregistrées
+et applications laissées à confirmer. Une publication incertaine n’est annoncée ni comme
+un succès confirmé ni comme une absence certaine d’écriture. Une reprise ne pose pas
+de doublon et ne transforme pas une règle simplement déjà présente en autorisation
+nouvelle d’application.
 
 ## 7. Bilan rapide, sans revue préalable obligatoire
 
 ### Présentation principale
 
-Afficher une phrase de résultat puis trois compteurs avec listes repliées :
+Afficher d’abord les applications réelles et le travail restant, puis les trois
+classements avec listes repliées :
 
 ```text
+32 occurrences pseudonymisées · 14 à vérifier
 18 règles créées · 6 entretiens analysés
 
 À remplacer                 12
 À examiner                   6
 Examiné mais non retenu       4
 
-Les occurrences restent à confirmer dans le panneau de pseudonymisation.
+Certaines occurrences restent à confirmer dans le panneau de pseudonymisation.
 ```
 
-Ces chiffres sont illustratifs. Les compteurs portent sur les éléments dédoublonnés,
-pas sur le nombre d’occurrences. Le total de règles réellement créées est calculé à
-partir des écritures réussies ; il ne se déduit pas de l’addition des rubriques.
+Ces chiffres sont illustratifs. Le compteur « pseudonymisées » porte uniquement sur
+les annotations dont l’enregistrement est confirmé. Les occurrences « à vérifier »
+sont les correspondances sans décision connues dans le périmètre analysé après
+application ; ce chiffre n’est ni une mesure exhaustive des identifiants restants ni
+un inventaire implicite du corpus entier. Si ce comptage n’est pas disponible, afficher
+qu’il reste des occurrences à vérifier sans inventer de total. Les signalements sans
+occurrence applicable sont indiqués séparément dans **À examiner**.
+
+Les trois compteurs de classement portent sur les éléments dédoublonnés, pas sur le
+nombre d’occurrences. Le total de règles réellement créées est calculé à partir des
+écritures réussies ; il ne se déduit pas de l’addition des rubriques.
 Un élément **À examiner** peut notamment être un signalement sans règle créée.
 
 - **À remplacer** : l’IA considère l’élément comme clairement identifiant et propose
-  un remplacement. Les nouvelles règles compatibles sont créées directement.
+  un remplacement. Les nouvelles règles compatibles sont créées directement, puis les
+  occurrences admissibles sont appliquées automatiquement. Le détail distingue les
+  occurrences appliquées de celles restées à confirmer ; ce classement n’est pas une
+  annonce de succès d’écriture.
 - **À examiner** : le caractère identifiant ou le remplacement dépend du contexte.
-  Les nouvelles règles valides sont également créées directement pour ce premier essai ;
-  les signalements et cas bloqués sont distingués dans la liste détaillée.
+  Les nouvelles règles valides sont également créées directement, mais leurs nouvelles
+  correspondances restent **À anonymiser**. Les signalements et cas bloqués sont
+  distingués dans la liste détaillée.
 - **Examiné mais non retenu** : candidat explicitement évalué par l’IA, puis écarté
   comme ne justifiant pas de remplacement. Aucune règle créée pour cet élément.
   « Examiné » désigne ici l’analyse IA, pas une validation humaine déjà effectuée.
@@ -369,7 +467,9 @@ Aucun de ces classements n’est une probabilité garantie ni un état d’annot
 Ne pas imposer de tableau « Preuves » ni une deuxième relecture complète. Un clic sur
 une rubrique ouvre une liste compacte : **élément → remplacement**, ou **élément — non
 retenu**. La justification, l’entretien et les extraits vérifiés s’affichent à la demande.
-L’utilisateur peut se concentrer sur **À examiner** sans parcourir les autres rubriques.
+L’utilisateur peut se concentrer sur **À examiner** et sur les applications non réalisées,
+sans parcourir tous les cas déjà appliqués. Il peut néanmoins consulter et corriger les
+annotations automatiques avec les actions natives ; elles ne sont pas irréversibles.
 Les modifications éventuelles de règles créées utilisent les contrôles métier existants.
 
 Les règles déjà présentes, conflits, preuves sans provenance vérifiable, extraits
@@ -380,12 +480,17 @@ Ne pas les présenter comme des éléments jugés non identifiants. Si nécessai
 une seule ligne d’alerte, par exemple **2 éléments n’ont pas pu être intégrés**, avec
 détails repliables. Le bilan d’analyse partielle doit également rester visible.
 
+Un entretien modifié ou indisponible n’est pas un rejet sémantique. Indiquer simplement,
+par exemple : **Certaines occurrences n’ont pas été appliquées car leur entretien a changé.**
+Ne pas laisser croire que toutes les propositions **À remplacer** ont été appliquées.
+
 Les détails techniques restent dans une assistance facultative ; le texte principal
-explique ce qui a été créé et ce qui reste à vérifier dans les occurrences.
+explique ce qui a été créé, ce qui a été pseudonymisé et ce qui reste à vérifier.
 
 ## 8. Exécution, erreurs et annulation
 
-États distincts : préparation, analyse, enregistrement, bilan, annulé, échec.
+États distincts : préparation, analyse, création des règles, application ciblée, bilan,
+annulé, échec.
 Distinguer explicitement un fragment analysé sans proposition d’un fragment échoué,
 ignoré ou tronqué. Afficher la couverture réelle, pas seulement le nombre de candidats.
 
@@ -393,35 +498,97 @@ Prévoir : authentification refusée, modèle absent, API incompatible, limite d
 quota ou limitation de débit, délai dépassé, JSON invalide et serveur indisponible.
 Limiter les relances réseau et les réparations de JSON ; aucune boucle non bornée.
 Un arrêt annule les requêtes locales et empêche l’envoi des fragments suivants ; il ne
-prétend pas effacer un texte déjà reçu par le serveur.
+prétend pas effacer un texte déjà reçu par le serveur. Avant chaque nouvelle écriture,
+revérifier l’annulation et le corpus capturé. Un arrêt empêche les applications suivantes,
+mais n’annule pas les règles et annotations déjà enregistrées ; une écriture en cours
+suit son contrat existant et son résultat reste visible dans le bilan partiel.
 
 Les résultats vérifiés déjà reçus peuvent être examinés après une interruption, avec
 un statut d’analyse partielle impossible à confondre avec une analyse complète.
 Les diagnostics éventuels ne conservent que compteurs, durées et codes d’erreur nettoyés.
 Les erreurs serveur sont filtrées car elles peuvent réafficher un extrait envoyé.
 
-## 9. Architecture envisagée
+## 9. Architecture
 
 - `src/shared/` : contrats de propositions, budgets, découpage, validation des preuves,
   dédoublonnage technique et classification des conflits ; logique pure et testable ;
 - `src/main/` : client Open WebUI injectable, lecture des sources, orchestration,
-  annulation, gestion du secret et création via les services existants ;
+  annulation, gestion du secret, création des règles et application ciblée via les services existants ;
 - pont IPC : intentions validées, résultats et progression bornés ; aucune clé exposée ;
 - `src/renderer/` : configuration, choix du périmètre, progression et bilan court.
 
 Les propositions restent des données temporaires distinctes de `RegleAnon`.
 Pas de changement du format natif pour la première livraison.
-Les noms de fichiers précis seront fixés au raccordement après lecture des contrats IPC
-et des trois fournisseurs.
+Les fichiers existent déjà : `src/shared/predetection/{types,api,fenetres,propositions}.ts`,
+`src/main/predetection/{clientOpenWebUI,analyser,reglages,service,bilan}.ts` et
+`src/renderer/components/traiter/corpus/PredetectionIA.vue`.
+Le raccordement des fournisseurs est dans `src/main/index.ts`. La section 10 détaille
+les contrats existants à adapter ; il ne s’agit pas de créer un second pipeline.
 
 ## 10. Étapes de réalisation
 
-### Version d’essai livrée
+### État implémenté
 
-Cette section décrit le code livré avant la simplification décidée en section E.
+L’évolution est réalisée dans les fichiers de travail, à partir de `bcfb6f6` :
+
+| Sujet | Fonctionnement implémenté |
+|---|---|
+| Sources | `ContextePredetection.lire(ids)` : `[]` pour métadonnées et règles ; sélection seule pour la photographie. Aucun inventaire global final. |
+| Entretiens ouverts | Analysables sur la version enregistrée ou publiée ; gardes de fermeture réservées à l’application. |
+| Preuves | Vérifiées sur la photographie ; ancien contrôle `preuvePredetectionFraiche()` retiré. Le résultat privé conserve les observations avant regroupement du bilan. |
+| Portées locales | Vérifications depuis les sources sélectionnées, sans disponibilité obligatoire des autres membres. |
+| Règles | Import `ajouter` sous transaction et empreinte des règles courantes, sans empreinte de tous les membres. Retour privé des identifiants réellement créés. |
+| Application | `application.ts` sélectionne les preuves admissibles et prépare toutes les poses d’un entretien sur copie fraîche ; une écriture courte native par cible. |
+| Concurrence | Transcription modifiée, règle changée ou décision incompatible : pas de pose forcée. Publication potentiellement engagée mais non confirmée : arrêt des poses suivantes. |
+| Interface | Consentement adapté, phase d’application, compteurs de poses confirmées, refus distincts, collisions de pseudonymes visibles ; suspension longue du tirage retirée. |
+| Rafraîchissement du panneau | Règles rechargées sans scan global ; compteurs inconnus affichés « — ». Les tirages et retours au panneau ne relancent pas le scan différé ; l’action Actualiser le recalcule. |
+
+Les lots manuels ne sont pas modifiés : leurs contraintes restent en place. Les méthodes
+main `appliquerPredetection()` réutilisent les mêmes moteurs d’annotations et protections
+de publication, avec une préparation groupée par entretien pour éviter des empreintes
+périmées entre deux règles. Aucune transaction globale sur les entretiens n’est ajoutée.
+
+La qualification réelle reste distincte des fournisseurs simulés. Les tests distants
+existants ont été adaptés, mais ne sont pas annoncés comme réussis sur ce poste.
+
+### Point d’arrêt de cette session
+
+Les modifications sont regroupées sur la branche `testIaPseudo` pour leur publication.
+L’implémentation principale est présente : lectures sélectionnées, création des règles,
+application native ciblée, protection courte des cibles pendant leur écriture, interface,
+documentation et tests locaux. La protection de cible est relâchée après l’écriture,
+jamais maintenue pendant l’attente du modèle.
+
+Dernières vérifications : `npm run typecheck`, `npm run build`, 459 tests réussis dans
+25 fichiers unitaires ou de régression, puis deux scénarios Electron réussis sur le build final.
+Le scénario complet compte les appels du scan global : zéro après la prédétection,
+un après le clic explicite sur **Actualiser**.
+Les fournisseurs GitLab et WebDAV sont couverts par des simulations ; aucune qualification
+réelle ni recette d’un modèle Open WebUI n’est acquise sur ce poste.
+
+Suivi de fin de chantier :
+
+- [x] Alléger le rafraîchissement renderer de bout en bout : `apresPredetection()` recharge
+  seulement les règles et marque les compteurs comme non actualisés. Le scan global
+  attend **Actualiser**, sans report automatique à la fermeture du dialogue, au prochain
+  tirage ou au retour sur le panneau. Le téléchargement lui-même reste autorisé.
+  Les règles sans compteurs affichent « — », pas zéro. Les anciennes listes d’occurrences
+  ne sont pas proposées à valider avant actualisation ; les gardes natives restent intactes.
+  Onze tests renderer et le scénario Electron instrumenté couvrent ce fonctionnement.
+- [ ] Compléter la recette d’interface pour l’annulation pendant la phase d’application
+  et les résultats d’écriture incertains. Les gardes correspondantes sont testées au niveau
+  service ; les deux scénarios Electron actuels couvrent le résultat mixte et l’arrêt
+  pendant l’analyse, pas encore ces deux interactions spécifiques.
+- [ ] Effectuer les qualifications GitLab et Nextcloud réelles sur un poste équipé,
+  puis la recette Open WebUI sur données synthétiques, comme précisé en E.5.
+
+### Version d’essai livrée — historique avant la nouvelle cible
+
+Cette section décrit le code livré avant l’évolution décidée en section E.
 Les inventaires complets répétés, exclusions des entretiens ouverts et contrôles de
 fraîcheur finale mentionnés ici sont des comportements à retirer, pas la nouvelle cible.
-Les cases cochées de A à D décrivent cet état livré ; leur adaptation reste suivie en E.
+L’absence d’application automatique décrit aussi l’ancien fonctionnement livré.
+Les cases cochées de A à D décrivent cet état ; leur adaptation reste suivie en E.
 
 Fichiers créés :
 
@@ -471,7 +638,8 @@ définitions ne verrouille pas atomiquement tous les entretiens distants contre 
 ultérieure par un tiers. Cela ne pose aucune décision textuelle : les occurrences restent à
 confirmer. La désambiguïsation et la répartition des homonymes ne sont pas automatisées.
 
-Vérifications effectuées : typage, compilation, 269 tests unitaires et de régression ciblés,
+Vérifications rapportées lors de la livraison initiale, non relancées pour cette mise à
+jour du plan : typage, compilation, 269 tests unitaires et de régression ciblés,
 trois scénarios Electron réussis (dont deux avec faux Open WebUI), une qualification GitLab et deux
 qualifications Nextcloud (A et B) réussies sur les serveurs réels préparés par l’outil dédié.
 Aucun appel à un modèle réel ; l’endpoint de l’utilisateur reste à configurer et qualifier.
@@ -515,70 +683,217 @@ Documentation : `docs/dev/traiter/pseudonymisation/predetection-ia.md` et sectio
 - [x] Vérifier local, GitLab et WebDAV ainsi que les changements concurrents.
 - [x] Documenter réglages, envois de données, limites et confirmation manuelle.
 
-### E — Lecture seule des entretiens, protection des règles corpus (à réaliser)
+### E — Analyse sans verrou, application ciblée (implémentées ; qualification réelle restante)
 
-Décision : les entretiens sont des sources lues, pas des cibles d’écriture. Le pipeline
-travaille sur leur photographie et ne modifie que les règles corpus. Les protections
-contre une réécriture concurrente des entretiens sont donc inutiles ici. Cette décision
-remplace le projet de renforcer leur fraîcheur ou de les protéger jusqu’à la publication.
+Décision : conserver l’allègement des lectures et des gardes pendant toute l’analyse,
+puis appliquer automatiquement les seules occurrences admissibles **À remplacer**.
+Les cas **À examiner** restent **À anonymiser**. L’analyse, la création des règles et
+la pose des annotations sont trois opérations distinctes : aucune protection globale
+ne doit immobiliser les entretiens pendant l’inférence.
 
-Le code actuel effectue encore trois inventaires complets et bloque les entretiens
-ouverts. Les étapes de simplification suivantes restent à réaliser :
+Cette décision remplace la cible précédente « entretiens en lecture seule, seules les
+règles corpus sont écrites ». Elle ne rétablit ni inventaire global final ni surveillance
+continue : les gardes d’entretien sont ponctuelles et limitées aux écritures ciblées.
+Le texte source reste intact ; seules les annotations natives sont posées.
 
-- [ ] Alléger la préparation du dialogue : charger seulement les métadonnées et les
+Les étapes E.1 à E.4 sont implémentées ; E.5 distingue les vérifications locales réalisées
+et les qualifications externes restantes. Les cases de A à D décrivent la livraison historique.
+
+#### E.1 — Lectures et création des règles
+
+`ContextePredetection` dans `service.ts` et ses implémentations dans `src/main/index.ts`
+utilisent désormais `lire(ids)` : liste vide pour métadonnées ou règles, sélection pour
+les textes. Les inventaires existants gardent leur fonctionnement complet par défaut ;
+le filtrage explicite n’allège pas les contrôles des autres fonctionnalités.
+Côté GitLab, la lecture publiée passe par `gitlab/contexte.ts` et
+`gitlab/correspondances.ts` ; côté WebDAV, par `distant/contexte.ts`,
+`distant/transactions.ts` et `distant/correspondancesWebDAV.ts`.
+
+Étapes :
+
+- [x] Alléger la préparation du dialogue : charger seulement les métadonnées et les
   disponibilités utiles, sans lire les transcriptions de tout le corpus.
-- [ ] Au lancement, lire une seule fois les entretiens sélectionnés et conserver
-  une photographie privée en mémoire. Utiliser les lectures autorisées du fournisseur,
-  sans considérer un miroir distant comme une source publiée garantie fraîche.
-- [ ] Retirer la relecture complète de fin d’analyse et l’inventaire global obligatoire
-  des entretiens non sélectionnés. Les conflits corpus sont contrôlés sur les règles
+- [x] Au lancement, lire une seule fois les entretiens sélectionnés pour l’analyse et
+  conserver une photographie privée en mémoire. Utiliser les lectures autorisées du
+  fournisseur, sans considérer un miroir distant comme une source publiée garantie fraîche.
+- [x] Retirer la relecture globale de fin d’analyse et l’inventaire obligatoire des
+  entretiens non sélectionnés. Les conflits corpus sont contrôlés sur les règles
   courantes ; les conflits locaux connus sont signalés sans inventaire exhaustif.
   Un entretien hors sélection indisponible ne bloque pas la création des règles.
-- [ ] Remplacer le contrôle de fraîcheur finale par un contrôle de provenance : les
-  extraits doivent exister dans la photographie envoyée au modèle. Aplatir chaque
-  source et calculer son empreinte éventuelle une seule fois ; ne pas relire ni
-  recalculer son état courant pour chaque proposition dans le bilan.
-- [ ] Retirer l’exclusion systématique des entretiens ouverts ou en session locale.
+- [x] Pour la création des règles, remplacer le contrôle de fraîcheur finale par un
+  contrôle de provenance : les extraits doivent exister dans la photographie envoyée.
+  Aplatir chaque source et calculer son empreinte une seule fois à la capture ; ne pas
+  relire ni recalculer son état courant pour chaque proposition dans le bilan.
+- [x] Retirer l’exclusion systématique des entretiens ouverts ou en session locale.
   Indiquer que l’analyse utilise leur version enregistrée ou publiée. Ne pas imposer
   la fermeture ni l’envoi de modifications non enregistrées ; proposer une sauvegarde
-  seulement si l’utilisateur souhaite les inclure.
-- [ ] Ne pas ajouter de verrou d’entretien, de garde atomique sur les transcriptions
-  ni de contrôle d’immutabilité entre lecture et création des règles. Accepter une
-  correction, un retrait ou une modification concurrente de la liste des entretiens
-  sans invalider toute l’analyse, tant que le corpus visé reste le même.
-- [ ] Supprimer la suspension du téléchargement automatique pendant toute la durée
-  du dialogue. Une photographie déjà capturée reste indépendante des mises à jour
-  du miroir ; garder seulement les protections ponctuelles réellement nécessaires
-  à la lecture cohérente et à l’écriture corpus selon les contrats existants.
-- [ ] Conserver une garde locale légère contre une transaction de fichiers réellement
+  seulement si l’utilisateur souhaite les inclure. L’application ultérieure reste
+  soumise aux gardes habituelles et n’écrase jamais un travail local en cours.
+- [x] Ne pas ajouter de verrou d’entretien ni de contrôle d’immutabilité entre lecture
+  et création des règles. Accepter une correction, un retrait ou une modification de
+  la liste des entretiens sans invalider toute l’analyse, tant que le corpus reste le même.
+- [x] Supprimer la suspension du téléchargement automatique pendant toute la durée du
+  dialogue. Une photographie capturée reste indépendante des mises à jour du miroir ;
+  garder seulement les protections ponctuelles de lecture et d’écriture déjà nécessaires.
+- [x] Conserver une garde locale légère contre une transaction de fichiers réellement
   inachevée : suivre le parcours habituel de reprise avant la photographie des sources,
   sans lancer d’audit global ni attendre la fin de l’inférence pour le découvrir.
-- [ ] Conserver la transaction d’écriture sur le corpus : base fraîche des règles,
-  validation des définitions, absence de doublons et d’écrasement, écriture en un lot,
-  droits et préconditions du fournisseur. Retirer le refus fondé sur l’empreinte de
-  l’ensemble des membres, qui ne sont pas modifiés par cette opération.
-- [ ] Conserver les contrôles du corpus capturé, du propriétaire de l’exécution, du
-  service confirmé et de l’annulation, notamment dans la commande d’écriture gardée.
-  Un changement de corpus invalide l’exécution, contrairement à une correction de texte.
-- [ ] Adapter le bilan et la documentation : couverture des photographies réellement
-  analysées, sans garantie sur les corrections ultérieures. Une règle valide peut
-  n’avoir plus aucune occurrence ; les occurrences sont recalculées et confirmées
-  manuellement au moment de leur application.
-- [ ] Adapter les tests : entretien ouvert analysable sans mutation, texte corrigé
-  pendant l’inférence sans refus automatique de la règle, absence de relecture finale
-  et d’inventaire hors sélection, provenance des extraits, règles concurrentes sans
-  écrasement, annulation et changement de corpus. Vérifier également l’absence de
-  nouvelle surveillance périodique et mesurer les coûts de lecture séparément de
-  l’inférence, sans transformer ces mesures en contrôles systématiques à l’exécution.
+- [x] Conserver la transaction d’écriture des règles corpus : base fraîche, validation
+  des définitions, absence de doublons et d’écrasement, écriture en un lot, droits et
+  préconditions du fournisseur. Retirer le refus fondé sur l’empreinte de l’ensemble
+  des membres, qui ne sont pas modifiés par cette création.
 
-Points de code principaux : `src/main/predetection/service.ts`,
-`src/main/predetection/bilan.ts`, `src/main/predetection/analyser.ts`,
-`src/main/corpusStore.ts`, les adaptateurs de fournisseurs dans `src/main/index.ts`
-et `src/renderer/components/traiter/corpus/PredetectionIA.vue`.
+#### E.2 — Preuves admissibles et rattachement aux règles créées
+
+Les positions dans le texte plat, le contexte de 80 caractères avant et après,
+l’empreinte de source et les fragments d’origine restent dans le résultat privé main.
+Ces données ne sont pas des positions ProseMirror directement applicables. L’application
+utilise les observations individuelles, indépendamment du résumé public regroupé.
+
+- [x] Faire remonter depuis l’écriture protégée la correspondance entre identifiant
+  d’élément et identifiant de règle effectivement créée, avec sa définition attendue.
+  `importerDefinitionsAnon()` conserve son retour de compteurs et transmet les créations
+  par un rappel privé ajouté à `appliquerImportCorrespondances()` : ne pas utiliser
+  `ElementBilanPredetection.id` comme `regleId`, ni deviner le rattachement par simple alias.
+  Adapter le retour sans imposer une refonte des autres parcours d’import.
+- [x] Adapter `INSTRUCTIONS_PREDETECTION` dans `fenetres.ts`, qui annonçait auparavant que
+  toutes les occurrences seraient confirmées manuellement : expliquer l’application ciblée
+  des cas clairs et conserver les cas dépendant du contexte **À examiner**. Garder le
+  JSON strict existant tant que la localisation repose sur une correspondance unique
+  vérifiée dans le fragment ; les voisinages sont reconstitués par le code.
+- [x] Conserver le classement par observation avant le regroupement du bilan ; en cas
+  de classements ou remplacements incompatibles pour la même plage, la laisser à confirmer.
+  Ne pas promouvoir les preuves d’un groupe entier parce qu’une mention est **À remplacer**.
+- [x] Raccorder le signalement des collisions de pseudonymes déjà calculées, sans fusion
+  implicite de règles ni annonce de remplacement enregistré lorsqu’il ne l’est pas.
+- [x] Définir l’admissibilité par occurrence, indépendamment du classement IA : preuve
+  localisée sans ambiguïté, remplacement unique, règle créée et confirmée par l’exécution,
+  absence de collision et de décision à écraser. Les correspondances multiples non
+  attribuables, homonymes non résolus et variantes restent à confirmer.
+
+#### E.3 — Application native et protections ponctuelles
+
+Réutiliser `CibleRegleAnon`, `empreinteAnon()` et
+`appliquerRegleAnonEntretienAvecBilan()` ; les listes positionnelles exigent déjà une
+empreinte du texte, des décisions et de la règle. Convertir les preuves du texte plat
+avec `plageVersPM()` sur la source validée, puis fournir explicitement `plages`, sans
+`toutes`, retrait, changement de variante ou modification d’exception.
+
+Les points d’entrée main existants sont `appliquerRegleLotLocal()` et
+`CorpusStore.appliquerRegleAnon()` en local, `ContexteGitLab.appliquerRegleLot()` et
+`TransactionsGitLab.appliquerRegleEntretien()` sur GitLab, et
+`TransactionsCorpus.appliquerRegleLot()` dans `src/main/distant/transactions.ts` sur WebDAV.
+Le handler `corpus:appliquerRegleAnonLot` montre le routage, mais le pipeline doit
+appeler les services main sur son corpus capturé, pas rejouer une intention renderer.
+
+`regrouperCiblesAnon()` refuse toujours des règles différentes pour un même entretien
+dans un lot manuel. Le chemin main dédié prépare toutes les règles d’une cible sur une
+copie fraîche ; chaque pose recalcule son empreinte native après les poses précédentes,
+puis une seule écriture protégée enregistre l’entretien. Cela évite les empreintes périmées
+sans changer le contrat des lots manuels ni ajouter une transaction globale multi-entretiens.
+Les corrections concurrentes restent protégées par le bail ou les préconditions de publication.
+
+- [x] Après création des règles, appliquer uniquement les plages admissibles **À remplacer**
+  dans les entretiens analysés, via les chemins existants de pose d’annotations natives.
+  Ne jamais propager l’application à tous les alias ni aux entretiens hors sélection.
+  Ne pas appliquer automatiquement les règles simplement déjà présentes.
+- [x] Relire chaque entretien réellement ciblé au moment de son écriture et réutiliser
+  les contrôles de plages, décisions, définition courante et préconditions du fournisseur.
+  Si la transcription a changé, ne pas tenter de relocalisation automatique. Un entretien
+  modifié, indisponible, retiré ou incompatible avec une écriture sûre reste à vérifier,
+  sans annuler les règles créées ni bloquer les autres cibles.
+- [x] Conserver les contrôles du corpus capturé, du propriétaire de l’exécution, du
+  service confirmé et de l’annulation, notamment avant chaque écriture gardée.
+  Un changement de corpus invalide l’exécution, contrairement à une correction de texte.
+  L’annulation arrête les applications suivantes sans prétendre annuler les écritures acquises.
+- [x] Distinguer une publication confirmée d’une simple modification de session : le
+  chemin WebDAV existant peut modifier une session et la marquer sale sans publication.
+  Pour ce premier parcours automatique, laisser à confirmer les cibles ouvertes ou
+  récupérables si leur traitement ne garantit pas une écriture confirmée sans toucher
+  au travail local. Cette restriction d’application ne doit jamais interdire l’analyse.
+- [x] Vérifier les droits de pose (`regles.lot`) en plus de ceux de création
+  (`anon.creer-regle`), au bon moment ; ne pas déduire les premiers des seconds.
+
+#### E.4 — Contrats publics, interface et documentation
+
+- [x] Étendre `src/shared/predetection/api.ts` avec une phase d’application et des
+  résultats par cible : poses confirmées, non réalisées, enregistrement incertain et
+  travail restant connu. Compter les poses depuis `actions.poses` des écritures confirmées,
+  pas depuis le nombre de preuves, les intentions ni le total générique des mutations.
+  Garder les données d’autorité et la correspondance des règles dans le main ; ne pas
+  ajouter de secret ni de propriété persistante à `RegleAnon`.
+- [x] Adapter la confirmation de lancement : annoncer l’envoi, la création des règles
+  et l’application ciblée des cas clairs, sans deuxième confirmation systématique.
+- [x] Adapter le bilan et la documentation : afficher d’abord les occurrences réellement
+  pseudonymisées et celles à vérifier, avec le périmètre du comptage ; conserver les
+  trois classements et distinguer règles créées, applications confirmées, non réalisées
+  et publications incertaines. Les cas **À examiner** restent **À anonymiser**.
+- [x] Adapter `PredetectionIA.vue` : progression d’application, annulation et résumé réel ;
+  retirer les messages promettant qu’aucune occurrence n’est appliquée et l’appel durable
+  à `suspendreTirageAutomatique()`. Dans `PseudonymisationCorpus.vue`, étendre
+  `apresPredetection()` aux annotations appliquées et aux publications incertaines.
+- [x] Recharger seulement les règles après prédétection ; différer le scan global à
+  **Actualiser**. Pendant le dialogue et tant que ce scan est différé, les tirages
+  invalident les compteurs sans relancer d’inventaire. Conserver ce report lors du retour
+  au panneau, le lever après un scan frais et le réinitialiser au changement de corpus.
+  Afficher « — » pour les compteurs inconnus et inviter à actualiser avant les listes
+  d’occurrences, sans ajouter de verrou ni suspendre le téléchargement automatique.
+- [x] Mettre à jour `docs/dev/traiter/pseudonymisation/predetection-ia.md` et
+  `docs/user/traiter/pseudonymiser.html`, qui décrivaient auparavant l’absence de pose.
+
+#### E.5 — Régression et qualification de la nouvelle cible
+
+- [x] Adapter les tests locaux et fournisseurs simulés : entretien ouvert analysable sans fermeture, texte corrigé
+  pendant l’inférence sans refus de la règle mais sans pose automatique sur un texte
+  modifié, absence de relecture globale et d’inventaire hors sélection, preuves ambiguës,
+  absence de propagation par alias, décisions et exceptions préservées, règles concurrentes
+  sans écrasement, succès partiels, reprise sans doublon, annulation et changement de corpus.
+  Vérifier l’absence de nouvelle surveillance périodique et mesurer séparément les coûts
+  de lecture, d’inférence et d’application, sans ajouter de contrôles continus à l’exécution.
+
+- [ ] Exécuter `test/gitlab/qualificationPredetection.test.ts` et
+  `test/webdav/predetection-nextcloud.test.ts` sur les bancs réels d’un poste équipé.
+  Aucun banc GitLab ou Nextcloud de test n’est disponible sur ce poste ; ne pas en installer
+  ni reprovisionner pour cette session.
+- [ ] Qualifier l’instance Open WebUI cible et le modèle réel sur données synthétiques.
+
+La validation locale couvre le typage, la compilation, les tests de prédétection et de
+régression, les fournisseurs simulés et Electron. Elle ne remplace pas les deux qualifications
+externes ci-dessus. Les tests comptent séparément les lectures de sources, appels modèle
+et publications ; aucune nouvelle surveillance périodique n’est introduite.
 
 ## 11. Tests et critères d’acceptation
 
-Tests déterministes :
+### Couverture implémentée
+
+- `test/servicePredetection.test.ts` : poses sélectives, gardes légères, entretiens ouverts,
+  texte corrigé, membres hors sélection indisponibles, plusieurs règles par entretien,
+  preuves répétées, classements incompatibles, exceptions, collisions de pseudonymes,
+  refus partiels, annulation et publication incertaine sans rejeu.
+- `test/analyserPredetection.test.ts` : photographie avant le premier envoi, provenance
+  indépendante des corrections ultérieures, annulation, erreurs et découpage borné.
+- `test/predetection.test.ts` : contrats stricts, preuves exactes et dédoublonnage.
+- `test/gitlab/predetection.test.ts` : nouveau dépôt simulé, lecture de la seule sélection,
+  pose confirmée, source corrigée et refus d’une garde de commit concurrente.
+- `test/webdav/predetection.test.ts` : nouveau serveur simulé dans les deux modes de verrou,
+  miroir périmé, absence de lecture hors sélection, cible ouverte et refus `If-Match` concurrent.
+- `test/predetectionPanneauRenderer.test.ts` : onze scénarios de rafraîchissement différé,
+  badges inconnus, tirages pendant et après le dialogue, navigation, écritures incertaines,
+  absence d’écriture, filtres, erreurs de scan et changements de corpus.
+- `e2e/predetection-ia.e2e.ts` : consentement, bilan mixte avec cas clair appliqué et cas
+  incertain non appliqué, conservation du texte source et arrêt d’une analyse ; comptage
+  réel des appels IPC de scan pour vérifier zéro scan après l’IA, puis un sur **Actualiser**.
+- `test/gitlab/qualificationPredetection.test.ts` et
+  `test/webdav/predetection-nextcloud.test.ts` : attentes de pose adaptées, à exécuter sur
+  les bancs réels avant de déclarer ces qualifications acquises.
+
+Dernières vérifications locales : typage et compilation réussis ; 459 tests unitaires ou
+de régression réussis dans 25 fichiers de la sélection finale ; deux scénarios Electron
+avec faux Open WebUI réussis sur le build final. Aucun modèle réel ni serveur GitLab ou
+Nextcloud réel n’a été qualifié sur ce poste. Les compléments de recette d’interface et
+les qualifications externes restent suivis dans le point d’arrêt de la section 10.
+
+### Tests déterministes de la cible
 
 - budget incluant entrée, instructions et sortie ; français, Unicode et longs paragraphes ;
 - couverture de tous les fragments, chevauchement et absence de troncature silencieuse ;
@@ -586,31 +901,53 @@ Tests déterministes :
 - plusieurs mentions identiques, homonymes, remplacements divergents et faux regroupements ;
 - indice rare et combinaison d’indices sans chaîne globale à transformer ;
 - règles existantes, collisions d’alias, portées locales, exceptions et inclusions ;
-- réponse tardive et changement de corpus refusés ; modification d’entretien après capture acceptée ;
-- entretien ouvert analysé sur sa version enregistrée ou publiée, sans écriture ni fermeture imposée ;
-- absence de lecture des entretiens hors sélection et de relecture globale après l’inférence ;
-- annulation et résultats partiels ;
-- création partielle et nouvelle tentative sans doublon ;
+- réponse tardive et changement de corpus refusés ; modification d’entretien après capture
+  acceptée pour la création de la règle, sans application automatique sur le texte modifié ;
+- entretien ouvert analysé sur sa version enregistrée ou publiée, sans fermeture imposée ;
+- application automatique limitée aux occurrences **À remplacer** précisément localisées,
+  avec une règle nouvellement créée, confirmée et un remplacement unique ;
+- cas **À examiner**, homonymes, variantes et preuves à plusieurs localisations laissés à confirmer ;
+- aucune propagation aux autres mentions du même alias ni aux entretiens hors sélection ;
+- transcription modifiée, travail local en cours ou entretien indisponible : règle conservée,
+  application non forcée et poursuite des autres entretiens ;
+- garde ponctuelle d’écriture refusant une modification concurrente des plages ou de la règle,
+  sans écrasement des annotations, exceptions et définitions locales ;
+- rattachement aux identifiants réellement créés, distincts des identifiants de propositions ;
+- plusieurs règles dans un même entretien : poses successives sans empreinte périmée,
+  arrêt de la cible sur changement extérieur et absence de doublon après reprise ;
+- bilan fondé sur les poses des écritures confirmées, publications incertaines signalées séparément ;
+- absence de lecture des entretiens hors sélection, de relecture globale après l’inférence
+  et de verrou ou surveillance continue pendant l’analyse ;
+- annulation de l’analyse et de l’application, résultats partiels et écritures acquises visibles ;
+- création et application partielles, nouvelle tentative sans doublon ;
 - clé absente des IPC, journaux, fichiers corpus et exports.
 
-Critères de sortie :
+### Critères de sortie de la cible
 
 1. Le service et le périmètre envoyé sont visibles et confirmés.
 2. Le modèle propose aussi des éléments identifiants contextuels, pas seulement des noms propres.
 3. Toute règle créée a un remplacement validé et au moins une preuve textuelle vérifiée
    dans la photographie effectivement analysée, sans exigence d’immutabilité ultérieure.
-4. Aucune annotation, exception, personne, définition locale ni transcription n’est modifiée par l’analyse.
-5. Les nouvelles correspondances sans décision apparaissent **À anonymiser**, sans application automatique.
+4. L’analyse seule ne modifie aucun entretien. L’application pose uniquement les annotations
+   natives admissibles, sans réécrire la transcription ni écraser les décisions, exceptions,
+   personnes ou définitions locales existantes.
+5. Les occurrences admissibles **À remplacer** sont appliquées automatiquement après le
+   lancement confirmé, uniquement sur leurs plages vérifiées dans les entretiens analysés.
+   Les cas **À examiner**, ambigus ou non appliqués sans décision restent **À anonymiser**.
 6. Les homonymes ne sont jamais fusionnés comme une identité certaine par simple égalité de chaîne.
 7. Échec, résultat vide et analyse incomplète sont distingués.
-8. La recette mesure les oublis, faux positifs, mauvaises généralisations et temps de vérification,
-   sans exiger une sortie LLM strictement identique à chaque lancement.
-9. Aucune revue préalable obligatoire n’est imposée entre l’analyse et la création des règles valides.
-10. Le bilan affiche les trois classements sans confondre rejet sémantique et échec technique ;
-    son résumé se lit sans ouvrir les extraits ni les justifications.
-11. Les protections d’écriture portent sur les règles corpus, jamais sur une réécriture
-    fictive des entretiens. Les règles courantes sont revalidées dans la transaction,
-    tandis que les preuves restent rattachées à la photographie de lecture.
+8. La recette mesure les oublis, faux positifs, mauvaises généralisations, applications
+   automatiques incorrectes et temps de vérification, sans exiger une sortie LLM strictement
+   identique à chaque lancement.
+9. Aucune revue préalable obligatoire n’est imposée entre l’analyse, la création des règles
+   valides et l’application des occurrences admissibles ; ces actions sont annoncées au lancement.
+10. Le bilan présente les applications confirmées et les vérifications restantes, puis les
+    trois classements sans confondre rejet sémantique et échec technique ; son résumé se lit
+    sans ouvrir les extraits ni les justifications et n’annonce aucune confiance garantie.
+11. Aucun entretien n’est verrouillé pendant l’inférence. Les règles courantes sont revalidées
+    dans leur transaction ; les entretiens effectivement ciblés ne sont relus et protégés
+    qu’au moment de l’application, selon les contrats existants. Une modification ou un refus
+    local laisse l’application à confirmer, sans invalider les règles ni bloquer les autres cibles.
 
 Les tests courants utilisent un faux endpoint. Tout test réel Open WebUI est volontaire
 et distinct des tests automatisés ordinaires. Avant un test GitLab ou Nextcloud réel,
@@ -632,12 +969,13 @@ Des pseudonymes identiques ne sont jamais une preuve d’identité.
 
 Pour deux « Jean » distincts, exploiter la représentation existante : une règle à un
 alias et deux variantes, par exemple `Jean → [Paul, Marc]`. L’étape de désambiguïsation
-pourra proposer le regroupement des mentions et le choix de variante correspondant ;
-la confirmation et l’application restent manuelles. Aucun changement de format natif
-n’est requis pour ce cas.
+pourra proposer le regroupement des mentions et le choix de variante correspondant.
+Pour ces cas ambigus à deux variantes, la confirmation et l’application restent manuelles ;
+l’application automatique initiale reste limitée aux occurrences à remplacement unique.
+Aucun changement de format natif n’est requis pour ce cas.
 
 Tester la conservation des deux variantes, leur choix par occurrence et l’absence de
-pose automatique de la première variante par le pipeline. Une règle partagée ne doit
+pose automatique de la première variante dans ces cas ambigus. Une règle partagée ne doit
 pas être présentée comme une identité commune aux deux personnes.
 
 Les limites à étudier séparément sont plus de deux référents nécessitant chacun leur

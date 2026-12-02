@@ -119,15 +119,3 @@ export async function analyserPredetection(
   resultat.etat = annulee ? 'annulee' : resultat.fragments.some((f) => f.etat !== 'analyse') ? 'partielle' : 'complete'
   return resultat
 }
-
-/** La fraîcheur se vérifie sur le texte réellement analysé, pas sur une réponse du modèle. */
-export function preuvePredetectionFraiche(proposition: PropositionVerifiee, corpsTexte: unknown): boolean {
-  try {
-    verifierSource(corpsTexte)
-    const plat = aplatir(corpsTexte)
-    if (createHash('sha256').update(plat.texte).digest('hex') !== proposition.empreinteSource) return false
-    return proposition.preuves.length > 0 && proposition.preuves.every((p) =>
-      Number.isSafeInteger(p.debut) && Number.isSafeInteger(p.fin) && p.debut >= 0 &&
-      p.fin > p.debut && p.fin <= plat.texte.length && plat.texte.slice(p.debut, p.fin) === p.texte)
-  } catch { return false }
-}

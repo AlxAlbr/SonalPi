@@ -20,7 +20,7 @@ export const CONFIGURATION_PREDETECTION_INITIALE: ConfigurationPredetection = {
 export type CodeErreurPredetection =
   | 'configuration' | 'budget' | 'limite' | 'source' | 'connexion' | 'authentification'
   | 'modele' | 'contexte' | 'quota' | 'serveur' | 'reponse' | 'tronquee'
-  | 'delai' | 'annulee' | 'perimee' | 'occupee'
+  | 'delai' | 'annulee' | 'perimee' | 'occupee' | 'texte-modifie' | 'regle-modifiee'
 
 const MESSAGES: Record<CodeErreurPredetection, string> = {
   configuration: 'Vérifiez l’URL, le modèle et les limites de l’analyse.',
@@ -39,6 +39,8 @@ const MESSAGES: Record<CodeErreurPredetection, string> = {
   annulee: 'L’analyse a été annulée.',
   perimee: 'Le corpus a changé. Rouvrez l’analyse avant de recommencer.',
   occupee: 'Une analyse ou un test de connexion est déjà en cours.',
+  'texte-modifie': 'Cet entretien a changé depuis l’analyse. Ses occurrences restent à vérifier.',
+  'regle-modifiee': 'Un remplacement a changé depuis l’analyse. Les occurrences restent à vérifier.',
 }
 
 /** Les erreurs affichables ne reprennent jamais le contenu renvoyé par le serveur. */

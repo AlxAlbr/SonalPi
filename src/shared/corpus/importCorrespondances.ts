@@ -138,7 +138,8 @@ export function preparerImportCorrespondances(entrees: EntreeCorrespondanceLue[]
 }
 
 /** Prépare toutes les définitions sur une copie avant la seule écriture de corpus. */
-export function appliquerImportCorrespondances(regles: Record<string, RegleAnon>, lignes: LigneImportCorrespondance[], choix: Record<string, ChoixImportCorrespondance>, genId: () => string) {
+export function appliquerImportCorrespondances(regles: Record<string, RegleAnon>, lignes: LigneImportCorrespondance[], choix: Record<string, ChoixImportCorrespondance>, genId: () => string,
+  creation?: (ligneId: string, regle: RegleAnon) => void) {
   const resultat = structuredClone(regles)
   const bilan: BilanImportCorrespondance = { ajouts: 0, variantes: 0, remplacements: 0, ignores: 0 }
   if (Object.keys(choix).some((id) => !lignes.some((l) => l.id === id))) throw new Error('Choix d’import inconnu.')
@@ -154,6 +155,7 @@ export function appliquerImportCorrespondances(regles: Record<string, RegleAnon>
       const id = genId()
       if (!id || id === '__proto__' || Object.hasOwn(resultat, id)) throw new Error('Identifiant de règle invalide.')
       resultat[id] = { id, ...definition }; bilan.ajouts++
+      creation?.(ligne.id, structuredClone(resultat[id]))
     } else {
       const existante = communes[0]
       if (communes.length !== 1 || existante.id !== ligne.regleId || ensemble(existante.entite) !== ensemble(definition.entite)) throw new Error('Le rapprochement a changé. Recalculez l’aperçu.')

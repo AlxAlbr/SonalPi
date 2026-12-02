@@ -61,13 +61,14 @@ export class CorrespondancesWebDAV {
     if (this.deps.sessionsLocales().some((id) => ids.includes(id))) throw new Error('Fermez les sessions locales ou récupérables des cibles avant d’importer.')
   }
 
-  async instantane(): Promise<InstantaneOperationTheme> {
+  async instantane(ids?: readonly string[]): Promise<InstantaneOperationTheme> {
     this.exigerNouveau()
     const avant = await this.lire('corpus.crp')
     const corpus = this.decoderCorpus(avant.contenu)
     const entretiens: InstantaneOperationTheme['entretiens'] = []
     let octets = Buffer.byteLength(avant.contenu)
     for (const [id, membre] of Object.entries(corpus.membership)) {
+      if (ids && !ids.includes(id)) continue
       const titre = typeof membre?.titre === 'string' ? membre.titre : id
       try {
         if (!idImportWebDAVSain(id)) throw new Error('Identifiant d’entretien invalide.')
