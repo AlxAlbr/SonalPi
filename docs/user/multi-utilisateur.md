@@ -29,6 +29,13 @@ refus porte toujours un nom — l'absence d'un bouton n'est jamais la seule prot
 | Notes du corpus, annulation d'une action du journal | non | non |
 | Médias partagés, documents du projet | oui | non |
 
+Sur Nextcloud, un audio importé dans un entretien (création avec audio, « Assigner un audio »
+ou remplacement depuis l'entretien ouvert) est aussi **envoyé sur le serveur**, dans le
+dossier `medias/` du corpus, puis relié à l'entretien : les autres membres le reçoivent à leur
+prochaine actualisation. L'envoi se fait en arrière-plan ; un fichier déjà présent sous le même
+nom n'est jamais écrasé, l'audio est alors envoyé sous un nom voisin (`voix-2.wav`). Si l'envoi
+échoue, un message l'indique et l'audio reste utilisable sur votre poste.
+
 Une commande refusée par le fournisseur le dit explicitement, même appelée
 directement : une interface grisée n'est pas la garde.
 

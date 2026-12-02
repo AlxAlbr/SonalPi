@@ -113,6 +113,8 @@ export function useOperationsCorpus(deps: {
     genererOnde: (id: string, audioRef: string) => Promise<void>
     rafraichirAudios: () => Promise<void>
     regenererOndesManquantes: () => Promise<void>
+    /** Sur un corpus en ligne, envoie l'audio importé sur le serveur et le relie à l'entretien. */
+    partagerAudio?: (id: string, source: string) => Promise<void>
   }
   distant: {
     idCourant: Ref<string | null>
@@ -275,7 +277,10 @@ export function useOperationsCorpus(deps: {
     }
     if (audioChemin) {
       const audio = await window.sonal.corpus.assignerAudio(id, audioChemin)
-      if (audio) await deps.medias.genererOnde(id, audio.audioRef)
+      if (audio) {
+        void deps.medias.partagerAudio?.(id, audioChemin)
+        await deps.medias.genererOnde(id, audio.audioRef)
+      }
       await deps.medias.rafraichirAudios()
     }
     if (options.ouvrir !== false) await deps.cycle.ouvrirEntretien(id)

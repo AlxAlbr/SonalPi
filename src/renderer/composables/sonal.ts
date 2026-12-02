@@ -74,6 +74,7 @@ export function creerSonal() {
   let fournisseurPourMedias: () => 'webdav' | 'gitlab' | null = () => null
   let etatBasePourMedias: () => 'sans-objet' | 'configuree' | 'non-configuree' | 'secret-indisponible' = () => 'sans-objet'
   let actualiserDistantPourMedias: (silencieux?: boolean) => Promise<boolean> = async () => false
+  let televersementPossiblePourMedias: () => boolean = () => false
   let reinitialiserOutilsCorpus: () => void = () => {}
   const corpus = useCorpus({ flush: () => sauverEntretien(), revision: () => revisionCorpus.value })
 
@@ -354,6 +355,7 @@ export function creerSonal() {
     fournisseurDistant: () => fournisseurPourMedias(),
     etatBaseMedia: () => etatBasePourMedias(),
     actualiserDistant: (silencieux) => actualiserDistantPourMedias(silencieux),
+    televersementPossible: () => televersementPossiblePourMedias(),
   })
   const {
     audiosCorpus,
@@ -369,6 +371,7 @@ export function creerSonal() {
     regenererOndesManquantes,
     urlWaveform,
     majAudioEntretien,
+    partagerAudio,
     assignerAudioSelection,
     effacerAudioSelection,
     demanderSrt,
@@ -482,6 +485,7 @@ export function creerSonal() {
   fournisseurPourMedias = () => fournisseurCourant.value
   etatBasePourMedias = () => etatBaseMedia.value
   actualiserDistantPourMedias = actualiserDistant
+  televersementPossiblePourMedias = () => gesteDisponible('televersementMedia')
   publierAvantSuppressionDefinition = async () => {
     if (idDistantCourant.value === null) {
       await ent.sauver()
@@ -673,6 +677,7 @@ export function creerSonal() {
       genererOnde,
       rafraichirAudios,
       regenererOndesManquantes,
+      partagerAudio,
     },
     distant: {
       idCourant: idDistantCourant,
