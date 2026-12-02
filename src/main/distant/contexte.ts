@@ -578,6 +578,24 @@ export class ContexteCorpusDistant {
     return this.avecSession(() => this.sessions.publier(id), id)
   }
 
+  /** Version du serveur d'un entretien modifié ailleurs pendant son ouverture. */
+  versionServeurEnConflit(id: string): EntretienFichier | null {
+    if (this.termine) throw new Error('Le contexte distant est fermé.')
+    return this.sessions.versionServeurEnConflit(id)
+  }
+
+  /** L'utilisateur garde sa version : elle remplace celle modifiée ailleurs. */
+  async garderMaVersion(id: string): Promise<{ ok: boolean; raison?: string }> {
+    if (this.termine) throw new Error('Le contexte distant est fermé.')
+    return this.avecSession(() => this.sessions.garderMaVersion(id), id)
+  }
+
+  /** L'utilisateur prend la version du serveur : elle remplace la sienne sur ce poste. */
+  async prendreVersionServeur(id: string): Promise<EntretienFichier> {
+    if (this.termine) throw new Error('Le contexte distant est fermé.')
+    return this.avecSession(() => this.sessions.prendreVersionServeur(id), id)
+  }
+
   /** Retourne les sessions d'un lancement précédent récupérables. */
   async listerOrphelins(): Promise<OrphelinDistant[]> {
     if (this.termine) throw new Error('Le contexte distant est fermé.')

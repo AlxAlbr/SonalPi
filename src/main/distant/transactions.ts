@@ -980,7 +980,9 @@ export class TransactionsCorpus {
 
       const sessions = this.options.getSessions?.() ?? null
       const idsTenus = new Set(sessions?.idsTenus() ?? [])
-      if (cibles.sessionsFermees && (idsTenus.size || sessions?.idsRecuperablesLocalement?.().length || this.options.sessionsEnCours?.().length)) {
+      // Les entretiens ouverts sur ce poste restent protégés par leur propre réservation et sont relus sur ce poste ;
+      // seules une session interrompue ou une opération en cours empêchent la suppression.
+      if (cibles.sessionsFermees && (sessions?.idsRecuperablesLocalement?.().length || this.options.sessionsEnCours?.().length)) {
         throw new ErreurTransaction('Enregistrez et fermez les entretiens en édition avant de supprimer une définition du corpus partagé.')
       }
       for (const id of ids) {
@@ -1054,6 +1056,7 @@ export class TransactionsCorpus {
               valideJusqua = Math.min(valideJusqua, debut + preuve.dureeGarantieMs)
             }
             for (const id of ids) {
+              if (idsTenus.has(id)) continue
               if (await this.etagServeurDe(CHEMIN_ENTRETIEN(id)) !== etags.get(id)) {
                 throw new ErreurTransaction('Un entretien a changé pendant la vérification. Aucune suppression envoyée ; actualisez le corpus.')
               }

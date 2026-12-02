@@ -7,6 +7,7 @@ import { texteDuCorps } from '../../../shared/entretien/entretien'
 import { referenceMediaDistant, type EntretienRef, type ReferenceMediaDistant } from '../../../shared/format'
 import type { DetailsSelectionCorpus } from './useSelectionCorpus'
 import type { MotifLectureMediaDistante } from '../../../shared/distant'
+import { afficherErreurGlobale, infoGlobale } from '../../erreurs'
 
 type InventaireMedias = Record<string, { audio: string | null; waveform: string | null }>
 type AudiosManquants = Record<string, 'manquant'>
@@ -39,6 +40,8 @@ export function useMediasCorpus(deps: {
   fournisseurDistant: () => 'webdav' | 'gitlab' | null
   etatBaseMedia: () => 'sans-objet' | 'configuree' | 'non-configuree' | 'secret-indisponible'
   actualiserDistant: (silencieux?: boolean) => Promise<boolean>
+  /** Vrai si le corpus en ligne accepte qu'on y dépose des médias depuis ce poste. */
+  televersementPossible?: () => boolean
 }) {
   const audiosCorpus = ref<InventaireMedias>({})
   const audiosManquants = ref<AudiosManquants>({})
@@ -190,6 +193,45 @@ export function useMediasCorpus(deps: {
     )
   }
 
+  /** Dossier du serveur où sont déposés les audios importés depuis ce poste. */
+  const DOSSIER_MEDIAS = 'medias'
+
+  /** Sur un corpus en ligne, un audio importé est aussi envoyé sur le serveur puis désigné pour l'entretien :
+   *  les autres membres le reçoivent à leur prochaine actualisation.
+   *  Un fichier déjà présent sous ce nom n'est jamais écrasé : l'envoi prend le nom libre proposé.
+   *  L'envoi se fait en arrière-plan ; un échec est signalé sans toucher à l'audio local. */
+  async function partagerAudio(id: string, source: string): Promise<void> {
+    if (!deps.distantActif() || deps.fournisseurDistant() !== 'webdav' || !deps.televersementPossible?.()) return
+    const nom = source.split(/[\\/]/).pop() ?? source
+    let cible = `${DOSSIER_MEDIAS}/${nom}`
+    infoGlobale.value = `Envoi de l’audio « ${nom} » sur le serveur… Vous pouvez continuer à travailler.`
+    try {
+      let envoi = await window.sonal.distant.televerserAudio(source, cible)
+      if (!envoi.ok && envoi.raison === 'existe' && envoi.suggere) {
+        cible = envoi.suggere
+        envoi = await window.sonal.distant.televerserAudio(source, cible)
+      }
+      if (!envoi.ok) {
+        const raisons: Record<string, string> = {
+          'lecture-impossible': 'le fichier est illisible sur ce poste',
+          '413': 'le serveur refuse un fichier de cette taille',
+          '507': 'l’espace de stockage du serveur est plein',
+        }
+        throw new Error(raisons[envoi.raison ?? ''] ?? 'le serveur ne l’a pas accepté (réseau ou droits)')
+      }
+      if (deps.entretien.ouvertId.value === id) {
+        deps.entretien.meta.audioDistant = referenceMediaDistant(cible)
+        await deps.entretien.sauver()
+      } else {
+        const designation = await window.sonal.distant.designerAudio(id, cible)
+        if (!designation.ok) throw new Error(`le fichier est sur le serveur, mais l’entretien n’a pas pu y être relié (${designation.raison ?? 'refus'})`)
+      }
+      infoGlobale.value = `L’audio « ${nom} » est envoyé sur le serveur : les autres membres le recevront à leur prochaine actualisation.`
+    } catch (e) {
+      afficherErreurGlobale(e, `L’audio « ${nom} » reste sur ce poste seulement`)
+    }
+  }
+
   async function assignerAudioSelection(): Promise<void> {
     const id = deps.selection.corpusSelId.value
     if (!id) return
@@ -197,6 +239,7 @@ export function useMediasCorpus(deps: {
     if (!source) return
     const audio = await window.sonal.corpus.assignerAudio(id, source)
     if (!audio) return
+    void partagerAudio(id, source)
     await genererEtEcrireWaveform(id, audio.audioRef)
     await rafraichirAudios()
     await rafraichirIntegriteAudios()
@@ -285,6 +328,7 @@ export function useMediasCorpus(deps: {
     if (!source) return
     const audio = await window.sonal.corpus.assignerAudio(id, source)
     if (!audio) return
+    void partagerAudio(id, source)
     await genererEtEcrireWaveform(id, audio.audioRef)
     if (deps.entretien.ouvertId.value === id) {
       deps.entretien.meta.audioRef = audio.audioRef
@@ -426,5 +470,6 @@ export function useMediasCorpus(deps: {
     ouvrirDesignationAudio,
     fermerDesignationAudio,
     confirmerDesignationAudio,
+    partagerAudio,
   }
 }

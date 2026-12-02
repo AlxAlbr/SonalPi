@@ -71,13 +71,9 @@ async function executer(action: () => Promise<void>, titreErreur: string) {
   }
 }
 
-function garder() {
-  if (confirmation.value !== 'garder') { confirmation.value = 'garder'; return }
-  void executer(garderMaVersion, 'Votre version n’a pas pu être reprise')
-}
-function jeter() {
-  if (confirmation.value !== 'jeter') { confirmation.value = 'jeter'; return }
-  void executer(jeterDivergence, 'Votre version n’a pas pu être supprimée')
+function confirmer() {
+  if (confirmation.value === 'garder') void executer(garderMaVersion, 'Votre version n’a pas pu être reprise')
+  else if (confirmation.value === 'jeter') void executer(jeterDivergence, 'Votre version n’a pas pu être supprimée')
 }
 function ajouterAnnotations() {
   void executer(confirmerFusion, 'Vos annotations n’ont pas pu être ajoutées')
@@ -108,9 +104,7 @@ function ajouterAnnotations() {
             <span>Affiche le texte de votre version et signale les passages qui diffèrent de la version actuelle.</span>
           </li>
           <li>
-            <button class="primaire" :disabled="enCours || !entretienEditable" @click="garder">
-              {{ confirmation === 'garder' ? 'Confirmer : garder ma version' : 'Garder ma version' }}
-            </button>
+            <button class="primaire" :disabled="enCours || !entretienEditable" @click="confirmation = 'garder'">Garder ma version</button>
             <span>Votre version remplace la version actuelle ; les modifications faites ailleurs sont perdues.</span>
           </li>
           <li v-if="divergenceProposee.fusionnable">
@@ -118,9 +112,7 @@ function ajouterAnnotations() {
             <span>Le texte est le même des deux côtés : vos thèmes, commentaires et valeurs sont ajoutés à la version actuelle.</span>
           </li>
           <li>
-            <button class="danger" :disabled="enCours" @click="jeter">
-              {{ confirmation === 'jeter' ? 'Confirmer : supprimer ma version' : 'Garder la version actuelle' }}
-            </button>
+            <button class="danger" :disabled="enCours" @click="confirmation = 'jeter'">Garder la version actuelle</button>
             <span>Votre version est supprimée de ce poste. C’est définitif.</span>
           </li>
           <li>
@@ -128,6 +120,19 @@ function ajouterAnnotations() {
             <span>Votre version reste gardée sur ce poste ; la question reviendra à la prochaine ouverture.</span>
           </li>
         </ul>
+
+        <div v-if="confirmation" class="confirmation" role="alert">
+          <p v-if="confirmation === 'garder'">
+            Votre version va remplacer la version actuelle : les modifications faites ailleurs seront perdues. Continuer ?
+          </p>
+          <p v-else>Votre version va être supprimée de ce poste. C’est définitif. Continuer ?</p>
+          <div class="boutons-confirmation">
+            <button class="danger" :disabled="enCours" @click="confirmer">
+              {{ confirmation === 'garder' ? 'Oui, garder ma version' : 'Oui, supprimer ma version' }}
+            </button>
+            <button :disabled="enCours" @click="confirmation = null">Non</button>
+          </div>
+        </div>
 
         <section v-if="versionVisible && copie" class="ma-version">
           <div class="entete-version">
@@ -236,6 +241,21 @@ button.lien {
   background: none;
   color: #666;
   text-align: left;
+}
+.confirmation {
+  margin-top: 0.8rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid #e3b3af;
+  border-radius: 8px;
+  background: #fdecea;
+  font-size: 0.88rem;
+}
+.confirmation p {
+  margin: 0 0 0.5rem;
+}
+.boutons-confirmation {
+  display: flex;
+  gap: 0.5rem;
 }
 .ma-version {
   margin-top: 1rem;

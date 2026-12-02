@@ -28,6 +28,8 @@ async function monter() {
     blocsParole, locuteurs, entretien, allerAuTexte, tempsAuTexte: () => 4, audio: { url, seek }, ouvertId,
     vue: ref('entretien'), locuteurASupprimer: ref(null), messagePersonnes: ref(''),
     rapprochementNommage: ref(null), rapprochementOccupe: ref(false), lireIdentitesLocuteurs: async () => ({ locuteurs: [] }),
+    renommageEnCours: ref(false), renommageGlobalOccupe: ref(false), demandeRenommageGlobal: ref(null),
+    erreurRenommageGlobal: ref(''), editionNomsSuspendue: ref(false),
   }
   const host = document.body.appendChild(document.createElement('div'))
   const ouvert = ref(false)

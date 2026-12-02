@@ -29,6 +29,13 @@ refus porte toujours un nom — l'absence d'un bouton n'est jamais la seule prot
 | Notes du corpus, annulation d'une action du journal | non | non |
 | Médias partagés, documents du projet | oui | non |
 
+Sur Nextcloud, un audio importé dans un entretien (création avec audio, « Assigner un audio »
+ou remplacement depuis l'entretien ouvert) est aussi **envoyé sur le serveur**, dans le
+dossier `medias/` du corpus, puis relié à l'entretien : les autres membres le reçoivent à leur
+prochaine actualisation. L'envoi se fait en arrière-plan ; un fichier déjà présent sous le même
+nom n'est jamais écrasé, l'audio est alors envoyé sous un nom voisin (`voix-2.wav`). Si l'envoi
+échoue, un message l'indique et l'audio reste utilisable sur votre poste.
+
 Une commande refusée par le fournisseur le dit explicitement, même appelée
 directement : une interface grisée n'est pas la garde.
 
@@ -102,21 +109,27 @@ qu'une actualisation réussit.
 
 Sans le verrouillage natif de Nextcloud, rien n'empêche de modifier un entretien ouvert dans
 SonalPi **en dehors de l'application**, par exemple dans l'éditeur du site Nextcloud.
-SonalPi le détecte dans la minute, et au plus tard à l'envoi suivant. Rien n'est perdu :
+L'entretien ouvert ne change jamais tout seul : SonalPi garde la version que vous avez ouverte.
+Il détecte la modification dans la minute, et au plus tard à l'envoi suivant :
 
-- l'édition s'arrête aussitôt et un bandeau l'explique ; vos modifications non envoyées
-  sont gardées sur ce poste ;
-- le bouton **Rouvrir pour choisir** affiche la version actuelle du serveur, puis une fenêtre
-  propose de :
-  - **Voir ma version** : son texte, avec les passages qui diffèrent signalés, et un bouton
-    pour le copier ;
-  - **Garder ma version** : elle remplace la version actuelle ; les modifications faites
-    ailleurs sont perdues ;
-  - **Ajouter mes annotations** (seulement si le texte est le même des deux côtés) :
-    vos thèmes, commentaires et valeurs rejoignent la version actuelle ;
-  - **Garder la version actuelle** : votre version est supprimée de ce poste ;
-  - **Décider plus tard** : votre version reste gardée et la question revient à la prochaine
-    ouverture.
+- un bandeau vous prévient ; vous pouvez continuer à travailler, vos modifications sont
+  enregistrées sur ce poste mais **rien n'est envoyé** tant que vous n'avez pas choisi ;
+- **Voir les différences** affiche la version du serveur, avec les passages qui diffèrent
+  de la vôtre signalés, et un bouton pour copier son texte ;
+- **Réunir les deux versions**, proposé seulement si le texte est le même des deux côtés :
+  les annotations, valeurs et locuteurs ajoutés sur le serveur rejoignent votre version,
+  qui est ensuite envoyée ;
+- **Garder ma version** : votre version remplace celle du serveur ; les modifications faites
+  ailleurs sont perdues ;
+- **Prendre la version du serveur** : elle remplace la vôtre à l'écran ; vos modifications
+  faites sur ce poste depuis l'ouverture sont perdues.
+
+Ces deux derniers choix demandent une confirmation. Tant qu'aucun n'est fait, l'entretien
+ne peut pas être fermé avec des modifications non envoyées.
+
+Si la version du serveur ne peut pas être lue au moment du conflit, l'édition est suspendue
+par prudence. En rouvrant l'entretien, une fenêtre propose alors de voir, garder ou supprimer
+votre version mise de côté.
 
 Le texte n'est jamais fusionné automatiquement. Pour empêcher ces modifications parallèles,
 l'administrateur du serveur peut activer l'application Nextcloud *files_lock* :

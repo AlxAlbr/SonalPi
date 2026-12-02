@@ -50,3 +50,56 @@ describe('résolution du lecteur après migration', () => {
     expect(f.medias.etatAudioOuvert.value.etat).toBe('distant-gitlab')
   })
 })
+
+describe('audio importé dans un corpus en ligne', () => {
+  function banc(options: { ouvert?: string | null; televersement?: boolean; refus?: string } = {}) {
+    const envois: string[] = []
+    const designerAudio = vi.fn(async () => ({ ok: true }))
+    const televerserAudio = vi.fn(async (_source: string, cible: string) => {
+      envois.push(cible)
+      if (options.refus) return { ok: false, raison: options.refus }
+      if (cible === 'medias/voix.wav') return { ok: false, raison: 'existe', suggere: 'medias/voix-2.wav' }
+      return { ok: true }
+    })
+    vi.stubGlobal('window', { sonal: { distant: { televerserAudio, designerAudio, surEtatLectureMedia: vi.fn(() => vi.fn()) } } })
+    const sauver = vi.fn(async () => {})
+    const meta: { audioRef: string | null; audioDistant?: { chemin: string } | null } = { audioRef: '/poste/voix.wav', audioDistant: null }
+    const deps: Parameters<typeof useMediasCorpus>[0] = {
+      membership: ref({}), selection: { corpusSelId: ref(null), corpusSelMeta: ref(null), rafraichirMetaSelection: async () => {} },
+      entretien: { ouvertId: ref(options.ouvert ?? null), meta, sauver, reouvrir: async () => true },
+      chargerLecteur: vi.fn(), perimerScanAnon: () => {}, choisirSrt: async () => null,
+      distantActif: () => true, fournisseurDistant: () => 'webdav', etatBaseMedia: () => 'sans-objet', actualiserDistant: async () => true,
+      televersementPossible: () => options.televersement ?? true,
+    }
+    return { medias: useMediasCorpus(deps), envois, designerAudio, sauver, meta }
+  }
+
+  it('entretien fermé : envoyé dans « medias » sous un nom libre, puis relié à l’entretien', async () => {
+    const b = banc()
+    await b.medias.partagerAudio('e', 'C:\\enquete\\voix.wav')
+    expect(b.envois).toEqual(['medias/voix.wav', 'medias/voix-2.wav'])
+    expect(b.designerAudio).toHaveBeenCalledExactlyOnceWith('e', 'medias/voix-2.wav')
+  })
+
+  it('entretien ouvert : la désignation passe par l’entretien, enregistré aussitôt', async () => {
+    const b = banc({ ouvert: 'e' })
+    await b.medias.partagerAudio('e', '/enquete/voix.wav')
+    expect(b.meta.audioDistant).toMatchObject({ chemin: 'medias/voix-2.wav' })
+    expect(b.sauver).toHaveBeenCalled()
+    expect(b.designerAudio).not.toHaveBeenCalled()
+    expect(b.meta.audioRef).toBe('/poste/voix.wav')
+  })
+
+  it('refus du serveur : rien n’est relié, l’audio local reste', async () => {
+    const b = banc({ refus: '507' })
+    await b.medias.partagerAudio('e', '/enquete/voix.wav')
+    expect(b.designerAudio).not.toHaveBeenCalled()
+    expect(b.meta.audioRef).toBe('/poste/voix.wav')
+  })
+
+  it('serveur sans dépôt de médias : rien n’est envoyé', async () => {
+    const b = banc({ televersement: false })
+    await b.medias.partagerAudio('e', '/enquete/voix.wav')
+    expect(b.envois).toEqual([])
+  })
+})

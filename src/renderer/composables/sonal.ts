@@ -75,6 +75,7 @@ export function creerSonal() {
   let fournisseurPourMedias: () => 'webdav' | 'gitlab' | null = () => null
   let etatBasePourMedias: () => 'sans-objet' | 'configuree' | 'non-configuree' | 'secret-indisponible' = () => 'sans-objet'
   let actualiserDistantPourMedias: (silencieux?: boolean) => Promise<boolean> = async () => false
+  let televersementPossiblePourMedias: () => boolean = () => false
   let reinitialiserOutilsCorpus: () => void = () => {}
   const corpus = useCorpus({ flush: () => sauverEntretien(), revision: () => revisionCorpus.value })
 
@@ -355,6 +356,7 @@ export function creerSonal() {
     fournisseurDistant: () => fournisseurPourMedias(),
     etatBaseMedia: () => etatBasePourMedias(),
     actualiserDistant: (silencieux) => actualiserDistantPourMedias(silencieux),
+    televersementPossible: () => televersementPossiblePourMedias(),
   })
   const {
     audiosCorpus,
@@ -370,6 +372,7 @@ export function creerSonal() {
     regenererOndesManquantes,
     urlWaveform,
     majAudioEntretien,
+    partagerAudio,
     assignerAudioSelection,
     effacerAudioSelection,
     demanderSrt,
@@ -424,6 +427,7 @@ export function creerSonal() {
       preserverEtAnnulerSauvegarde: ent.preserverEtAnnulerSauvegarde,
       annulerEtAttendreSauvegarde: ent.annulerEtAttendreSauvegarde,
       correctionLocuteursEnCours: () => ent.renommageEnCours.value || ent.renommageGlobalOccupe.value,
+      afficherVersion: (version) => ent.remplacerParCopie(version, false),
     },
     effets: {
       annulerPreparation: () => annulerMigration(),
@@ -474,6 +478,9 @@ export function creerSonal() {
     abandonnerOrphelin,
     appliquerStatutSession,
     publierMaintenant,
+    lireVersionServeurConflit,
+    garderMaVersionConflit,
+    prendreVersionServeurConflit,
   } = distant
   installerOperationGlobaleCorpus({
     compterEntretiens: () => Object.keys(corpus.membership.value).length,
@@ -484,6 +491,7 @@ export function creerSonal() {
   fournisseurPourMedias = () => fournisseurCourant.value
   etatBasePourMedias = () => etatBaseMedia.value
   actualiserDistantPourMedias = actualiserDistant
+  televersementPossiblePourMedias = () => gesteDisponible('televersementMedia')
   publierAvantSuppressionDefinition = async () => {
     if (idDistantCourant.value === null) {
       await ent.sauver()
@@ -675,6 +683,7 @@ export function creerSonal() {
       genererOnde,
       rafraichirAudios,
       regenererOndesManquantes,
+      partagerAudio,
     },
     distant: {
       idCourant: idDistantCourant,
@@ -1083,7 +1092,6 @@ export function creerSonal() {
   // --- Suppression d'un thème (croise corpus ↔ entretien) ---
   function blocageSuppressionDefinition(usagesOuverts: number): string | null {
     if (!ent.ouvertId.value || !entretienEditable.value) return null
-    if (idDistantCourant.value !== null) return 'Enregistrez et fermez les entretiens en édition avant de supprimer une définition de ce corpus partagé.'
     return usagesOuverts > 0 ? 'Cet entretien utilise cette définition. Enregistrez-le et fermez-le avant de la supprimer depuis le corpus.' : null
   }
 
@@ -1101,6 +1109,8 @@ export function creerSonal() {
   /** Supprime sans modifier ni publier un entretien encore ouvert. */
   async function confirmerSuppressionTheme() {
     const cible = themeASupprimer.value
+    // L'entretien ouvert est relu sur ce poste pendant la vérification : il doit être enregistré.
+    if (cible && ent.ouvertId.value) await ent.viderSauvegarde()
     if (!cible || blocageSuppressionDefinition(cible.n) || (cible.n + cible.autres > 0 && cible.partage)) return
     await lancerOperationGlobale(async () => {
       const revision = revisionCorpus.value
@@ -1765,6 +1775,9 @@ export function creerSonal() {
     statutSession,
     publiErreur,
     publierMaintenant,
+    lireVersionServeurConflit,
+    garderMaVersionConflit,
+    prendreVersionServeurConflit,
     migrerDepuisV1,
     retourCorpus: async () => { await retourCorpus(); retours.terminerConsultation() },
     allerAccueil,

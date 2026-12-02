@@ -142,6 +142,9 @@ declare global {
         etatSession: (id: string) => Promise<EtatSessionPublic>
         revaliderSession: (id: string) => Promise<EtatSessionPublic>
         publierEntretien: (id: string) => Promise<{ ok: boolean; raison?: string }>
+        versionServeurConflit: (id: string) => Promise<EntretienFichier | null>
+        garderMaVersion: (id: string) => Promise<{ ok: boolean; raison?: string }>
+        prendreVersionServeur: (id: string) => Promise<EntretienFichier>
         ecrireEntretien: (id: string, p: PayloadEntretien) => Promise<string>
         preserverEntretienDegrade: (id: string, p: PayloadEntretien) => Promise<boolean>
         remplacerTranscription: (id: string, t: TranscriptionEntretien) => Promise<string | null>

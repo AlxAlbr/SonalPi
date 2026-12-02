@@ -14,6 +14,7 @@ import PanneauDonneesEntretien from './PanneauDonneesEntretien.vue'
 import PanneauCommentairesEntretien from './PanneauCommentairesEntretien.vue'
 import PanneauJournalEntretien from './PanneauJournalEntretien.vue'
 import PanneauLocuteursEntretien from './PanneauLocuteursEntretien.vue'
+import ConflitDistant from '../../distant/ConflitDistant.vue'
 import PanneauBalisesEntretien from './PanneauBalisesEntretien.vue'
 import PanneauOngletsEntretien from './PanneauOngletsEntretien.vue'
 import PanneauNotesEntretien from './PanneauNotesEntretien.vue'
@@ -467,6 +468,8 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
         🔒 Ouvert en lecture seule — verrou tenu par <b>{{ verrouAutrui.userId }}</b><template v-if="verrouAutrui.acquiredAt">
         depuis {{ new Date(verrouAutrui.acquiredAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }}</template>.
       </div>
+      <!-- Entretien modifié ailleurs pendant son ouverture : l'utilisateur choisit la version à garder. -->
+      <ConflitDistant />
       <div
         class="grille-ent"
         :class="{

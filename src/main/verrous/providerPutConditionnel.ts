@@ -42,6 +42,14 @@ export function autoriserRepriseVerrousPerimes(baseUrl: string, autorisation: Au
   else autorisationsReprise.delete(baseUrl)
 }
 
+/** Verrous que ce poste vient de rendre, par serveur et chemin.
+ *  Certains serveurs montrent encore quelques secondes un fichier qu'ils viennent de supprimer. */
+const liberesRecemment = new Map<string, { sessionId: string; acquiredAt: string; quand: number }>()
+const DUREE_VUE_PERIMEE_MS = 120_000
+
+/** Attentes successives quand le serveur montre encore un verrou déjà rendu ; modifiables par les tests. */
+export const DELAIS_VERROU_RENDU_MS = [1000, 2000, 4000, 8000]
+
 /** Délais entre les tentatives de lecture ou de libération d’un verrou ; modifiables par les tests. */
 export const DELAIS_REESSAI_VERROU_MS = [300, 1000, 2500]
 
@@ -82,7 +90,7 @@ export class ProviderPutConditionnel implements VerrouProvider {
     private readonly ttlS = 300,
   ) {}
 
-  async acquerir(cheminVerrou: string, nouvelleTentative = false, absences = 0): Promise<ResultatAcquisition> {
+  async acquerir(cheminVerrou: string, nouvelleTentative = false, absences = 0, attentesRendu = 0): Promise<ResultatAcquisition> {
     const contenu = contenuVerrou(this.identite(), this.ttlS)
     try {
       const etag = await this.putTexteAvecEtagFiable(cheminVerrou, JSON.stringify(contenu, null, 2), {
@@ -107,12 +115,18 @@ export class ProviderPutConditionnel implements VerrouProvider {
         if (lisible && !tenuPar && absences < DELAIS_REESSAI_VERROU_MS.length) {
           console.warn('[verrou] création refusée alors que le verrou est absent, nouvelle demande :', cheminVerrou)
           await new Promise((r) => setTimeout(r, DELAIS_REESSAI_VERROU_MS[absences]))
-          return this.acquerir(cheminVerrou, nouvelleTentative, absences + 1)
+          return this.acquerir(cheminVerrou, nouvelleTentative, absences + 1, attentesRendu)
         }
         if (!lisible) console.warn('[verrou] création refusée et verrou illisible :', cheminVerrou)
+        // Le serveur montre encore un verrou que ce poste vient de rendre : on patiente, sans rien supprimer.
+        if (this.rendRecemment(cheminVerrou, tenuPar) && attentesRendu < DELAIS_VERROU_RENDU_MS.length) {
+          console.warn('[verrou] le serveur montre encore un verrou déjà rendu par ce poste, nouvelle demande :', cheminVerrou)
+          await new Promise((r) => setTimeout(r, DELAIS_VERROU_RENDU_MS[attentesRendu]))
+          return this.acquerir(cheminVerrou, nouvelleTentative, absences, attentesRendu + 1)
+        }
         if (!nouvelleTentative && (await this.retirerLiberationEnAttente(cheminVerrou, tenuPar)
           || await this.retirerPerimeDeCePoste(cheminVerrou, tenuPar))) {
-          return this.acquerir(cheminVerrou, true, absences)
+          return this.acquerir(cheminVerrou, true, absences, attentesRendu)
         }
         return { ok: false, tenuPar }
       }
@@ -218,8 +232,16 @@ export class ProviderPutConditionnel implements VerrouProvider {
       throw e
     }
     liberationsEnAttente.delete(this.cle(cheminVerrou))
+    if (pose) liberesRecemment.set(this.cle(cheminVerrou), { ...pose, quand: Date.now() })
     this.etags.delete(cheminVerrou)
     this.poses.delete(cheminVerrou)
+  }
+
+  /** Vrai si ce verrou est exactement celui que ce poste vient de rendre : le serveur en montre une vue périmée. */
+  private rendRecemment(cheminVerrou: string, tenuPar: ContenuVerrou | null): boolean {
+    const rendu = liberesRecemment.get(this.cle(cheminVerrou))
+    return !!rendu && !!tenuPar && Date.now() - rendu.quand < DUREE_VUE_PERIMEE_MS
+      && tenuPar.sessionId === rendu.sessionId && tenuPar.acquiredAt === rendu.acquiredAt
   }
 
   /** Vrai si le verrou est supprimé, ou n'est plus le nôtre selon une relecture. */

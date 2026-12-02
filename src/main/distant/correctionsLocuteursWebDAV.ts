@@ -370,7 +370,10 @@ export class CorrectionsLocuteursWebDAV {
     let courants: Map<string, Lecture> | undefined
     const prendre = async (r: Reservation) => {
       const debut = Date.now(), acquisition = await r.provider.acquerir(r.chemin)
-      if (!acquisition.ok) throw new Error(`Un entretien ou le corpus est en cours de modification par ${acquisition.tenuPar?.userId ?? 'un autre utilisateur'}.`)
+      if (!acquisition.ok) {
+        console.warn('[verrou] correction des locuteurs refusée :', r.chemin, 'détenteur :', JSON.stringify(acquisition.tenuPar))
+        throw new Error(`Un entretien ou le corpus est en cours de modification par ${acquisition.tenuPar?.userId ?? 'un autre utilisateur'}.`)
+      }
       r.echeance = debut + acquisition.dureeGarantieMs; r.etag = acquisition.etag; reservations.push(r)
     }
     const reserver = async (ids: string[]) => {
