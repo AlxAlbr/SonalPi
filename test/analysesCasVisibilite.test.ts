@@ -68,10 +68,11 @@ describe('visibilité des critères Cas', () => {
     expect(synthese.calculeLeSynthese.value).toBeNull()
     expect(lexico.calculeLeLexico.value).toBeNull()
   })
-  test('le bilan du résultat calculé garde sa restriction jusqu’au calcul explicite suivant', async () => {
+  test('le résultat encore affiché garde sa restriction jusqu’au recalcul suivant', async () => {
     vi.stubGlobal('window', { sonal: { corpus: { inventaireIdentitesLocuteurs: async () => ({ locuteurs: [] }) } } })
     const { cas, synthese } = creer()
     cas.value = { c1: casVide }
+    synthese.filtresSynthese.value.themes = { mode: 'choix', ids: ['t1'] }
     synthese.filtresSynthese.value.cas = { mode: 'choix', ids: ['c1'] }
     await synthese.actualiserSynthese()
     const calcul = synthese.calculeLeSynthese.value
@@ -83,6 +84,18 @@ describe('visibilité des critères Cas', () => {
     expect(synthese.calculeLeSynthese.value).toBe(calcul)
     expect(synthese.resultatPerimeSynthese.value).toBe(true)
     synthese.reinitialiserSynthese()
+    expect(synthese.filtreCasIndisponibleSynthese.value).toBe(false)
+  })
+  test('sans autre critère, retirer un cas disparu efface aussitôt l’avertissement', async () => {
+    vi.stubGlobal('window', { sonal: { corpus: { inventaireIdentitesLocuteurs: async () => ({ locuteurs: [] }) } } })
+    const { cas, synthese } = creer()
+    cas.value = { c1: casVide }
+    synthese.filtresSynthese.value.cas = { mode: 'choix', ids: ['c1'] }
+    await synthese.actualiserSynthese()
+    cas.value = {}
+    expect(synthese.filtreCasIndisponibleSynthese.value).toBe(true)
+    synthese.retirerFiltreCasSynthese()
+    await nextTick()
     expect(synthese.filtreCasIndisponibleSynthese.value).toBe(false)
   })
 })

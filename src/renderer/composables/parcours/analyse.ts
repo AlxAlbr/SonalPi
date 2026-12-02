@@ -12,7 +12,6 @@ export const THEME_DOUTES = 'cat_019'
 export interface DepsParcoursAnalyse {
   vue: Ref<VueApplication>
   sousEspaceAnalyse: Ref<SousEspaceAnalyse>
-  panneauAnalyseVisible: Ref<boolean>
   membership: Ref<Record<string, EntretienRef>>
   synthese: Pick<ReturnType<typeof useSyntheseCorpus>, 'filtresSynthese' | 'sectionsOuvertesSynthese'
     | 'extraitsSynthese' | 'entretiensCalculSynthese' | 'resultatPerimeSynthese'
@@ -20,7 +19,7 @@ export interface DepsParcoursAnalyse {
   lexico: Pick<ReturnType<typeof useLexicoCorpus>, 'formeSelectionneeLexico' | 'lignesLexico'
     | 'resultatsPerimesLexico' | 'chargementLexico' | 'diagnosticsLexico'>
   croisees: Pick<ReturnType<typeof useAnalysesCroisees>, 'themesAnalyseCroisee' | 'entretiensAnalyseCroisee'
-    | 'ongletSelectionAnalyse' | 'selectionAppliquee' | 'calculeLeAnalyseCroisee'
+    | 'sectionsOuvertesAnalyse' | 'selectionAppliquee' | 'calculeLeAnalyseCroisee'
     | 'resultatPerimeAnalyseCroisee' | 'chargementAnalysesCroisees' | 'diagnosticsAnalyseCroisee'
     | 'mesureAnalyseCroisee' | 'celluleSelectionneeAnalyseCroisee'>
 }
@@ -84,22 +83,21 @@ export function creerParcoursAnalyse(deps: DepsParcoursAnalyse): DefinitionParco
   function cibleMatrice(): string {
     const nav = navigation('analyses-croisees')
     if (nav) return nav
-    if (!deps.panneauAnalyseVisible.value) return '[data-tour="afficher-selection-analyse"]'
+    const ouverte = (section: 'themes' | 'entretiens') => c.sectionsOuvertesAnalyse.value.includes(section)
     if (!themesCroises()) {
-      if (c.ongletSelectionAnalyse.value !== 'themes') return '[data-tour="onglet-themes-analyse"]'
+      if (!ouverte('themes')) return '[data-tour="section-themes-analyse"]'
       if (c.themesAnalyseCroisee.value.some((id) => ![THEME_UTILITE, THEME_DOUTES].includes(id))) return '[data-tour="vider-themes-analyse"]'
       return `[data-tour="theme-analyse-${c.themesAnalyseCroisee.value.includes(THEME_UTILITE) ? THEME_DOUTES : THEME_UTILITE}"]`
     }
-    if (!tousEntretiens(c.entretiensAnalyseCroisee.value)) return c.ongletSelectionAnalyse.value !== 'entretiens'
-      ? '[data-tour="onglet-entretiens-analyse"]' : '[data-tour="tous-entretiens-analyse"]'
-    return '[data-tour="calculer-analyse"]'
+    if (!tousEntretiens(c.entretiensAnalyseCroisee.value)) return !ouverte('entretiens')
+      ? '[data-tour="section-entretiens-analyse"]' : '[data-tour="tous-entretiens-analyse"]'
+    return '[data-tour="resultats-analyse"]'
   }
   function texteMatrice(): string {
     if (!sur('analyses-croisees')) return 'Ouvrez « Analyses croisées » dans l’espace « Analyser et interpréter ».'
-    if (!deps.panneauAnalyseVisible.value) return 'Affichez la sélection pour choisir les thèmes et les entretiens.'
-    if (!themesCroises()) return 'Dans « Thèmes », désélectionnez tout, puis cochez seulement « Sens de l’utilité » et « Peur de ne pas savoir faire ». Faites défiler la liste si nécessaire.'
-    if (!tousEntretiens(c.entretiensAnalyseCroisee.value)) return 'Dans « Entretiens », sélectionnez les quatre entretiens.'
-    return 'Cliquez sur « Calculer l’analyse » pour comparer la présence de ces deux thèmes dans les quatre entretiens.'
+    if (!themesCroises()) return 'Dans « Thèmes », cliquez sur « Tout décocher », puis cochez seulement « Sens de l’utilité » et « Peur de ne pas savoir faire ». Faites défiler la liste si nécessaire.'
+    if (!tousEntretiens(c.entretiensAnalyseCroisee.value)) return 'Dans « Entretiens », cliquez sur « Tout cocher » pour garder les quatre entretiens.'
+    return 'La matrice se met à jour : elle compare la présence de ces deux thèmes dans les quatre entretiens.'
   }
   const dansAnalyse = { panneau: true, panneauAvecTrou: true, panneauSur: ['analyse'], vueFin: 'analyser' } satisfies Partial<EtapePasAPas>
   const etapes: EtapePasAPas[] = [

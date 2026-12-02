@@ -205,7 +205,7 @@ function nonRenseigne(variableId: string) {
 </script>
 
 <template>
-  <div class="criteres" aria-label="Critères de synthèse">
+  <div class="criteres cote-synthese" aria-label="Critères de synthèse">
     <section v-for="section in sectionsSynthese" :key="section" class="section" :class="{ ouverte: ouverte(section) }">
       <button
         class="tete"

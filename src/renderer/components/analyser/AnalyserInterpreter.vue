@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { computed } from 'vue'
 import { utiliserSonal } from '../../composables/sonal'
 import SyntheseCote from './synthese/SyntheseCote.vue'
 import SynthesePanneau from './synthese/SynthesePanneau.vue'
@@ -14,10 +13,9 @@ import icoAnalysesCroisees from '../../assets/icones/analyses-croisees.svg'
 
 // Les onglets sont en haut ; leurs commandes à gauche, les résultats à droite.
 // Les outils restent montés pour conserver leurs critères et leurs résultats.
-// Les critères de « Tri et synthèse » et de « Lexico » restent toujours visibles, dans une colonne plus étroite.
+// Les critères des trois outils restent toujours visibles, dans une colonne de même largeur.
 const {
   sousEspaceAnalyse,
-  panneauAnalyseVisible,
   afficherSynthese,
   afficherLexico,
   afficherAnalysesCroisees,
@@ -34,18 +32,10 @@ function choisirOnglet(id: OngletAnalyse) {
   else if (id === 'lexico') afficherLexico()
   else afficherAnalysesCroisees()
 }
-const colonneEtroite = computed(() => sousEspaceAnalyse.value === 'synthese' || sousEspaceAnalyse.value === 'lexico')
 </script>
 
 <template>
-  <section
-    class="espace-analyse"
-    :class="{
-      'panneau-masque': !panneauAnalyseVisible && !colonneEtroite,
-      'colonne-etroite': colonneEtroite,
-    }"
-    aria-label="Analyser et interpréter"
-  >
+  <section class="espace-analyse" aria-label="Analyser et interpréter">
     <OngletsEspace
       class="onglets-analyse"
       aria-label="Outils d’analyse"
@@ -75,7 +65,7 @@ const colonneEtroite = computed(() => sousEspaceAnalyse.value === 'synthese' || 
 <style scoped>
 .espace-analyse {
   display: grid;
-  grid-template-columns: 340px minmax(0, 1fr);
+  grid-template-columns: 270px minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   gap: 0.75rem 1rem;
   align-items: stretch;
@@ -87,10 +77,6 @@ const colonneEtroite = computed(() => sousEspaceAnalyse.value === 'synthese' || 
 .onglets-analyse {
   grid-column: 1 / -1;
 }
-.espace-analyse.colonne-etroite { grid-template-columns: 270px minmax(0, 1fr); }
-/* Critères masqués : les résultats prennent toute la largeur, les onglets restent en haut. */
-.espace-analyse.panneau-masque { grid-template-columns: minmax(0, 1fr); }
-.panneau-masque .cote-analyse { display: none; }
 .cote-analyse {
   min-height: 0;
   display: flex;
@@ -114,7 +100,7 @@ const colonneEtroite = computed(() => sousEspaceAnalyse.value === 'synthese' || 
 .contenant { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .contenant > * { flex: 1; min-height: 0; }
 @media (max-width: 780px) {
-  .espace-analyse, .espace-analyse.panneau-masque, .espace-analyse.colonne-etroite { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .espace-analyse { grid-template-columns: minmax(0, 1fr); height: auto; }
   .cote-analyse { overflow: visible; }
   .cote-corps { overflow: visible; }
 }

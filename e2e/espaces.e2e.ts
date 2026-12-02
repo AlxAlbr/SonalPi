@@ -224,18 +224,14 @@ test('l’espace d’analyse : onglets à icônes, filtres à gauche et résulta
   await expect(ongletSynthese.locator('img')).toBeVisible()
   await expect(cote.locator('.onglet')).toHaveCount(0)
 
-  // Tri et synthèse : critères à gauche, calcul à droite, sans titre répété.
+  // Tri et synthèse : critères repliables à gauche, résultats à droite, sans titre répété.
   const synthese = espace.locator('.cote-synthese')
   const panneauSynthese = espace.locator('.panneau-synthese')
   await expect(ongletSynthese).toHaveAttribute('aria-current', 'page')
   await expect(synthese).toBeVisible()
+  await expect(synthese.locator('[data-tour="section-themes-synthese"]')).toHaveAttribute('aria-expanded', 'true')
   await expect(panneauSynthese.locator('h2')).toHaveCount(0)
-  // Le mode d'emploi des critères s'ouvre par l'icône info.
-  await expect(synthese).not.toContainText('Dans une liste, un passage')
-  await synthese.getByRole('button', { name: 'Comment les choix se combinent' }).click()
-  await expect(synthese).toContainText('Dans une liste, un passage')
-  await expect(panneauSynthese).toBeVisible()
-  await expect(panneauSynthese).toContainText('Calculer la synthèse')
+  await expect(panneauSynthese).toContainText('Choisissez un ou plusieurs thèmes')
 
   // Lexico : critères repliables à gauche, tableau au centre, occurrences à droite.
   await espace.locator('[data-tour="ouvrir-lexico"]').click()
@@ -248,17 +244,12 @@ test('l’espace d’analyse : onglets à icônes, filtres à gauche et résulta
   // Les trois outils ne s'ouvrent plus en fenêtre.
   await expect(page.getByRole('dialog', { name: 'Lexico' })).toHaveCount(0)
 
-  // Analyses croisées : sélection à gauche, matrice à droite.
+  // Analyses croisées : même organisation, la matrice se calcule seule.
   await espace.locator('[data-tour="ouvrir-analyses-croisees"]').click()
-  await expect(espace.locator('.cote-analyses')).toContainText('Tout sélectionner')
-  await expect(espace.locator('.panneau-analyses')).toContainText('Calculer l’analyse')
-
-  // Masquer la sélection libère toute la largeur ; les onglets restent en haut.
-  await espace.locator('.panneau-analyses').getByRole('button', { name: 'Masquer la sélection' }).click()
-  await expect(espace).toHaveClass(/panneau-masque/)
-  await expect(espace.locator('[data-tour="ouvrir-synthese"]')).toBeVisible()
-  await espace.locator('.panneau-analyses').getByRole('button', { name: 'Afficher la sélection' }).click()
-  await expect(espace).not.toHaveClass(/panneau-masque/)
+  await expect(espace.locator('.cote-analyses')).toBeVisible()
+  await expect(espace.locator('.cote-analyses [data-tour="section-themes-analyse"]')).toHaveAttribute('aria-expanded', 'true')
+  await expect(espace.locator('.panneau-analyses')).toContainText('Cliquez sur une case du tableau')
+  await expect(espace.locator('.panneau-analyses .conteneur table')).toBeVisible()
 
   // Retour au traitement, puis reprise sur le dernier onglet visité.
   await barre.getByRole('button', { name: 'Importer & Traiter' }).click()

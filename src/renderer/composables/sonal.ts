@@ -1358,7 +1358,7 @@ export function creerSonal() {
 
   // Le guide n'installe aucun corpus ; il observe le travail actuellement ouvert.
   const guide = useGuide({
-    analyse: { sousEspaceAnalyse, panneauAnalyseVisible, synthese: syntheseCorpus, lexico: lexicoCorpus, croisees: analysesCroisees },
+    analyse: { sousEspaceAnalyse, synthese: syntheseCorpus, lexico: lexicoCorpus, croisees: analysesCroisees },
     organisation: { sousEspaceOrganisation, cas: corpus.cas, recueils: corpus.recueils, recueilOuvertId: recueilsCorpus.recueilOuvertId,
       sauvegardeCas: casCorpus.etatSauvegardeCas, sauvegardeRecueil: recueilsCorpus.etatSauvegardeRecueil },
     retourParcours: retourAccueilParcours,

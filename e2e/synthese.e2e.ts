@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { creerLocuteurFixture } from '../test/fixtures/identitesLocuteurs'
 import { ouvrir, coderTheme, ouvrirAnalyse, retourCorpus } from './util'
 
-test('calcule les extraits après une sélection modifiée dans l’espace d’analyse', async () => {
+test('recalcule les extraits dès que la sélection change dans l’espace d’analyse', async () => {
   const { app, page } = await ouvrir()
   try {
     const editeur = page.locator('.editeur')
@@ -23,22 +23,26 @@ test('calcule les extraits après une sélection modifiée dans l’espace d’a
     await ouvrirAnalyse(page, 'synthese')
     const cote = page.locator('.espace-analyse .cote-synthese')
     const panneau = page.locator('.espace-analyse .panneau-synthese')
-    await cote.getByRole('tab', { name: /^Entretiens/ }).click()
-    const entretiens = cote.locator('[role="tabpanel"] .choix input')
+    // Sans thème choisi, le panneau invite à en cocher un.
+    await expect(panneau).toContainText('Choisissez un ou plusieurs thèmes')
+
+    // Tous les entretiens sont retenus par défaut.
+    await cote.locator('[data-tour="section-entretiens-synthese"]').click()
+    const entretiens = cote.locator('.section.ouverte').filter({ has: page.locator('[data-tour="section-entretiens-synthese"]') }).locator('.choix input')
     expect(await entretiens.count()).toBeGreaterThan(0)
     for (let index = 0; index < await entretiens.count(); index++) await expect(entretiens.nth(index)).toBeChecked()
-    await cote.getByRole('tab', { name: /^Thèmes/ }).click()
-    await cote.locator('label').filter({ hasText: 'Famille' }).locator('input').check()
-    await panneau.getByRole('button', { name: 'Calculer la synthèse', exact: true }).click()
-    await expect(panneau.locator('.bilan')).toContainText(/1 entretien\(s\) · [1-9]\d* extrait\(s\)/)
+    await expect(cote.locator('[data-tour="section-entretiens-synthese"] .resume')).toHaveText(/^tous/)
 
-    await cote.getByRole('tab', { name: /^Locuteurs/ }).click()
+    // Cocher un thème suffit : le calcul part seul.
+    await cote.locator('label').filter({ hasText: 'Famille' }).locator('input').check()
+    await expect(panneau.locator('.bilan')).toHaveText(/[1-9]\d* extraits?\s*dans 1 entretien/)
+    await expect(cote.locator('[data-tour="section-themes-synthese"] .resume')).toHaveText('1 choisi')
+
+    // Restreindre aux paroles d'un locuteur relance le calcul, sans bouton à cliquer.
+    await cote.locator('[data-tour="section-locuteurs-synthese"]').click()
     await cote.getByRole('checkbox', { name: 'Identité corpus de Karine', exact: true }).check()
-    await expect(panneau).toContainText('Le résultat précédent reste visible')
-    await panneau.getByRole('button', { name: 'Actualiser la synthèse', exact: true }).click()
-    await expect(panneau.locator('.bilan')).toContainText('1 entretien(s) · 1 extrait(s)')
-    await panneau.getByText('Détail des critères', { exact: true }).click()
-    await expect(panneau.locator('.bilan')).toContainText('Locuteurs : Identité corpus de Karine')
+    await expect(panneau.locator('.bilan')).toHaveText(/^1 extrait\s*dans 1 entretien/)
+    await expect(cote.locator('[data-tour="section-locuteurs-synthese"] .resume')).toHaveText('1 choisi')
     await expect(cote.getByRole('checkbox', { name: 'Locuteurs non associés', exact: true })).not.toBeChecked()
     await expect(cote.getByRole('checkbox', { name: 'Passages sans locuteur', exact: true })).not.toBeChecked()
   } finally {

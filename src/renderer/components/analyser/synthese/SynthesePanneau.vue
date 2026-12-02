@@ -120,7 +120,7 @@ function basculerModeTexte() {
     <div v-else class="invitation">
       <svg class="entonnoir" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6 7.5V19l-4-2v-4.5z" /></svg>
       <strong>Choisissez un ou plusieurs thèmes{{ casDisponiblesSynthese ? ' ou cas' : '' }}</strong>
-      <span>Les extraits codés avec ces thèmes s’afficheront ici, pour {{ entretiensRetenus === nombreEntretiens ? `les ${pluriel(nombreEntretiens, 'entretien')}` : `${entretiensRetenus} entretien(s) sur ${nombreEntretiens}` }}.</span>
+      <span>Les extraits codés avec ces thèmes s’afficheront ici, pour {{ entretiensRetenus === nombreEntretiens ? (nombreEntretiens === 1 ? 'l’entretien du corpus' : `les ${nombreEntretiens} entretiens`) : `${entretiensRetenus} entretien(s) sur ${nombreEntretiens}` }}.</span>
     </div>
 
     <div v-if="filtreCasIndisponibleSynthese" class="etat avertissement" role="status">

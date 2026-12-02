@@ -67,6 +67,11 @@ export function useSyntheseCorpus(deps: {
   })
   function retirerFiltreCasSynthese(): void {
     filtresSynthese.value = { ...filtresSynthese.value, cas: { mode: 'sans-restriction' } }
+    // Sans thème ni cas, plus aucun résultat n'est affiché ni recalculé :
+    // le dernier calcul ne doit plus signaler ce cas. Sinon, le recalcul automatique le remplace.
+    if (filtresAppliques.value && !calculSynthesePossible.value) {
+      filtresAppliques.value = { ...filtresAppliques.value, cas: { mode: 'sans-restriction' } }
+    }
   }
 
   // Les filtres Vue peuvent contenir des proxys imbriqués après une modification.
