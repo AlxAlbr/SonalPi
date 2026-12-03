@@ -36,7 +36,10 @@ peut encore bloquer le premier lancement d'une application téléchargée.
 Le hardened runtime est désactivé pour ce build de test sans certificat, afin
 d'éviter le refus de chargement des bibliothèques signées localement. Contrairement
 à la V1 (`identity: null`), la V2 est explicitement resignée après l'empaquetage.
-La CI vérifie ensuite la signature et les deux architectures avant l'upload.
+La CI vérifie la signature et les deux architectures, puis monte le DMG final et
+vérifie à nouveau la signature sur une copie de l'application avant l'upload.
+Le nom du fichier exemple `Declaration traitement DPO.txt` est sans accent pour
+éviter qu'un changement de normalisation Unicode invalide la signature à la copie.
 Il faudra revoir ces réglages pour une distribution signée et notarisée par Apple.
 
 Le lecteur PDF `pdfjs-dist` déclare la dépendance native optionnelle

@@ -17,8 +17,8 @@ test('le paquet contient les deux exemples DPO dans leur sous-dossier', async ()
     const cote = page.locator('.cote-docs')
     await expect(cote.locator('.document .nom')).toHaveText(['DPO', 'Guide de correction.txt', 'Guide de pseudonymisation.txt'])
     await cote.getByRole('button', { name: 'Dossier : DPO' }).click()
-    await expect(cote.locator('.document .nom')).toHaveText(['Déclaration traitement DPO.txt', 'Notice de consentement DPO.txt'])
-    for (const nom of ['Déclaration traitement DPO.txt', 'Notice de consentement DPO.txt']) {
+    await expect(cote.locator('.document .nom')).toHaveText(['Declaration traitement DPO.txt', 'Notice de consentement DPO.txt'])
+    for (const nom of ['Declaration traitement DPO.txt', 'Notice de consentement DPO.txt']) {
       await cote.locator('.document', { hasText: nom }).click()
       await expect(page.locator('.texte-echappe')).toContainText('À venir.')
     }

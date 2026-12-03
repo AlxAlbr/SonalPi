@@ -88,6 +88,20 @@ jobs:
           lipo "$natives/canvas-darwin-x64/skia.darwin-x64.node" -verify_arch x86_64
           lipo "$natives/canvas-darwin-arm64/skia.darwin-arm64.node" -verify_arch arm64
 
+      - name: Vérifier la signature après installation depuis le DMG
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          dmg=(dist/*.dmg)
+          [[ ${#dmg[@]} -eq 1 && -f "${dmg[0]}" ]]
+          volume=$(mktemp -d)
+          copie=$(mktemp -d)
+          hdiutil attach -readonly -nobrowse -mountpoint "$volume" "${dmg[0]}"
+          trap 'hdiutil detach "$volume"' EXIT
+          ditto "$volume/Sonal V2.app" "$copie/Sonal V2.app"
+          codesign --verify --deep --strict --verbose=2 "$copie/Sonal V2.app"
+
       - name: Uploader les artefacts
         uses: actions/upload-artifact@v4
         with:

@@ -440,7 +440,7 @@ describe('exemples embarqués', () => {
     const inventaire = inventaireExemplesDocsCadre(dir)
     expect(inventaire.map((d) => d.nom)).toEqual(['DPO', 'Guide de correction.txt', 'Guide de pseudonymisation.txt'])
     const dpo = inventaireExemplesDocsCadre(dir, 'DPO')
-    expect(dpo.map((d) => d.chemin)).toEqual(['DPO/Déclaration traitement DPO.txt', 'DPO/Notice de consentement DPO.txt'])
+    expect(dpo.map((d) => d.chemin)).toEqual(['DPO/Declaration traitement DPO.txt', 'DPO/Notice de consentement DPO.txt'])
     for (const d of dpo) {
       expect(d.source).toBe('exemple')
       expect(d.nature).toBe('document')

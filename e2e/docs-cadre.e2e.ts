@@ -88,7 +88,7 @@ test('onglets séparés, état vide et aperçu d’un exemple', async () => {
 
   await fenetre.locator('.document', { hasText: 'DPO' }).click()
   await expect(fenetre.locator('[data-tour="documents-exemples"] .document .nom')).toHaveText([
-    'Déclaration traitement DPO.txt', 'Notice de consentement DPO.txt',
+    'Declaration traitement DPO.txt', 'Notice de consentement DPO.txt',
   ])
   await fenetre.locator('.document', { hasText: 'Notice de consentement DPO.txt' }).click()
   await expect(fenetre.locator('.texte-echappe')).toContainText('À venir.')
