@@ -39,7 +39,7 @@ const {
   membership, reglesAnon, scanAnon, rafraichirScanAnon, perimerScanAnon, rafraichirReglesAnon,
   scanAnonCharge, scanAnonPerime, scanAnonEnCours, scanAnonErreur,
   paramsAnon, majParamsAnon, lectureSeule, badgeVerrou,
-  pseudonymisationLigneEditable, gesteDisponible, vue, dernierTirage, fournisseurCourant,
+  pseudonymisationLigneEditable, gesteDisponible, repriseImportPossible, signalerServeurJoignable, vue, dernierTirage, fournisseurCourant,
   demandeDissociationAnon, demandeEditionRegleAnon, demandeSuiviOperation, revisionCorpus,
 } = utiliserSonal()
 const selectedRegleId = ref<string | null>(null)
@@ -1142,7 +1142,7 @@ onUnmounted(() => {
       <RetraitAliasAnon v-if="retraitAlias" :regle="retraitAlias.regle" :alias="retraitAlias.alias" :disponible="retraitAliasDisponible" :contexte="revisionCorpus" @fermer="retraitAlias = null" @activite="retraitAliasEnCours = $event" @termine="apresRetraitAlias" />
       <RetraitVarianteAnon v-if="retraitVariante" :demande="retraitVariante" :disponible="retraitVarianteDisponible" :contexte="revisionCorpus" :fournisseur="fournisseurCourant" :suivi="suiviRetraitVariante" @fermer="retraitVariante = null" @activite="retraitVarianteEnCours = $event" @partiel="memoriserSuiviRetraitVariante" @termine="apresRetraitVariante" />
       <RenommageVarianteAnon v-if="renommage" :regle="renommage.regle" :ancien-pseudo="renommage.pseudo" :nouveau-pseudo="renommage.nouveau" :disponible="renommageDisponible" :fournisseur="fournisseurCourant ?? 'local'" @fermer="renommage = null" @activite="renommageEnCours = $event" @termine="apresRenommage" />
-      <EchangesCorrespondances v-if="echangesMode" :mode="echangesMode" :import-disponible="creationDisponible" @fermer="echangesMode = null" @activite="echangesEnCours = $event" @importe="apresImport" />
+      <EchangesCorrespondances v-if="echangesMode" :mode="echangesMode" :import-disponible="creationDisponible" :reprise-disponible="!!repriseImportPossible?.()" @fermer="echangesMode = null" @repris="signalerServeurJoignable?.()" @activite="echangesEnCours = $event" @importe="apresImport" />
       <FormulaireRegleAnon v-if="creationOuverte" :categories="thematiquesListe" :en-cours="creationEnCours" :erreur="erreurCreation" @creer="creerDefinition" @fermer="creationOuverte = false" />
       <div v-if="gardeOuverte" class="garde-fond" role="dialog" aria-modal="true" aria-labelledby="garde-anon-titre">
         <div class="garde-dialogue">

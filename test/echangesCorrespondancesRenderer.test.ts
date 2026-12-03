@@ -18,16 +18,16 @@ function lot(): SuiviImportCorrespondances {
       entretiens: { definitionsLocales: 2, locuteurs: 2, entretiens: 2 } },
     cibles: [{ entretienId: 'e1', titre: 'Premier entretien', etat: 'confirme' }, { entretienId: 'e2', titre: 'Second entretien', etat: 'envoi' }] }
 }
-async function monter(suivi: SuiviImportCorrespondances | null, disponible = true, lecture?: () => Promise<SuiviImportCorrespondances | null>) {
+async function monter(suivi: SuiviImportCorrespondances | null, disponible = true, lecture?: () => Promise<SuiviImportCorrespondances | null>, reprise = disponible) {
   const api = { suiviImportCorrespondances: vi.fn(lecture ?? (async () => structuredClone(suivi))),
     reprendreImportCorrespondances: vi.fn(), apercuImportCorrespondances: vi.fn(), importerCorrespondances: vi.fn() }
   vi.stubGlobal('sonal', { corpus: api })
-  const importe = vi.fn(), activite = vi.fn()
+  const importe = vi.fn(), activite = vi.fn(), repris = vi.fn()
   const conteneur = document.createElement('div'); document.body.append(conteneur)
-  const app = createApp(EchangesCorrespondances, { mode: 'import', importDisponible: disponible, onImporte: importe, onActivite: activite })
+  const app = createApp(EchangesCorrespondances, { mode: 'import', importDisponible: disponible, repriseDisponible: reprise, onImporte: importe, onRepris: repris, onActivite: activite })
   apps.push(app); app.mount(conteneur)
   await rendu()
-  return { api, importe, activite, app }
+  return { api, importe, activite, repris, app }
 }
 function confirmer() { document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click() }
 
@@ -73,6 +73,16 @@ test('la lecture seule interdit la reprise, même si le suivi est connu', async 
   expect(document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.disabled).toBe(true)
   bouton('Reprendre l’import WebDAV').click(); await rendu()
   expect(b.api.reprendreImportCorrespondances).not.toHaveBeenCalled()
+})
+test('hors ligne, la reprise reste possible sans rouvrir de nouvel import', async () => {
+  const b = await monter(lot(), false, undefined, true)
+  expect(document.body.textContent).toContain('Le serveur semblait injoignable')
+  expect(document.querySelector('input[type="file"]')).toBeNull()
+  b.api.reprendreImportCorrespondances.mockResolvedValue(lot().bilanPrevu)
+  confirmer(); await rendu(); bouton('Reprendre l’import WebDAV').click(); await rendu()
+  expect(b.api.reprendreImportCorrespondances).toHaveBeenCalledExactlyOnceWith('lot-synthétique', true)
+  expect(b.repris).toHaveBeenCalledTimes(1)
+  expect(b.api.importerCorrespondances).not.toHaveBeenCalled()
 })
 test('une réponse après destruction du dialogue ne déclenche aucune importation annoncée', async () => {
   const b = await monter(lot())

@@ -52,6 +52,20 @@ test('réouverture distante : avertissement sans consulter l’onglet ni relance
   expect(consulter).toHaveBeenCalledExactlyOnceWith(operation)
 })
 
+test('une relecture immédiate n’attend pas le délai du bandeau et garde le suivi connu en cas d’échec', async () => {
+  const b = banc(); await rendu()
+  b.lire.mockResolvedValueOnce([])
+  b.finOperation()
+  expect(await b.suivi.relire()).toEqual([])
+  expect(b.suivi.operations.value).toEqual([])
+  expect(b.suivi.lecture.value).toBe(false)
+  b.lire.mockRejectedValueOnce(new Error('panne'))
+  b.suivi.operations.value = [operation]
+  expect(await b.suivi.relire()).toEqual([operation])
+  await vi.advanceTimersByTimeAsync(100)
+  expect(b.lire).toHaveBeenCalledTimes(3)
+})
+
 test('une opération terminée ou échouée déclenche une relecture groupée, sans boucle', async () => {
   const b = banc(); await rendu()
   b.lire.mockResolvedValue([])

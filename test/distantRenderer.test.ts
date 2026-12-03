@@ -45,7 +45,7 @@ function creerContexte(tirer: () => Promise<ResultatTiragePublic | null>) {
   const annulerSauvegarde = vi.fn(async () => {})
   const viderSauvegarde = vi.fn(async () => {})
   const effets = {
-    actualisationBloqueeParSuivi: vi.fn(() => false),
+    actualisationBloqueeParSuivi: vi.fn((): boolean | Promise<boolean> => false),
     rafraichirCorpusSansFermer: vi.fn(async () => {}),
     nettoyerMiroirChange: vi.fn(),
     detecterDivergencesAnon: vi.fn(),
@@ -135,6 +135,30 @@ const verrou = {
     acquiredAt: '2026-01-01T10:00:00.000Z',
   },
 }
+
+test('un blocage levé pendant la vérification laisse partir le tirage', async () => {
+  const tirer = vi.fn(async (): Promise<ResultatTiragePublic> => ({ telecharges: [], corbeille: [], verrous: [], presences: [], date: '2026-12-03' }))
+  const b = creerContexte(tirer); b.distant.activerDistant('webdav', [])
+  b.effets.actualisationBloqueeParSuivi.mockImplementation(async () => false)
+  expect(await b.distant.actualiserDistant()).toBe(true)
+  expect(tirer).toHaveBeenCalledOnce()
+  b.effets.actualisationBloqueeParSuivi.mockImplementation(async () => { throw new Error('panne') })
+  await expect(b.distant.actualiserDistant()).rejects.toThrow('Consultez le suivi')
+  expect(b.distant.tirageEnCours.value).toBe(false)
+  expect(b.distant.enLigne.value).toBe(true)
+})
+
+test('hors ligne, la reprise d’un import reste possible et son succès rétablit la connexion', () => {
+  const b = creerContexte(async () => null)
+  b.distant.activerDistant('destination', [], [], false, matriceCapacites('webdav'))
+  b.distant.enLigne.value = false
+  expect(b.distant.gesteDisponible('definitions')).toBe(false)
+  expect(b.distant.repriseImportPossible()).toBe(true)
+  b.distant.signalerServeurJoignable()
+  expect(b.distant.enLigne.value).toBe(true)
+  b.distant.activerDistant('destination', [], [], true, matriceCapacites('webdav'))
+  expect(b.distant.repriseImportPossible()).toBe(false)
+})
 
 test('la reprise explicite peut réessayer le réseau, jamais contourner le mode consultation', () => {
   const b = creerContexte(async () => null)

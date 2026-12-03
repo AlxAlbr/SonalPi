@@ -51,7 +51,7 @@ async function connecter(page: Page, url: string, nouveau: boolean) {
 }
 async function ouvrirDialogue(page: Page, pseudo = 'Claire') {
   await page.getByRole('button', { name: 'Modifier les pseudonymes de Karine', exact: true }).click()
-  await expect(page.getByRole('dialog', { name: /^(Modifier la règle|Renommer une variante corpus)$/ })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: /^(Modifier la règle|Changer un pseudonyme dans le corpus)$/ })).toBeVisible()
   const edition = page.getByRole('dialog', { name: 'Modifier la règle', exact: true })
   if (await edition.isVisible()) {
     // Chaque variante a son champ : on renomme celle qui porte le pseudonyme visé.
@@ -59,7 +59,7 @@ async function ouvrirDialogue(page: Page, pseudo = 'Claire') {
     for (let i = 0; i < await champs.count(); i++) if (await champs.nth(i).inputValue() === pseudo) await champs.nth(i).fill('Nouvelle')
     await edition.getByRole('button', { name: 'Enregistrer', exact: true }).click()
   }
-  const modal = page.getByRole('dialog', { name: 'Renommer une variante corpus', exact: true })
+  const modal = page.getByRole('dialog', { name: 'Changer un pseudonyme dans le corpus', exact: true })
   await expect(modal).toBeVisible()
   return modal
 }
@@ -119,7 +119,7 @@ for (const port of [8080, 8081]) test.describe(`renommage WebDAV :${port}`, () =
       await page.screenshot({ path: info.outputPath('renommage-webdav-reduit.png') })
       await modal.getByRole('checkbox').check(); await confirmer.click()
       await expect(modal).toContainText('Lot WebDAV à reprendre', { timeout: 90_000 })
-      await expect(modal).toContainText('3 annotation(s) publiée(s) dans 1 entretien(s)')
+      await expect(modal).toContainText('1 entretien(s) mis à jour')
       await page.screenshot({ path: info.outputPath('renommage-webdav-partiel.png') })
       expect(await app.evaluate(() => (globalThis as unknown as { sondeRenommage: Sonde }).sondeRenommage.publies)).toEqual(['corpus.crp', 'e1.json'])
       const premier = await b.client.getTexte('entretiens/e1.json')

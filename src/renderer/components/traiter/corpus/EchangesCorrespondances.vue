@@ -3,8 +3,8 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref, toRaw, watch
 import { OPTIONS_TABLE_DEFAUT, aplatirTableV1, type ApercuExportCorrespondance } from '../../../../shared/corpus/tablesCorrespondance'
 import type { CibleImportCorrespondance, ChoixCibleCorrespondance, EtatPseudoImporte } from '../../../../shared/corpus/importCorrespondancesEntretiens'
 import type { ApercuImportCorrespondance, ChoixImportCorrespondance, CorrectionCorrespondance, DocumentCorrespondance, BilanImportCorrespondance, SuiviImportCorrespondances } from '../../../../shared/corpus/importCorrespondances'
-const props = defineProps<{ mode: 'import' | 'export'; importDisponible: boolean }>()
-const emit = defineEmits<{ fermer: []; importe: [message: string]; activite: [enCours: boolean] }>()
+const props = defineProps<{ mode: 'import' | 'export'; importDisponible: boolean; repriseDisponible: boolean }>()
+const emit = defineEmits<{ fermer: []; importe: [message: string]; repris: []; activite: [enCours: boolean] }>()
 const options = reactive({ ...OPTIONS_TABLE_DEFAUT })
 const exportApercu = ref<ApercuExportCorrespondance | null>(null)
 const importApercu = ref<ApercuImportCorrespondance | null>(null)
@@ -148,11 +148,15 @@ async function actualiserSuivi() {
   try { await chargerSuivi() } finally { activite(false) }
 }
 async function reprendre() {
-  if (enCours.value || !props.importDisponible || !suivi.value || suiviIndisponible.value || !repriseConfirmee.value) return
+  if (enCours.value || !props.repriseDisponible || !suivi.value || suiviIndisponible.value || !repriseConfirmee.value) return
   const operationId = suivi.value.operationId
   repriseConfirmee.value = false
   activite(true); erreur.value = null
-  try { annoncerImport(await window.sonal.corpus.reprendreImportCorrespondances(operationId, true)) }
+  try {
+    const bilan = await window.sonal.corpus.reprendreImportCorrespondances(operationId, true)
+    if (vivant) emit('repris')
+    annoncerImport(bilan)
+  }
   catch (e) {
     if (vivant) { erreur.value = e instanceof Error ? e.message : 'Reprise impossible. Aucun succès acquis n’a été annulé.'; await chargerSuivi() }
   } finally { activite(false) }
@@ -202,8 +206,9 @@ onUnmounted(() => { generation++; vivant = false; emit('activite', false); if (f
           <p class="attention">Après un arrêt brutal, des verrous peuvent rester tenus. Vérifiez les autres postes et faites libérer les verrous par leur détenteur ou l’administrateur. Le même compte Nextcloud peut être actif ailleurs : aucun verrou natif n’est forcé ni libéré automatiquement.</p>
           <p>La reprise relit tout le lot et refuse un contenu modifié, même déjà confirmé. En cas de refus concurrent, conservez ce suivi et faites examiner le conflit ; n’écrasez pas le fichier pour contourner le contrôle.</p>
           </details>
-          <label><input v-model="repriseConfirmee" type="checkbox" :disabled="enCours || suiviIndisponible || !importDisponible" /> Je souhaite terminer l’import. Les étapes déjà enregistrées ne seront pas répétées.</label>
-          <button :disabled="enCours || suiviIndisponible || !importDisponible || !repriseConfirmee" @click="reprendre">Reprendre l’import WebDAV</button>
+          <p v-if="!importDisponible && repriseDisponible">Le serveur semblait injoignable. Vous pouvez tout de même tenter de terminer l’import ; s’il reste inaccessible, les étapes déjà enregistrées sont conservées.</p>
+          <label><input v-model="repriseConfirmee" type="checkbox" :disabled="enCours || suiviIndisponible || !repriseDisponible" /> Je souhaite terminer l’import. Les étapes déjà enregistrées ne seront pas répétées.</label>
+          <button :disabled="enCours || suiviIndisponible || !repriseDisponible || !repriseConfirmee" @click="reprendre">Reprendre l’import WebDAV</button>
         </section>
         <p v-if="suiviIndisponible && !enCours" role="status">Le suivi n’a pas pu être relu ; aucune application n’est autorisée.</p>
         <button v-if="suivi || suiviIndisponible" :disabled="enCours" @click="actualiserSuivi">Relire le suivi WebDAV</button>

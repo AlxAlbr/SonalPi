@@ -48,7 +48,7 @@ const TOUTES_CAPACITES: CapacitesCorpus = {
 
 interface EffetsDistantCorpus {
   annulerPreparation?: () => Promise<void>
-  actualisationBloqueeParSuivi?: () => boolean
+  actualisationBloqueeParSuivi?: () => boolean | Promise<boolean>
   rafraichirCorpusSansFermer: () => Promise<void>
   nettoyerMiroirChange: () => void
   detecterDivergencesAnon: () => void
@@ -232,6 +232,17 @@ export function useDistantCorpus(deps: {
     return !!idDistantCourant.value && !consultationSeule.value && capacites.value.correctionsLocuteurs
   }
 
+  /** La reprise d'un import interrompu reste proposée hors ligne : c'est elle qui
+   *  vérifie le serveur, sans permettre de lancer un nouvel import. */
+  function repriseImportPossible(): boolean {
+    return !!idDistantCourant.value && !consultationSeule.value && capacites.value.definitions
+  }
+
+  /** Une écriture vient d'aboutir sur le serveur : il est donc joignable. */
+  function signalerServeurJoignable(): void {
+    if (idDistantCourant.value) enLigne.value = true
+  }
+
   function tableLigneEditable(id: string): boolean {
     return gesteDisponible('tableDonnees') && !badgeVerrou(id)
   }
@@ -258,11 +269,15 @@ export function useDistantCorpus(deps: {
 
   async function actualiserDistant(silencieux = false): Promise<boolean> {
     if (!idDistantCourant.value || tirageEnCours.value || (silencieux && (tirageAutomatiqueSuspendu.value || deps.entretien.correctionLocuteursEnCours?.()))) return false
-    if (deps.effets.actualisationBloqueeParSuivi?.()) {
+    tirageEnCours.value = true
+    let bloquee: boolean
+    try { bloquee = (await deps.effets.actualisationBloqueeParSuivi?.()) === true }
+    catch { bloquee = true }
+    if (bloquee) {
+      tirageEnCours.value = false
       if (!silencieux) throw new Error('Une modification reste à terminer. Consultez le suivi en haut de la fenêtre avant d’actualiser le corpus.')
       return false
     }
-    tirageEnCours.value = true
     try {
       const tirage = await window.sonal.distant.tirer()
       if (!tirage) {
@@ -510,6 +525,8 @@ export function useDistantCorpus(deps: {
     capacites,
     gesteDisponible,
     repriseCorrectionLocuteursPossible,
+    repriseImportPossible,
+    signalerServeurJoignable,
     ajoutEntretienPossible,
     fournisseurCourant,
     etatBaseMedia,

@@ -38,6 +38,23 @@ export function useOperationsAterminer(deps: {
       if (vivant && jeton === generation && revision === deps.revision.value) erreur.value = true
     } finally { if (vivant && jeton === generation) lecture.value = false }
   }
+  /** Relit le suivi sans délai, pour confirmer un blocage avant de refuser une action.
+   *  En cas d'échec, le dernier suivi connu reste la référence. */
+  async function relire(): Promise<OperationAterminer[]> {
+    if (!vivant || !deps.distant.value) return operations.value
+    clearTimeout(minuteur)
+    const jeton = ++generation, revision = deps.revision.value
+    lecture.value = true
+    try {
+      const resultat = await window.sonal.corpus.operationsAterminer()
+      if (vivant && jeton === generation && revision === deps.revision.value) {
+        operations.value = resultat; erreur.value = false
+      }
+      return resultat
+    } catch {
+      return operations.value
+    } finally { if (vivant && jeton === generation) lecture.value = false }
+  }
   function programmer() {
     clearTimeout(minuteur)
     minuteur = setTimeout(() => { void actualiser() }, 100)
@@ -52,5 +69,5 @@ export function useOperationsAterminer(deps: {
     if (attente && !messageAttente.value && !operationGlobaleEnCours.value) programmer()
   })
   onScopeDispose(() => { vivant = false; generation++; clearTimeout(minuteur); arreter(); reprendreTirage?.(); reprendreTirage = null })
-  return { operations, erreur, lecture, actualiser }
+  return { operations, erreur, lecture, actualiser, relire }
 }

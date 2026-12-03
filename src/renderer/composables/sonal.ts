@@ -436,7 +436,11 @@ export function creerSonal() {
       annulerPreparation: () => annulerMigration(),
       rafraichirCorpusSansFermer: () => rafraichirCorpusDepuisDistant(),
       nettoyerMiroirChange: () => nettoyerMiroirDepuisDistant(),
-      actualisationBloqueeParSuivi: (): boolean => operationsInterrompues.operations.value.some((op) => op.type === 'locuteurs' || op.type === 'import'),
+      // Le bandeau peut être en retard sur une reprise qui vient de réussir : on relit le suivi avant de refuser.
+      actualisationBloqueeParSuivi: async (): Promise<boolean> => {
+        const bloquante = (ops: OperationAterminer[]) => ops.some((op) => op.type === 'locuteurs' || op.type === 'import')
+        return bloquante(operationsInterrompues.operations.value) && bloquante(await operationsInterrompues.relire())
+      },
       detecterDivergencesAnon: ent.detecterDivergencesPostTirage,
       majAudiosInaccessibles,
       reinitialiserDivergence: () => reinitialiserDivergenceDepuisDistant(),
@@ -472,6 +476,8 @@ export function creerSonal() {
     capacites,
     gesteDisponible,
     repriseCorrectionLocuteursPossible,
+    repriseImportPossible,
+    signalerServeurJoignable,
     tableLigneEditable,
     pseudonymisationLigneEditable,
     metaEditables,
@@ -1788,6 +1794,8 @@ export function creerSonal() {
     capacites,
     gesteDisponible,
     repriseCorrectionLocuteursPossible,
+    repriseImportPossible,
+    signalerServeurJoignable,
     tableLigneEditable,
     pseudonymisationLigneEditable,
     metaEditables,
