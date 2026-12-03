@@ -39,8 +39,8 @@ const {
   membership, reglesAnon, scanAnon, rafraichirScanAnon, perimerScanAnon, rafraichirReglesAnon,
   scanAnonCharge, scanAnonPerime, scanAnonEnCours, scanAnonErreur,
   paramsAnon, majParamsAnon, lectureSeule, badgeVerrou,
-  pseudonymisationLigneEditable, gesteDisponible, vue, dernierTirage, fournisseurCourant,
-  demandeDissociationAnon, demandeEditionRegleAnon, revisionCorpus,
+  pseudonymisationLigneEditable, gesteDisponible, repriseImportPossible, signalerServeurJoignable, vue, dernierTirage, fournisseurCourant,
+  demandeDissociationAnon, demandeEditionRegleAnon, demandeSuiviOperation, revisionCorpus,
 } = utiliserSonal()
 const selectedRegleId = ref<string | null>(null)
 const messagePseudo = ref<string | null>(null)
@@ -762,6 +762,26 @@ async function charger(force = false) {
   await nextTick()
   bornerLargeur()
 }
+// Le bandeau du corpus mène au suivi, sans appliquer de nouvelle modification.
+watch(() => [props.actif, demandeSuiviOperation?.value], async () => {
+  const demande = demandeSuiviOperation?.value, revision = revisionCorpus.value
+  if (!props.actif || !demande) return
+  demandeSuiviOperation.value = null
+  await nextTick()
+  if (!props.actif || revision !== revisionCorpus.value) return
+  if (demande === 'import') { await ouvrirEchanges('import'); return }
+  try {
+    const suivi = await window.sonal.corpus.suiviRenommageAnon()
+    if (!props.actif || revision !== revisionCorpus.value || !suivi || !(await autoriserSortie())) return
+    await rafraichirReglesAnon(false)
+    if (!props.actif || revision !== revisionCorpus.value) return
+    const regle = reglesAnon.value.find((r) => r.id === suivi.demande.regleId)
+    if (!regle) throw new Error('Règle absente')
+    renommage.value = { regle: JSON.parse(JSON.stringify(regle)) as RegleAnon, pseudo: suivi.demande.ancienPseudo }
+  } catch {
+    if (props.actif && revision === revisionCorpus.value) messagePseudo.value = 'Impossible d’ouvrir le changement de pseudonyme. Actualisez le corpus, puis réessayez.'
+  }
+}, { immediate: true })
 // Modification demandée depuis un entretien : le bilan correspondant s'ouvre déjà rempli.
 watch(() => [props.actif, demandeEditionRegleAnon?.value], async () => {
   const demande = demandeEditionRegleAnon?.value
@@ -937,8 +957,8 @@ onUnmounted(() => {
           </section>
           <section v-if="suiviDissociation || erreurSuiviDissociation" class="pseudo-hint" role="status">
             <h3>Lot {{ fournisseurDissociation }} de dissociation à reprendre</h3>
-            <p v-if="suiviDissociation">{{ suiviDissociation.annotations }} décision(s) acquise(s) dans {{ suiviDissociation.entretiens }} entretien(s). {{ suiviDissociation.regleRetiree ? 'Retrait acquis ; miroir à relire.' : 'Retrait de la définition non confirmé.' }}</p>
-            <p v-if="suiviDissociation?.statut === 'indetermine'">Publication indéterminée : aucune reprise avant reconnaissance de son issue.</p>
+            <p v-if="suiviDissociation">{{ suiviDissociation.entretiens }} entretien(s) mis à jour. {{ suiviDissociation.regleRetiree ? 'Les changements sont enregistrés ; il reste à actualiser votre copie du corpus.' : 'La modification n’est pas encore terminée.' }}</p>
+            <p v-if="suiviDissociation?.statut === 'indetermine'">Le résultat du dernier enregistrement reste à vérifier avant de continuer.</p>
             <p v-if="erreurSuiviDissociation" role="alert">{{ erreurSuiviDissociation }}</p>
             <button :disabled="dissociationEnCours || !!dissociation" @click="relireSuiviDissociation">Relire le suivi {{ fournisseurDissociation }}</button>
             <button v-if="suiviDissociation" :disabled="!dissociationDisponible || dissociationEnCours || !!dissociation || !!erreurSuiviDissociation || suiviDissociation.statut === 'indetermine' || suiviDissociation.regleRetiree" @click="ouvrirRepriseDissociation">Recalculer la reprise</button>
@@ -1122,7 +1142,7 @@ onUnmounted(() => {
       <RetraitAliasAnon v-if="retraitAlias" :regle="retraitAlias.regle" :alias="retraitAlias.alias" :disponible="retraitAliasDisponible" :contexte="revisionCorpus" @fermer="retraitAlias = null" @activite="retraitAliasEnCours = $event" @termine="apresRetraitAlias" />
       <RetraitVarianteAnon v-if="retraitVariante" :demande="retraitVariante" :disponible="retraitVarianteDisponible" :contexte="revisionCorpus" :fournisseur="fournisseurCourant" :suivi="suiviRetraitVariante" @fermer="retraitVariante = null" @activite="retraitVarianteEnCours = $event" @partiel="memoriserSuiviRetraitVariante" @termine="apresRetraitVariante" />
       <RenommageVarianteAnon v-if="renommage" :regle="renommage.regle" :ancien-pseudo="renommage.pseudo" :nouveau-pseudo="renommage.nouveau" :disponible="renommageDisponible" :fournisseur="fournisseurCourant ?? 'local'" @fermer="renommage = null" @activite="renommageEnCours = $event" @termine="apresRenommage" />
-      <EchangesCorrespondances v-if="echangesMode" :mode="echangesMode" :import-disponible="creationDisponible" @fermer="echangesMode = null" @activite="echangesEnCours = $event" @importe="apresImport" />
+      <EchangesCorrespondances v-if="echangesMode" :mode="echangesMode" :import-disponible="creationDisponible" :reprise-disponible="!!repriseImportPossible?.()" @fermer="echangesMode = null" @repris="signalerServeurJoignable?.()" @activite="echangesEnCours = $event" @importe="apresImport" />
       <FormulaireRegleAnon v-if="creationOuverte" :categories="thematiquesListe" :en-cours="creationEnCours" :erreur="erreurCreation" @creer="creerDefinition" @fermer="creationOuverte = false" />
       <div v-if="gardeOuverte" class="garde-fond" role="dialog" aria-modal="true" aria-labelledby="garde-anon-titre">
         <div class="garde-dialogue">

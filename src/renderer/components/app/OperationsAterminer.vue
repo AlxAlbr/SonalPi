@@ -1,0 +1,49 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import { utiliserSonal } from '../../composables/sonal'
+import { operationGlobaleEnCours } from '../../operationGlobaleCorpus'
+import type { OperationAterminer } from '../../../shared/corpus/operationsAterminer'
+
+const { operationsAterminer: operations, erreurOperationsAterminer: erreur, lectureOperationsAterminer: lecture,
+  actualiserOperationsAterminer, consulterOperationInterrompue } = utiliserSonal()
+const enCours = ref(false)
+const boutons: Record<OperationAterminer['destination'], string> = {
+  locuteurs: 'Voir les locuteurs', themes: 'Voir les thématiques', anon: 'Voir les pseudonymes',
+  import: 'Voir l’import', actualiser: 'Vérifier l’enregistrement',
+}
+async function consulter(operation: OperationAterminer) {
+  if (enCours.value || operationGlobaleEnCours.value) return
+  enCours.value = true
+  try { await consulterOperationInterrompue(operation) }
+  finally { enCours.value = false }
+}
+</script>
+
+<template>
+  <section v-if="operations.length || erreur" class="operations-a-terminer" aria-label="Modifications à terminer" :aria-busy="lecture || enCours">
+    <div role="status">
+      <strong>{{ operations.length ? 'Une modification reste à terminer ou à vérifier.' : 'L’avancement des dernières modifications ne peut pas être vérifié.' }}</strong>
+      <p>Certaines actions peuvent être suspendues pour éviter des changements incomplets. Consultez le suivi pour continuer.</p>
+    </div>
+    <ul v-if="operations.length">
+      <li v-for="operation in operations" :key="operation.type">
+        <span>{{ operation.titre }}{{ operation.verificationImpossible ? ' : avancement indisponible.' : '.' }}</span>
+        <button type="button" :disabled="lecture || enCours || operationGlobaleEnCours" @click="consulter(operation)">{{ boutons[operation.destination] }}</button>
+        <details v-if="operation.detail"><summary>Informations pour l’assistance</summary><p>{{ operation.detail }}</p></details>
+      </li>
+    </ul>
+    <p v-if="erreur && operations.length" role="alert">L’avancement ne peut pas être vérifié pour le moment. Le dernier suivi reste affiché.</p>
+    <button type="button" :disabled="lecture || enCours || operationGlobaleEnCours" @click="actualiserOperationsAterminer">Vérifier l’avancement</button>
+  </section>
+</template>
+
+<style scoped>
+.operations-a-terminer { margin: .6rem 0; padding: .8rem 1rem; border: 1px solid #c89735; border-radius: 6px; background: #fff8e8; color: #49320b; }
+p { margin: .4rem 0; }
+ul { margin: .6rem 0; padding-left: 1.2rem; }
+li { margin: .4rem 0; }
+button { margin-left: .5rem; padding: .4rem .65rem; }
+section > button { margin-left: 0; }
+button:focus-visible { outline: 2px solid #356ac3; outline-offset: 2px; }
+details { margin: .4rem 0; overflow-wrap: anywhere; }
+</style>

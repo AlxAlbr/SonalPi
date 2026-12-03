@@ -1,4 +1,5 @@
 import { ref, type Ref } from 'vue'
+import { avecAttente } from '../../attente'
 import type { EntretienFichier, ParticipationLocuteur, PayloadEntretien, ReferenceParticipation } from '../../../shared/format'
 import type { CommandeRenommageLocuteur } from '../../../shared/corpus/contratsLocuteurs'
 import type { ApercuCorrectionLocuteurs } from '../../../shared/corpus/apercusCorrectionsLocuteurs'
@@ -86,9 +87,9 @@ export function useRenommageLocuteurOuvert(deps: {
     try {
       avant = await deps.suspendre()
       if (jeton !== generation || !courant()) return
-      const apres = await window.sonal.corpus.renommerLocuteurDepuisEntretien({
+      const apres = await avecAttente('Enregistrement du nom dans les entretiens…', () => window.sonal.corpus.renommerLocuteurDepuisEntretien({
         entretienId: initiale.reference.entretienId, participationId: initiale.reference.participationId,
-      }, commande)
+      }, commande))
       if (jeton !== generation || !courant()) return
       deps.appliquer(avant, apres, locuteurId)
       deps.apresCorrection()

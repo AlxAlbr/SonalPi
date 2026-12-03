@@ -31,6 +31,7 @@ import { ORDRE_ONGLETS, ongletsAffiches, type OngletDroite } from './entretien/o
 import { useLocuteursEntretien } from './entretien/useLocuteursEntretien'
 import { useRenommageLocuteurOuvert } from './entretien/useRenommageLocuteurOuvert'
 import { verifierRelectureRenommage, verifierRelectureRenommageParticipation, signaturePayloadEntretien } from '../../shared/entretien/renommageGlobal'
+import { avecAttente } from '../attente'
 import { payloadApresRapprochement, verifierPayloadRelecture, verifierRelectureIdentification } from '../../shared/entretien/identificationLocuteurs'
 import type { DemandeRapprochementNommage } from '../../shared/corpus/contratsLocuteurs'
 import type { InventaireIdentitesLocuteurs } from '../../shared/corpus/inventaireLocuteurs'
@@ -1085,7 +1086,7 @@ export function useEntretien(deps: {
       avant = await suspendrePourCorrectionLocuteurs(attendreNommages)
       if (!courant()) throw new Error('L’entretien a changé. Rouvrez le corpus pour vérifier les locuteurs.')
       let apres: EntretienFichier, erreurInitiale: unknown
-      try { apres = await executer() }
+      try { apres = await avecAttente('Enregistrement des locuteurs…', executer) }
       catch (e) {
         erreurInitiale = e
         const relu = await window.sonal.corpus.ouvrirEntretienPourEdition(reference.entretienId)

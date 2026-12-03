@@ -12,6 +12,7 @@ import type { EtatMenuApplication } from '../shared/menuApplication'
 import type { VueLocuteursCorpus } from '../shared/corpus/repertoireLocuteurs'
 import type { DetailsLocuteurs } from '../shared/corpus/detailsLocuteurs'
 import type { SuiviCorrectionLocuteurs } from '../shared/corpus/suiviCorrectionsLocuteurs'
+import type { OperationAterminer } from '../shared/corpus/operationsAterminer'
 
 declare module '*.vue' {
   import type { DefineComponent } from 'vue'
@@ -123,6 +124,8 @@ declare global {
         ouvrirDansNextcloud: (dossier: string) => Promise<void>
       }
       corpus: {
+        operationsAterminer: () => Promise<OperationAterminer[]>
+        surFinOperation: (cb: () => void) => () => void
         surSuppressionCourant: (cb: (r: OuvertureCorpus | null) => void) => () => void
         ouvrir: () => Promise<CorpusFichier>
         renommer: (nom: string) => Promise<CorpusFichier>

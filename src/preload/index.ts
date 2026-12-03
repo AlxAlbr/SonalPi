@@ -89,6 +89,8 @@ import type { DemandeOuvertureExterne, PontOuvertureFichier } from '../shared/ou
 import type { DossierFichiersExercice, EtatExemples, InstallationExemple, TravailExemple } from '../shared/exemples'
 import type { ApiMigrationGitLab, ProgressionMigrationGitLab } from '../shared/corpus/migrationGitLab'
 import { CORPUS_SUPPRIME } from '../shared/format'
+import type { OperationAterminer } from '../shared/corpus/operationsAterminer'
+import { doitRelireSuivi } from './operationsAvecSuivi'
 
 // Invocation IPC avec garde « corpus courant supprimé » :
 // tout appel qui échoue avec la sentinelle CORPUS_SUPPRIME déclenche une bascule.
@@ -96,14 +98,24 @@ import { CORPUS_SUPPRIME } from '../shared/format'
 // prévient les abonnés (surSuppressionCourant), puis LAISSE PASSER l'erreur ;
 // l'opération visait l'ancien corpus, elle ne doit pas s'exécuter sur le nouveau.
 const ecoutesSuppression: ((r: OuvertureCorpus | null) => void)[] = []
+const ecoutesFinOperationCorpus = new Set<() => void>()
+let suiviOperationConnu = false
 function invoquer<T>(canal: string, ...args: unknown[]): Promise<T> {
+  let echec = false
   return ipcRenderer.invoke(canal, ...args).catch((err: unknown) => {
+    echec = true
     const message = err instanceof Error ? err.message : String(err)
     if (!message.includes(CORPUS_SUPPRIME)) throw err
     return ipcRenderer.invoke('corpus:apresSuppression').then((suivant) => {
       for (const cb of [...ecoutesSuppression]) cb(suivant as OuvertureCorpus | null)
       throw err
     })
+  }).finally(() => {
+    if (doitRelireSuivi(canal, echec, suiviOperationConnu)) {
+      for (const cb of ecoutesFinOperationCorpus) {
+        try { cb() } catch (e) { console.error(e) }
+      }
+    }
   }) as Promise<T>
 }
 
@@ -213,6 +225,14 @@ contextBridge.exposeInMainWorld('sonal', {
     },
   } satisfies PontOuvertureFichier,
   corpus: {
+    operationsAterminer: (): Promise<OperationAterminer[]> => invoquer<OperationAterminer[]>('corpus:operationsAterminer').then((operations) => {
+      suiviOperationConnu = Array.isArray(operations) && operations.length > 0
+      return operations
+    }),
+    surFinOperation: (cb: () => void): (() => void) => {
+      ecoutesFinOperationCorpus.add(cb)
+      return () => { ecoutesFinOperationCorpus.delete(cb) }
+    },
     /** S'abonner aux bascules « corpus courant supprimé sur disque ».
      *  Le paramètre est le nouveau courant (`OuvertureCorpus`), ou null si
      *  aucun récent vivant — l'UI repart d'un état vide. Renvoie le désabonnement. */

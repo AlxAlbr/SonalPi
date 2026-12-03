@@ -8,7 +8,7 @@
  *  silence ».
  */
 
-import { ref } from 'vue'
+import { ref, type App } from 'vue'
 
 /** Message affiché par la bannière App (null = rien à afficher). */
 export const erreurGlobale = ref<string | null>(null)
@@ -51,6 +51,14 @@ export function afficherErreurGlobale(raison: unknown, contexte?: string): strin
   const message = contexte ? `${contexte} : ${detail}` : detail
   erreurGlobale.value = message
   return message
+}
+
+/** Les erreurs des boutons Vue doivent aussi être visibles dans l’application. */
+export function installerErreursVue(app: App): void {
+  app.config.errorHandler = (erreur) => {
+    console.error(erreur)
+    afficherErreurGlobale(erreur)
+  }
 }
 
 let installe = false

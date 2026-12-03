@@ -1,4 +1,5 @@
 import { ref, toRaw } from 'vue'
+import { avecAttente } from '../attente'
 import type { EntretienRef } from '../../shared/format'
 import type { Recueil } from '../../shared/corpus/recueils'
 import type { Cas, FamilleCas } from '../../shared/corpus/cas'
@@ -80,7 +81,7 @@ export function useCorpus(opts: { flush: () => Promise<void>; revision?: () => n
     await opts.flush()
     if (revision !== opts.revision?.()) throw new Error('Le corpus a changé. Vérifiez votre sélection dans le corpus courant.')
     try {
-      const id = await window.sonal.corpus.corrigerLocuteurs(toRaw(commande))
+      const id = await avecAttente('Enregistrement des locuteurs…', () => window.sonal.corpus.corrigerLocuteurs(toRaw(commande)))
       if (revision === opts.revision?.()) {
         journal.revisionLocuteursCorpus.value++
         variables.reinitialiserMatrice()
@@ -107,8 +108,9 @@ export function useCorpus(opts: { flush: () => Promise<void>; revision?: () => n
   async function agirSurCorrectionLocuteurs(id: string, action: 'verifier' | 'reprendre' | 'arreter') {
     const revision = opts.revision?.()
     try {
-      const resultat = await (action === 'verifier' ? window.sonal.corpus.verifierCorrectionLocuteurs(id)
-        : action === 'arreter' ? window.sonal.corpus.arreterCorrectionLocuteurs(id) : window.sonal.corpus.reprendreCorrectionLocuteurs(id))
+      const resultat = await avecAttente(action === 'verifier' ? 'Vérification des modifications…' : 'Mise à jour des locuteurs…', () => (
+        action === 'verifier' ? window.sonal.corpus.verifierCorrectionLocuteurs(id)
+          : action === 'arreter' ? window.sonal.corpus.arreterCorrectionLocuteurs(id) : window.sonal.corpus.reprendreCorrectionLocuteurs(id)))
       if (revision === opts.revision?.()) { journal.revisionLocuteursCorpus.value++; variables.reinitialiserMatrice() }
       return resultat
     } finally { if (revision === opts.revision?.()) revisionSuiviLocuteurs.value++ }

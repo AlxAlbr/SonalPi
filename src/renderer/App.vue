@@ -6,6 +6,7 @@ import Corpus from './components/traiter/corpus/Corpus.vue'
 import Entretien from './components/traiter/entretien/Entretien.vue'
 import RepriseCrash from './components/distant/RepriseCrash.vue'
 import AttenteGlobale from './components/app/AttenteGlobale.vue'
+import OperationsAterminer from './components/app/OperationsAterminer.vue'
 import DivergenceCopie from './components/distant/DivergenceCopie.vue'
 import DesignationAudioDistante from './components/distant/DesignationAudioDistante.vue'
 import DialogueAjoutRecueil from './components/organiser/recueils/DialogueAjoutRecueil.vue'
@@ -104,6 +105,8 @@ const {
       <div class="contexte-app">
         <ResumeParcoursPasAPas v-if="pasAPas && vue !== 'accueil'" />
 
+        <OperationsAterminer v-if="vue !== 'accueil'" />
+
         <div v-if="refusFormat" class="banniere refus">{{ refusFormat }}</div>
 
         <div v-if="messageOperationGlobale" class="banniere attente" role="status">
@@ -114,7 +117,7 @@ const {
         <!-- Bannière globale : rejets IPC non catchés (verrou refusé,
              hors ligne, divergence détectée). Fermable ; toute nouvelle erreur
              remplace la précédente. -->
-        <div v-if="erreurGlobale" class="banniere refus">
+        <div v-if="erreurGlobale" class="banniere refus" role="alert">
           <span>{{ erreurGlobale }}</span>
           <button class="fermer" title="Fermer" @click="effacerErreurGlobale">×</button>
         </div>
