@@ -19,14 +19,15 @@ function dessiner() {
   const contexte = canvas?.getContext('2d')
   if (!canvas || !contexte) return
   const largeur = Math.max(1, canvas.clientWidth)
+  const hauteur = Math.max(1, canvas.clientHeight)
   const ratio = window.devicePixelRatio || 1
   canvas.width = Math.round(largeur * ratio)
-  canvas.height = Math.round(25 * ratio)
+  canvas.height = Math.round(hauteur * ratio)
   contexte.scale(ratio, ratio)
   contexte.globalAlpha = .55
   for (const tour of selectionnes.value) {
     contexte.fillStyle = props.couleurs[tour.cle!]
-    contexte.fillRect(tour.debut / 100 * largeur, 1, Math.max(1, (tour.fin - tour.debut) / 100 * largeur), 23)
+    contexte.fillRect(tour.debut / 100 * largeur, 1, Math.max(1, (tour.fin - tour.debut) / 100 * largeur), Math.max(0, hauteur - 2))
   }
 }
 function ouvrir(event: MouseEvent) {
@@ -57,7 +58,7 @@ onBeforeUnmount(() => observateur?.disconnect())
 
 <style scoped>
 .barre-interventions { position: absolute; inset: 0; display: block; width: 100%; padding: 0; border: 0; background: transparent; cursor: pointer; border-radius: 3px; }
-canvas { display: block; width: 100%; height: 25px; }
+canvas { display: block; width: 100%; height: 100%; }
 .barre-interventions:focus-visible { outline: 2px solid #356ac3; outline-offset: 3px; }
 .barre-interventions:disabled { cursor: default; pointer-events: none; }
 </style>

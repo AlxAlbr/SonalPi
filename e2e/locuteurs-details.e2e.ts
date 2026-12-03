@@ -1,141 +1,156 @@
-import { test, expect } from '@playwright/test'
+import { test, expect, type Page } from '@playwright/test'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { creerLocuteurFixture, installerIdentitesFixture } from '../test/fixtures/identitesLocuteurs'
-import { entrerCorpus, lancer, ouvrirDetailsLocuteurs, regulariserDansEntretien } from './util'
+import { creerLocuteurFixture } from '../test/fixtures/identitesLocuteurs'
+import { entrerCorpus, lancer, ouvrirLocuteursCorpus, regulariserDansEntretien } from './util'
 
-function fichiers(dir: string, ids: string[]) { return [join(dir, 'corpus', 'corpus.crp'), ...ids.map((id) => join(dir, 'corpus', 'entretiens', `${id}.json`))].map((f) => readFileSync(f, 'utf8')) }
-
-test('les détails restent secondaires et les notes de mêmes ids ne traversent pas les entretiens', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'sonal-details-notes-')), app = await lancer(dir)
-  try {
-    const page = await app.firstWindow(); await entrerCorpus(page)
-    const a = creerLocuteurFixture(join(dir, 'corpus'), 'Alice'), b = creerLocuteurFixture(join(dir, 'corpus'), 'Bob')
-    const autre = await page.evaluate(async ({ a, b }) => {
-      const api = window.sonal.corpus, variable = await api.ajouterVariable('Donnée locale', 'participation')
-      const corpus = await api.ajouterModalite(variable.id, 'Valeur conservée'), mod = corpus.variables[variable.id].modalites[0].id
-      const { id } = await api.creerEntretienVide('Autre entretien')
-      for (const [entretienId, identite, titre] of [['e1', a, 'Note sélectionnée'], [id, b, 'Note étrangère']] as const) {
-        const r = await api.lireEntretien(entretienId)
-        if (!r.ok) throw new Error('Fixture absente')
-        const { formatVersion: _v, lastModified: _d, ...payload } = r.data
-        if (!payload.participations.length) payload.participations = [{ id: 'local', index: 0, nom: 'Autre voix', locuteurRef: null, valeursLoc: {} }]
-        payload.participations[0].id = 'partage'; payload.participations[0].locuteurRef = identite
-        payload.participations[0].pseudo = 'Pseudo conservé'; payload.participations[0].valeursLoc = { [variable.id]: mod }
-        payload.notes = [{ id: 'note', categorieId: 'ncat_generale', titre, corps: 'Texte <em>conservé</em>', date: null, statut: 'prive', rang: 0, participationIds: ['partage'], creeLe: '', modifieLe: null }]
-        await api.ecrireEntretien(entretienId, payload)
-      }
-      return id
-    }, { a, b })
-    const avant = fichiers(dir, ['e1', autre])
-    await ouvrirDetailsLocuteurs(page)
-    const panneau = page.locator('.locuteurs-corpus'), details = panneau.locator('.details-locuteurs')
-    const alice = panneau.getByRole('option').filter({ has: page.getByText('Alice', { exact: true }) })
-    await alice.click()
-    await expect(details.getByRole('heading', { name: 'Note sélectionnée · Entretien Karine', exact: true })).toBeVisible()
-    await expect(details).not.toContainText('Note étrangère')
-    await expect(details.getByText('Donnée locale', { exact: true })).toBeVisible()
-    await expect(details.getByText('Valeur conservée', { exact: true })).toBeVisible()
-    await expect(details).toContainText('Pseudo conservé')
-    await expect(panneau.getByRole('listbox', { name: 'Locuteurs', exact: true })).toBeVisible()
-    await expect(panneau.locator('.personnes-corpus')).toHaveCount(0)
-    for (const width of [1280, 760]) {
-      await page.setViewportSize({ width, height: 900 })
-      await expect(panneau.getByRole('listbox', { name: 'Locuteurs', exact: true })).toBeVisible()
-      await expect(details.getByRole('heading', { name: 'Informations dans les entretiens' })).toBeVisible()
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
+function fichiers(dir: string, ids: string[]) {
+  return [join(dir, 'corpus', 'corpus.crp'), ...ids.map((id) => join(dir, 'corpus', 'entretiens', `${id}.json`))].map((f) => readFileSync(f, 'utf8'))
+}
+async function preparer(page: Page, dir: string) {
+  const ids = await page.evaluate(async () => {
+    const api = window.sonal.corpus
+    const age = await api.ajouterVariable('Âge', 'participation')
+    const avecAge = await api.ajouterModalite(age.id, 'Moins de 40 ans')
+    const jeune = avecAge.variables[age.id].modalites[0].id
+    const avecAgee = await api.ajouterModalite(age.id, '40 ans et plus')
+    const agee = avecAgee.variables[age.id].modalites[1].id
+    const metier = await api.ajouterVariable('Métier', 'participation')
+    const avecMetier = await api.ajouterModalite(metier.id, 'Enseignante')
+    const enseignante = avecMetier.variables[metier.id].modalites[0].id
+    const b = await api.creerEntretienVide('Source B'), c = await api.creerEntretienVide('Source Bob')
+    for (const [id, nom, informations] of [
+      ['e1', 'Alice locale', { interviewer: false, pseudo: 'Nadia', pseudoEtat: 'confirme', valeursLoc: { [age.id]: jeune, [metier.id]: enseignante } }],
+      [b.id, 'Autre nom Alice', { interviewer: true, pseudoEtat: 'refuse', valeursLoc: { [age.id]: agee } }],
+      [c.id, 'Bob', { valeursLoc: {} }],
+    ] as const) {
+      const lecture = await api.lireEntretien(id); if (!lecture.ok) throw new Error('Fixture absente')
+      const { formatVersion: _v, lastModified: _d, ...payload } = lecture.data
+      payload.participations = [{ id: 'local', index: 0, nom, locuteurRef: null, ...informations }]
+      await api.ecrireEntretien(id, payload)
     }
-    await details.getByRole('button', { name: 'Fermer les détails' }).focus()
-    await page.keyboard.press('Enter')
-    await expect(alice).toHaveAttribute('aria-selected', 'true')
-    await panneau.getByRole('button', { name: 'Détails et vérifications…', exact: true }).focus()
-    await page.keyboard.press('Enter')
-    await expect(details.getByRole('heading', { name: 'Note sélectionnée · Entretien Karine', exact: true })).toBeVisible()
-    expect(fichiers(dir, ['e1', autre])).toEqual(avant)
+    return ['e1', b.id, c.id]
+  })
+  creerLocuteurFixture(join(dir, 'corpus'), 'Alice', ids.slice(0, 2).map((entretienId) => ({ entretienId, participationId: 'local' })))
+  creerLocuteurFixture(join(dir, 'corpus'), 'Bob', [{ entretienId: ids[2], participationId: 'local' }])
+  await page.reload(); await entrerCorpus(page); await ouvrirLocuteursCorpus(page)
+  return ids
+}
+
+test('les bulles donnent sources, variables, rôles et pseudonymes sans sélectionner ni écrire', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sonal-bulles-locuteurs-')), app = await lancer(dir)
+  try {
+    const page = await app.firstWindow(); await entrerCorpus(page)
+    const ids = await preparer(page, dir), avant = fichiers(dir, ids)
+    const panneau = page.locator('.locuteurs-corpus'), alice = panneau.locator('.ligne-locuteur').filter({ has: page.getByText('Alice', { exact: true }) })
+    const caseAlice = alice.getByRole('checkbox', { name: 'Alice', exact: true })
+    await expect(panneau.locator('.details-secondaires, .details-locuteurs')).toHaveCount(0)
+    const sources = alice.getByRole('button', { name: 'Sources de Alice', exact: true })
+    await expect(sources).toHaveText('2 sources')
+    await sources.hover()
+    const bulleSources = page.getByRole('dialog', { name: 'Sources de Alice', exact: true })
+    await expect(bulleSources).toContainText('Entretien Karine')
+    await expect(bulleSources).toContainText('Source B')
+    await expect(bulleSources).not.toContainText('Source Bob')
+    await bulleSources.hover(); await expect(bulleSources).toBeVisible()
+    await sources.click()
+    await expect(bulleSources).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(bulleSources).toHaveCount(0)
+    await expect(sources).toBeFocused()
+    await expect(caseAlice).not.toBeChecked()
+    const nombreInterventions = await page.evaluate(async () => (await window.sonal.corpus.locuteursInventaire()).locuteurs.find((l) => l.nom === 'Alice')!.interventions)
+    const interventions = alice.getByRole('button', { name: 'Interventions de Alice', exact: true })
+    await expect(interventions).toHaveText(`(${nombreInterventions})`)
+    await interventions.hover()
+    const bulleInterventions = page.getByRole('dialog', { name: 'Interventions de Alice', exact: true })
+    await expect(bulleInterventions.locator('p')).toHaveText(`${nombreInterventions} intervention${nombreInterventions !== 1 ? 's' : ''}`)
+    await interventions.focus(); await interventions.press('Enter')
+    await expect(bulleInterventions).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(caseAlice).not.toBeChecked()
+    const variables = alice.getByRole('button', { name: 'Variables de Alice', exact: true })
+    await expect(variables).toHaveText('2 var')
+    await variables.focus(); await variables.press('Enter')
+    const bulleVariables = page.getByRole('dialog', { name: 'Variables renseignées de Alice', exact: true })
+    const a = bulleVariables.locator('article').filter({ hasText: 'Entretien Karine' })
+    const b = bulleVariables.locator('article').filter({ hasText: 'Source B' })
+    await expect(a).toContainText('Moins de 40 ans'); await expect(a).toContainText('Enseignante')
+    await expect(b).toContainText('40 ans et plus'); await expect(b).not.toContainText('Enseignante')
+    await expect(caseAlice).not.toBeChecked()
+    await page.screenshot({ path: test.info().outputPath('locuteur-variables.png') })
+    await page.keyboard.press('Escape')
+    const informations = alice.getByRole('button', { name: 'Informations de Alice', exact: true })
+    await informations.focus(); await informations.press('Space')
+    const bulleInformations = page.getByRole('dialog', { name: 'Rôle et pseudonyme de Alice', exact: true })
+    await expect(bulleInformations.locator('article').first()).toContainText('Répond aux questions')
+    await expect(bulleInformations.locator('article').first()).toContainText('Pseudonyme : Nadia')
+    await expect(bulleInformations.locator('article').last()).toContainText('Pose les questions')
+    await expect(bulleInformations.locator('article').last()).toContainText('Pseudonyme : non souhaité')
+    await expect(caseAlice).not.toBeChecked()
+    await page.screenshot({ path: test.info().outputPath('locuteur-informations.png') })
+    await bulleInformations.getByRole('button', { name: 'Fermer les informations' }).click()
+    expect(fichiers(dir, ids)).toEqual(avant)
   } finally { await app.close(); rmSync(dir, { recursive: true, force: true }) }
 })
 
-test('suppression d’une définition vide : annulation, suppression libre et refus si un usage subsiste', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'sonal-details-vides-')), app = await lancer(dir)
+test('les bulles restent dans la fenêtre et leur fermeture ne décoche pas le locuteur', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sonal-bulles-fenetre-')), app = await lancer(dir)
   try {
-    const page = await app.firstWindow(); await entrerCorpus(page)
-    creerLocuteurFixture(join(dir, 'corpus'), 'Vide libre')
-    const utilise = creerLocuteurFixture(join(dir, 'corpus'), 'Vide utilisé')
-    await page.evaluate(async (id) => {
-      const api = window.sonal.corpus
-      const r = await api.lireEntretien('e1'); if (!r.ok) throw new Error('Fixture absente')
-      const { formatVersion: _v, lastModified: _d, ...payload } = r.data
-      payload.participations[0].rapprochementsRefuses = [{ type: 'locuteur', locuteurId: id }]
-      await api.ecrireEntretien('e1', payload)
-    }, utilise)
-    await ouvrirDetailsLocuteurs(page)
-    const details = page.locator('.details-locuteurs')
-    await details.locator('summary').filter({ hasText: 'Locuteurs sans entretien (2)' }).click()
-    const libres = details.getByRole('region', { name: 'Locuteurs sans entretien', exact: true })
-    const libre = libres.locator('article').filter({ hasText: 'Vide libre' }).getByRole('button', { name: 'Supprimer ce locuteur…' })
-    await libre.click()
-    const dialogue = page.getByRole('dialog', { name: 'Supprimer ce locuteur sans entretien' })
-    await expect(dialogue.getByRole('button', { name: 'Annuler', exact: true })).toBeFocused()
-    await page.keyboard.press('Escape'); await expect(dialogue).toHaveCount(0)
-    expect((await page.evaluate(() => window.sonal.corpus.inventaireIdentitesLocuteurs())).locuteurs).toHaveLength(2)
-    await libre.click(); await dialogue.getByRole('button', { name: 'Supprimer ce locuteur', exact: true }).click(); await expect(dialogue).toHaveCount(0)
-    await expect(libres).not.toContainText('Vide libre')
-    await libres.locator('article').filter({ hasText: 'Vide utilisé' }).getByRole('button', { name: 'Supprimer ce locuteur…' }).click()
-    await dialogue.getByRole('button', { name: 'Supprimer ce locuteur', exact: true }).click()
-    await expect(dialogue.getByRole('alert')).toContainText('rapprochements refusés')
-    expect((await page.evaluate(() => window.sonal.corpus.inventaireIdentitesLocuteurs())).locuteurs.map((l) => l.nom)).toEqual(['Vide utilisé'])
+    const page = await app.firstWindow(); await entrerCorpus(page); await preparer(page, dir)
+    const panneau = page.locator('.locuteurs-corpus'), bob = panneau.locator('.ligne-locuteur').filter({ has: page.getByText('Bob', { exact: true }) })
+    const caseBob = bob.getByRole('checkbox', { name: 'Bob', exact: true })
+    await expect(bob.locator('.sources-locuteur')).toHaveText('Source Bob')
+    await expect(bob.getByRole('button', { name: 'Sources de Bob', exact: true })).toHaveCount(0)
+    await bob.locator('.sources-locuteur').hover()
+    await expect(page.locator('.bulle-locuteur')).toHaveCount(0)
+    await caseBob.check()
+    for (const width of [1280, 650]) {
+      await page.setViewportSize({ width, height: 850 })
+      await bob.getByRole('button', { name: 'Variables de Bob', exact: true }).click()
+      let bulle = page.getByRole('dialog', { name: 'Variables renseignées de Bob', exact: true })
+      await expect(bulle).toContainText('Pas de variable')
+      await expect(bulle.locator('article')).toHaveCount(0)
+      const cadre = (await bulle.boundingBox())!
+      expect(cadre.x).toBeGreaterThanOrEqual(0); expect(cadre.x + cadre.width).toBeLessThanOrEqual(width)
+      expect(cadre.y).toBeGreaterThanOrEqual(0); expect(cadre.y + cadre.height).toBeLessThanOrEqual(850)
+      await page.keyboard.press('Escape'); await expect(caseBob).toBeChecked()
+      await bob.getByRole('button', { name: 'Informations de Bob', exact: true }).click()
+      bulle = page.getByRole('dialog', { name: 'Rôle et pseudonyme de Bob', exact: true })
+      await expect(bulle).toContainText('ni pseudo, ni rôle déclaré')
+      await expect(bulle.locator('article')).toHaveCount(0)
+      await page.keyboard.press('Escape'); await expect(caseBob).toBeChecked()
+    }
+    await bob.getByRole('button', { name: 'Informations de Bob', exact: true }).click()
+    await panneau.getByRole('searchbox').fill('Alice')
+    await expect(page.locator('.bulle-locuteur')).toHaveCount(0)
+    await expect(panneau.locator('.compteur-selection')).toContainText('1 masqué')
+    await panneau.getByRole('button', { name: 'Effacer la recherche', exact: true }).click()
+    await expect(caseBob).toBeChecked()
   } finally { await app.close(); rmSync(dir, { recursive: true, force: true }) }
 })
 
-test('un changement après l’aperçu refuse la suppression sans écriture supplémentaire', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'sonal-details-perime-')), app = await lancer(dir)
+test('régulariser un retrait ou un lien absent conserve séparément les homonymes', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sonal-bulles-regulariser-')), app = await lancer(dir)
   try {
     const page = await app.firstWindow(); await entrerCorpus(page)
-    const id = creerLocuteurFixture(join(dir, 'corpus'), 'Vide initial')
-    await ouvrirDetailsLocuteurs(page)
-    const details = page.locator('.details-locuteurs')
-    await details.locator('summary').filter({ hasText: 'Locuteurs sans entretien (1)' }).click()
-    await details.getByRole('button', { name: 'Supprimer ce locuteur…' }).click()
-    installerIdentitesFixture(join(dir, 'corpus'), { locuteurs: [{ id, nom: 'Nom changé ailleurs' }] })
-    const avant = fichiers(dir, ['e1'])
-    const dialogue = page.getByRole('dialog', { name: 'Supprimer ce locuteur sans entretien' })
-    await dialogue.getByRole('button', { name: 'Supprimer ce locuteur', exact: true }).click()
-    await expect(dialogue.getByRole('alert')).toContainText('ont changé')
-    expect(fichiers(dir, ['e1'])).toEqual(avant)
-  } finally { await app.close(); rmSync(dir, { recursive: true, force: true }) }
-})
-
-test('régulariser un retrait ou un lien absent est explicite et conserve séparément les homonymes', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'sonal-details-regulariser-')), app = await lancer(dir)
-  try {
-    const page = await app.firstWindow(); await entrerCorpus(page)
-    const autre = await page.evaluate(async () => {
+    await page.evaluate(async () => {
       const api = window.sonal.corpus, { id } = await api.creerEntretienVide('Lien absent')
       for (const entretienId of ['e1', id]) {
         const r = await api.lireEntretien(entretienId); if (!r.ok) throw new Error('Fixture absente')
         const { formatVersion: _v, lastModified: _d, ...payload } = r.data
-        if (!payload.participations.length) payload.participations = [{ id: 'local', index: 0, nom: 'X', locuteurRef: null, valeursLoc: {} }]
-        payload.participations[0].nom = 'X'
-        if (entretienId === 'e1') { payload.participations[0].locuteurRef = null; payload.participations[0].associationRetiree = true }
-        else payload.participations[0].locuteurRef = 'ancien-locuteur-absent'
+        payload.participations = [{ id: 'local', index: 0, nom: 'X', valeursLoc: {}, locuteurRef: entretienId === 'e1' ? null : 'absent', ...(entretienId === 'e1' ? { associationRetiree: true } : {}) }]
         await api.ecrireEntretien(entretienId, payload)
       }
-      return id
     })
-    await ouvrirDetailsLocuteurs(page)
-    const panneau = page.locator('.locuteurs-corpus'), lignes = panneau.getByRole('option').filter({ has: page.getByText('X', { exact: true }) })
+    await ouvrirLocuteursCorpus(page)
+    const panneau = page.locator('.locuteurs-corpus'), lignes = panneau.locator('.ligne-locuteur').filter({ has: page.getByText('X', { exact: true }) })
     await expect(lignes).toHaveCount(0)
-    const avant = fichiers(dir, ['e1', autre])
-    await expect(panneau.locator('.verification-locuteurs')).toBeVisible()
-    await expect(panneau.getByRole('button', { name: 'Conserver séparément…' })).toHaveCount(0)
-    expect(fichiers(dir, ['e1', autre])).toEqual(avant)
     await regulariserDansEntretien(page, 'Entretien Karine', 'X')
     await regulariserDansEntretien(page, 'Lien absent', 'X')
-    const inv = await page.evaluate(() => window.sonal.corpus.inventaireIdentitesLocuteurs()), voix = inv.participations.filter((p) => p.nom === 'X')
-    expect(inv.locuteurs).toHaveLength(2); expect(new Set(voix.map((p) => p.locuteurRef)).size).toBe(2)
-    expect(voix.every((p) => !!p.locuteurRef && !p.associationRetiree)).toBe(true)
     await expect(lignes).toHaveCount(2)
-    await expect(panneau.locator('.personnes-corpus')).toHaveCount(0)
+    const inv = await page.evaluate(() => window.sonal.corpus.inventaireIdentitesLocuteurs())
+    expect(new Set(inv.participations.filter((p) => p.nom === 'X').map((p) => p.locuteurRef)).size).toBe(2)
   } finally { await app.close(); rmSync(dir, { recursive: true, force: true }) }
 })

@@ -25,7 +25,7 @@ test('dissocier rend chaque voix cochée indépendante, sans nouveau nom ni anci
     const id = creerLocuteurFixture(join(dir, 'corpus'), 'Karine Dupont', references)
     await page.locator('.onglets-corpus').getByRole('button', { name: 'Locuteurs', exact: true }).click()
     const panneau = page.locator('.locuteurs-corpus')
-    await panneau.getByRole('option').filter({ has: page.getByText('Karine Dupont', { exact: true }) }).click()
+    await panneau.locator('.ligne-locuteur').filter({ has: page.getByText('Karine Dupont', { exact: true }) }).click()
     await panneau.getByRole('button', { name: 'Dissocier…', exact: true }).click()
     const dialogue = page.getByRole('dialog', { name: 'Dissocier ce locuteur', exact: true })
     await expect(dialogue.locator('input[type=text]')).toHaveCount(0)

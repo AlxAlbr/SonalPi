@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ouvrirEntretienParTitre, entrerCorpus, lancer, ouvrirDetailsLocuteurs, retourCorpus, regulariserDansEntretien, ouvrirFormulaireNoteDansPanneau } from './util'
+import { ouvrirEntretienParTitre, entrerCorpus, lancer, ouvrirLocuteursCorpus, retourCorpus, regulariserDansEntretien, ouvrirFormulaireNoteDansPanneau } from './util'
 
 test('locuteurs : régulariser, renommer, réunir, consulter les notes et dissocier sans ancien répertoire', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'sonal-locuteurs-parcours-')), app = await lancer(dir)
@@ -17,9 +17,9 @@ test('locuteurs : régulariser, renommer, réunir, consulter les notes et dissoc
     })
     await regulariserDansEntretien(page, 'Entretien Karine', 'Karine')
     await regulariserDansEntretien(page, 'Deuxième entretien', 'Mme Dupont')
-    await ouvrirDetailsLocuteurs(page)
-    const panneau = page.locator('.locuteurs-corpus'), details = panneau.locator('.details-locuteurs')
-    const ligne = (nom: string) => panneau.getByRole('option').filter({ has: page.getByText(nom, { exact: true }) })
+    await ouvrirLocuteursCorpus(page)
+    const panneau = page.locator('.locuteurs-corpus')
+    const ligne = (nom: string) => panneau.locator('.ligne-locuteur').filter({ has: page.getByText(nom, { exact: true }) })
     await expect(panneau.locator('.personnes-corpus')).toHaveCount(0)
     await expect(panneau.getByLabel('Nouvelle personne', { exact: true })).toHaveCount(0)
     await ligne('Karine').click()
@@ -27,14 +27,17 @@ test('locuteurs : régulariser, renommer, réunir, consulter les notes et dissoc
     const renommage = page.getByRole('dialog', { name: 'Renommer ce locuteur', exact: true })
     await renommage.getByLabel('Nouveau nom').fill('K. Dupont')
     await renommage.getByRole('button', { name: 'Renommer dans tous les entretiens' }).click(); await expect(renommage).toHaveCount(0)
-    await ligne('Mme Dupont').click({ modifiers: ['Control'] })
+    await ligne('Mme Dupont').click()
     await panneau.getByRole('button', { name: 'C’est le même locuteur…' }).click()
     const reunir = page.getByRole('dialog', { name: 'Réunir les locuteurs sélectionnés' })
     await reunir.getByLabel('Nom commun', { exact: true }).fill('K. Dupont')
     await reunir.getByRole('radio', { name: 'Conserver les noms actuels', exact: true }).check()
     await reunir.getByRole('button', { name: 'Réunir les locuteurs', exact: true }).click(); await expect(reunir).toHaveCount(0)
-    await expect(details.getByRole('heading', { name: 'K. Dupont · Entretien Karine', exact: true })).toBeVisible()
-    await expect(details.getByRole('heading', { name: 'Mme Dupont · Deuxième entretien', exact: true })).toBeVisible()
+    await panneau.getByRole('button', { name: 'Informations de K. Dupont', exact: true }).click()
+    const informations = page.getByRole('dialog', { name: 'Rôle et pseudonyme de K. Dupont', exact: true })
+    await expect(informations).toContainText('ni pseudo, ni rôle déclaré')
+    await expect(informations.locator('article')).toHaveCount(0)
+    await page.keyboard.press('Escape')
     await ouvrirEntretienParTitre(page, 'Entretien Karine')
     await expect(page.locator('.entretien-ecran')).toBeVisible()
     await expect(page.locator('.entretien-ecran button[data-onglet="locuteurs"].actif')).toHaveAttribute('title', /^Locuteurs(?: —|$)/)
@@ -51,11 +54,9 @@ test('locuteurs : régulariser, renommer, réunir, consulter les notes et dissoc
     await expect(choix.getByRole('checkbox', { name: 'K. Dupont', exact: true })).toBeChecked(); await page.keyboard.press('Escape')
     await formulaire.getByRole('button', { name: 'Valider', exact: true }).click()
     await retourCorpus(page)
-    await ouvrirDetailsLocuteurs(page)
-    await expect(details.getByRole('heading', { name: 'Identité vérifiée · Entretien Karine', exact: true })).toBeVisible()
-    await details.getByRole('button', { name: 'Ouvrir les notes de Entretien Karine', exact: true }).click()
-    await expect(page.locator('.entretien-ecran button[data-onglet="notes"].actif')).toHaveAttribute('title', /^Notes(?: —|$)/)
-    await retourCorpus(page)
+    await ouvrirLocuteursCorpus(page)
+    const notes = await page.evaluate(() => window.sonal.corpus.inventaireIdentitesLocuteurs())
+    expect(notes.notes.some((n) => n.titre === 'Identité vérifiée')).toBe(true)
     await panneau.getByRole('button', { name: 'Dissocier…', exact: true }).click()
     const dissocier = page.getByRole('dialog', { name: 'Dissocier ce locuteur' })
     await dissocier.getByRole('checkbox', { name: 'Entretien Karine · K. Dupont', exact: true }).check()
@@ -74,7 +75,7 @@ test('locuteurs : régulariser, renommer, réunir, consulter les notes et dissoc
     await expect(nom).toHaveValue('Karine Durand'); await expect(nom).toBeEnabled()
     await expect(global).toHaveCount(0)
     await page.getByRole('button', { name: 'Fermer la gestion des locuteurs' }).click(); await retourCorpus(page)
-    await ouvrirDetailsLocuteurs(page)
+    await ouvrirLocuteursCorpus(page)
     const inv = await page.evaluate(() => window.sonal.corpus.inventaireIdentitesLocuteurs())
     expect(inv.locuteurs).toHaveLength(2)
     const karine = inv.participations.find((p) => p.nom === 'Karine Durand')!, autre = inv.participations.find((p) => p.nom === 'Mme Dupont')!
@@ -82,6 +83,8 @@ test('locuteurs : régulariser, renommer, réunir, consulter les notes et dissoc
     expect(inv.notes.find((n) => n.titre === 'Identité vérifiée')?.participationIds).toContain(karine.participationId)
     await expect(panneau.getByRole('separator')).toHaveCount(1)
     await page.setViewportSize({ width: 650, height: 850 })
-    const cadre = await details.boundingBox(); expect(cadre!.x).toBeGreaterThanOrEqual(0); expect(cadre!.x + cadre!.width).toBeLessThanOrEqual(651)
+    await panneau.getByRole('button', { name: 'Informations de Karine Durand', exact: true }).click()
+    const cadre = await page.getByRole('dialog', { name: 'Rôle et pseudonyme de Karine Durand', exact: true }).boundingBox()
+    expect(cadre!.x).toBeGreaterThanOrEqual(0); expect(cadre!.x + cadre!.width).toBeLessThanOrEqual(651)
   } finally { await app.close(); rmSync(dir, { recursive: true, force: true }) }
 })

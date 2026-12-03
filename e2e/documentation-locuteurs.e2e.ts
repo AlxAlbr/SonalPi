@@ -2,7 +2,7 @@ import { test, expect, type Page, type Locator } from '@playwright/test'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { lancer, attendreAccueil, retourCorpus, selectionner, ouvrirDetailsLocuteurs } from './util'
+import { lancer, attendreAccueil, retourCorpus, selectionner, ouvrirLocuteursCorpus } from './util'
 import { choisirDossierExemple, configurerSourcesExemples } from './exemples-util'
 
 async function texteTranscription(page: Page): Promise<string> {
@@ -126,11 +126,14 @@ test('manuel : identifier les voix, attribuer une sélection puis supprimer sans
     await retourCorpus(page)
     await page.locator('.onglets-corpus').getByRole('button', { name: 'Locuteurs', exact: true }).click()
     const corpus = page.locator('.locuteurs-corpus')
-    await corpus.getByRole('option').filter({ has: page.getByText('Fatima', { exact: true }) }).click()
+    await corpus.locator('.ligne-locuteur').filter({ has: page.getByText('Fatima', { exact: true }) }).click()
     if (process.env.SONAL_DOC_CAPTURES === '1') await corpus.screenshot({ path: 'docs/user/medias/locuteurs-corpus.png' })
-    await ouvrirDetailsLocuteurs(page)
-    await expect(corpus.locator('.details-locuteurs')).toContainText('Fatima')
-    if (process.env.SONAL_DOC_CAPTURES === '1') await corpus.locator('.details-locuteurs').screenshot({ path: 'docs/user/medias/locuteurs-details.png' })
+    await ouvrirLocuteursCorpus(page)
+    await corpus.getByRole('button', { name: 'Informations de Fatima', exact: true }).click()
+    const informations = page.getByRole('dialog', { name: 'Rôle et pseudonyme de Fatima', exact: true })
+    await expect(informations).toContainText('Pseudonyme : Nadia')
+    if (process.env.SONAL_DOC_CAPTURES === '1') await informations.screenshot({ path: 'docs/user/medias/locuteurs-details.png' })
+    await page.keyboard.press('Escape')
     await page.locator('.onglets-corpus').getByRole('button', { name: 'Entretiens', exact: true }).click()
     await carte.locator('.crayon').click()
     await page.locator('[data-onglet="locuteurs"]').click()

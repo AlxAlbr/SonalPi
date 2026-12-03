@@ -3,6 +3,7 @@ import CurseurZoomListe from '../traiter/corpus/CurseurZoomListe.vue'
 import { LIBELLES_DENSITE, ZOOM_MAX, useZoomEntretiens } from '../../composables/useZoomEntretiens'
 
 /** Curseur « Zoom » des listes d'entretiens, partagé par le Corpus et l'analyse. */
+withDefaults(defineProps<{ libelle?: string }>(), { libelle: 'Densité de la liste des entretiens' })
 const { zoomRetenu, indiceDensite, glisser, memoriser } = useZoomEntretiens()
 </script>
 
@@ -12,7 +13,7 @@ const { zoomRetenu, indiceDensite, glisser, memoriser } = useZoomEntretiens()
     <CurseurZoomListe
       :valeur="zoomRetenu"
       :max="ZOOM_MAX"
-      aria-label="Densité de la liste des entretiens"
+      :aria-label="libelle"
       :aria-valuetext="LIBELLES_DENSITE[indiceDensite]"
       @glisser="glisser"
       @relacher="memoriser"

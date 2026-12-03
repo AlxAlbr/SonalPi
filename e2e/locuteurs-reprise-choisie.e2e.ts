@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { ouvrir, ouvrirDetailsLocuteurs } from './util'
+import { ouvrir, ouvrirLocuteursCorpus } from './util'
 
 test('la reprise simplifiée au nommage peut être désactivée', async () => {
   const { app, page } = await ouvrir('sonal-personnes-reprise-nommage-')
@@ -30,10 +30,12 @@ test('la reprise simplifiée au nommage peut être désactivée', async () => {
     await page.getByRole('button', { name: 'Fermer la gestion des locuteurs', exact: true }).click()
     // Retour au corpus par le fil d'Ariane (pas de bouton « ← Corpus » dans la barre).
   await page.locator('.fil .lien-nav', { hasText: 'Corpus' }).click()
-    await ouvrirDetailsLocuteurs(page)
-    const panneau = page.locator('.details-locuteurs')
-    await panneau.locator('summary').filter({ hasText: 'Propositions présentées (0)' }).click()
-    await expect(panneau.getByRole('region', { name: 'Suggestions à vérifier' })).toContainText('Aucun rapprochement proposé.')
+    await ouvrirLocuteursCorpus(page)
+    await page.getByRole('button', { name: 'Informations de Marie Dupont', exact: true }).click()
+    const bulle = page.getByRole('dialog', { name: 'Rôle et pseudonyme de Marie Dupont', exact: true })
+    await expect(bulle).toContainText('Pseudonyme : Alice')
+    await expect(bulle).toContainText('ni pseudo, ni rôle déclaré')
+    await page.keyboard.press('Escape')
     const vue = await page.evaluate(() => window.sonal.corpus.inventaireIdentitesLocuteurs())
     const source = vue.participations.find((l) => l.participationId === 'marie-source')
     const cible = vue.participations.find((l) => l.nom === 'Marie Dupont' && l.participationId !== 'marie-source')

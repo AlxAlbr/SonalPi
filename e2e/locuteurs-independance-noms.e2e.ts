@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { creerLocuteurFixture } from '../test/fixtures/identitesLocuteurs'
-import { ouvrir, retourCorpus, ouvrirDetailsLocuteurs } from './util'
+import { ouvrir, retourCorpus, ouvrirLocuteursCorpus } from './util'
 
 test('renommer comme un autre locuteur ne déplace aucun lien ; seule la réunion explicite regroupe', async () => {
   const { app, page } = await ouvrir('sonal-personnes-deplacement-')
@@ -31,10 +31,10 @@ test('renommer comme un autre locuteur ne déplace aucun lien ; seule la réunio
     await expect(proposition).toBeVisible()
     await proposition.getByRole('button', { name: 'Plus tard', exact: true }).click()
     await gestion.getByRole('button', { name: 'Fermer la gestion des locuteurs' }).click(); await retourCorpus(page)
-    await ouvrirDetailsLocuteurs(page)
-    const details = page.locator('.details-locuteurs')
-    await details.locator('summary').filter({ hasText: 'Propositions présentées (1)' }).click()
-    await details.getByRole('button', { name: 'Comparer ces locuteurs' }).click()
+    await ouvrirLocuteursCorpus(page)
+    const cases = page.locator('.locuteurs-corpus .liste-locuteurs').getByRole('checkbox')
+    await expect(cases).toHaveCount(2)
+    await cases.nth(0).check(); await cases.nth(1).check()
     await page.locator('.locuteurs-corpus').getByRole('button', { name: 'C’est le même locuteur…' }).click()
     const reunir = page.getByRole('dialog', { name: 'Réunir les locuteurs sélectionnés' })
     await reunir.getByRole('radio', { name: 'Conserver les noms actuels', exact: true }).check()

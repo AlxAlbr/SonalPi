@@ -94,7 +94,7 @@ test('un ajout non renommé est déjà visible dans les locuteurs du corpus, san
     await modal.getByRole('button', { name: 'Fermer la gestion des locuteurs' }).click()
     await retourCorpus(page)
     await page.locator('.onglets-corpus').getByRole('button', { name: 'Locuteurs', exact: true }).click()
-    await expect(page.getByRole('option').filter({ has: page.getByText('Nouveau locuteur', { exact: true }) })).toHaveCount(1)
+    await expect(page.locator('.ligne-locuteur').filter({ has: page.getByText('Nouveau locuteur', { exact: true }) })).toHaveCount(1)
   } finally { await app.close() }
 })
 
@@ -116,7 +116,7 @@ test('les homonymes importés apparaissent séparément au corpus ; seule la val
     await expect(propositions(page)).toHaveCount(0)
     await retourCorpus(page)
     await page.locator('.onglets-corpus').getByRole('button', { name: 'Locuteurs', exact: true }).click()
-    await expect(page.getByRole('option').filter({ has: page.getByText('Alex importé', { exact: true }) })).toHaveCount(2)
+    await expect(page.locator('.ligne-locuteur').filter({ has: page.getByText('Alex importé', { exact: true }) })).toHaveCount(2)
     const avant = await inventaire(page)
     expect(new Set(avant.participations.filter((p) => ids.includes(p.entretienId)).map((p) => p.locuteurRef)).size).toBe(2)
     await page.reload(); await entrerCorpus(page)
@@ -174,7 +174,7 @@ test('Plus tard conserve immédiatement deux homonymes indépendants, visibles a
     await modal.getByRole('button', { name: 'Fermer la gestion des locuteurs' }).click()
     await retourCorpus(page)
     await page.locator('.onglets-corpus').getByRole('button', { name: 'Locuteurs', exact: true }).click()
-    await expect(page.getByRole('option').filter({ has: page.getByText('Marie Dupont', { exact: true }) })).toHaveCount(2)
+    await expect(page.locator('.ligne-locuteur').filter({ has: page.getByText('Marie Dupont', { exact: true }) })).toHaveCount(2)
     const apres = await inventaire(page)
     expect(apres.locuteurs).toEqual(avant.locuteurs)
     expect(apres.participations.find((p) => p.entretienId === 'e1' && p.participationId === cible.participationId)?.locuteurRef).toBe(cible.locuteurRef)

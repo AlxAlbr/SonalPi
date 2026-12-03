@@ -49,6 +49,34 @@ describe('Répertoire calculé des locuteurs et participations', () => {
     expect(JSON.stringify([locuteurs, entretiens])).toBe(avant)
   })
 
+  test('classe par entretien puis par participation, en gardant chaque locuteur à sa première source', () => {
+    const locuteurs = { z: { id: 'z', nom: 'Zoé' }, a: { id: 'a', nom: 'Alice' }, b: { id: 'b', nom: 'Bruno' } }
+    const premier = source('z', 'Zoé', 'z'), second = source('a', 'Bruno', 'b'), troisieme = source('b', 'Alice', 'a')
+    premier.participations.push({ id: 'autre', index: 1, nom: 'Alice', locuteurRef: 'a' })
+    second.participations.push({ id: 'autre', index: 1, nom: 'Zoé locale', locuteurRef: 'z' })
+    const vue = projeterRepertoireLocuteurs(locuteurs, [premier, second, troisieme])
+    expect(vue.entretiens.map((e) => e.id)).toEqual(['z', 'a', 'b'])
+    expect(vue.locuteurs.map((l) => l.nom)).toEqual(['Zoé', 'Alice', 'Bruno'])
+    expect(vue.locuteurs[0].participations.map((p) => p.entretienId)).toEqual(['z', 'a'])
+    const reorder = projeterRepertoireLocuteurs(locuteurs, [second, premier, troisieme])
+    expect(reorder.locuteurs.map((l) => l.nom)).toEqual(['Bruno', 'Zoé', 'Alice'])
+    expect(reorder.locuteurs[1].participations.map((p) => p.entretienId)).toEqual(['a', 'z'])
+  })
+
+  test('transmet les informations locales sans partager les valeurs entre sources ni modifier les originaux', () => {
+    const a = source('a', 'Alice', 'p'), b = source('b', 'Alice B', 'p')
+    a.participations[0] = { ...a.participations[0], interviewer: false, pseudo: 'Nadia', pseudoEtat: 'confirme', valeursLoc: { age: 'jeune' } }
+    b.participations[0] = { ...b.participations[0], interviewer: true, pseudoEtat: 'refuse', valeursLoc: { age: 'agee' } }
+    const vue = projeterRepertoireLocuteurs({ p: { id: 'p', nom: 'Alice' } }, [a, b])
+    const participations = vue.locuteurs[0].participations
+    expect(participations[0].informations).toMatchObject({ interviewer: false, pseudo: 'Nadia', valeursLoc: { age: 'jeune' } })
+    expect(participations[1].informations).toMatchObject({ interviewer: true, pseudoEtat: 'refuse', valeursLoc: { age: 'agee' } })
+    participations[0].informations!.valeursLoc.age = 'autre'
+    expect(a.participations[0].valeursLoc?.age).toBe('jeune')
+    expect(participations[1].informations!.valeursLoc.age).toBe('agee')
+    expect(JSON.stringify(vue)).not.toContain('corpsTexte')
+  })
+
   test('ne fusionne ni les homonymes, ni les rôles, ni les références absentes', () => {
     const entretiens = [source('a', 'Enquêteur'), source('b', 'Enquêteur'), source('c', 'X', 'absente'), source('d', '')]
     const vue = projeterRepertoireLocuteurs({}, entretiens)

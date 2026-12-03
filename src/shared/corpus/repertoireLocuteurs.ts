@@ -4,6 +4,7 @@ import { blocsParoleDepuisDocument, statistiquesLocuteurs } from '../entretien/s
 export interface ParticipationRepertoireLocuteurs extends ReferenceParticipation {
   entretienTitre: string
   nom: string
+  informations?: Pick<ParticipationLocuteur, 'interviewer' | 'pseudo' | 'pseudoEtat' | 'valeursLoc'>
 }
 
 /** Ligne calculée pour la consultation, jamais enregistrée comme identité. */
@@ -43,7 +44,8 @@ export interface SourceRepertoireLocuteurs {
   id: string
   titre: string
   corpsTexte: unknown
-  participations: readonly Pick<ParticipationLocuteur, 'id' | 'index' | 'nom' | 'locuteurRef' | 'interviewer' | 'associationRetiree'>[]
+  participations: readonly (Pick<ParticipationLocuteur, 'id' | 'index' | 'nom' | 'locuteurRef' | 'interviewer' | 'associationRetiree'>
+    & Partial<Pick<ParticipationLocuteur, 'pseudo' | 'pseudoEtat' | 'valeursLoc'>>)[]
 }
 
 function projeterEntretien(locuteurs: Readonly<Record<string, Locuteur>>, entretien: SourceRepertoireLocuteurs) {
@@ -70,6 +72,9 @@ function projeterEntretien(locuteurs: Readonly<Record<string, Locuteur>>, entret
     }
     groupe.participations.push({
       entretienId: entretien.id, entretienTitre: entretien.titre, participationId: participation.id, nom: participation.nom,
+      ...(participation.valeursLoc !== undefined || participation.interviewer !== undefined || participation.pseudo !== undefined || participation.pseudoEtat !== undefined
+        ? { informations: { interviewer: participation.interviewer, pseudo: participation.pseudo, pseudoEtat: participation.pseudoEtat, valeursLoc: { ...participation.valeursLoc } } }
+        : {}),
     })
     parIndex.set(participation.index, groupe)
   }
@@ -92,7 +97,7 @@ function projeterEntretien(locuteurs: Readonly<Record<string, Locuteur>>, entret
   return { groupes, aVerifier, entretien: { id: entretien.id, titre: entretien.titre, mots: bilan.totalMots, tours } }
 }
 
-/** Réunit les participations connues sans transporter les transcriptions ni modifier les sources. */
+/** Réunit les participations dans l’ordre des entretiens, sans transporter les transcriptions. */
 export function projeterRepertoireLocuteurs(
   locuteurs: Readonly<Record<string, Locuteur>>,
   entretiens: readonly SourceRepertoireLocuteurs[],
@@ -120,10 +125,7 @@ export function projeterRepertoireLocuteurs(
     }
   }
   return {
-    locuteurs: [...groupes.values()].sort((a, b) =>
-      a.nom.localeCompare(b.nom, 'fr', { numeric: true })
-      || a.participations[0].entretienTitre.localeCompare(b.participations[0].entretienTitre, 'fr')
-      || a.cle.localeCompare(b.cle)),
+    locuteurs: [...groupes.values()],
     entretiens: resultats,
     aVerifier,
     indisponibles,

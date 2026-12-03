@@ -1171,6 +1171,7 @@ export class CorpusStore {
       participations: entretien.data.participations.map((participation) => ({
         id: participation.id!, index: participation.index, nom: participation.nom,
         locuteurRef: participation.locuteurRef, interviewer: participation.interviewer,
+        pseudo: participation.pseudo, pseudoEtat: participation.pseudoEtat, valeursLoc: participation.valeursLoc,
       })),
     })))
     return { ...projection, indisponibles: [...indisponibles, ...projection.indisponibles] }

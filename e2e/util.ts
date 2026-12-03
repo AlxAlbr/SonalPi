@@ -83,12 +83,10 @@ export async function entrerCorpus(page: Page): Promise<void> {
   await attendreCorpus(page)
 }
 
-/** Ouvre les détails secondaires sans masquer les interventions locales. */
-export async function ouvrirDetailsLocuteurs(page: Page): Promise<void> {
+/** Ouvre la liste des locuteurs du corpus. */
+export async function ouvrirLocuteursCorpus(page: Page): Promise<void> {
   await page.locator('.onglets-corpus').getByRole('button', { name: 'Locuteurs', exact: true }).click()
-  const details = page.getByRole('button', { name: 'Détails et vérifications…', exact: true })
-  if (await details.getAttribute('aria-expanded') !== 'true') await details.click()
-  await expect(page.locator('.details-locuteurs')).toBeVisible()
+  await expect(page.locator('.locuteurs-corpus .liste-locuteurs')).toBeVisible()
 }
 
 /** Depuis le corpus, ouvre l'entretien de ce titre par le crayon de sa carte. */

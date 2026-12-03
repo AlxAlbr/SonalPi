@@ -1,8 +1,9 @@
 # Locuteurs du corpus et rapprochements entre entretiens
 
 L’onglet Locuteurs est commun aux corpus locaux, GitLab et Nextcloud. Les
-corrections utilisent la sélection ; « Détails et vérifications… » ouvre les notes,
-données et propositions sans masquer la liste ni ses interventions. Le nom commun
+corrections utilisent la sélection ; sa légende est placée au-dessus des cartes
+d’entretiens. Les lignes de locuteurs donnent accès aux sources, variables, rôles
+et pseudonymes dans des bulles, sans panneau de détails. Le nom commun
 appartient au corpus ; pseudonymes, rôles, valeurs et notes restent dans chaque
 entretien. Voir les [garanties par fournisseur](fournisseurs.md).
 
@@ -12,10 +13,12 @@ entretien. Voir les [garanties par fournisseur](fournisseurs.md).
 participations, nombres de mots et de tours, positions des interventions et
 positions d’ouverture dans l’éditeur. Aucune transcription ni corps de note
 n’est transmis. Les ids natifs manquants ne sont jamais complétés à la lecture.
-Les définitions sans participation restent dans les détails, pas dans la liste.
+Les définitions sans participation ne figurent pas dans cette liste.
 
 `repertoireLocuteurs.ts` réunit les références valides dans la liste principale,
-y compris lorsqu’elles n’ont qu’une participation. Les participations sans référence
+y compris lorsqu’elles n’ont qu’une participation. L’ordre d’insertion suit les
+entretiens du corpus puis leurs participations, sans tri alphabétique des noms.
+Chaque identité garde sa place à sa première source lisible, sans ligne dupliquée. Les participations sans référence
 valide, avec retrait volontaire ou sans nom sont exposées dans `aVerifier`, sans
 ligne sélectionnable. Un accès ouvre les locuteurs de leur entretien pour les
 régulariser. Les homonymes ne sont jamais réunis implicitement. Les noms locaux et
@@ -27,8 +30,10 @@ enregistrés. Les marques ne séparent pas les mots ; les sauts de ligne conserv
 leur place dans les coordonnées de l’éditeur. Les comptes portent sur les
 paragraphes de premier niveau, sans durée ou pourcentage présentés comme mesurés.
 
-`LocuteursCorpus.vue` assure la sélection simple, multiple et par plage, le clavier,
-la recherche par tags OU et le filtre des entretiens. La saisie en cours s’ajoute
+`LocuteursCorpus.vue` assure la sélection par cases à cocher, le clavier,
+la recherche par tags OU et le filtre des entretiens. Un clic sur la case ou son
+libellé bascule un locuteur sans effacer les autres choix ; Maj ajoute une plage.
+Les flèches déplacent le focus sans changer les cases ; Espace bascule la case. La saisie en cours s’ajoute
 aux tags comme aperçu. Une recherche ne purge pas la sélection : son compteur
 signale les membres masqués. Les gestes additifs conservent ces membres ; Ctrl/⌘-A
 cible les résultats filtrés. Recherche, tags, sélection et périmètre persistent
@@ -45,7 +50,13 @@ Ce calque n’est pas une synchronisation audio. Les zones non sélectionnées
 n’ouvrent pas d’intervention. Chaque titre indique le nombre de tours de la
 sélection ; un clic sur une zone colorée ouvre le passage correspondant.
 Les commandes de sélection et leur rappel clavier sont à gauche. La largeur du
-panneau gauche est mémorisée sur le poste.
+panneau gauche est mémorisée sur le poste. À droite, la case de masquage remplace
+les choix de périmètre : cochée par défaut, elle ne garde que les entretiens associés
+à la sélection ; sans sélection, tous restent visibles.
+Le curseur `ZoomEntretiens` utilise `useZoomEntretiens` sur le panneau entier :
+hauteur et espacement communs compactent les cartes d’entretiens et les lignes de
+locuteurs. Le réglage reste partagé avec les autres listes et mémorisé dans le profil.
+Le canvas des interventions suit sa hauteur réelle lors du redimensionnement.
 
 `StatistiquesSelectionLocuteurs.vue` compare les locuteurs par mots, tours et
 entretiens distincts, puis détaille les entretiens associés. La part d’un locuteur
@@ -55,7 +66,7 @@ transcription, y compris sans attribution ou avec une référence non valide.
 Aucune nouvelle lecture de transcription n’est nécessaire dans le renderer.
 Les filtres d’affichage ne changent pas les statistiques de la sélection.
 
-## Inventaire et détails
+## Informations par source et inventaire
 
 `inventaireLocuteurs.ts` définit `InventaireIdentitesLocuteurs` et sa projection
 pure `inventorierLocuteurs()`. Le point d’entrée `inventaireIdentitesLocuteurs()`
@@ -64,21 +75,33 @@ leurs notes contextualisées, sans transmettre les transcriptions ni modifier le
 sources. Les mutations sont exclusivement dans `identitesLocuteurs.ts` : le module
 d’inventaire ne réexporte aucun ancien nom de fonction métier.
 
-`DetailsLocuteursCorpus.vue` ne recrée pas un second répertoire. Les notes suivent
-la sélection par couple `{ entretienId, participationId }` : deux ids locaux
-identiques dans des entretiens différents ne partagent pas leurs notes.
-L’ouverture des locuteurs et des notes réutilise les accès contextuels existants.
+`InformationsLocuteurCorpus.vue` remplace l’accès général aux détails. Chaque ligne
+présente la source unique ou le nombre de sources, le total des interventions,
+le nombre de variables distinctes renseignées et les informations de rôle et de
+pseudonyme. Le total des interventions provient du même répertoire que les cartes. Le répertoire transmet une copie des
+valeurs locales et du rôle/pseudonyme pour chaque participation ; les libellés des
+variables proviennent du catalogue du corpus. Aucun inventaire de notes n’est chargé
+pour afficher ces bulles. Les références restent le couple
+`{ entretienId, participationId }`, jamais le seul id local.
+
+Le survol ouvre une bulle temporaire ; le clic ou l’activation au clavier la garde
+ouverte. Les boutons sont voisins de la case, pas imbriqués dans son libellé.
+Leurs événements ne modifient pas la sélection. Une seule bulle reste ouverte ;
+elle est rendue hors des panneaux défilants, bornée à la fenêtre et fermée au
+changement de contexte, au défilement extérieur, au clic extérieur ou par Échap.
+Les informations divergentes restent présentées par source. Un rôle absent n’est
+pas assimilé à un choix explicite de répondant.
 
 `useCorpus.lireDetailsLocuteurs()` lit les définitions actuelles des variables et
 catégories. Une préparation de correction demande des sources serveur fraîches ;
 la consultation distante ordinaire utilise la copie courante, avec sa provenance.
 Une actualisation ratée conserve le contenu précédent avec avertissement.
 
-Les propositions, distinctions et identités sans entretien restent repliées. Le
-rendu et la recherche de propositions sont bornés, avec élargissement explicite.
-`detailsLocuteurs.ts` ne modifie ni les fichiers ni les associations à la lecture.
-Le composant ne propose une comparaison que si toutes ses références correspondent
-à des locuteurs valides de la liste principale.
+Le panneau général de notes, propositions, distinctions et identités sans entretien
+n’est plus proposé dans l’onglet. La consultation des bulles est en lecture seule ;
+les corrections principales restent explicites dans la barre de sélection.
+`detailsLocuteurs.ts` et les contrats de correction conservent leurs contrôles de
+références et ne modifient ni les fichiers ni les associations à la lecture.
 
 ## Corrections depuis la sélection corpus
 
@@ -223,7 +246,7 @@ courants ; une fixture n’est pas une réimplémentation de la transaction mét
 | Gardes et dispatch | `src/main/index.ts`, `src/main/gitlab/politiqueGestes.ts` |
 | Publication et reprise distante | Voir [fournisseurs.md](fournisseurs.md) |
 | Projection compacte | `src/shared/corpus/repertoireLocuteurs.ts` |
-| Liste et détails | `LocuteursCorpus.vue`, `DetailsLocuteursCorpus.vue` |
+| Liste et informations | `LocuteursCorpus.vue`, `InformationsLocuteurCorpus.vue` |
 | Nommage et relecture | `useLocuteursEntretien.ts`, `useRenommageLocuteurOuvert.ts`, `identificationLocuteurs.ts` |
 
 Les tests métier et store sont dans `test/identitesLocuteursStore.test.ts`,
