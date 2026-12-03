@@ -24,7 +24,7 @@ test('Recherche, Journal, Notes et Données partagent le volet de droite', async
   try {
     const volet = page.locator('.volet-notes')
     const outils = page.locator('.colonne-droite .outils-editeur')
-    await expect(outils.locator('.bouton-volet')).toHaveText(['Journal', 'Notes', 'Données', 'Onglets'])
+    await expect(outils.locator('.bouton-volet')).toHaveText(['Journal', 'Notes', 'Données'])
     await expect(page.locator('.colonne-gauche [data-onglet="journal"]')).toHaveCount(0)
     await expect(page.locator('.barre .outils-editeur')).toHaveCount(0)
 

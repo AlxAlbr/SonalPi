@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 import { beforeEach, expect, test } from 'vitest'
 import {
-  BALISES_PAR_DEFAUT, ajouterBalise, balisesPersonnalisees, formaterBalise, retirerBalise, texteBalise,
+  BALISES_PAR_DEFAUT, ajouterBalise, balises, formaterBalise, reinitialiserBalises, retirerBalise, texteBalise,
 } from '../src/renderer/composables/entretien/balisesEntretien'
 
-beforeEach(() => { balisesPersonnalisees.value = [] })
+beforeEach(() => reinitialiserBalises())
 
 test('une saisie devient une balise entre crochets, ou est refusée', () => {
   expect(formaterBalise('bruit de fond')).toBe('[bruit de fond]')
@@ -24,13 +24,18 @@ test('la balise ne colle pas aux mots voisins mais ne double pas les espaces', (
   expect(texteBalise('[rire]', '(', ')')).toBe('[rire]')
 })
 
-test('les balises ajoutées s’additionnent sans doublon avec celles d’origine, et se retirent', () => {
+test('les balises s’ajoutent sans doublon, et toutes peuvent être retirées puis rétablies', () => {
+  expect(balises.value).toEqual(BALISES_PAR_DEFAUT)
   expect(ajouterBalise('bruit')).toBe('[bruit]')
   ajouterBalise('[BRUIT]')
   ajouterBalise('rire')
-  expect(balisesPersonnalisees.value).toEqual(['[bruit]'])
-  expect(BALISES_PAR_DEFAUT).toContain('[rire]')
+  expect(balises.value).toEqual([...BALISES_PAR_DEFAUT, '[bruit]'])
   expect(ajouterBalise('')).toBeNull()
+  // Les balises d'origine se retirent comme les autres.
+  retirerBalise('[rire]')
   retirerBalise('[bruit]')
-  expect(balisesPersonnalisees.value).toEqual([])
+  expect(balises.value).not.toContain('[rire]')
+  expect(balises.value).toHaveLength(BALISES_PAR_DEFAUT.length - 1)
+  reinitialiserBalises()
+  expect(balises.value).toEqual(BALISES_PAR_DEFAUT)
 })

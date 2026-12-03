@@ -170,6 +170,21 @@ test('un onglet masqué demandé ailleurs reste invisible et ne change rien', as
   expect(p.actifHaut.value).toBe('locuteurs')
 })
 
+test('sans onglet, aucun outil n’est actif ; le premier onglet rajouté redevient actif', async () => {
+  const p = monter(['locuteurs', 'themes'])
+  p.deplacer('themes', 'bas')
+  p.affiches.value = []
+  await nextTick()
+  expect(p.actifHaut.value).toBeNull()
+  expect(p.actifBas.value).toBeNull()
+  expect(p.partage.value).toBe(false)
+  expect(p.visible('locuteurs')).toBe(false)
+  p.affiches.value = ['commentaires']
+  await nextTick()
+  expect(p.actifHaut.value).toBe('commentaires')
+  expect(p.demande.value).toBe('commentaires')
+})
+
 test('les onglets rangés en bas suivent aussi le choix, sans jamais vider le haut', async () => {
   const p = monter()
   p.deplacer('themes', 'bas')

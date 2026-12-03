@@ -1,6 +1,6 @@
 import { ref } from 'vue'
 
-/** Balises proposées d'office, à insérer dans le texte pendant la relecture. */
+/** Balises proposées tant que l'utilisateur n'a pas modifié la liste. */
 export const BALISES_PAR_DEFAUT: readonly string[] = [
   '[rire]', '[inaudible]', '[pause]', '[silence]',
   '[hésitation]', '[chevauchement]', '[toux]', '[soupir]',
@@ -23,41 +23,53 @@ export function texteBalise(balise: string, avant: string, apres: string): strin
   return `${espaceAvant}${balise}${espaceApres}`
 }
 
-// Balises ajoutées par l'utilisateur : propres à ce poste, comme le choix des onglets.
-const CLE_BALISES = 'sonalpi.entretien.balises'
+// Liste des balises : propre à ce poste, comme le choix des onglets.
+const CLE_BALISES = 'sonalpi.entretien.listeBalises'
+// Ancien stockage, qui ne gardait que les balises ajoutées aux balises par défaut.
+const CLE_BALISES_AJOUTEES = 'sonalpi.entretien.balises'
+
+function lireListe(cle: string): string[] | null {
+  const brut = JSON.parse(localStorage.getItem(cle) ?? 'null')
+  if (!Array.isArray(brut)) return null
+  return brut.filter((b): b is string => typeof b === 'string' && formaterBalise(b) === b)
+}
 
 function lireBalises(): string[] {
   try {
-    const brut = JSON.parse(localStorage.getItem(CLE_BALISES) ?? '[]')
-    if (!Array.isArray(brut)) return []
-    return brut.filter((b): b is string => typeof b === 'string' && formaterBalise(b) === b)
+    const liste = lireListe(CLE_BALISES)
+    if (liste) return liste
+    return [...BALISES_PAR_DEFAUT, ...(lireListe(CLE_BALISES_AJOUTEES) ?? [])]
   } catch {
-    return []
+    return [...BALISES_PAR_DEFAUT]
   }
 }
 
-export const balisesPersonnalisees = ref<string[]>(lireBalises())
+/** Balises proposées dans l'onglet, dans l'ordre d'ajout. */
+export const balises = ref<string[]>(lireBalises())
 
 function memoriser(): void {
   try {
-    localStorage.setItem(CLE_BALISES, JSON.stringify(balisesPersonnalisees.value))
+    localStorage.setItem(CLE_BALISES, JSON.stringify(balises.value))
   } catch { /* Stockage facultatif. */ }
 }
 
-/** Ajoute une balise à la liste ; renvoie la balise retenue, ou null si la saisie est inutilisable. */
+/** Ajoute une balise en fin de liste ; renvoie la balise retenue, ou null si la saisie est inutilisable. */
 export function ajouterBalise(saisie: string): string | null {
   const balise = formaterBalise(saisie)
   if (!balise) return null
-  const existe = [...BALISES_PAR_DEFAUT, ...balisesPersonnalisees.value]
-    .some((b) => b.toLowerCase() === balise.toLowerCase())
-  if (!existe) {
-    balisesPersonnalisees.value = [...balisesPersonnalisees.value, balise]
+  if (!balises.value.some((b) => b.toLowerCase() === balise.toLowerCase())) {
+    balises.value = [...balises.value, balise]
     memoriser()
   }
   return balise
 }
 
 export function retirerBalise(balise: string): void {
-  balisesPersonnalisees.value = balisesPersonnalisees.value.filter((b) => b !== balise)
+  balises.value = balises.value.filter((b) => b !== balise)
+  memoriser()
+}
+
+export function reinitialiserBalises(): void {
+  balises.value = [...BALISES_PAR_DEFAUT]
   memoriser()
 }

@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { usePanneauxEntretien, type OngletEntretien } from '../../../composables/entretien/usePanneauxEntretien'
-import { CATALOGUE_ONGLETS, barreTourAffichee, choixOngletsDemande, ongletsAffiches } from '../../../composables/entretien/ongletsEntretien'
+import {
+  CATALOGUE_ONGLETS, CATALOGUE_OUTILS_VOLET, ORDRE_ONGLETS, barreTourAffichee, choixOngletsDemande, ongletsAffiches, outilsVoletAffiches,
+} from '../../../composables/entretien/ongletsEntretien'
 import { EditorContent } from '@tiptap/vue-3'
 import LecteurAudio from './LecteurAudio.vue'
 import FenetreHorodatageTour from './FenetreHorodatageTour.vue'
@@ -16,15 +18,12 @@ import PanneauJournalEntretien from './PanneauJournalEntretien.vue'
 import PanneauLocuteursEntretien from './PanneauLocuteursEntretien.vue'
 import ConflitDistant from '../../distant/ConflitDistant.vue'
 import PanneauBalisesEntretien from './PanneauBalisesEntretien.vue'
-import PanneauOngletsEntretien from './PanneauOngletsEntretien.vue'
+import ModaleReglagesEntretien from './ModaleReglagesEntretien.vue'
 import PanneauNotesEntretien from './PanneauNotesEntretien.vue'
 import PanneauThemesEntretien from './PanneauThemesEntretien.vue'
 import DefilementSuperpose from './DefilementSuperpose.vue'
 import { utiliserSonal } from '../../../composables/sonal'
 // Icônes du volet de droite (glyphe noir à plat).
-import icoDonnees from '../../../assets/icones/tableau.svg'
-import icoJournal from '../../../assets/icones/journal.png'
-import icoNotes from '../../../assets/icones/notes.png'
 import icoReglages from '../../../assets/icones/reglages.svg'
 import icoRecherche from '../../../assets/icones/recherche.png'
 
@@ -92,7 +91,7 @@ async function publierAMaDemande() {
   }
 }
 
-type OngletLateral = 'notes' | 'donnees' | 'recherche' | 'journal' | 'onglets'
+type OngletLateral = 'notes' | 'donnees' | 'recherche' | 'journal'
 const enteteEditeur = ref<HTMLElement | null>(null)
 let animationNavigationTexte: number | null = null
 
@@ -120,11 +119,11 @@ function garderCurseurVisible(event: KeyboardEvent) {
     })
   })
 }
-const boutonJournal = ref<HTMLButtonElement | null>(null)
+const outilsVolet = CATALOGUE_OUTILS_VOLET
 const fenetreJournal = ref<HTMLElement | null>(null)
 
 // Les onglets affichés se choisissent depuis le menu Entretiens.
-const ongletGauche = ref<OngletEntretien>(ongletsAffiches.value[0])
+const ongletGauche = ref<OngletEntretien>(ongletsAffiches.value[0] ?? ORDRE_ONGLETS[0])
 const {
   ongletsHaut, ongletsBas, actifHaut, actifBas, partage, proportionHaut,
   colonne, cibleHaut, cibleBas, ongletGlisse, destination, position,
@@ -134,6 +133,8 @@ const {
 } = usePanneauxEntretien(ongletGauche, ongletsAffiches)
 const idPanneaux = `panneaux-${useId()}`
 const outilsGauche = CATALOGUE_ONGLETS
+// Sans onglet ni tour de parole, la colonne de gauche disparaît et le texte prend sa place.
+const colonneGaucheVisible = computed(() => ongletsAffiches.value.length > 0 || barreTourAffichee.value)
 const zonesGauche = computed(() => [
   { id: 'haut', onglets: ongletsHaut.value, actif: actifHaut.value },
   ...(partage.value ? [{ id: 'bas', onglets: ongletsBas.value, actif: actifBas.value }] : []),
@@ -149,7 +150,6 @@ const libellesFermeture: Record<OngletLateral, string> = {
   donnees: 'Fermer les données',
   recherche: 'Fermer la recherche',
   journal: 'Fermer le journal',
-  onglets: 'Fermer le réglage des onglets',
 }
 const journalOuvert = computed(() => voletNotesOuvert.value && ongletLateral.value === 'journal')
 
@@ -161,8 +161,16 @@ async function ouvrirJournal() {
 
 function fermerJournal() {
   fermerVolet()
-  boutonJournal.value?.focus()
+  document.querySelector<HTMLElement>('.outils-editeur [data-onglet="journal"]')?.focus()
 }
+
+// Masquer le bouton de l'outil affiché referme le volet.
+watch(outilsVoletAffiches, (affiches) => {
+  const outil = ongletLateral.value
+  if (voletNotesOuvert.value && (outil === 'journal' || outil === 'notes' || outil === 'donnees') && !affiches.includes(outil)) {
+    fermerVolet()
+  }
+})
 
 // La recherche (bouton ou Ctrl+F) s'affiche dans le volet ;
 // changer de contenu ou fermer le volet la referme, avec ses surlignages.
@@ -187,11 +195,16 @@ watch(afficherStatistiquesAudio, (afficher) => {
   if (!afficher) interventionStatistique.value = null
 })
 
-// Le menu Entretiens ouvre le réglage des onglets dans le volet de droite.
+// Le bouton ⚙ et le menu Entretiens ouvrent le même réglage de l'affichage.
+const reglagesOuverts = ref(false)
+function fermerReglages() {
+  reglagesOuverts.value = false
+  void nextTick(() => document.querySelector<HTMLElement>('.outils-editeur [data-tour="reglage-onglets"]')?.focus())
+}
 watch(choixOngletsDemande, (demande) => {
   if (!demande) return
   choixOngletsDemande.value = false
-  ouvrirVolet('onglets')
+  reglagesOuverts.value = true
 }, { immediate: true })
 
 // Les raccourcis du corpus peuvent aussi ouvrir les outils de droite.
@@ -394,7 +407,7 @@ function ouvrirRecueilsDepuisSelection() {
 function ouvrirVolet(onglet: OngletLateral) {
   ongletLateral.value = onglet
   voletNotesOuvert.value = true
-  if (onglet !== 'recherche' && onglet !== 'onglets') ongletDroite.value = onglet
+  if (onglet !== 'recherche') ongletDroite.value = onglet
 }
 
 function fermerVolet() {
@@ -477,6 +490,7 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
           'mode-audio': !estVideo,
           'redimensionnement-notes': redimensionnementNotesActif,
           'redimensionnement-outils': redimensionnementOutils,
+          'sans-outils': !colonneGaucheVisible,
         }"
         :style="styleGrille"
       >
@@ -504,6 +518,7 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
 
         <!-- Chaque zone garde ses onglets visibles et son propre défilement. -->
         <div
+          v-show="colonneGaucheVisible"
           ref="colonne"
           class="colonne-gauche"
           :class="{ partagee: partage, 'glissement-onglet': ongletGlisse }"
@@ -530,13 +545,35 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
               @keydown="redimensionnerAuClavier"
             ></div>
             <div
+              v-show="zone.onglets.length > 0"
               :ref="(el) => { if (zone.id === 'haut') cibleHaut = el as HTMLElement; else cibleBas = el as HTMLElement }"
               class="groupe-outils"
-              :class="{ 'depot-actif': destination === zone.id }"
+              :class="{ 'depot-actif': destination === zone.id, seul: zone.onglets.length === 1 }"
               :data-zone="zone.id"
               :style="partage ? { flex: `${zone.id === 'haut' ? proportionHaut : 100 - proportionHaut} 1 0` } : undefined"
             >
-              <nav class="onglets" :aria-label="zone.id === 'haut' ? 'Outils du haut' : 'Outils du bas'">
+              <!-- Un outil seul dans sa zone s'affiche en panneau plein, avec son titre, comme le volet de droite ;
+                   le titre se déplace comme un onglet. -->
+              <h3 v-if="zone.onglets.length === 1" class="titre-zone">
+                <button
+                  type="button"
+                  :data-onglet="zone.onglets[0]"
+                  :data-tour="outilsGauche[zone.onglets[0]].tour"
+                  :title="zone.id === 'bas' ? `${outilsGauche[zone.onglets[0]].titre} — glisser vers le haut (Alt + ↑)` : undefined"
+                  @mousedown.prevent
+                  @pointerdown="commencerGlissement($event, zone.onglets[0])"
+                  @pointermove="glisser"
+                  @pointerup="terminerGlissement"
+                  @pointercancel="terminerGlissement"
+                  @lostpointercapture="terminerGlissement"
+                  @keydown.alt.down.prevent="deplacerOnglet(zone.onglets[0], 'bas')"
+                  @keydown.alt.up.prevent="deplacerOnglet(zone.onglets[0], 'haut')"
+                >
+                  <img class="ico-onglet" :src="outilsGauche[zone.onglets[0]].icone" alt="" draggable="false" />
+                  {{ outilsGauche[zone.onglets[0]].libelleLong }}
+                </button>
+              </h3>
+              <nav v-else class="onglets" :aria-label="zone.id === 'haut' ? 'Outils du haut' : 'Outils du bas'">
                 <button
                   v-for="id in zone.onglets"
                   :key="id"
@@ -658,57 +695,32 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
                 <img :src="icoRecherche" alt="" draggable="false" />
               </button>
               <button
-                ref="boutonJournal"
+                v-for="id in outilsVoletAffiches"
+                :key="id"
                 class="bouton-volet"
-                data-onglet="journal"
-                :class="{ actif: journalOuvert }"
-                :aria-expanded="journalOuvert"
-                aria-controls="panneau-journal-entretien"
-                title="Journal des actions"
-                @click="cliquerVolet('journal')"
+                :data-onglet="id"
+                :data-tour="outilsVolet[id].tour"
+                :class="{ actif: voletNotesOuvert && ongletLateral === id }"
+                :aria-expanded="voletNotesOuvert && ongletLateral === id"
+                :aria-controls="outilsVolet[id].panneau"
+                :title="outilsVolet[id].titre"
+                @click="cliquerVolet(id)"
               >
-                <img :src="icoJournal" alt="" draggable="false" />
-                <span>Journal</span>
+                <img :src="outilsVolet[id].icone" alt="" draggable="false" />
+                <span>{{ outilsVolet[id].libelle }}</span>
               </button>
+              <!-- Réglages de l'écran : onglets de gauche et boutons de cette barre. -->
               <button
-                class="bouton-volet"
-                data-onglet="notes"
-                data-tour="onglet-notes"
-                :class="{ actif: voletNotesOuvert && ongletLateral === 'notes' }"
-                :aria-expanded="voletNotesOuvert && ongletLateral === 'notes'"
-                aria-controls="panneau-notes-entretien"
-                title="Notes"
-                @click="cliquerVolet('notes')"
-              >
-                <img :src="icoNotes" alt="" draggable="false" />
-                <span>Notes</span>
-              </button>
-              <button
-                class="bouton-volet"
-                data-onglet="donnees"
-                data-tour="onglet-donnees"
-                :class="{ actif: voletNotesOuvert && ongletLateral === 'donnees' }"
-                :aria-expanded="voletNotesOuvert && ongletLateral === 'donnees'"
-                aria-controls="panneau-donnees-entretien"
-                title="Données"
-                @click="cliquerVolet('donnees')"
-              >
-                <img :src="icoDonnees" alt="" draggable="false" />
-                <span>Données</span>
-              </button>
-              <!-- Second accès au choix des onglets de gauche, en plus du menu Entretiens. -->
-              <button
-                class="bouton-volet"
+                class="bouton-reglages"
                 data-onglet="onglets"
                 data-tour="reglage-onglets"
-                :class="{ actif: voletNotesOuvert && ongletLateral === 'onglets' }"
-                :aria-expanded="voletNotesOuvert && ongletLateral === 'onglets'"
-                aria-controls="panneau-onglets-entretien"
-                title="Choisir les onglets de l’entretien"
-                @click="cliquerVolet('onglets')"
+                :class="{ actif: reglagesOuverts }"
+                aria-haspopup="dialog"
+                title="Réglages de l’affichage"
+                aria-label="Réglages de l’affichage"
+                @click="reglagesOuverts = true"
               >
                 <img :src="icoReglages" alt="" draggable="false" />
-                <span>Onglets</span>
               </button>
             </div>
           </div>
@@ -735,14 +747,6 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
               v-show="ongletLateral === 'donnees'"
               :lecture-seule="roContenu"
             />
-            <section
-              v-if="voletNotesOuvert && ongletLateral === 'onglets'"
-              id="panneau-onglets-entretien"
-              class="fenetre-journal"
-              aria-label="Onglets de l’entretien"
-            >
-              <PanneauOngletsEntretien />
-            </section>
             <PanneauNotesEntretien
               id="panneau-notes-entretien"
               v-show="ongletLateral === 'notes'"
@@ -805,6 +809,8 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
           </div>
         </aside>
       </div>
+
+      <ModaleReglagesEntretien :ouverte="reglagesOuverts" @fermer="fermerReglages" />
 
       <!-- Menu contextuel de l'éditeur (clic droit) : sections anon,
            codages couvrants (retrait sans resélectionner) et commentaires
@@ -882,6 +888,9 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
 }
 .grille-ent.notes-ouvert {
   grid-template-columns: var(--largeur-outils) minmax(auto, 1fr) var(--volet-notes-largeur-ajustee);
+}
+.grille-ent.sans-outils {
+  --largeur-outils: 0px;
 }
 .grille-ent.redimensionnement-notes {
   transition: none;
@@ -962,6 +971,7 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
   background: #e8f0fb;
 }
 .outils-editeur .ouvrir-recherche,
+.outils-editeur .bouton-reglages,
 .outils-editeur .bouton-volet {
   box-sizing: border-box;
   height: var(--hauteur-bouton-outils);
@@ -971,6 +981,10 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
   z-index: 1;
   font-size: 14px;
   padding: 0 0.6rem;
+}
+.outils-editeur .bouton-reglages {
+  margin-left: 0.4rem;
+  padding: 0 0.45rem;
 }
 .outils-editeur img {
   display: block;
@@ -1044,6 +1058,43 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
 }
 .colonne-gauche.partagee {
   height: calc(100vh - var(--entete-h) - var(--barre-h) - var(--ecart-haut-panneaux) - 1rem);
+}
+.groupe-outils.seul {
+  gap: 0;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  background: #fafafe;
+}
+.titre-zone {
+  margin: 0;
+  padding: 0.75rem 0.75rem 0;
+}
+.titre-zone button {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.groupe-outils[data-zone='haut'] .titre-zone button {
+  cursor: default;
+}
+.titre-zone .ico-onglet {
+  width: 20px;
+  height: 20px;
+  opacity: 1;
+}
+.groupe-outils.seul :deep(.panneau) {
+  border: none;
+  background: transparent;
 }
 .groupe-outils {
   display: flex;

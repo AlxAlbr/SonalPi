@@ -5,13 +5,14 @@ export type { OngletEntretien }
 type Zone = 'haut' | 'bas'
 
 /** Organisation des outils en une ou deux zones, sans recréer leurs contenus.
- *  Un outil masqué n'apparaît jamais : une demande qui le vise est ignorée. */
+ *  Un outil masqué n'apparaît jamais : une demande qui le vise est ignorée.
+ *  Sans aucun onglet affiché, aucun outil n'est actif. */
 export function usePanneauxEntretien(
   ongletDemande: Ref<OngletEntretien>,
   affiches: Ref<readonly OngletEntretien[]> = ref(ONGLETS_PAR_DEFAUT),
 ) {
   const ongletsBas = ref<OngletEntretien[]>([])
-  const actifHaut = ref<OngletEntretien>(ongletDemande.value)
+  const actifHaut = ref<OngletEntretien | null>(affiches.value.includes(ongletDemande.value) ? ongletDemande.value : affiches.value[0] ?? null)
   const actifBas = ref<OngletEntretien | null>(null)
   const ongletsHaut = computed(() => affiches.value.filter((id) => !ongletsBas.value.includes(id)))
   const partage = computed(() => ongletsBas.value.length > 0)
@@ -43,8 +44,10 @@ export function usePanneauxEntretien(
     ongletsBas.value = ongletsBas.value.filter((id) => onglets.includes(id))
     if (ongletsBas.value.length === onglets.length) ongletsBas.value = []
     if (actifBas.value && !ongletsBas.value.includes(actifBas.value)) actifBas.value = ongletsBas.value[0] ?? null
-    if (!onglets.includes(actifHaut.value)) actifHaut.value = onglets.find((id) => !ongletsBas.value.includes(id))!
-    if (!onglets.includes(ongletDemande.value)) ongletDemande.value = actifHaut.value
+    if (!actifHaut.value || !onglets.includes(actifHaut.value)) {
+      actifHaut.value = onglets.find((id) => !ongletsBas.value.includes(id)) ?? null
+    }
+    if (actifHaut.value && !onglets.includes(ongletDemande.value)) ongletDemande.value = actifHaut.value
   })
 
   function cliquer(id: OngletEntretien) {
@@ -84,7 +87,7 @@ export function usePanneauxEntretien(
     ongletsBas.value = []
     actifBas.value = null
     selectionner(ongletDemande.value)
-    void rendreFocus(actifHaut.value)
+    if (actifHaut.value) void rendreFocus(actifHaut.value)
   }
 
   function commencerGlissement(event: PointerEvent, id: OngletEntretien) {

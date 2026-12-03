@@ -44,7 +44,7 @@ test('les onglets de gauche affichent leur libellé sous l’icône dans la mêm
 const ordre = (page: import('@playwright/test').Page) =>
   page.locator('.colonne-gauche .onglets button').evaluateAll((boutons) => boutons.map((b) => b.getAttribute('data-onglet')))
 
-test('le bouton Onglets ouvre le réglage dans le volet de droite : masquer et réordonner, de 2 à 4 onglets', async () => {
+test('le bouton ⚙ ouvre les réglages dans une fenêtre : masquer et réordonner, jusqu’à 4 onglets', async () => {
   const { app, page } = await ouvrir('sonal-reglage-onglets-')
   try {
     const bouton = page.locator('.outils-editeur [data-tour="reglage-onglets"]')
@@ -56,24 +56,21 @@ test('le bouton Onglets ouvre le réglage dans le volet de droite : masquer et r
     await volet.locator('[data-onglet="anon"]').click()
     await volet.locator('[data-onglet="commentaires"]').click()
     await expect.poll(() => ordre(page)).toEqual(['locuteurs', 'themes'])
-    // Il en reste deux : ils ne peuvent plus être masqués.
-    await expect(volet.locator('ol [data-onglet="locuteurs"]')).toBeDisabled()
-    await expect(volet.locator('ol [data-onglet="themes"]')).toBeDisabled()
     await volet.locator('ul [data-onglet="commentaires"]').click()
     await expect.poll(() => ordre(page)).toEqual(['locuteurs', 'themes', 'commentaires'])
     await volet.getByRole('button', { name: 'Monter Commentaires' }).click()
     await expect.poll(() => ordre(page)).toEqual(['locuteurs', 'commentaires', 'themes'])
     await volet.getByRole('button', { name: 'Onglets par défaut' }).click()
     await expect.poll(() => ordre(page)).toEqual(['locuteurs', 'anon', 'themes', 'commentaires'])
-    // Même bouton : un second clic referme le volet.
-    await bouton.click()
+    // Échap referme la fenêtre.
+    await page.keyboard.press('Escape')
     await expect(volet).toHaveCount(0)
   } finally {
     await app.close()
   }
 })
 
-test('le menu Entretiens ouvre le même réglage dans le volet de droite', async () => {
+test('le menu Entretiens ouvre les mêmes réglages', async () => {
   const { app, page } = await ouvrir('sonal-menu-onglets-')
   try {
     await expect.poll(() => app.evaluate(({ Menu }) => {
@@ -99,6 +96,7 @@ test('l’onglet Balises, masqué par défaut, insère une balise dans le texte'
     await expect(page.locator('.colonne-gauche .onglets [data-onglet="balises"]')).toHaveCount(0)
     await volet.locator('ol [data-onglet="commentaires"]').click()
     await volet.locator('ul [data-onglet="balises"]').click()
+    await volet.getByRole('button', { name: 'Fermer' }).click()
     const onglet = page.locator('.colonne-gauche .onglets [data-onglet="balises"]')
     await onglet.click()
     await expect(onglet).toHaveClass(/actif/)
@@ -106,10 +104,38 @@ test('l’onglet Balises, masqué par défaut, insère une balise dans le texte'
     await page.keyboard.press('Control+Home')
     await page.getByRole('button', { name: '[rire]', exact: true }).click()
     await expect(page.locator('.editeur')).toContainText('[rire]')
-    // La balise ajoutée par l'utilisateur rejoint la liste.
-    await page.getByLabel('Ajouter votre propre balise').fill('bruit de fond')
-    await page.getByRole('button', { name: 'Ajouter', exact: true }).click()
+    // La liste se modifie dans une fenêtre : ajout d'une balise, retrait d'une balise d'origine.
+    await page.getByRole('button', { name: 'Modifier la liste des balises' }).click()
+    const gestion = page.getByRole('dialog', { name: 'Modifier les balises' })
+    await gestion.getByLabel('Ajouter une balise').fill('bruit de fond')
+    await gestion.getByRole('button', { name: 'Ajouter', exact: true }).click()
+    await gestion.getByRole('button', { name: 'Retirer la balise [toux] de la liste' }).click()
+    await page.keyboard.press('Escape')
+    await expect(gestion).toHaveCount(0)
     await expect(page.getByRole('button', { name: '[bruit de fond]', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: '[toux]', exact: true })).toHaveCount(0)
+  } finally {
+    await app.close()
+  }
+})
+
+test('un onglet seul devient un panneau ; sans onglet ni tour de parole, la colonne de gauche disparaît', async () => {
+  const { app, page } = await ouvrir('sonal-sans-onglet-')
+  try {
+    await page.locator('.outils-editeur [data-tour="reglage-onglets"]').click()
+    const volet = page.locator('#panneau-onglets-entretien')
+    for (const id of ['anon', 'themes', 'commentaires']) await volet.locator(`ol [data-onglet="${id}"]`).click()
+    const colonne = page.locator('.colonne-gauche')
+    await expect(colonne.locator('.onglets button')).toHaveCount(0)
+    await expect(colonne.locator('.titre-zone')).toHaveText('Locuteurs')
+    await volet.locator('ol [data-onglet="locuteurs"]').click()
+    await expect(colonne.locator('.titre-zone')).toHaveCount(0)
+    await expect(colonne).toBeVisible()
+    await volet.locator('[data-option="barre-tour"]').uncheck()
+    await expect(colonne).toBeHidden()
+    await volet.getByRole('button', { name: 'Onglets par défaut' }).click()
+    await volet.locator('[data-option="barre-tour"]').check()
+    await expect(colonne.locator('.onglets button')).toHaveCount(4)
   } finally {
     await app.close()
   }
@@ -121,11 +147,11 @@ test('le réglage permet de masquer le tour de parole en cours au-dessus des ong
     await page.locator('.outils-editeur [data-tour="reglage-onglets"]').click()
     const option = page.locator('#panneau-onglets-entretien [data-option="barre-tour"]')
     await expect(option).toBeChecked()
-    await page.locator('.editeur').click()
-    await expect(page.locator('.barre-tour')).toBeVisible()
     await option.uncheck()
     await expect(page.locator('.barre-tour')).toHaveCount(0)
     await option.check()
+    await page.keyboard.press('Escape')
+    await page.locator('.editeur').click()
     await expect(page.locator('.barre-tour')).toBeVisible()
   } finally {
     await app.close()

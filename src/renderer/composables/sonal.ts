@@ -409,7 +409,7 @@ export function creerSonal() {
   // Un outil masqué depuis le menu n'est plus celui qu'on retrouve à l'ouverture d'un entretien.
   watch(ongletsAffiches, (onglets) => {
     const onglet = ent.ongletDroite.value
-    if (onglet in CATALOGUE_ONGLETS && !onglets.includes(onglet as OngletEntretien)) ent.ongletDroite.value = onglets[0]
+    if (onglets.length && onglet in CATALOGUE_ONGLETS && !onglets.includes(onglet as OngletEntretien)) ent.ongletDroite.value = onglets[0]
   })
 
   let rafraichirCorpusDepuisDistant: () => Promise<void> = async () => {}

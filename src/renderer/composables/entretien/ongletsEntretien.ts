@@ -1,4 +1,7 @@
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
+import icoJournal from '../../assets/icones/journal.png'
+import icoNotes from '../../assets/icones/notes.png'
+import icoDonnees from '../../assets/icones/tableau.svg'
 import icoThemes from '../../assets/icones/themes.png'
 import icoCommentaires from '../../assets/icones/commentaires.svg'
 import icoLocuteurs from '../../assets/icones/locuteurs.png'
@@ -53,16 +56,15 @@ export const ORDRE_ONGLETS = Object.keys(CATALOGUE_ONGLETS) as OngletEntretien[]
  *  les outils ajoutés plus tard au catalogue n'y entrent pas d'office. */
 export const ONGLETS_PAR_DEFAUT: readonly OngletEntretien[] = ['locuteurs', 'anon', 'themes', 'commentaires']
 
-export const MIN_ONGLETS = 2
 export const MAX_ONGLETS = 4
 
-/** Nettoie un choix : onglets inconnus et doublons écartés, ordre de l'utilisateur conservé ;
- *  un choix illisible ou hors des limites redonne les onglets par défaut. */
+/** Nettoie un choix : onglets inconnus et doublons écartés, ordre de l'utilisateur conservé.
+ *  Aucun onglet est un choix valable ; un choix illisible ou trop long redonne les onglets par défaut. */
 export function normaliserOnglets(choix: unknown): OngletEntretien[] {
   if (!Array.isArray(choix)) return [...ONGLETS_PAR_DEFAUT]
   const retenus = choix.filter((id, rang): id is OngletEntretien =>
     ORDRE_ONGLETS.includes(id) && choix.indexOf(id) === rang)
-  if (retenus.length < MIN_ONGLETS || retenus.length > MAX_ONGLETS) return [...ONGLETS_PAR_DEFAUT]
+  if (retenus.length > MAX_ONGLETS || (choix.length > 0 && retenus.length === 0)) return [...ONGLETS_PAR_DEFAUT]
   return retenus
 }
 
@@ -95,11 +97,11 @@ function appliquer(choix: readonly OngletEntretien[]): void {
   } catch { /* Stockage facultatif. */ }
 }
 
-/** Affiche ou masque un onglet, dans la limite de 2 à 4 onglets ; un onglet ajouté se place en dernier. */
+/** Affiche ou masque un onglet, dans la limite de 4 onglets ; un onglet ajouté se place en dernier. */
 export function basculerOnglet(id: OngletEntretien): void {
   const actuels = ongletsAffiches.value
   if (actuels.includes(id)) {
-    if (actuels.length > MIN_ONGLETS) appliquer(actuels.filter((onglet) => onglet !== id))
+    appliquer(actuels.filter((onglet) => onglet !== id))
   } else if (actuels.length < MAX_ONGLETS) {
     appliquer([...actuels, id])
   }
@@ -117,6 +119,67 @@ export function deplacerOngletAffiche(id: OngletEntretien, sens: -1 | 1): void {
 
 export function reinitialiserOnglets(): void {
   appliquer(ONGLETS_PAR_DEFAUT)
+}
+
+/** Outils ouverts dans le volet de droite, depuis les boutons au-dessus du texte. */
+export type OutilVolet = 'journal' | 'notes' | 'donnees'
+
+export interface DescriptionOutilVolet {
+  libelle: string
+  titre: string
+  description: string
+  icone: string
+  /** Identifiant du panneau ouvert par le bouton. */
+  panneau: string
+  /** Repère utilisé par le guidage pas à pas. */
+  tour?: string
+}
+
+/** Tous les outils du volet de droite, dans leur ordre d'affichage. */
+export const CATALOGUE_OUTILS_VOLET: Record<OutilVolet, DescriptionOutilVolet> = {
+  journal: {
+    libelle: 'Journal', titre: 'Journal des actions',
+    description: 'Ce qui a été fait dans l’entretien, et par qui.',
+    icone: icoJournal, panneau: 'panneau-journal-entretien',
+  },
+  notes: {
+    libelle: 'Notes', titre: 'Notes',
+    description: 'Vos remarques sur l’entretien.',
+    icone: icoNotes, panneau: 'panneau-notes-entretien', tour: 'onglet-notes',
+  },
+  donnees: {
+    libelle: 'Données', titre: 'Données',
+    description: 'Les informations qui décrivent l’entretien.',
+    icone: icoDonnees, panneau: 'panneau-donnees-entretien', tour: 'onglet-donnees',
+  },
+}
+
+export const ORDRE_OUTILS_VOLET = Object.keys(CATALOGUE_OUTILS_VOLET) as OutilVolet[]
+
+// Boutons masqués : préférence propre à ce poste. Tout est affiché tant que rien n'est choisi.
+const CLE_OUTILS_VOLET_MASQUES = 'sonalpi.entretien.outilsVoletMasques'
+
+function lireOutilsVoletMasques(): OutilVolet[] {
+  try {
+    const brut = JSON.parse(localStorage.getItem(CLE_OUTILS_VOLET_MASQUES) ?? '[]')
+    return Array.isArray(brut) ? ORDRE_OUTILS_VOLET.filter((id) => brut.includes(id)) : []
+  } catch {
+    return []
+  }
+}
+
+export const outilsVoletMasques = ref<OutilVolet[]>(lireOutilsVoletMasques())
+
+/** Boutons à afficher au-dessus du texte, dans l'ordre fixe du catalogue. */
+export const outilsVoletAffiches = computed(() =>
+  ORDRE_OUTILS_VOLET.filter((id) => !outilsVoletMasques.value.includes(id)))
+
+export function afficherOutilVolet(id: OutilVolet, affiche: boolean): void {
+  const masques = outilsVoletMasques.value.filter((autre) => autre !== id)
+  outilsVoletMasques.value = affiche ? masques : ORDRE_OUTILS_VOLET.filter((autre) => autre === id || masques.includes(autre))
+  try {
+    localStorage.setItem(CLE_OUTILS_VOLET_MASQUES, JSON.stringify(outilsVoletMasques.value))
+  } catch { /* Stockage facultatif. */ }
 }
 
 // Encart du tour de parole courant (locuteur et temps), affiché au-dessus des onglets.
