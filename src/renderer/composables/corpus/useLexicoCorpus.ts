@@ -201,6 +201,7 @@ export function useLexicoCorpus(deps: {
   })
   const entretiensAvecResultatsLexico = computed(() =>
     new Set(occurrencesRetenuesLexico.value.map((occurrence) => occurrence.entretienId)).size)
+  /** Noms des éléments du corpus, pour résumer les critères dans l'export et le bandeau de requête. */
   const contexteResumeLexico = computed(() => ({
     entretiens: Object.entries(deps.membership.value).map(([id, reference]) => ({ id, nom: reference.titre })),
     variables: variablesLexico.value,
@@ -522,7 +523,7 @@ export function useLexicoCorpus(deps: {
     reglagesLexico,
     filtresLexico, filtresAppliquesLexico, miseAJourFiltresLexico, traitementsLexico, historiqueTraitementsLexico, enregistrementTraitementsLexico,
     resultatsPerimesLexico, calculeLeLexico,
-    entretiensAvecResultatsLexico, lignesResumeLexico, criteresActifsLexico,
+    entretiensAvecResultatsLexico, contexteResumeLexico, lignesResumeLexico, criteresActifsLexico,
     exportLexicoPossible, preparerLexico, actualiserLexico,
     perimerLexico, reinitialiserSelectionLexico, reinitialiserLexico,
     ajouterMotsOutilsLexico, retirerMotOutilLexico,

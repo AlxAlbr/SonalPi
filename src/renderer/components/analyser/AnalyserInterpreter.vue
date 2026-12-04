@@ -5,8 +5,10 @@ import SynthesePanneau from './synthese/SynthesePanneau.vue'
 import BandeauRequeteSynthese from './synthese/BandeauRequeteSynthese.vue'
 import LexicoCote from './lexico/LexicoCote.vue'
 import LexicoPanneau from './lexico/LexicoPanneau.vue'
+import BandeauRequeteLexico from './lexico/BandeauRequeteLexico.vue'
 import AnalysesCote from './analyses-croisees/AnalysesCote.vue'
 import AnalysesPanneau from './analyses-croisees/AnalysesPanneau.vue'
+import BandeauRequeteAnalyses from './analyses-croisees/BandeauRequeteAnalyses.vue'
 import OngletsEspace from '../app/OngletsEspace.vue'
 import icoSynthese from '../../assets/icones/synthese.svg'
 import icoLexico from '../../assets/icones/lexico.svg'
@@ -47,6 +49,8 @@ function choisirOnglet(id: OngletAnalyse) {
     <aside class="cote-analyse">
       <!-- Hors de la zone qui défile : la requête reste visible quand on parcourt les critères. -->
       <BandeauRequeteSynthese v-show="sousEspaceAnalyse === 'synthese'" class="bandeau-requete-cote" />
+      <BandeauRequeteLexico v-show="sousEspaceAnalyse === 'lexico'" class="bandeau-requete-cote" />
+      <BandeauRequeteAnalyses v-show="sousEspaceAnalyse === 'analyses-croisees'" class="bandeau-requete-cote" />
       <!-- Le masquage porte sur un conteneur : posé sur le composant, il forcerait
            à redessiner les trois outils à chaque changement d'onglet. -->
       <div class="cote-corps">
