@@ -44,7 +44,7 @@ test('les onglets de gauche affichent leur libellé sous l’icône dans la mêm
 const ordre = (page: import('@playwright/test').Page) =>
   page.locator('.colonne-gauche .onglets button').evaluateAll((boutons) => boutons.map((b) => b.getAttribute('data-onglet')))
 
-test('le bouton ⚙ ouvre les réglages dans une fenêtre : masquer et réordonner, jusqu’à 4 onglets', async () => {
+test('le bouton ⚙ ouvre les réglages dans une fenêtre : masquer et réordonner les onglets', async () => {
   const { app, page } = await ouvrir('sonal-reglage-onglets-')
   try {
     const bouton = page.locator('.outils-editeur [data-tour="reglage-onglets"]')
@@ -65,6 +65,25 @@ test('le bouton ⚙ ouvre les réglages dans une fenêtre : masquer et réordonn
     // Échap referme la fenêtre.
     await page.keyboard.press('Escape')
     await expect(volet).toHaveCount(0)
+  } finally {
+    await app.close()
+  }
+})
+
+test('avec un cinquième onglet, il s’affiche dans la zone du bas', async () => {
+  const { app, page } = await ouvrir('sonal-cinq-onglets-')
+  try {
+    await page.locator('.outils-editeur [data-tour="reglage-onglets"]').click()
+    const volet = page.locator('#panneau-onglets-entretien')
+    await volet.locator('ul [data-onglet="balises"]').click()
+    // La case cochée change de liste : Échap ferme quand même la fenêtre.
+    await page.keyboard.press('Escape')
+    await expect(volet).toHaveCount(0)
+    await expect(page.locator('[data-zone="haut"] [data-onglet]')).toHaveCount(4)
+    await expect(page.locator('[data-zone="bas"] [data-onglet="balises"]')).toBeVisible()
+    await expect(page.locator('[data-zone="bas"] .panneau.balises')).toBeVisible()
+    // Le haut est plein : il n'y a rien à regrouper.
+    await expect(page.getByRole('button', { name: 'Regrouper les onglets en haut' })).toHaveCount(0)
   } finally {
     await app.close()
   }

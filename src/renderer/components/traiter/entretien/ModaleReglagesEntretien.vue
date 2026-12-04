@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import {
-  CATALOGUE_ONGLETS, CATALOGUE_OUTILS_VOLET, MAX_ONGLETS, ONGLETS_PAR_DEFAUT, ORDRE_ONGLETS, ORDRE_OUTILS_VOLET,
+  CATALOGUE_ONGLETS, CATALOGUE_OUTILS_VOLET, ONGLETS_PAR_DEFAUT, ORDRE_ONGLETS, ORDRE_OUTILS_VOLET,
   afficherBarreTour, afficherOutilVolet, barreTourAffichee, basculerOnglet, deplacerOngletAffiche, ongletsAffiches,
   outilsVoletAffiches, reinitialiserOnglets,
   type OngletEntretien,
@@ -19,8 +19,8 @@ watch(() => props.ouverte, async (ouverte) => {
   fenetre.value?.focus()
 })
 
-// Un choix peut déplacer ou désactiver le bouton cliqué : le focus revient alors sur la fenêtre,
-// pour que le clavier et Échap continuent d'y agir.
+// Un choix peut déplacer ou désactiver le bouton ou la case cliqués : le focus revient alors sur la fenêtre,
+// pour que le clavier et Échap continuent d'y agir. Une case change après le clic, d'où les deux écoutes.
 async function garderFocus() {
   await nextTick()
   if (fenetre.value && !fenetre.value.contains(document.activeElement)) fenetre.value.focus()
@@ -30,15 +30,11 @@ const masques = computed(() => ORDRE_ONGLETS.filter((id) => !ongletsAffiches.val
 const parDefaut = computed(() =>
   ongletsAffiches.value.length === ONGLETS_PAR_DEFAUT.length
   && ongletsAffiches.value.every((id, rang) => id === ONGLETS_PAR_DEFAUT[rang]))
-const complet = computed(() => ongletsAffiches.value.length >= MAX_ONGLETS)
 const indication = computed(() => {
-  if (complet.value && masques.value.length) return `${MAX_ONGLETS} onglets au maximum : masquez-en un pour en afficher un autre.`
-  if (ongletsAffiches.value.length === 0) {
-    return barreTourAffichee.value
-      ? 'Masquez aussi le tour de parole en cours pour rendre toute la place au texte.'
-      : 'Sans onglet ni tour de parole, le texte prend toute la place à gauche.'
-  }
-  return ''
+  if (ongletsAffiches.value.length > 0) return ''
+  return barreTourAffichee.value
+    ? 'Masquez aussi le tour de parole en cours pour rendre toute la place au texte.'
+    : 'Sans onglet ni tour de parole, le texte prend toute la place à gauche.'
 })
 const titre = (id: OngletEntretien) => CATALOGUE_ONGLETS[id].libelleLong
 </script>
@@ -55,6 +51,7 @@ const titre = (id: OngletEntretien) => CATALOGUE_ONGLETS[id].libelleLong
         aria-labelledby="titre-reglages-entretien"
         tabindex="-1"
         @click="garderFocus"
+        @change="garderFocus"
         @keydown.escape.stop.prevent="emit('fermer')"
       >
         <header>
@@ -67,9 +64,7 @@ const titre = (id: OngletEntretien) => CATALOGUE_ONGLETS[id].libelleLong
         <div class="colonnes">
           <div class="colonne">
             <h3>Onglets à gauche du texte</h3>
-            <p class="aide-thm">
-              Jusqu’à {{ MAX_ONGLETS }} onglets, dans l’ordre de votre choix.
-            </p>
+            <p class="aide-thm">Les onglets cochés s’affichent dans l’ordre de votre choix.</p>
             <ol class="liste-onglets" aria-label="Onglets affichés">
               <li v-for="(id, rang) in ongletsAffiches" :key="id">
                 <label>
@@ -105,7 +100,7 @@ const titre = (id: OngletEntretien) => CATALOGUE_ONGLETS[id].libelleLong
               <ul class="liste-onglets masques" aria-label="Onglets masqués">
                 <li v-for="id in masques" :key="id">
                   <label>
-                    <input type="checkbox" :disabled="complet" :data-onglet="id" @change="basculerOnglet(id)" />
+                    <input type="checkbox" :data-onglet="id" @change="basculerOnglet(id)" />
                     <img :src="CATALOGUE_ONGLETS[id].icone" alt="" />
                     <span><b>{{ titre(id) }}</b><small>{{ CATALOGUE_ONGLETS[id].description }}</small></span>
                   </label>

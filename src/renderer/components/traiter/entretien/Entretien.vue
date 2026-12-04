@@ -2,7 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { usePanneauxEntretien, type OngletEntretien } from '../../../composables/entretien/usePanneauxEntretien'
 import {
-  CATALOGUE_ONGLETS, CATALOGUE_OUTILS_VOLET, ORDRE_ONGLETS, barreTourAffichee, choixOngletsDemande, ongletsAffiches, outilsVoletAffiches,
+  CATALOGUE_ONGLETS, CATALOGUE_OUTILS_VOLET, ONGLETS_PAR_ZONE, ORDRE_ONGLETS, barreTourAffichee, choixOngletsDemande, ongletsAffiches,
+  outilsVoletAffiches,
 } from '../../../composables/entretien/ongletsEntretien'
 import { EditorContent } from '@tiptap/vue-3'
 import LecteurAudio from './LecteurAudio.vue'
@@ -125,11 +126,12 @@ const fenetreJournal = ref<HTMLElement | null>(null)
 // Les onglets affichés se choisissent depuis le menu Entretiens.
 const ongletGauche = ref<OngletEntretien>(ongletsAffiches.value[0] ?? ORDRE_ONGLETS[0])
 const {
-  ongletsHaut, ongletsBas, actifHaut, actifBas, partage, proportionHaut,
+  ongletsHaut, ongletsBas, actifHaut, actifBas, partage, peutRegrouper, proportionHaut,
   colonne, cibleHaut, cibleBas, ongletGlisse, destination, position,
   visible: outilVisible, cliquer: cliquerOnglet, deplacerAuClavier: deplacerOnglet, regrouper,
   commencerGlissement, glisser, terminerGlissement,
   commencerRedimensionnement, redimensionner, terminerRedimensionnement, redimensionnerAuClavier,
+  revenirAuReglageAutomatique,
 } = usePanneauxEntretien(ongletGauche, ongletsAffiches)
 const idPanneaux = `panneaux-${useId()}`
 const outilsGauche = CATALOGUE_ONGLETS
@@ -139,6 +141,21 @@ const zonesGauche = computed(() => [
   { id: 'haut', onglets: ongletsHaut.value, actif: actifHaut.value },
   ...(partage.value ? [{ id: 'bas', onglets: ongletsBas.value, actif: actifBas.value }] : []),
 ])
+// Pendant le glissement d'un onglet, la colonne prend déjà la disposition en deux zones :
+// la cible de dépôt occupe la place du futur panneau du bas.
+const depotBasVisible = computed(() => Boolean(ongletGlisse.value) && !partage.value && ongletsHaut.value.length > 1)
+const dispositionPartagee = computed(() => partage.value || depotBasVisible.value)
+// Hauteur du contenu de l'outil glissé, mesurée au début du glissement, même s'il est masqué.
+const hauteurOutilGlisse = ref(0)
+watch(ongletGlisse, (id) => {
+  if (!id) return
+  const panneau = document.querySelector<HTMLElement>(`.colonne-gauche [data-outil="${id}"]`)
+  if (!panneau) return
+  const affichage = panneau.style.display
+  panneau.style.display = ''
+  hauteurOutilGlisse.value = panneau.offsetHeight
+  panneau.style.display = affichage
+})
 function cibleOutil(id: OngletEntretien) {
   return `#${idPanneaux}-${ongletsBas.value.includes(id) ? 'bas' : 'haut'}`
 }
@@ -521,11 +538,12 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
           v-show="colonneGaucheVisible"
           ref="colonne"
           class="colonne-gauche"
-          :class="{ partagee: partage, 'glissement-onglet': ongletGlisse }"
+          :class="{ partagee: dispositionPartagee, 'glissement-onglet': ongletGlisse }"
         >
           <!-- Tour de parole courant : suit le curseur, flèches pour passer d'un tour à l'autre. -->
           <BarreTourEntretien v-if="barreTourAffichee" />
           <template v-for="zone in zonesGauche" :key="zone.id">
+            <!-- Poignée invisible, posée dans l'écart entre les deux zones ; double-clic : retour au réglage automatique. -->
             <div
               v-if="zone.id === 'bas'"
               class="separation-outils"
@@ -534,15 +552,17 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
               aria-label="Hauteur des panneaux de gauche"
               aria-orientation="horizontal"
               :aria-controls="`${idPanneaux}-haut ${idPanneaux}-bas`"
-              :aria-valuenow="proportionHaut"
+              :aria-valuenow="proportionHaut === null ? undefined : Math.round(proportionHaut)"
               :aria-valuemin="20"
               :aria-valuemax="80"
+              title="Faites glisser pour régler la hauteur des panneaux ; double-clic pour revenir à l’ajustement automatique"
               @pointerdown="commencerRedimensionnement"
               @pointermove="redimensionner"
               @pointerup="terminerRedimensionnement"
               @pointercancel="terminerRedimensionnement"
               @lostpointercapture="terminerRedimensionnement"
               @keydown="redimensionnerAuClavier"
+              @dblclick="revenirAuReglageAutomatique"
             ></div>
             <div
               v-show="zone.onglets.length > 0"
@@ -550,7 +570,9 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
               class="groupe-outils"
               :class="{ 'depot-actif': destination === zone.id, seul: zone.onglets.length === 1 }"
               :data-zone="zone.id"
-              :style="partage ? { flex: `${zone.id === 'haut' ? proportionHaut : 100 - proportionHaut} 1 0` } : undefined"
+              :style="partage && proportionHaut !== null
+                ? { flex: `${zone.id === 'haut' ? proportionHaut : 100 - proportionHaut} 1 0`, maxHeight: 'none' }
+                : undefined"
             >
               <!-- Un outil seul dans sa zone s'affiche en panneau plein, avec son titre, comme le volet de droite ;
                    le titre se déplace comme un onglet. -->
@@ -573,7 +595,12 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
                   {{ outilsGauche[zone.onglets[0]].libelleLong }}
                 </button>
               </h3>
-              <nav v-else class="onglets" :aria-label="zone.id === 'haut' ? 'Outils du haut' : 'Outils du bas'">
+              <nav
+                v-else
+                class="onglets"
+                :class="{ 'en-ligne': zone.onglets.length < ONGLETS_PAR_ZONE, deux: zone.onglets.length === 2 }"
+                :aria-label="zone.id === 'haut' ? 'Outils du haut' : 'Outils du bas'"
+              >
                 <button
                   v-for="id in zone.onglets"
                   :key="id"
@@ -602,13 +629,30 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
                 <div v-if="zone.id === 'haut'" data-tour="ancre-guide-pp"></div>
                 <div :id="`${idPanneaux}-${zone.id}`" class="contenus-outils"></div>
               </DefilementSuperpose>
-              <button v-if="zone.id === 'bas'" class="regrouper-outils" type="button" @click="regrouper">
+              <button v-if="zone.id === 'bas' && peutRegrouper" class="regrouper-outils" type="button" @click="regrouper">
                 Regrouper les onglets en haut
               </button>
             </div>
           </template>
-          <div v-if="ongletGlisse && !partage" ref="cibleBas" class="zone-depot-bas" :class="{ 'depot-actif': destination === 'bas' }">
-            Déposer ici pour afficher en dessous
+          <!-- Silhouette du futur panneau du bas : même cadre, même titre et même hauteur de contenu,
+               pour que la cible soit exactement là où l'outil s'affichera. -->
+          <div
+            v-if="depotBasVisible && ongletGlisse"
+            :ref="(el) => { if (el) cibleBas = el as HTMLElement; else if (!partage) cibleBas = null }"
+            class="groupe-outils seul zone-depot-bas"
+            :class="{ 'depot-actif': destination === 'bas' }"
+          >
+            <h3 class="titre-zone" aria-hidden="true">
+              <button type="button" tabindex="-1">
+                <img class="ico-onglet" :src="outilsGauche[ongletGlisse].icone" alt="" draggable="false" />
+                {{ outilsGauche[ongletGlisse].libelleLong }}
+              </button>
+            </h3>
+            <DefilementSuperpose aria-hidden="true">
+              <div :style="{ height: `${hauteurOutilGlisse}px` }"></div>
+            </DefilementSuperpose>
+            <button class="regrouper-outils" type="button" tabindex="-1" aria-hidden="true">Regrouper les onglets en haut</button>
+            <p class="message-depot">Déposer ici pour afficher en dessous</p>
           </div>
           <div
             v-if="ongletGlisse"
@@ -619,10 +663,11 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
 
           <!-- Déplacer le contenu existant conserve les saisies et les outils ouverts. -->
           <Teleport defer :to="cibleOutil('themes')">
-            <PanneauThemesEntretien v-show="outilVisible('themes')" :lecture-seule-contenu="roContenu" />
+            <PanneauThemesEntretien data-outil="themes" v-show="outilVisible('themes')" :lecture-seule-contenu="roContenu" />
           </Teleport>
           <Teleport defer :to="cibleOutil('locuteurs')">
             <PanneauLocuteursEntretien
+              data-outil="locuteurs"
               v-show="outilVisible('locuteurs')"
               :actif="outilVisible('locuteurs')"
               :lecture-seule="roContenu"
@@ -631,13 +676,14 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
             />
           </Teleport>
           <Teleport defer :to="cibleOutil('commentaires')">
-            <PanneauCommentairesEntretien v-show="outilVisible('commentaires')" :lecture-seule="roContenu" />
+            <PanneauCommentairesEntretien data-outil="commentaires" v-show="outilVisible('commentaires')" :lecture-seule="roContenu" />
           </Teleport>
           <Teleport defer :to="cibleOutil('balises')">
-            <PanneauBalisesEntretien v-show="outilVisible('balises')" :lecture-seule="roContenu" />
+            <PanneauBalisesEntretien data-outil="balises" v-show="outilVisible('balises')" :lecture-seule="roContenu" />
           </Teleport>
           <Teleport defer :to="cibleOutil('anon')">
             <PanneauAnonymisationEntretien
+              data-outil="anon"
               v-show="outilVisible('anon')"
               :actif="outilVisible('anon')"
               :lecture-seule-contenu="roContenu"
@@ -1056,8 +1102,47 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
      avec une marge inférieure d'un rem. */
   max-height: calc(100vh - var(--entete-h) - var(--barre-h) - var(--ecart-haut-panneaux) - 1rem);
 }
+/* Deux zones : chacune prend la hauteur de son contenu, et la place se partage à égalité
+   seulement quand les deux débordent. Une zone courte laisse ainsi le reste à l'autre. */
 .colonne-gauche.partagee {
   height: calc(100vh - var(--entete-h) - var(--barre-h) - var(--ecart-haut-panneaux) - 1rem);
+}
+.colonne-gauche.partagee > .groupe-outils {
+  flex: 1 1 0;
+  max-height: max-content;
+}
+/* Poignée invisible, logée dans l'écart entre les deux zones (marges négatives : elle ne prend pas de place) ;
+   elle déborde de quelques pixels sur les cadres pour être facile à saisir. Un trait n'apparaît qu'au clavier. */
+.separation-outils {
+  position: relative;
+  z-index: 3;
+  flex: 0 0 14px;
+  margin: -11px 0;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.separation-outils:focus-visible {
+  outline: none;
+}
+.separation-outils:focus-visible::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 6px;
+  height: 2px;
+  border-radius: 1px;
+  background: #1565c0;
+}
+/* Le cadre du panneau entoure la zone qui défile : son bas reste visible, seul le contenu défile. */
+.groupe-outils:not(.seul) > .defilement-superpose {
+  border: 1px solid #ddd;
+  border-radius: 0 8px 8px 8px;
+  background: #fafafe;
+}
+.groupe-outils :deep(.panneau) {
+  border: none;
+  background: transparent;
 }
 .groupe-outils.seul {
   gap: 0;
@@ -1092,10 +1177,6 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
   height: 20px;
   opacity: 1;
 }
-.groupe-outils.seul :deep(.panneau) {
-  border: none;
-  background: transparent;
-}
 .groupe-outils {
   display: flex;
   flex-direction: column;
@@ -1122,36 +1203,30 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
 .glissement-onglet {
   user-select: none;
 }
-.separation-outils {
-  flex: 0 0 8px;
-  border-radius: 4px;
-  background: #dddde7;
-  cursor: ns-resize;
-  touch-action: none;
+/* Silhouette : même bordure que le panneau, pour occuper sa place ;
+   l'épaisseur du tireté vient d'une ombre, qui ne compte pas dans la mise en page. */
+.groupe-outils.zone-depot-bas {
+  position: relative;
+  border: 1px dashed #7aa4df;
+  box-shadow: inset 0 0 0 1px #7aa4df;
+  background: #edf4ff;
 }
-.separation-outils:hover,
-.separation-outils:focus-visible {
-  background: #7aa4df;
-  outline: 2px solid #1565c0;
+.zone-depot-bas > :not(.message-depot) {
+  opacity: 0.35;
+  pointer-events: none;
 }
-.zone-depot-bas {
+.message-depot {
   position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  z-index: 6;
-  min-height: 80px;
-  height: 35%;
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
+  margin: 0;
   padding: 0.5rem;
-  border: 2px dashed #7aa4df;
-  border-radius: 6px;
-  background: #edf4ffed;
   color: #15559e;
   font-size: 0.8rem;
   text-align: center;
+  pointer-events: none;
 }
 .depot-actif {
   outline: 2px solid #1565c0;
@@ -1359,6 +1434,20 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
 .onglets button span {
   font-size: 14px;
   font-weight: 400;
+}
+/* Moins de quatre onglets dans un étage : icône et libellé sur une même ligne, pour gagner de la hauteur ;
+   à trois onglets, seulement si la colonne laisse assez de largeur à chaque libellé. */
+.colonne-gauche .onglets.en-ligne.deux button {
+  flex-direction: row;
+  gap: 0.4rem;
+  padding: 0.45rem 0.3rem;
+}
+@container (min-width: 330px) {
+  .colonne-gauche .onglets.en-ligne button {
+    flex-direction: row;
+    gap: 0.4rem;
+    padding: 0.45rem 0.3rem;
+  }
 }
 /* Libellé court par défaut ; le libellé complet s'affiche quand chaque onglet a la place.
    Seuls les onglets de la colonne gauche sont concernés (le panneau de droite garde ses libellés). */

@@ -56,15 +56,16 @@ export const ORDRE_ONGLETS = Object.keys(CATALOGUE_ONGLETS) as OngletEntretien[]
  *  les outils ajoutés plus tard au catalogue n'y entrent pas d'office. */
 export const ONGLETS_PAR_DEFAUT: readonly OngletEntretien[] = ['locuteurs', 'anon', 'themes', 'commentaires']
 
-export const MAX_ONGLETS = 4
+/** Nombre d'onglets d'une zone ; au-delà, les onglets suivants passent dans la zone du bas. */
+export const ONGLETS_PAR_ZONE = 4
 
 /** Nettoie un choix : onglets inconnus et doublons écartés, ordre de l'utilisateur conservé.
- *  Aucun onglet est un choix valable ; un choix illisible ou trop long redonne les onglets par défaut. */
+ *  Aucun onglet est un choix valable ; un choix illisible redonne les onglets par défaut. */
 export function normaliserOnglets(choix: unknown): OngletEntretien[] {
   if (!Array.isArray(choix)) return [...ONGLETS_PAR_DEFAUT]
   const retenus = choix.filter((id, rang): id is OngletEntretien =>
     ORDRE_ONGLETS.includes(id) && choix.indexOf(id) === rang)
-  if (retenus.length > MAX_ONGLETS || (choix.length > 0 && retenus.length === 0)) return [...ONGLETS_PAR_DEFAUT]
+  if (choix.length > 0 && retenus.length === 0) return [...ONGLETS_PAR_DEFAUT]
   return retenus
 }
 
@@ -97,14 +98,10 @@ function appliquer(choix: readonly OngletEntretien[]): void {
   } catch { /* Stockage facultatif. */ }
 }
 
-/** Affiche ou masque un onglet, dans la limite de 4 onglets ; un onglet ajouté se place en dernier. */
+/** Affiche ou masque un onglet ; un onglet ajouté se place en dernier. */
 export function basculerOnglet(id: OngletEntretien): void {
   const actuels = ongletsAffiches.value
-  if (actuels.includes(id)) {
-    appliquer(actuels.filter((onglet) => onglet !== id))
-  } else if (actuels.length < MAX_ONGLETS) {
-    appliquer([...actuels, id])
-  }
+  appliquer(actuels.includes(id) ? actuels.filter((onglet) => onglet !== id) : [...actuels, id])
 }
 
 /** Fait monter (-1) ou descendre (1) un onglet affiché. */
