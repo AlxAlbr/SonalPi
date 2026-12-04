@@ -397,6 +397,8 @@ contextBridge.exposeInMainWorld('sonal', {
       invoquer('corpus:rapprocherLocuteurDepuisEntretien', demande),
     inventaireLocuteursDepuisEntretien: (reference: ReferenceParticipation): Promise<InventaireIdentitesLocuteurs> =>
       invoquer('corpus:inventaireLocuteursDepuisEntretien', reference),
+    propositionsLocuteursDepuisEntretien: (): Promise<InventaireIdentitesLocuteurs> =>
+      invoquer('corpus:propositionsLocuteursDepuisEntretien'),
     apercuRenommageLocuteurDepuisEntretien: (reference: ReferenceParticipation): Promise<InventaireIdentitesLocuteurs> =>
       invoquer('corpus:apercuRenommageLocuteurDepuisEntretien', reference),
     renommerLocuteurDepuisEntretien: (reference: ReferenceParticipation, commande: CommandeRenommageLocuteur): Promise<EntretienFichier> =>

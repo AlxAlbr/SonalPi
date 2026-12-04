@@ -68,7 +68,8 @@ test('chaque ajout apparaît immédiatement au corpus et son nom se valide sans 
       await expect(modal.getByRole('status').filter({ hasText: /créé au niveau du corpus/ })).toHaveCount(0)
       if (await propositions(page).isVisible()) await propositions(page).getByRole('button', { name: 'Plus tard', exact: true }).click()
       const vue = await inventaire(page), nouvelles = vue.locuteurs.filter((l) => !identitesAvant.some((a) => a.id === l.id))
-      expect(nouvelles).toHaveLength(1); expect(nouvelles[0].nom).toBe(nom)
+      // Le nom saisi reste propre à l'entretien : le nom commun du corpus garde celui de la création.
+      expect(nouvelles).toHaveLength(1); expect(nouvelles[0].nom).toBe('Nouveau locuteur')
       const p = vue.participations.find((p) => p.entretienId === 'e1' && p.locuteurRef === nouvelles[0].id)!
       expect(p.nom).toBe(nom); expect(p.locuteurRef).toBeTruthy(); expect(p.interviewer).toBeUndefined()
       expect(vue.participations.filter((autre) => autre.locuteurRef === p.locuteurRef)).toHaveLength(1)
@@ -166,7 +167,7 @@ test('Plus tard conserve immédiatement deux homonymes indépendants, visibles a
     const source = await ajouterSource(page), modal = await gestion(page)
     await modal.locator('.nom-loc').first().fill('Marie Dupont'); await modal.locator('.nom-loc').first().press('Enter')
     const dialogue = propositions(page)
-    await expect(dialogue).toContainText('déjà enregistré comme locuteur distinct')
+    await expect(dialogue).toContainText('« Marie Dupont » de cet entretien est-il le même locuteur que « Marie Dupont » de l’entretien « Source homonyme » ?')
     const avant = await inventaire(page), cible = avant.participations.find((p) => p.entretienId === 'e1' && p.nom === 'Marie Dupont')!
     expect(avant.locuteurs).toHaveLength(2); expect(cible.locuteurRef).not.toBe(source)
     await page.keyboard.press('Escape')
@@ -181,7 +182,7 @@ test('Plus tard conserve immédiatement deux homonymes indépendants, visibles a
   } finally { await app.close() }
 })
 
-test('Confirmer réunit les identités sans laisser une fiche vide et sans copier les données non choisies', async () => {
+test('Oui réunit les identités sans laisser une fiche vide et sans copier les données non choisies', async () => {
   const { app, page } = await ouvrir('sonal-creation-confirmer-')
   try {
     const idSource = await ajouterSource(page), modal = await gestion(page)
@@ -190,9 +191,8 @@ test('Confirmer réunit les identités sans laisser une fiche vide et sans copie
     await expect(dialogue).toBeVisible()
     const avant = await inventaire(page), cible = avant.participations.find((p) => p.entretienId === 'e1' && p.nom === 'Marie Dupont')!
     expect(avant.locuteurs).toHaveLength(2)
-    await dialogue.locator('.proposition-personne').getByRole('radio').check()
-    await dialogue.getByRole('checkbox', { name: /Reprendre les informations disponibles/ }).uncheck()
-    await dialogue.getByRole('button', { name: 'Confirmer', exact: true }).click()
+    await dialogue.getByRole('checkbox', { name: /Reprendre aussi son pseudo et son rôle/ }).uncheck()
+    await dialogue.getByRole('button', { name: 'Oui, c’est le même', exact: true }).click()
     await expect(dialogue).toHaveCount(0)
     const apres = await inventaire(page), p = apres.participations.find((p) => p.entretienId === 'e1' && p.participationId === cible.participationId)!
     expect(apres.locuteurs).toHaveLength(1); expect(apres.locuteurs[0].id).toBe(idSource)
@@ -210,7 +210,7 @@ test('un renommage demandé pendant les propositions en préparation ne reçoit 
     const modal = await gestion(page)
     await app.evaluate(({ ipcMain }) => {
       const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers
-      const identifier = handlers.get('corpus:identifierParticipationAuNommage'), inventorier = handlers.get('corpus:inventaireLocuteursDepuisEntretien')
+      const identifier = handlers.get('corpus:identifierParticipationAuNommage'), inventorier = handlers.get('corpus:propositionsLocuteursDepuisEntretien')
       if (!identifier || !inventorier) throw new Error('Handlers absents')
       const etat = { bloquer: false, demandes: 0, liberer: () => {} }
       const attente = new Promise<void>((r) => { etat.liberer = () => { etat.bloquer = false; r() } })
@@ -219,8 +219,8 @@ test('un renommage demandé pendant les propositions en préparation ne reçoit 
       ipcMain.handle('corpus:identifierParticipationAuNommage', async (...args) => {
         const resultat = await identifier(...args); etat.bloquer = true; return resultat
       })
-      ipcMain.removeHandler('corpus:inventaireLocuteursDepuisEntretien')
-      ipcMain.handle('corpus:inventaireLocuteursDepuisEntretien', async (...args) => {
+      ipcMain.removeHandler('corpus:propositionsLocuteursDepuisEntretien')
+      ipcMain.handle('corpus:propositionsLocuteursDepuisEntretien', async (...args) => {
         if (etat.bloquer) { etat.demandes++; await attente }
         return inventorier(...args)
       })
@@ -229,7 +229,6 @@ test('un renommage demandé pendant les propositions en préparation ne reçoit 
     await expect.poll(() => app.evaluate(() => Reflect.get(globalThis, 'qualificationPropositionsNommage').demandes as number)).toBeGreaterThan(0)
     const champ = modal.locator('.nom-loc').first()
     await champ.fill('Marie après attente'); await champ.press('Enter')
-    await expect(champ).toBeDisabled()
     await app.evaluate(() => Reflect.get(globalThis, 'qualificationPropositionsNommage').liberer())
     await expect(champ).toHaveValue('Marie après attente'); await expect(champ).toBeEnabled()
     await expect(propositions(page)).toHaveCount(0)

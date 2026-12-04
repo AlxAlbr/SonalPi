@@ -126,9 +126,8 @@ export function creerSonal() {
     },
     lectureSeule: () => !distant.entretienEditable.value, // aucune écriture d'entretien si la session n'est pas éditable
     entretienEditable: () => distant.entretienEditable.value,
-    renommageGlobalPossible: () => distant.gesteDisponible('renommageLocuteurOuvert') && distant.entretienEditable.value,
     identificationLocuteursPossible: () => distant.gesteDisponible('nommageLocuteurs') && distant.entretienEditable.value,
-    apresRenommageGlobal: () => { corpus.revisionLocuteursCorpus.value++; corpus.reinitialiserMatrice() },
+    apresCorrectionLocuteurs: () => { corpus.revisionLocuteursCorpus.value++; corpus.reinitialiserMatrice() },
     libelleValeur: (idVar, idMod) => {
       const v = corpus.variables.value.find((x) => x.id === idVar)
       const nomVar = v?.lib ?? idVar
@@ -429,7 +428,7 @@ export function creerSonal() {
       viderSauvegarde: ent.viderSauvegarde,
       preserverEtAnnulerSauvegarde: ent.preserverEtAnnulerSauvegarde,
       annulerEtAttendreSauvegarde: ent.annulerEtAttendreSauvegarde,
-      correctionLocuteursEnCours: () => ent.renommageEnCours.value || ent.renommageGlobalOccupe.value,
+      correctionLocuteursEnCours: () => ent.renommageEnCours.value,
       afficherVersion: (version) => ent.remplacerParCopie(version, false),
     },
     effets: {

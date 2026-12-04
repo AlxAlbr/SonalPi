@@ -44,27 +44,22 @@ référence et la suppression explicite du marqueur de retrait, sans toucher au
 reste du payload. Une répétition reconnue conserve le locuteur déjà créé.
 Les protections de session, de publication et de reprise restent celles du nommage.
 
-### Choix de portée du renommage
+### Renommage dans l’entretien
 
-Le champ Nom enregistre directement lorsqu’aucun autre entretien n’est associé.
-Sinon, la fenêtre de renommage propose **Renommer dans cet entretien uniquement**
-ou **Renommer dans tous les entretiens**. Aucun sélecteur permanent n’est affiché.
-Le choix local reste disponible si une autre source manque à l’aperçu, mais plus
-après un envoi dont le résultat doit être vérifié.
+Le champ Nom change seulement le nom de cette participation, sans fenêtre de choix.
+Renommer dans tous les entretiens se fait depuis l’onglet Locuteurs du corpus.
+La demande `renommerParticipationDepuisEntretien` porte l’entretien, la participation,
+l’identité et les noms avant/après. Seul `nom` change : l’identité commune,
+l’association et tous les autres champs sont conservés.
 
-Le choix local appelle `renommerParticipationDepuisEntretien`. Sa demande porte
-l’entretien, la participation, l’identité et les noms avant/après. Seul `nom` change :
-l’identité commune, l’association et tous les autres champs sont conservés.
-Il ne demande ni inventaire complet ni droit sur un autre entretien. Un autre
-entretien associé absent ou en cours d’édition ne bloque donc pas ce changement.
-La validation peut ensuite proposer les rapprochements habituels, sans les appliquer.
-
-Pour le choix global, sur les trois fournisseurs, modifier le champ Nom prépare
-l’inventaire complet. Si d’autres entretiens sont associés, leur aperçu demande
-confirmation avant toute modification. Sinon, le renommage est enregistré directement
-par la même transaction protégée, sans ouvrir de dialogue. Un inventaire incomplet
-ou périmé bloque aussi ce parcours direct. Les index et les paragraphes ne sont
-jamais réécrits ; leur affichage retrouve le nouveau nom par référence.
+Ce changement suit le chemin d’une sauvegarde ordinaire de l’entretien : sur GitLab
+et Nextcloud, il n’utilise que le droit de l’entretien ouvert et ne lit ni ne
+verrouille `corpus.crp`. Un autre utilisateur occupé sur le corpus ne le bloque donc
+pas. Le corpus affiche ce nom tant que les entretiens du locuteur portent le même ;
+sinon il affiche le nom commun. La validation peut ensuite proposer les
+rapprochements habituels, calculés sur la copie de l’ordinateur, sans les appliquer.
+Les index et les paragraphes ne sont jamais réécrits ; leur affichage retrouve le
+nouveau nom par référence.
 
 Ces raccords attendent les saisies et la sauvegarde, suspendent l’autosauvegarde
 pendant la transaction, puis actualisent uniquement les noms ou associations et
@@ -181,8 +176,8 @@ corrections corpus est une question séparée des droits d’édition du texte.
 Tests principaux : `test/locuteurs.test.ts`, `test/locuteursGutter.test.ts`,
 `test/attribution.test.ts` et `e2e/locuteurs.e2e.ts`.
 `test/renommageParticipation.test.ts` couvre le renommage local, ses préconditions
-et la relecture limitée au nom. `e2e/locuteurs-renommage-ouvert.e2e.ts` vérifie le
-choix local/global et une réponse locale perdue. Le test de gouttière vérifie
+et la relecture limitée au nom. `e2e/locuteurs-renommage-ouvert.e2e.ts` vérifie que
+le nom saisi reste propre à l’entretien. Le test de gouttière vérifie
 qu’un changement de couleur renouvelle les noms et pseudonymes déjà affichés,
 sans modifier le texte ni ses attributions. Les parcours de nommage et de
 rapprochement sont recensés dans [corpus.md](corpus.md).

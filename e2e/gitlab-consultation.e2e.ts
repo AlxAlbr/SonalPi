@@ -500,26 +500,21 @@ test.describe('Consultation GitLab à deux profils', () => {
       await page.getByRole('button', { name: 'Modifier les locuteurs', exact: true }).click()
       const gestion = page.getByRole('dialog', { name: 'Gestion des locuteurs', exact: true }), nom = gestion.locator('.nom-loc').first()
       await expect(nom).toHaveValue('Alice publiée')
-      await nom.fill('Alice depuis entretien'); await nom.press('Enter')
-      const ouvert = page.getByRole('dialog', { name: 'Renommer ce locuteur dans les entretiens', exact: true })
-      await expect(ouvert).toContainText('Entretien B')
-      const avant = await page.evaluate(async () => {
-        const r = await window.sonal.corpus.lireEntretien('A'); if (!r.ok) throw new Error('Entretien absent'); return r.data
-      })
       const lireServeur = async (id: string) => {
         const r = await api<{ content: string }>(`/projects/${projet.id}/repository/files/${encodeURIComponent(`entretiens/${id}.json`)}?ref=main`, configuration.token1 as string)
         return JSON.parse(Buffer.from(r.content, 'base64').toString('utf8'))
       }
-      const avantServeur = await lireServeur('A')
+      const avantServeur = await lireServeur('A'), autreAvant = await lireServeur('B')
       expect(JSON.stringify(avantServeur.corpsTexte)).not.toContain('SAISIES RÉCENTES')
-      await page.keyboard.press('Escape'); await expect(ouvert).toHaveCount(0)
-      await expect(nom).toHaveValue('Alice publiée'); await expect(nom).toBeFocused()
-      expect(await lireServeur('A')).toEqual(avantServeur)
+      // Le nom saisi dans l'entretien ne concerne que lui : aucune fenêtre, rien n'est publié tout de suite.
       await nom.fill('Alice depuis entretien'); await nom.press('Enter')
-      await ouvert.getByRole('button', { name: 'Renommer dans tous les entretiens', exact: true }).click()
-      await expect(ouvert).toHaveCount(0, { timeout: 30_000 }); await expect(nom).toHaveValue('Alice depuis entretien')
-      expect(await lireServeur('A')).toEqual({ ...avant, lastModified: expect.any(String), participations: [{ ...avant.participations[0], nom: 'Alice depuis entretien' }] })
-      expect((await lireServeur('B')).participations[0].nom).toBe('Alice depuis entretien')
+      await expect(page.getByRole('dialog', { name: /^Renommer ce locuteur/ })).toHaveCount(0)
+      await expect(nom).toBeEnabled(); await expect(nom).toHaveValue('Alice depuis entretien')
+      await expect.poll(() => page.evaluate(async () => {
+        const r = await window.sonal.corpus.lireEntretien('A'); return r.ok ? r.data.participations[0].nom : null
+      })).toBe('Alice depuis entretien')
+      expect(await lireServeur('A')).toEqual(avantServeur)
+      expect(await lireServeur('B')).toEqual(autreAvant)
       await gestion.getByRole('button', { name: 'Fermer la gestion des locuteurs', exact: true }).click()
       await page.locator('.editeur').click(); await page.keyboard.press('Control+Home'); await page.keyboard.insertText('APRÈS RENOMMAGE ')
       await expect.poll(() => page.evaluate(async () => {
@@ -535,13 +530,14 @@ test.describe('Consultation GitLab à deux profils', () => {
       await nouveau.fill('Bob'); await nouveau.press('Enter')
       const propositions = page.getByRole('dialog', { name: 'Est-ce le même locuteur ?', exact: true })
       await expect(propositions).toBeVisible({ timeout: 30_000 })
+      expect(await page.evaluate(() => window.sonal.corpus.publierEntretien('A'))).toEqual({ ok: true })
       const nomme = await lireServeur('A'), nouvelleVoix = nomme.participations.at(-1)
       expect(nouvelleVoix.nom).toBe('Bob'); expect(nouvelleVoix.locuteurRef).toBeTruthy(); expect(nouvelleVoix.locuteurRef).not.toBe('b')
       expect(nomme.corpsTexte).toEqual(suite.corpsTexte)
       expect(nomme.participations[0]).toEqual(suite.participations[0])
-      await propositions.getByRole('radio').check()
-      await propositions.getByRole('checkbox', { name: /Reprendre les informations disponibles/ }).uncheck()
-      await propositions.getByRole('button', { name: 'Confirmer', exact: true }).click()
+      await expect(propositions).toContainText('est-il le même locuteur que « Bob »')
+      await propositions.getByRole('checkbox', { name: /Reprendre aussi son pseudo et son rôle/ }).uncheck()
+      await propositions.getByRole('button', { name: 'Oui, c’est le même', exact: true }).click()
       await expect(propositions).toHaveCount(0, { timeout: 30_000 })
       const reuni = await lireServeur('A')
       expect(reuni.participations.at(-1)).toEqual({ ...nouvelleVoix, locuteurRef: 'b' })

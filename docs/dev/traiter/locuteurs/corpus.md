@@ -4,8 +4,13 @@ L’onglet Locuteurs est commun aux corpus locaux, GitLab et Nextcloud. Les
 corrections utilisent la sélection ; sa légende est placée au-dessus des cartes
 d’entretiens. Les lignes de locuteurs donnent accès aux sources, variables, rôles
 et pseudonymes dans des bulles, sans panneau de détails. Le nom commun
-appartient au corpus ; pseudonymes, rôles, valeurs et notes restent dans chaque
-entretien. Voir les [garanties par fournisseur](fournisseurs.md).
+appartient au corpus ; noms locaux, pseudonymes, rôles, valeurs et notes restent dans
+chaque entretien. Voir les [garanties par fournisseur](fournisseurs.md).
+
+La ligne d’un locuteur affiche `nomAfficheLocuteur()` : le nom de ses entretiens
+quand ils portent tous le même, sinon le nom commun. Un nom changé dans un seul
+entretien est donc visible dans le corpus sans que `corpus.crp` soit réécrit.
+Les aperçus de correction comparent la sélection à ce même nom affiché.
 
 ## Consultation des interventions
 
@@ -141,7 +146,11 @@ Si les noms sont différents, la fenêtre énumère les participations et propos
 premier nom comme nom commun modifiable. La case de remplacement des noms locaux
 est cochée par défaut ; la décocher conserve leurs noms sans changer le nom commun
 choisi pour le corpus. Seul « Valider » envoie la commande.
-Dans les deux cas, le bilan avec croix n’apparaît qu’après la réussite de la
+La dissociation suit le même principe. Avec deux entretiens, le clic publie
+directement la dissociation du second : les deux participations deviennent des
+locuteurs distincts. Au-delà, la fenêtre énumère les participations et demande de
+cocher celles qui désignent une autre personne ; au moins une doit rester non cochée.
+Dans tous les cas, le bilan avec croix n’apparaît qu’après la réussite de la
 correction et reprend les noms et titres
 d’origine. Il survit au rafraîchissement de la sélection, mais pas à un changement
 de destination ou au démontage de l’onglet. Une erreur ne produit aucun bilan de
@@ -182,27 +191,32 @@ diffère les suggestions sans empêcher la création dans l’entretien courant.
 
 Les suggestions restent distinctes de l’admissibilité du nom. Les noms normalisés,
 rôles et variantes proches peuvent suggérer une comparaison, jamais une association
-implicite. « Plus tard » garde l’identité indépendante. Confirmer appelle
-`rapprocherLocuteurDepuisEntretien` : inventaire frais, réunion explicite, redirection
-des cas et refus, conservation des noms locaux et reprise des seuls champs choisis.
+implicite. Elles sont calculées par `propositionsLocuteursDepuisEntretien`, sur la
+copie de l’ordinateur : aucune lecture du serveur ni verrou du corpus. Une source
+illisible est simplement ignorée. La fenêtre « Est-ce le même locuteur ? » pose une
+question directe sur une proposition unique, ou fait choisir parmi plusieurs.
+« Plus tard » garde l’identité indépendante ; « Non » ou « Aucun » mémorise la
+distinction dans l’entretien, sans relire le serveur. Seule la confirmation relit
+l’inventaire frais par `inventaireLocuteursDepuisEntretien`, contrôle que la
+proposition choisie n’a pas changé, puis appelle `rapprocherLocuteurDepuisEntretien` :
+réunion explicite, redirection des cas et refus, conservation des noms locaux et
+reprise des seuls champs choisis.
 En local, les autres éditions doivent être fermées pour cette réunion. En distant,
 seules les éditions des entretiens réellement modifiés sont bloquantes.
 Aucun texte ni note n’est copié.
 
 ### Renommage depuis l’entretien ouvert
 
-Quand d’autres entretiens sont associés, la fenêtre de renommage laisse choisir
-ce seul entretien ou tous les entretiens. Sans autre association, le nom s’enregistre
-directement. Le choix local utilise `renommerParticipationDepuisEntretien`
-et vérifie les noms avant/après avec `verifierRelectureRenommageParticipation`.
-Il ne change ni le nom corpus ni l’association, et ne lit que l’entretien courant.
-Une source indisponible ailleurs diffère les suggestions, pas ce renommage.
-
-Pour le choix global, `useRenommageLocuteurOuvert.ts` prépare le même aperçu pour
-une participation déjà associée. La modification du champ Nom ne remplace pas immédiatement le modèle.
-Si d’autres entretiens sont concernés, `RenommageLocuteurOuvert.vue` demande
-confirmation ; sinon, la même transaction protégée s’exécute sans dialogue.
-Une erreur ne déclenche jamais de nouvelle tentative automatique.
+Le champ Nom d’un entretien ne concerne que cet entretien, sans fenêtre de choix.
+Le renommage dans tous les entretiens se fait depuis l’onglet Locuteurs du corpus.
+`renommerParticipationDepuisEntretien` passe par `CorpusStore.renommerParticipationLocale` :
+le nom est écrit comme une sauvegarde ordinaire de l’entretien, puis publié par sa
+session. Sur GitLab et Nextcloud, seul le droit de l’entretien ouvert est utilisé ;
+`corpus.crp` n’est ni relu ni verrouillé. Le nom choisi devient la référence attendue
+par les sauvegardes suivantes. Le renderer vérifie la réponse avec
+`verifierRelectureRenommageParticipation`. Le nom corpus et l’association restent
+inchangés. Les transactions `renommerParticipation` des fournisseurs distants ne
+servent plus qu’à reprendre ou vérifier un suivi déjà enregistré.
 
 `useEntretien` attend les nommages et saisies libres, vide la sauvegarde, bloque
 l’éditeur et suspend l’autosauvegarde. La réponse est comparée au dernier payload :
@@ -265,7 +279,7 @@ courants ; une fixture n’est pas une réimplémentation de la transaction mét
 | Publication et reprise distante | Voir [fournisseurs.md](fournisseurs.md) |
 | Projection compacte | `src/shared/corpus/repertoireLocuteurs.ts` |
 | Liste et informations | `LocuteursCorpus.vue`, `InformationsLocuteurCorpus.vue` |
-| Nommage et relecture | `useLocuteursEntretien.ts`, `useRenommageLocuteurOuvert.ts`, `identificationLocuteurs.ts` |
+| Nommage et relecture | `useLocuteursEntretien.ts`, `RapprochementNommage.vue`, `identificationLocuteurs.ts` |
 
 Les tests métier et store sont dans `test/identitesLocuteursStore.test.ts`,
 `test/correctionsLocuteurs.test.ts`, `test/detailsLocuteurs.test.ts` et

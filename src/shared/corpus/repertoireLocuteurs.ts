@@ -48,6 +48,13 @@ export interface SourceRepertoireLocuteurs {
     & Partial<Pick<ParticipationLocuteur, 'pseudo' | 'pseudoEtat' | 'valeursLoc'>>)[]
 }
 
+/** Nom présenté dans le corpus : celui des entretiens quand ils concordent,
+ *  sinon le nom commun du locuteur. Renommer dans un entretien ne modifie donc pas le corpus. */
+export function nomAfficheLocuteur(nomCommun: string, nomsParticipations: readonly string[]): string {
+  const noms = new Set(nomsParticipations.map((nom) => nom.trim()).filter(Boolean))
+  return (noms.size === 1 ? [...noms][0] : nomCommun.trim()) || 'Locuteur sans nom'
+}
+
 function projeterEntretien(locuteurs: Readonly<Record<string, Locuteur>>, entretien: SourceRepertoireLocuteurs) {
   const groupes = new Map<string, LigneRepertoireLocuteurs>()
   const parIndex = new Map<number, LigneRepertoireLocuteurs>()
@@ -123,6 +130,12 @@ export function projeterRepertoireLocuteurs(
     } catch (e) {
       indisponibles.push({ id: entree.id, titre: entree.titre, raison: e instanceof Error ? e.message : String(e) })
     }
+  }
+  for (const groupe of groupes.values()) {
+    if (groupe.locuteurId) groupe.nom = nomAfficheLocuteur(locuteurs[groupe.locuteurId].nom, groupe.participations.map((p) => p.nom))
+  }
+  for (const tour of resultats.flatMap((entretien) => entretien.tours)) {
+    if (tour.cle) tour.nom = groupes.get(tour.cle)?.nom ?? tour.nom
   }
   return {
     locuteurs: [...groupes.values()],

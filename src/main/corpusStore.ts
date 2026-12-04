@@ -1462,6 +1462,29 @@ export class CorpusStore {
     })
   }
 
+  /** Change le nom d'une participation comme une sauvegarde ordinaire de l'entretien.
+   *  Le corpus n'est ni relu ni modifié : en distant, seul le verrou de l'entretien sert. */
+  renommerParticipationLocale(demande: DemandeRenommageParticipation): EntretienFichier {
+    validerRenommageParticipation(demande)
+    if (!this.ecrituresAutorisees.has(demande.entretienId)) throw new Error('Rouvrez cet entretien avant de renommer ce locuteur.')
+    const lecture = this.lireEntretien(demande.entretienId)
+    if (!lecture.ok) throw new Error('Cet entretien est indisponible. Rouvrez-le avant de renommer ce locuteur.')
+    const { formatVersion: _v, lastModified: _d, ...payload } = lecture.data
+    const p = payload.participations.find((participation) => participation.id === demande.participationId)
+    const nom = demande.nom.trim()
+    if (!p || p.locuteurRef !== demande.locuteurId || (p.nom !== demande.nomAvant && p.nom !== nom)) {
+      throw new Error('Le nom ou l’association de ce locuteur a changé. Vérifiez-le avant de réessayer.')
+    }
+    p.nom = nom
+    // Le nom choisi devient la référence attendue par les sauvegardes suivantes.
+    const attendu = this.nomsGlobauxSession.get(demande.entretienId)?.get(p.id)
+    if (attendu) attendu.nom = nom
+    this.ecrireEntretien(demande.entretienId, payload)
+    const relecture = this.lireEntretien(demande.entretienId)
+    if (!relecture.ok) throw new Error('Le nom a été enregistré mais sa relecture a échoué. Rouvrez cet entretien.')
+    return relecture.data
+  }
+
   /** Réunit les identités seulement après le choix explicite d'une proposition fraîche. */
   rapprocherLocuteurDepuisEntretien(demande: DemandeRapprochementNommage): EntretienFichier {
     validerRapprochementNommage(demande)
