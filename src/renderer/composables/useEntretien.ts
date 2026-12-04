@@ -29,8 +29,7 @@ import { useValeursEntretien } from './entretien/useValeursEntretien'
 import { useNotesEntretien } from './entretien/useNotesEntretien'
 import { ORDRE_ONGLETS, ongletsAffiches, type OngletDroite } from './entretien/ongletsEntretien'
 import { useLocuteursEntretien } from './entretien/useLocuteursEntretien'
-import { useRenommageLocuteurOuvert } from './entretien/useRenommageLocuteurOuvert'
-import { verifierRelectureRenommage, verifierRelectureRenommageParticipation, signaturePayloadEntretien } from '../../shared/entretien/renommageGlobal'
+import { verifierRelectureRenommageParticipation, signaturePayloadEntretien } from '../../shared/entretien/renommageGlobal'
 import { avecAttente } from '../attente'
 import { payloadApresRapprochement, verifierPayloadRelecture, verifierRelectureIdentification } from '../../shared/entretien/identificationLocuteurs'
 import type { DemandeRapprochementNommage } from '../../shared/corpus/contratsLocuteurs'
@@ -194,9 +193,8 @@ export function useEntretien(deps: {
   /** L'entretien ouvert est-il éditable ? (corpus local : toujours ; distant :
    *  seulement si NOUS tenons son verrou — état renvoyé par lireEntretien.) */
   entretienEditable?: () => boolean
-  renommageGlobalPossible?: () => boolean
   identificationLocuteursPossible?: () => boolean
-  apresRenommageGlobal?: () => void
+  apresCorrectionLocuteurs?: () => void
 }) {
   const auteur = 'moi'
   const genId = () => 'a-' + Math.random().toString(36).slice(2, 9)
@@ -381,16 +379,6 @@ export function useEntretien(deps: {
     reinitialiserJournal,
   } = journalEntretien
 
-  const renommageOuvert = useRenommageLocuteurOuvert({
-    participations: locuteurs, ouvertId,
-    disponible: () => !!deps.renommageGlobalPossible?.() && !deps.lectureSeule?.(),
-    sauver: async () => { await locuteursEntretien.attendreNommages(); await viderSauvegarde() },
-    suspendre: () => suspendrePourCorrectionLocuteurs(true),
-    appliquer: appliquerNomsRenommes,
-    terminer: terminerRenommage,
-    apresCorrection: () => deps.apresRenommageGlobal?.(),
-    apresValidation: (reference) => locuteursEntretien.proposerRapprochement(reference),
-  })
   const locuteursEntretien = useLocuteursEntretien({
     locuteurs,
     ouvertId,
@@ -413,8 +401,6 @@ export function useEntretien(deps: {
         }, false)
     },
     rapprocher: (demande, inventaire) => rapprocherAuNommage(demande, inventaire),
-    renommageGlobalPossible: deps.renommageGlobalPossible,
-    demanderRenommageGlobal: (reference, nom) => { void demanderRenommageGlobal(reference, nom) },
     effets: {
       enregistrerAction,
       rafraichirJournal,
@@ -1013,17 +999,6 @@ export function useEntretien(deps: {
     tid = undefined
     await sauvegardes
   }
-  function demanderRenommageGlobal(reference: ReferenceParticipation, nom?: string) {
-    locuteursEntretien.reporterRapprochement()
-    locuteursEntretien.messagePersonnes.value = ''
-    return renommageOuvert.preparer(reference, nom)
-  }
-  function confirmerRenommageLocal() {
-    const demande = renommageOuvert.demande.value
-    if (!demande?.localPossible || !demande.nom.trim() || renommageOuvert.occupe.value) return
-    renommageOuvert.annuler()
-    locuteursEntretien.renommerParticipation(demande.reference, demande.nom, 'entretien')
-  }
   async function suspendrePourCorrectionLocuteurs(attendreNommages: boolean): Promise<PayloadEntretien> {
     const id = ouvertId.value, editeur = editor.value
     if (!id || !editeur || editionNomsSuspendue.value) throw new Error('Rouvrez cet entretien avant de renommer le locuteur.')
@@ -1040,22 +1015,6 @@ export function useEntretien(deps: {
       if (ouvertId.value === id) terminerRenommage()
       throw e
     }
-  }
-  function appliquerNomsRenommes(avant: PayloadEntretien, apres: EntretienFichier, locuteurId: string) {
-    verifierRelectureRenommage(avant, apres, locuteurId)
-    verifierRelectureRenommage(avant, { formatVersion: FORMAT_VERSION, lastModified: '', ...payloadCourant() }, locuteurId)
-    const ids = new Set<string>()
-    for (const participation of locuteurs.value) {
-      if (participation.locuteurRef !== locuteurId) continue
-      participation.nom = apres.participations.find((p) => p.id === participation.id)!.nom
-      ids.add(participation.id)
-    }
-    journal.entrees = journal.entrees.filter((e) => e.inverse.type !== 'renommerParticipation' || !ids.has(e.inverse.reference.participationId))
-    editionNomsSuspendue.value = false
-    locuteursEntretien.messagePersonnes.value = ''
-    locuteursEntretien.rapprochementNommage.value = null
-    etatSauvegarde.value = 'à jour'
-    rafraichir(); rafraichirDecorations(); rafraichirGouttiere()
   }
   async function rapprocherAuNommage(demande: DemandeRapprochementNommage, inventaire: InventaireIdentitesLocuteurs) {
     const requete = JSON.parse(JSON.stringify(demande)) as DemandeRapprochementNommage
@@ -1114,7 +1073,7 @@ export function useEntretien(deps: {
       editionNomsSuspendue.value = false
       etatSauvegarde.value = 'à jour'
       rafraichir(); rafraichirDecorations(); rafraichirGouttiere()
-      deps.apresRenommageGlobal?.()
+      deps.apresCorrectionLocuteurs?.()
       const { formatVersion: _v, lastModified: _d, ...payload } = apres
       if (erreurInitiale !== undefined && signaturePayloadEntretien(avant) === signaturePayloadEntretien(payload)) throw erreurInitiale
     } catch (e) {
@@ -1172,7 +1131,6 @@ export function useEntretien(deps: {
     refusFormat.value = null
     chargement = true
     editionNomsSuspendue.value = false; renommageEnCours.value = false
-    renommageOuvert.reinitialiser()
     recherche.reinitialiser()
     chargerContenu(ed, res.data)
     ouvertId.value = id
@@ -1249,7 +1207,6 @@ export function useEntretien(deps: {
     ouvertId.value = null
     clearTimeout(tid); tid = undefined
     editionNomsSuspendue.value = false; renommageEnCours.value = false
-    renommageOuvert.reinitialiser()
     selectionPassage.value = null
     recherche.reinitialiser()
     locuteursEntretien.reinitialiser()
@@ -1409,7 +1366,6 @@ export function useEntretien(deps: {
 
   onBeforeUnmount(() => {
     clearTimeout(tid)
-    renommageOuvert.reinitialiser()
     editor.value?.destroy()
   })
 
@@ -1472,14 +1428,6 @@ export function useEntretien(deps: {
     regulariserLocuteur,
     editionNomsSuspendue,
     renommageEnCours,
-    demandeRenommageGlobal: renommageOuvert.demande,
-    erreurRenommageGlobal: renommageOuvert.erreur,
-    renommageGlobalOccupe: renommageOuvert.occupe,
-    enregistrementRenommageGlobal: renommageOuvert.enregistrement,
-    demanderRenommageGlobal,
-    confirmerRenommageGlobal: renommageOuvert.confirmer,
-    confirmerRenommageLocal,
-    annulerRenommageGlobal: renommageOuvert.annuler,
     messagePersonnes,
     rapprochementNommage,
     rapprochementOccupe,

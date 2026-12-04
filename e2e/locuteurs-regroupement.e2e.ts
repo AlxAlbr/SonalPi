@@ -45,7 +45,8 @@ for (const remplacer of [false, true]) test(`réunir depuis la sélection : annu
     expect((await page.evaluate(() => window.sonal.corpus.inventaireIdentitesLocuteurs())).locuteurs).toHaveLength(2)
     await dialogue.getByRole('button', { name: 'Annuler', exact: true }).click()
     await panneau.getByRole('button', { name: 'Actualiser', exact: true }).click()
-    await expect(panneau.locator('.ligne-locuteur').filter({ has: page.getByText('Marie D.', { exact: true }) })).toBeVisible()
+    // Un seul entretien porte ce locuteur : la liste affiche son nom dans l'entretien.
+    await expect(panneau.locator('.ligne-locuteur').filter({ has: page.getByText('Marie Dupont', { exact: true }) })).toBeVisible()
     await ouvrir.click(); await dialogue.getByLabel('Nom commun', { exact: true }).fill('Marie réunie')
     await expect(dialogue.getByRole('checkbox')).toBeChecked()
     if (!remplacer) await dialogue.getByRole('checkbox').uncheck()

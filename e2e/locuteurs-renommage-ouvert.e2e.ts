@@ -38,17 +38,17 @@ async function gestion(page: Page) {
   await page.getByRole('button', { name: 'Modifier les locuteurs', exact: true }).click()
   return page.getByRole('dialog', { name: 'Gestion des locuteurs', exact: true })
 }
-const nomGlobal = (page: Page) => page.getByRole('dialog', { name: 'Renommer ce locuteur dans les entretiens', exact: true })
+const fenetreRenommage = (page: Page) => page.getByRole('dialog', { name: /^Renommer ce locuteur/ })
+const corpusCrp = (dir: string) => JSON.parse(readFileSync(join(dir, 'corpus/corpus.crp'), 'utf8')) as CorpusFichier
 
-async function installerReponsePerdue(app: ElectronApplication, refuserRelecture = false, local = false) {
-  await app.evaluate(({ ipcMain }, { refuserRelecture, local }) => {
+/** Retient la réponse du renommage puis la fait échouer, une fois l'enregistrement fait. */
+async function installerReponsePerdue(app: ElectronApplication) {
+  await app.evaluate(({ ipcMain }) => {
     const interne = ipcMain as unknown as { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> }
-    const canal = local ? 'corpus:renommerParticipationDepuisEntretien' : 'corpus:renommerLocuteurDepuisEntretien'
+    const canal = 'corpus:renommerParticipationDepuisEntretien'
     const renommer = interne._invokeHandlers.get(canal)
-    const ecrire = interne._invokeHandlers.get('corpus:ecrireEntretien')
-    const ouvrir = interne._invokeHandlers.get('corpus:ouvrirEntretienPourEdition')
-    if (!renommer || !ecrire || !ouvrir) throw new Error('Handlers de qualification absents')
-    const etat = { attente: false, appels: 0, ecrituresPendant: 0, liberer: () => {} }
+    if (!renommer) throw new Error('Handler de renommage absent')
+    const etat = { attente: false, appels: 0, liberer: () => {} }
     const attente = new Promise<void>((resolve) => { etat.liberer = resolve })
     Reflect.set(globalThis, 'qualificationRenommageOuvert', etat)
     ipcMain.removeHandler(canal)
@@ -59,54 +59,33 @@ async function installerReponsePerdue(app: ElectronApplication, refuserRelecture
       etat.attente = false
       throw new Error('Réponse perdue simulée après enregistrement')
     })
-    ipcMain.removeHandler('corpus:ecrireEntretien')
-    ipcMain.handle('corpus:ecrireEntretien', (...args) => {
-      if (etat.attente) etat.ecrituresPendant++
-      return ecrire(...args)
-    })
-    ipcMain.removeHandler('corpus:ouvrirEntretienPourEdition')
-    ipcMain.handle('corpus:ouvrirEntretienPourEdition', (...args) => {
-      if (refuserRelecture && etat.appels) throw new Error('Relecture momentanément indisponible')
-      return ouvrir(...args)
-    })
-  }, { refuserRelecture, local })
+  })
 }
 async function etatReponse(app: ElectronApplication, liberer = false) {
   return app.evaluate((_electron, liberer) => {
-    const etat = Reflect.get(globalThis, 'qualificationRenommageOuvert') as { attente: boolean; appels: number; ecrituresPendant: number; liberer: () => void } | undefined
+    const etat = Reflect.get(globalThis, 'qualificationRenommageOuvert') as { attente: boolean; appels: number; liberer: () => void } | undefined
     if (liberer) etat?.liberer()
-    return etat ? { attente: etat.attente, appels: etat.appels, ecrituresPendant: etat.ecrituresPendant } : null
+    return etat ? { attente: etat.attente, appels: etat.appels } : null
   }, liberer)
 }
 
-test('la fenêtre de renommage propose cet entretien ou tous les entretiens, sans sélecteur permanent', async () => {
+test('changer le nom dans un entretien ne touche ni les autres entretiens ni le corpus', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'sonal-portee-nom-')), app = await lancer(dir)
   try {
     const page = await app.firstWindow(); await entrerCorpus(page)
-    const { autreId, locuteurId } = await preparer(page), autreAvant = lire(dir, autreId)
+    const { autreId, locuteurId } = await preparer(page), autreAvant = lire(dir, autreId), corpusAvant = corpusCrp(dir)
     await entrerEntretien(page)
-    await page.evaluate((id) => window.sonal.corpus.ouvrirEntretienPourEdition(id), autreId)
     const avant = lire(dir, 'e1'), fenetre = await gestion(page), champ = fenetre.locator('.nom-loc').nth(1)
-    await expect(fenetre.getByLabel('Appliquer les changements de nom')).toHaveCount(0)
-    await expect(fenetre.getByText('Modifiez les noms, couleurs, pseudos et rôles, ou ajoutez et supprimez des locuteurs.', { exact: true })).toHaveCount(0)
+    await expect(fenetre.getByRole('button', { name: /^(Valider le nom|Renommer)/ })).toHaveCount(0)
     await champ.fill('Nom réservé à cet entretien'); await champ.press('Enter')
-    await nomGlobal(page).getByRole('button', { name: 'Renommer dans cet entretien uniquement', exact: true }).click()
     await expect.poll(() => lire(dir, 'e1').participations[1].nom).toBe('Nom réservé à cet entretien')
-    await expect(champ).toBeEnabled(); await expect(nomGlobal(page)).toHaveCount(0)
+    await expect(champ).toBeEnabled(); await expect(fenetreRenommage(page)).toHaveCount(0)
     expect(lire(dir, 'e1')).toEqual({ ...avant, lastModified: expect.any(String), participations: avant.participations.map((p, i) => i === 1 ? { ...p, nom: 'Nom réservé à cet entretien' } : p) })
+    await champ.fill('Deuxième nom'); await champ.press('Tab')
+    await expect.poll(() => lire(dir, 'e1').participations[1].nom).toBe('Deuxième nom')
+    await expect(fenetreRenommage(page)).toHaveCount(0)
     expect(lire(dir, autreId)).toEqual(autreAvant)
-    const corpus = () => JSON.parse(readFileSync(join(dir, 'corpus/corpus.crp'), 'utf8')) as CorpusFichier
-    expect(corpus().locuteurs[locuteurId].nom).toBe('Nom commun')
-    await page.evaluate((id) => window.sonal.corpus.fermerEntretien(id), autreId)
-    await champ.fill('Nom dans tous les entretiens'); await champ.press('Enter')
-    const confirmation = nomGlobal(page)
-    await expect(confirmation).toContainText('Autre entretien associé')
-    expect(lire(dir, autreId)).toEqual(autreAvant)
-    await confirmation.getByRole('button', { name: 'Renommer dans tous les entretiens', exact: true }).click()
-    await expect(confirmation).toHaveCount(0)
-    expect(lire(dir, 'e1').participations[1].nom).toBe('Nom dans tous les entretiens')
-    expect(lire(dir, autreId).participations[0].nom).toBe('Nom dans tous les entretiens')
-    expect(corpus().locuteurs[locuteurId].nom).toBe('Nom dans tous les entretiens')
+    expect(corpusCrp(dir).locuteurs[locuteurId]).toEqual(corpusAvant.locuteurs[locuteurId])
   } finally { await app.close(); rmSync(dir, { recursive: true, force: true }) }
 })
 
@@ -119,23 +98,21 @@ test('un nom local reste modifiable même si un autre entretien associé est abs
     await entrerEntretien(page)
     const fenetre = await gestion(page), champ = fenetre.locator('.nom-loc').nth(1)
     await champ.fill('Libellé local corrigé'); await champ.press('Tab')
-    await nomGlobal(page).getByRole('button', { name: 'Renommer dans cet entretien uniquement', exact: true }).click()
     await expect.poll(() => lire(dir, 'e1').participations[1].nom).toBe('Libellé local corrigé')
-    await expect(champ).toBeEnabled(); await expect(nomGlobal(page)).toHaveCount(0)
-    expect((JSON.parse(readFileSync(join(dir, 'corpus/corpus.crp'), 'utf8')) as CorpusFichier).locuteurs[locuteurId].nom).toBe('Nom commun')
+    await expect(champ).toBeEnabled(); await expect(fenetreRenommage(page)).toHaveCount(0)
+    expect(corpusCrp(dir).locuteurs[locuteurId].nom).toBe('Nom commun')
   } finally { await app.close(); rmSync(dir, { recursive: true, force: true }) }
 })
 
-test('une réponse locale perdue est relue sans répéter le renommage ni rétablir l’ancien nom', async () => {
+test('une réponse perdue est relue sans répéter le renommage ni rétablir l’ancien nom', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'sonal-portee-nom-perdue-')), app = await lancer(dir)
   try {
     const page = await app.firstWindow(); await entrerCorpus(page)
     const { autreId, locuteurId } = await preparer(page), autreAvant = lire(dir, autreId)
     await entrerEntretien(page)
     const fenetre = await gestion(page), champ = fenetre.locator('.nom-loc').nth(1)
-    await installerReponsePerdue(app, false, true)
+    await installerReponsePerdue(app)
     await champ.fill('Nom local après coupure'); await champ.press('Enter')
-    await nomGlobal(page).getByRole('button', { name: 'Renommer dans cet entretien uniquement', exact: true }).click()
     await expect.poll(async () => (await etatReponse(app))?.attente).toBe(true)
     await expect(page.locator('.editeur')).toHaveAttribute('contenteditable', 'false')
     await etatReponse(app, true)
@@ -143,41 +120,11 @@ test('une réponse locale perdue est relue sans répéter le renommage ni rétab
     await expect(page.locator('.editeur')).toHaveAttribute('contenteditable', 'true')
     expect((await etatReponse(app))?.appels).toBe(1)
     expect(lire(dir, autreId)).toEqual(autreAvant)
-    expect((JSON.parse(readFileSync(join(dir, 'corpus/corpus.crp'), 'utf8')) as CorpusFichier).locuteurs[locuteurId].nom).toBe('Nom commun')
-  } finally { await app.close(); rmSync(dir, { recursive: true, force: true }) }
+    expect(corpusCrp(dir).locuteurs[locuteurId].nom).toBe('Nom commun')
+  } finally { await etatReponse(app, true).catch(() => {}); await app.close(); rmSync(dir, { recursive: true, force: true }) }
 })
 
-test('un seul entretien associé : Entrée et Tabulation enregistrent directement, sans boutons ni confirmation', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'sonal-renommage-direct-')), app = await lancer(dir)
-  try {
-    const page = await app.firstWindow(); await entrerCorpus(page)
-    const { autreId, locuteurId } = await preparer(page)
-    await page.evaluate(async (id) => {
-      const r = await window.sonal.corpus.lireEntretien(id)
-      if (!r.ok) throw new Error('Entretien absent')
-      r.data.participations[0].locuteurRef = null
-      await window.sonal.corpus.ecrireEntretien(id, r.data)
-    }, autreId)
-    const autreAvant = lire(dir, autreId)
-    await entrerEntretien(page)
-    const fenetre = await gestion(page), champ = fenetre.locator('.nom-loc').nth(1)
-    await expect(fenetre.getByRole('button', { name: /^(Valider le nom|Renommer)/ })).toHaveCount(0)
-    await champ.fill('Premier nom direct'); await champ.press('Enter')
-    await expect(champ).toHaveValue('Premier nom direct'); await expect(champ).toBeEnabled()
-    await expect(nomGlobal(page)).toHaveCount(0)
-    await expect.poll(() => lire(dir, 'e1').participations[1].nom).toBe('Premier nom direct')
-    const avant = lire(dir, 'e1')
-    await champ.fill('Deuxième nom direct'); await champ.press('Tab')
-    await expect.poll(() => lire(dir, 'e1').participations[1].nom).toBe('Deuxième nom direct')
-    await expect(champ).toBeEnabled(); await expect(nomGlobal(page)).toHaveCount(0)
-    expect(lire(dir, 'e1')).toEqual({ ...avant, lastModified: expect.any(String), participations: avant.participations.map((p) => p.locuteurRef === locuteurId ? { ...p, nom: 'Deuxième nom direct' } : p) })
-    expect(lire(dir, autreId)).toEqual(autreAvant)
-    const corpus = JSON.parse(readFileSync(join(dir, 'corpus/corpus.crp'), 'utf8')) as CorpusFichier
-    expect(corpus.locuteurs[locuteurId].nom).toBe('Deuxième nom direct')
-  } finally { await app.close(); rmSync(dir, { recursive: true, force: true }) }
-})
-
-test('renommer depuis l’entretien sauvegarde le texte, conserve les données et ne rétablit pas les anciens noms à l’autosave', async () => {
+test('renommer depuis l’entretien sauvegarde le texte, conserve les données et ne rétablit pas l’ancien nom à l’autosave', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'sonal-renommage-ouvert-'))
   const app = await lancer(dir)
   try {
@@ -189,130 +136,24 @@ test('renommer depuis l’entretien sauvegarde le texte, conserve les données e
     await page.locator('.tiptap').click(); await page.keyboard.press('Control+Home'); await page.keyboard.insertText('TEXTE AVANT RENOMMAGE ')
     let fenetre = await gestion(page)
     const champ = fenetre.locator('.nom-loc').nth(1)
-    await champ.fill('Nom proposé puis annulé'); await champ.press('Tab')
-    const dialogue = nomGlobal(page)
-    await expect(dialogue).toContainText('Autre entretien associé')
-    await expect(dialogue.getByRole('button', { name: 'Annuler', exact: true })).toBeFocused()
-    expect(JSON.stringify(lire(dir, 'e1').corpsTexte)).toContain('TEXTE AVANT RENOMMAGE')
-    expect(lire(dir, 'e1').participations[1].nom).toBe('Karine')
-    await page.keyboard.press('Escape')
-    await expect(dialogue).not.toBeVisible()
-    await expect(champ).toHaveValue('Karine'); await expect(champ).toBeFocused()
-    expect(lire(dir, autreId)).toEqual(autreAvant)
-    await champ.fill('Nom global confirmé'); await champ.press('Enter')
-    await expect(dialogue).toBeVisible()
     const avant = lire(dir, 'e1')
-    await dialogue.getByRole('button', { name: 'Renommer dans tous les entretiens', exact: true }).click()
-    await expect(dialogue).not.toBeVisible()
-    await expect(champ).toHaveValue('Nom global confirmé')
+    await champ.fill('Nouveau nom'); await champ.press('Enter')
+    await expect.poll(() => lire(dir, 'e1').participations[1].nom).toBe('Nouveau nom')
+    expect(JSON.stringify(lire(dir, 'e1').corpsTexte)).toContain('TEXTE AVANT RENOMMAGE')
     await fenetre.getByRole('button', { name: 'Fermer la gestion des locuteurs', exact: true }).click()
     await page.locator('.tiptap').click(); await page.keyboard.press('Control+Home'); await page.keyboard.insertText('APRÈS RENOMMAGE ')
     await expect.poll(() => JSON.stringify(lire(dir, 'e1').corpsTexte)).toContain('APRÈS RENOMMAGE')
     await retourCorpus(page)
     const apres = lire(dir, 'e1')
-    expect(apres.participations[1]).toEqual({ ...avant.participations[1], nom: 'Nom global confirmé' })
+    expect(apres.participations[1]).toEqual({ ...avant.participations[1], nom: 'Nouveau nom' })
     expect(apres.notes).toEqual(avant.notes)
     expect(apres.annotations).toEqual(avant.annotations)
     expect(apres.meta).toEqual(avant.meta)
-    expect(lire(dir, autreId)).toEqual({ ...autreAvant, lastModified: expect.any(String), participations: [{ ...autreAvant.participations[0], nom: 'Nom global confirmé' }] })
-    const corpus = JSON.parse(readFileSync(join(dir, 'corpus/corpus.crp'), 'utf8')) as CorpusFichier
-    expect(corpus.locuteurs[locuteurId].nom).toBe('Nom global confirmé')
+    expect(lire(dir, autreId)).toEqual(autreAvant)
+    expect(corpusCrp(dir).locuteurs[locuteurId].nom).toBe('Nom commun')
     await entrerEntretien(page)
     await expect(page.locator('.tiptap')).toContainText('APRÈS RENOMMAGE TEXTE AVANT RENOMMAGE')
     fenetre = await gestion(page)
-    await expect(fenetre.locator('.nom-loc').nth(1)).toHaveValue('Nom global confirmé')
+    await expect(fenetre.locator('.nom-loc').nth(1)).toHaveValue('Nouveau nom')
   } finally { await app.close(); rmSync(dir, { recursive: true, force: true }) }
-})
-
-test('un entretien associé absent bloque le renommage sans perdre le nom ni le texte courant', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'sonal-renommage-ouvert-absent-'))
-  const app = await lancer(dir)
-  try {
-    const page = await app.firstWindow()
-    await entrerCorpus(page)
-    const { autreId } = await preparer(page)
-    await entrerEntretien(page)
-    await page.locator('.tiptap').click(); await page.keyboard.press('Control+Home'); await page.keyboard.insertText('DERNIÈRES PAROLES ')
-    const fenetre = await gestion(page)
-    await fenetre.locator('.nom-loc').nth(1).fill('Nom refusé'); await fenetre.locator('.nom-loc').nth(1).press('Enter')
-    const dialogue = nomGlobal(page)
-    await expect(dialogue).toContainText('Autre entretien associé')
-    unlinkSync(join(dir, 'corpus/entretiens', `${autreId}.json`))
-    const corpusAvant = readFileSync(join(dir, 'corpus/corpus.crp'), 'utf8')
-    await dialogue.getByRole('button', { name: 'Renommer dans tous les entretiens', exact: true }).click()
-    await expect(dialogue.getByRole('alert')).toContainText('illisibles')
-    await dialogue.getByRole('button', { name: 'Fermer', exact: true }).click()
-    await expect(fenetre.locator('.nom-loc').nth(1)).toHaveValue('Karine')
-    expect(JSON.stringify(lire(dir, 'e1').corpsTexte)).toContain('DERNIÈRES PAROLES')
-    expect(readFileSync(join(dir, 'corpus/corpus.crp'), 'utf8')).toBe(corpusAvant)
-  } finally { await app.close(); rmSync(dir, { recursive: true, force: true }) }
-})
-
-test('réponse perdue : aucune autosave pendant le renommage, puis relecture des noms sans rejouer la commande', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'sonal-renommage-ouvert-reponse-'))
-  const app = await lancer(dir)
-  try {
-    const page = await app.firstWindow()
-    await entrerCorpus(page)
-    const { autreId } = await preparer(page)
-    await entrerEntretien(page)
-    const fenetre = await gestion(page)
-    await fenetre.locator('.nom-loc').nth(1).fill('Nom malgré réponse perdue'); await fenetre.locator('.nom-loc').nth(1).press('Enter')
-    const dialogue = nomGlobal(page)
-    await expect(dialogue).toBeVisible()
-    await installerReponsePerdue(app)
-    await dialogue.getByRole('button', { name: 'Renommer dans tous les entretiens', exact: true }).click()
-    await expect.poll(async () => (await etatReponse(app))?.attente).toBe(true)
-    await expect(dialogue.getByRole('button', { name: 'Annuler', exact: true })).toBeDisabled()
-    await page.keyboard.press('Escape')
-    await expect(dialogue).toBeVisible()
-    // Laisse passer le délai de l'autosauvegarde, pendant que la réponse est retenue.
-    await page.waitForTimeout(1000)
-    expect((await etatReponse(app))?.ecrituresPendant).toBe(0)
-    await etatReponse(app, true)
-    await expect(dialogue.getByRole('alert')).toContainText('Réponse perdue simulée')
-    await expect(dialogue.getByRole('button', { name: 'Renommer dans cet entretien uniquement', exact: true })).toBeDisabled()
-    await dialogue.getByRole('button', { name: 'Fermer', exact: true }).click()
-    await expect(fenetre.locator('.nom-loc').nth(1)).toHaveValue('Nom malgré réponse perdue')
-    await fenetre.getByRole('button', { name: 'Fermer la gestion des locuteurs', exact: true }).click()
-    await page.locator('.tiptap').click(); await page.keyboard.press('Control+Home'); await page.keyboard.insertText('ÉDITION APRÈS RELECTURE ')
-    await expect.poll(() => JSON.stringify(lire(dir, 'e1').corpsTexte)).toContain('ÉDITION APRÈS RELECTURE')
-    expect(lire(dir, 'e1').participations[1].nom).toBe('Nom malgré réponse perdue')
-    expect(lire(dir, autreId).participations[0].nom).toBe('Nom malgré réponse perdue')
-    expect((await etatReponse(app))?.appels).toBe(1)
-  } finally { await etatReponse(app, true).catch(() => {}); await app.close(); rmSync(dir, { recursive: true, force: true }) }
-})
-
-test('une relecture indisponible garde l’entretien en lecture seule jusqu’à sa réouverture sans autosave périmée', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'sonal-renommage-ouvert-suspendu-'))
-  let app = await lancer(dir)
-  try {
-    let page = await app.firstWindow()
-    await entrerCorpus(page)
-    await preparer(page)
-    await entrerEntretien(page)
-    const fenetre = await gestion(page)
-    await fenetre.locator('.nom-loc').nth(1).fill('Nom enregistré avant coupure'); await fenetre.locator('.nom-loc').nth(1).press('Enter')
-    const dialogue = nomGlobal(page)
-    await expect(dialogue).toBeVisible()
-    await installerReponsePerdue(app, true)
-    await dialogue.getByRole('button', { name: 'Renommer dans tous les entretiens', exact: true }).click()
-    await expect.poll(async () => (await etatReponse(app))?.attente).toBe(true)
-    await etatReponse(app, true)
-    await expect(dialogue.getByRole('alert')).toContainText('Rouvrez le corpus')
-    await dialogue.getByRole('button', { name: 'Fermer', exact: true }).click()
-    await expect(fenetre.locator('.nom-loc').nth(1)).toBeDisabled()
-    await expect(fenetre.locator('.pseudo-loc').nth(1)).toBeDisabled()
-    await fenetre.getByRole('button', { name: 'Fermer la gestion des locuteurs', exact: true }).click()
-    await expect(page.locator('.tiptap')).toHaveAttribute('contenteditable', 'false')
-    await retourCorpus(page)
-    expect(lire(dir, 'e1').participations[1].nom).toBe('Nom enregistré avant coupure')
-    await app.close()
-    app = await lancer(dir)
-    page = await app.firstWindow()
-    await entrerCorpus(page); await entrerEntretien(page)
-    await expect(page.locator('.tiptap')).toHaveAttribute('contenteditable', 'true')
-    const rouverte = await gestion(page)
-    await expect(rouverte.locator('.nom-loc').nth(1)).toHaveValue('Nom enregistré avant coupure')
-  } finally { await etatReponse(app, true).catch(() => {}); await app.close(); rmSync(dir, { recursive: true, force: true }) }
 })

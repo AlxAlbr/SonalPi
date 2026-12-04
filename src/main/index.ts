@@ -1566,6 +1566,12 @@ function enregistrerIpcCorpus(): () => Promise<void> {
     if (contextesDistants.actuel) return executerSelonFournisseur((c) => c.inventaireLocuteursDepuisEntretien(reference), (c) => c.inventaireLocuteursDepuisEntretien(reference))
     return store.inventaireIdentitesLocuteurs()
   })
+  // Les propositions lisent la copie de cet ordinateur : ni le serveur ni le verrou du corpus ne sont sollicités.
+  // La confirmation d'un rapprochement relit, elle, l'état à jour.
+  ipcMain.handle('corpus:propositionsLocuteursDepuisEntretien', () => {
+    exigerGeste(fournisseurCourant(), 'locuteurs.identifier-au-nommage')
+    return store.inventaireIdentitesLocuteurs()
+  })
   ipcMain.handle('corpus:apercuRenommageLocuteurDepuisEntretien', (_e, reference: ReferenceParticipation) => {
     exigerGeste(fournisseurCourant(), 'locuteurs.renommer-depuis-entretien')
     validerReferenceLocuteurOuvert(reference)
@@ -1578,11 +1584,22 @@ function enregistrerIpcCorpus(): () => Promise<void> {
     if (contextesDistants.actuel) return executerSelonFournisseur((c) => c.renommerLocuteurDepuisEntretien(reference, commande), (c) => c.renommerLocuteurDepuisEntretien(reference, commande))
     return store.renommerLocuteurDepuisEntretien(reference, commande)
   })
-  ipcMain.handle('corpus:renommerParticipationDepuisEntretien', (_e, demande: DemandeRenommageParticipation) => {
+  // Le nom saisi dans un entretien ne concerne que cet entretien : il suit le chemin d'une sauvegarde ordinaire.
+  ipcMain.handle('corpus:renommerParticipationDepuisEntretien', async (_e, demande: DemandeRenommageParticipation) => {
     exigerGeste(fournisseurCourant(), 'locuteurs.renommer-participation')
     validerRenommageParticipation(demande)
-    if (contextesDistants.actuel) return executerSelonFournisseur((c) => c.renommerParticipationDepuisEntretien(demande), (c) => c.renommerParticipationDepuisEntretien(demande))
-    return store.renommerParticipationDepuisEntretien(demande)
+    const id = demande.entretienId, contexte = contextesDistants.actuel
+    if (contexte instanceof ContexteGitLab) {
+      if (contexte.etatSession(contexte.ressourceEntretien(id)).etat !== 'edition') throw new Error('La session GitLab ne permet pas cette écriture.')
+      const fichier = store.renommerParticipationLocale(demande)
+      await contexte.marquerSessionSale(contexte.ressourceEntretien(id))
+      return fichier
+    }
+    if (!contexte) store.exigerSessionLocaleEcriture(id)
+    if (estContexteNextcloud(contexte)) contexte.exigerEcritureEntretien(id)
+    const fichier = store.renommerParticipationLocale(demande)
+    if (estContexteNextcloud(contexte)) contexte.sessions.noterSale(id)
+    return fichier
   })
   ipcMain.handle('corpus:journalLister', () => store.journalCorpusLister())
   ipcMain.handle('corpus:journalAnnuler', (_e, id: string) => {

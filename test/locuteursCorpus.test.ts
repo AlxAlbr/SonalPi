@@ -49,6 +49,17 @@ describe('Répertoire calculé des locuteurs et participations', () => {
     expect(JSON.stringify([locuteurs, entretiens])).toBe(avant)
   })
 
+  test('affiche le nom des entretiens quand ils concordent, sinon le nom commun', () => {
+    const locuteurs: Record<string, Locuteur> = { seul: { id: 'seul', nom: 'Nouveau locuteur' }, accord: { id: 'accord', nom: 'Ancien' }, commun: { id: 'commun', nom: 'Marie' } }
+    const vue = projeterRepertoireLocuteurs(locuteurs, [
+      source('a', 'Fatima', 'seul'), source('b', ' Paul ', 'accord'), source('c', 'Paul', 'accord'),
+      source('d', 'Mme Dupont', 'commun'), source('e', 'Marie D.', 'commun'),
+    ])
+    expect(vue.locuteurs.map((l) => l.nom)).toEqual(['Fatima', 'Paul', 'Marie'])
+    expect(vue.entretiens[0].tours[0].nom).toBe('Fatima')
+    expect(vue.entretiens[3].tours[0].nom).toBe('Marie')
+  })
+
   test('classe par entretien puis par participation, en gardant chaque locuteur à sa première source', () => {
     const locuteurs = { z: { id: 'z', nom: 'Zoé' }, a: { id: 'a', nom: 'Alice' }, b: { id: 'b', nom: 'Bruno' } }
     const premier = source('z', 'Zoé', 'z'), second = source('a', 'Bruno', 'b'), troisieme = source('b', 'Alice', 'a')

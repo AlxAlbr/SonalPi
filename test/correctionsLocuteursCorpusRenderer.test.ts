@@ -24,6 +24,13 @@ function cocher(host: HTMLElement, selecteur: string, coche = true) {
   const input = host.querySelector<HTMLInputElement>(selecteur)!
   input.checked = coche; input.dispatchEvent(new Event('change', { bubbles: true }))
 }
+/** Donne le nom affiché « Alice » aux n premiers locuteurs : nom commun du premier, nom d'entretien des suivants. */
+function memeNom(inventaire: InventaireIdentitesLocuteurs, nombre: number) {
+  for (const l of inventaire.locuteurs.slice(0, nombre)) {
+    l.nom = 'Alice'
+    for (const p of inventaire.participations) if (l.id !== 'p1' && p.locuteurRef === l.id) p.nom = 'Alice'
+  }
+}
 async function monter(options: { nombre?: number; inventaire?: InventaireIdentitesLocuteurs; variables?: Variable[]; lire?: ReturnType<typeof vi.fn>; corriger?: ReturnType<typeof vi.fn> } = {}) {
   const inventaire = options.inventaire ?? inventaireCorrections()
   const selection = ref(lignesCorrections(inventaire).slice(0, options.nombre ?? 1))
@@ -125,7 +132,7 @@ test.each([
   { directe: true, pseudos: true, nombreVariables: 3 },
 ])('le bilan ne signale que les différences présentes : %j', async ({ directe, pseudos, nombreVariables }) => {
   const inventaire = inventaireCorrections()
-  if (directe) inventaire.locuteurs[1].nom = 'Alice'
+  if (directe) memeNom(inventaire, 2)
   const variables: Variable[] = ['Âge', 'CSP', 'Diplôme'].map((lib, ordre) => ({
     id: `v${ordre}`, lib, ordre, portee: 'participation', priv: false, vExport: ordre + 1, modalites: [],
   }))
@@ -185,7 +192,7 @@ test('annuler la réunion de noms différents ne modifie rien et rétablit les v
 
 test.each([2, 3])('réunir %i locuteurs de même nom est direct et présente le résultat avec une croix', async (nombre) => {
   const inventaire = inventaireCorrections()
-  inventaire.locuteurs.slice(0, nombre).forEach((l) => { l.nom = 'Alice' })
+  memeNom(inventaire, nombre)
   const b = await monter({ inventaire, nombre })
   const ouvrir = bouton(b.host, 'C’est le même locuteur…')
   ouvrir.focus(); ouvrir.click(); await attendre()
@@ -198,7 +205,7 @@ test.each([2, 3])('réunir %i locuteurs de même nom est direct et présente le 
   expect(dialogue.querySelectorAll('button')).toHaveLength(1)
   expect(dialogue.textContent).toContain('« Alice locale » de l’entretien « Entretien A »')
   expect(dialogue.textContent).toContain('« Mme Alice » de l’entretien « Entretien B masqué »')
-  expect(dialogue.textContent).toContain('« Bob local » de l’entretien « Entretien C »')
+  expect(dialogue.textContent).toContain('« Alice » de l’entretien « Entretien C »')
   expect(dialogue.textContent).toContain('sont maintenant bien définis comme étant le même locuteur.')
   expect(b.termine).toHaveBeenCalledOnce()
   const fermer = dialogue.querySelector<HTMLButtonElement>('button[aria-label="Fermer"]')!
@@ -211,7 +218,7 @@ test.each([2, 3])('réunir %i locuteurs de même nom est direct et présente le 
 })
 
 test('la réunion directe attend la fin de l’écriture et son bilan survit au rafraîchissement de la sélection', async () => {
-  const inventaire = inventaireCorrections(); inventaire.locuteurs[1].nom = 'Alice'
+  const inventaire = inventaireCorrections(); memeNom(inventaire, 2)
   let terminer!: () => void
   const corriger = vi.fn(() => new Promise<void>((resolve) => { terminer = resolve }))
   const b = await monter({ inventaire, nombre: 2, corriger })
@@ -233,7 +240,7 @@ test('la réunion directe attend la fin de l’écriture et son bilan survit au 
 })
 
 test('une réunion directe refusée ne présente aucun succès et n’est pas répétée', async () => {
-  const inventaire = inventaireCorrections(); inventaire.locuteurs[1].nom = 'Alice'
+  const inventaire = inventaireCorrections(); memeNom(inventaire, 2)
   const corriger = vi.fn().mockRejectedValue(new Error('Les données ont changé'))
   const b = await monter({ inventaire, nombre: 2, corriger })
   bouton(b.host, 'C’est le même locuteur…').click(); await attendre()
@@ -244,7 +251,7 @@ test('une réunion directe refusée ne présente aucun succès et n’est pas r�
 })
 
 test('une ancienne préparation de réunion directe ne publie rien après un changement de sélection', async () => {
-  const inventaire = inventaireCorrections(); inventaire.locuteurs[1].nom = 'Alice'
+  const inventaire = inventaireCorrections(); memeNom(inventaire, 2)
   let terminer!: (valeur: InventaireIdentitesLocuteurs) => void
   const b = await monter({ inventaire, nombre: 2, lire: vi.fn(() => new Promise((resolve) => { terminer = resolve })) })
   bouton(b.host, 'C’est le même locuteur…').click(); await attendre()
@@ -255,7 +262,7 @@ test('une ancienne préparation de réunion directe ne publie rien après un cha
 })
 
 test('le résultat d’une réunion directe de l’ancienne destination ne s’affiche pas dans la nouvelle', async () => {
-  const inventaire = inventaireCorrections(); inventaire.locuteurs[1].nom = 'Alice'
+  const inventaire = inventaireCorrections(); memeNom(inventaire, 2)
   let terminer!: () => void
   const b = await monter({ inventaire, nombre: 2, corriger: vi.fn(() => new Promise<void>((resolve) => { terminer = resolve })) })
   bouton(b.host, 'C’est le même locuteur…').click(); await attendre()
@@ -291,7 +298,7 @@ test.each(['croix', 'Échap'])('regroupement incompatible : message seul, fermet
 })
 
 test('une réunion directe terminée après démontage n’ouvre pas de bilan et ne change pas la sélection suivante', async () => {
-  const inventaire = inventaireCorrections(); inventaire.locuteurs[1].nom = 'Alice'
+  const inventaire = inventaireCorrections(); memeNom(inventaire, 2)
   let terminer!: () => void
   const b = await monter({ inventaire, nombre: 2, corriger: vi.fn(() => new Promise<void>((resolve) => { terminer = resolve })) })
   bouton(b.host, 'C’est le même locuteur…').click(); await attendre()
@@ -301,11 +308,27 @@ test('une réunion directe terminée après démontage n’ouvre pas de bilan et
   expect(b.termine).not.toHaveBeenCalled()
 })
 
-test('dissociation : chaque référence cochée reste locale, sans nouveau nom et sans pouvoir tout retirer', async () => {
+test('dissociation à deux entretiens : directe, sans fenêtre de choix, puis bilan', async () => {
   const b = await monter()
   bouton(b.host, 'Dissocier…').click(); await attendre()
+  expect(b.corriger).toHaveBeenCalledExactlyOnceWith({ type: 'dissocierSelection', locuteurId: 'p1', attendu: JSON.stringify(inventaireCorrections()),
+    participations: [{ entretienId: 'B', participationId: 'local' }] })
+  expect(b.host.querySelector('dialog.dialogue-correction:not(.bilan-reunion)')).toBeNull()
+  const bilan = b.host.querySelector<HTMLDialogElement>('.bilan-reunion')!
+  expect(bilan.open).toBe(true)
+  expect(bilan.textContent).toContain('« Alice locale » de l’entretien « Entretien A » et « Mme Alice » de l’entretien « Entretien B masqué » sont maintenant des locuteurs distincts.')
+  expect(b.termine).toHaveBeenCalledOnce()
+})
+
+test('dissociation au-delà de deux entretiens : les cases cochées se séparent, sans pouvoir tout retirer', async () => {
+  const inventaire = inventaireCorrections()
+  inventaire.participations.find((p) => p.entretienId === 'C')!.locuteurRef = 'p1'
+  inventaire.locuteurs.splice(1, 1)
+  const b = await monter({ inventaire })
+  bouton(b.host, 'Dissocier…').click(); await attendre()
   expect(b.host.querySelector('input[type=text]')).toBeNull()
-  const confirmer = bouton(b.host, 'Dissocier les entretiens cochés')
+  expect(b.host.querySelector('dialog')?.textContent).toContain('« Alice » est associé à 3 entretiens.')
+  const confirmer = bouton(b.host, 'Valider')
   expect(confirmer.disabled).toBe(true)
   const cases = [...b.host.querySelectorAll<HTMLInputElement>('input[type=checkbox]')]
   for (const input of cases) {
@@ -313,11 +336,13 @@ test('dissociation : chaque référence cochée reste locale, sans nouveau nom e
   }
   await attendre()
   expect(confirmer.disabled).toBe(true)
-  expect(b.host.querySelector('[role=alert]')?.textContent).toContain('Laissez au moins un entretien')
+  expect(b.host.querySelector('[role=alert]')?.textContent).toContain('Laissez au moins un entretien non coché.')
   cases[0].checked = false; cases[0].dispatchEvent(new Event('change', { bubbles: true })); await attendre()
+  cases[2].checked = false; cases[2].dispatchEvent(new Event('change', { bubbles: true })); await attendre()
   confirmer.click(); await attendre()
-  expect(b.corriger).toHaveBeenCalledExactlyOnceWith({ type: 'dissocierSelection', locuteurId: 'p1', attendu: JSON.stringify(inventaireCorrections()),
+  expect(b.corriger).toHaveBeenCalledExactlyOnceWith({ type: 'dissocierSelection', locuteurId: 'p1', attendu: JSON.stringify(inventaire),
     participations: [{ entretienId: 'B', participationId: 'local' }] })
+  expect(b.host.querySelector('.bilan-reunion')?.textContent).toContain('« Mme Alice » de l’entretien « Entretien B masqué » n’est plus associé à « Alice ».')
 })
 
 test('un aperçu devenu périmé bloque les nouvelles tentatives jusqu’à sa fermeture', async () => {

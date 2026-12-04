@@ -1,7 +1,7 @@
 import type { Locuteur, ReferenceParticipation } from '../locuteurs'
 import type { Variable } from '../format'
 import type { InventaireIdentitesLocuteurs } from './inventaireLocuteurs'
-import type { LigneRepertoireLocuteurs } from './repertoireLocuteurs'
+import { nomAfficheLocuteur, type LigneRepertoireLocuteurs } from './repertoireLocuteurs'
 import type { CommandeCorrectionLocuteurs } from './contratsLocuteurs'
 
 export interface ApercuCorrectionLocuteurs {
@@ -49,10 +49,11 @@ export function preparerApercuCorrectionLocuteurs(
     const membres = inventaire.participations.filter((p) => p.locuteurRef === ligne.locuteurId)
     const signature = (participations: readonly (ReferenceParticipation & { nom: string; entretienTitre: string })[]) =>
       participations.map((p) => JSON.stringify([cleParticipationCorrection(p), p.nom, p.entretienTitre])).sort().join('\n')
-    if (!locuteur || locuteur.nom.trim() !== ligne.nom || signature(membres) !== signature(ligne.participations)) {
+    const nom = locuteur && nomAfficheLocuteur(locuteur.nom, membres.map((p) => p.nom))
+    if (!locuteur || nom !== ligne.nom || signature(membres) !== signature(ligne.participations)) {
       throw new Error('Les locuteurs ou leurs entretiens ont changé. Actualisez la liste puis vérifiez votre sélection.')
     }
-    return { ...locuteur }
+    return { ...locuteur, nom: nom! }
   })
   const membres = inventaire.participations.filter((p) => ids.includes(p.locuteurRef))
   const participations = membres.map((p) => ({ entretienId: p.entretienId, participationId: p.participationId, nom: p.nom, entretienTitre: p.entretienTitre }))

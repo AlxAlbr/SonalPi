@@ -1,5 +1,5 @@
 import type { InventaireIdentitesLocuteurs } from '../../src/shared/corpus/inventaireLocuteurs'
-import type { LigneRepertoireLocuteurs } from '../../src/shared/corpus/repertoireLocuteurs'
+import { nomAfficheLocuteur, type LigneRepertoireLocuteurs } from '../../src/shared/corpus/repertoireLocuteurs'
 
 export function inventaireCorrections(): InventaireIdentitesLocuteurs {
   return {
@@ -14,9 +14,9 @@ export function inventaireCorrections(): InventaireIdentitesLocuteurs {
   }
 }
 export function lignesCorrections(inventaire: InventaireIdentitesLocuteurs): LigneRepertoireLocuteurs[] {
-  return inventaire.locuteurs.map((l) => ({
-    cle: l.id, nom: l.nom.trim(), locuteurId: l.id, mots: 0, interventions: 0,
-    participations: inventaire.participations.filter((p) => p.locuteurRef === l.id)
-      .map((p) => ({ entretienId: p.entretienId, entretienTitre: p.entretienTitre, participationId: p.participationId, nom: p.nom })),
-  }))
+  return inventaire.locuteurs.map((l) => {
+    const participations = inventaire.participations.filter((p) => p.locuteurRef === l.id)
+      .map((p) => ({ entretienId: p.entretienId, entretienTitre: p.entretienTitre, participationId: p.participationId, nom: p.nom }))
+    return { cle: l.id, nom: nomAfficheLocuteur(l.nom, participations.map((p) => p.nom)), locuteurId: l.id, mots: 0, interventions: 0, participations }
+  })
 }

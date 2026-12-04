@@ -4,7 +4,6 @@ import type { ParticipationLocuteur } from '../../../../shared/format'
 import { couleurPourLocuteur, libelleRole, roleParticipation } from '../../../../shared/entretien/locuteurs'
 import { utiliserSonal } from '../../../composables/sonal'
 import RapprochementNommage from './RapprochementNommage.vue'
-import RenommageLocuteurOuvert from './RenommageLocuteurOuvert.vue'
 import StatistiquesLocuteurs from './StatistiquesLocuteurs.vue'
 
 const props = defineProps<{ actif: boolean; lectureSeule: boolean; statistiquesOuvertes: boolean }>()
@@ -20,9 +19,6 @@ const {
   attribuerLoc,
   renommerParticipation,
   regulariserLocuteur,
-  demandeRenommageGlobal,
-  erreurRenommageGlobal,
-  renommageGlobalOccupe,
   editionNomsSuspendue,
   renommageEnCours,
   messagePersonnes,
@@ -41,20 +37,11 @@ const {
 } = utiliserSonal()
 const editionIndisponible = computed(() => props.lectureSeule || editionNomsSuspendue.value || renommageEnCours.value)
 /** Un nom est en cours d'envoi : l'édition attend la confirmation du serveur, sans que l'entretien devienne en lecture seule. */
-const envoiNomEnCours = computed(() => renommageEnCours.value || renommageGlobalOccupe.value)
+const envoiNomEnCours = computed(() => renommageEnCours.value)
 
-/** Nom affiché dans le champ : la saisie en cours, sinon le nom enregistré ou en cours d'envoi. */
+/** Nom affiché dans le champ : la saisie en cours, sinon le nom enregistré. */
 function nomAffiche(locuteur: ParticipationLocuteur): string {
-  return saisies.value[cleSaisie('nom', locuteur.id)] ?? nomEnvoye(locuteur)
-}
-
-/** Pendant l'enregistrement d'un nouveau nom, celui que l'utilisateur vient de valider.
- *  Sur un serveur lent, réafficher l'ancien nom le temps de l'envoi laissait croire que la modification était annulée. */
-function nomEnvoye(locuteur: ParticipationLocuteur): string {
-  const demande = demandeRenommageGlobal.value
-  if (demande && renommageGlobalOccupe.value && !erreurRenommageGlobal.value
-    && demande.reference.participationId === locuteur.id) return demande.nom
-  return locuteur.nom
+  return saisies.value[cleSaisie('nom', locuteur.id)] ?? locuteur.nom
 }
 
 /** Saisies en cours dans les champs nom et pseudo, par participation.
@@ -234,14 +221,14 @@ watch(
         <div v-for="l in locuteurs" :key="l.index" class="choix-loc">
           <button
             class="gabarit-ligne attr"
-            :aria-label="nomEnvoye(l)"
+            :aria-label="l.nom"
             :aria-describedby="`details-locuteur-${l.index}`"
             :disabled="editionIndisponible"
             @click="attribuerLoc(l.index)"
           >
             <span class="gabarit-pastille pastille-locuteur" :style="{ background: l.couleur ?? couleurPourLocuteur(l.index) }"></span>
             <span class="libelle-loc">
-              <span class="nom-attribution" :style="{ color: l.couleur ?? couleurPourLocuteur(l.index) }">{{ nomEnvoye(l) }}</span>
+              <span class="nom-attribution" :style="{ color: l.couleur ?? couleurPourLocuteur(l.index) }">{{ l.nom }}</span>
               <span :id="`details-locuteur-${l.index}`" class="details-attribution">{{ detailsLocuteur(l) }}</span>
             </span>
           </button>
@@ -273,7 +260,6 @@ watch(
               @click="fermerGestion"
             >✕</button>
           </div>
-          <p v-if="renommageGlobalOccupe && !demandeRenommageGlobal?.confirmationRequise" role="status">Enregistrement du nouveau nom sur le serveur…</p>
           <div v-if="locuteurASupprimer" class="confirm-suppr">
             Supprimer « {{ locuteurASupprimer.nom }} » ? Ses
             <b>{{ locuteurASupprimer.nbBlocs }} bloc(s)</b> passent à « aucun » — <b>irréversible</b>.
@@ -324,7 +310,7 @@ watch(
                     :data-participation-id="l.id"
                     :data-tour="i === 0 ? 'nom-locuteur' : undefined"
                     :value="nomAffiche(l)"
-                    :disabled="editionIndisponible || !l.id || renommageGlobalOccupe"
+                    :disabled="editionIndisponible || !l.id"
                     @input="noterSaisie('nom', l, $event)"
                     @change="validerNom(l, $event)"
                     @keydown.enter.prevent="validerNom(l, $event)"
@@ -363,7 +349,7 @@ watch(
                 >✕</button>
                 <span v-if="!l.locuteurRef || l.associationRetiree || (liensPersonnesCharges && !nomsPersonnesLiees[l.locuteurRef])" class="lien-personne-loc reference-personne-absente">
                   {{ l.nom.trim() ? 'Ce locuteur n’est pas encore disponible dans le corpus.' : 'Renseignez un nom pour enregistrer ce locuteur.' }}
-                  <button v-if="!lectureSeule && l.nom.trim()" type="button" :disabled="renommageGlobalOccupe || rapprochementOccupe || editionIndisponible" @click="regulariser(l)">Enregistrer ce locuteur…</button>
+                  <button v-if="!lectureSeule && l.nom.trim()" type="button" :disabled="rapprochementOccupe || editionIndisponible" @click="regulariser(l)">Enregistrer ce locuteur…</button>
                 </span>
                 <span v-else-if="l.locuteurRef && !liensPersonnesCharges" class="lien-personne-loc">
                   Association à « {{ l.locuteurRef }} » en cours de vérification.
@@ -374,7 +360,6 @@ watch(
         </section>
       </div>
     </Teleport>
-    <RenommageLocuteurOuvert v-if="demandeRenommageGlobal && (demandeRenommageGlobal.confirmationRequise || erreurRenommageGlobal)" />
     <details
       class="statistiques-locuteurs"
       :open="statistiquesOuvertes"

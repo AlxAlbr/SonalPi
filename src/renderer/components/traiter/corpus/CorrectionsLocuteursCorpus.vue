@@ -18,8 +18,8 @@ const annuler = ref<HTMLButtonElement | null>(null)
 const dialogueBilan = ref<HTMLDialogElement | null>(null)
 const fermerBilanBouton = ref<HTMLButtonElement | null>(null)
 const actionPrincipale = ref<HTMLButtonElement | null>(null)
-// Le bilan reste visible quand la liste est actualisée après la réunion.
-const reunionTerminee = ref<{ message: string; differences: ApercuCorrectionLocuteurs['differences'] } | null>(null)
+// Le bilan reste visible quand la liste est actualisée après la réunion ou la dissociation.
+const bilan = ref<{ titre: string; message: string; differences: ApercuCorrectionLocuteurs['differences'] } | null>(null)
 const nom = ref('')
 const remplacerNoms = ref(true)
 const dissocies = ref<string[]>([])
@@ -43,13 +43,16 @@ const reunionSansRenommage = computed(() => {
   return courant?.type === 'regrouperSelection' && courant.locuteurs.length > 1
     && courant.locuteurs.every((l) => l.nom.trim() === courant.locuteurs[0].nom.trim())
 })
+// Avec deux entretiens, il n'y a rien à choisir : chacun redevient un locuteur distinct.
+const dissociationDirecte = computed(() => apercu.value?.type === 'dissocierSelection' && apercu.value.participations.length === 2)
+const actionDirecte = computed(() => (reunionSansRenommage.value && !reunionImpossible.value) || dissociationDirecte.value)
 function enumerer(elements: string[]) {
   return new Intl.ListFormat('fr', { style: 'long', type: 'conjunction' }).format(elements)
 }
-function decrireParticipants(courant: ApercuCorrectionLocuteurs) {
-  return enumerer(courant.participations.map((p) => `« ${p.nom} » de l’entretien « ${p.entretienTitre} »`))
+function decrireParticipants(participations: ApercuCorrectionLocuteurs['participations']) {
+  return enumerer(participations.map((p) => `« ${p.nom} » de l’entretien « ${p.entretienTitre} »`))
 }
-const participantsReunion = computed(() => apercu.value ? decrireParticipants(apercu.value) : '')
+const participantsReunion = computed(() => apercu.value ? decrireParticipants(apercu.value.participations) : '')
 const nombreEntretiens = computed(() => new Set(apercu.value?.participations.map((p) => p.entretienId)).size)
 const selectionDissociee = computed(() => apercu.value?.participations.filter((p) => dissocies.value.includes(cleParticipationCorrection(p))) ?? [])
 const tousDissocies = computed(() => !!apercu.value && dissocies.value.length === apercu.value.participations.length)
@@ -68,7 +71,7 @@ function fermer() {
 }
 async function fermerBilan(retablirFocus = true) {
   dialogueBilan.value?.close()
-  reunionTerminee.value = null
+  bilan.value = null
   if (retablirFocus) {
     await nextTick()
     if (retour?.isConnected) retour.focus()
@@ -76,7 +79,7 @@ async function fermerBilan(retablirFocus = true) {
   }
 }
 async function preparer(type: Exclude<ApercuCorrectionLocuteurs['type'], 'individualiserSelection'>) {
-  if (bloque.value || occupe.value || sansAssociation.value || reunionTerminee.value) return
+  if (bloque.value || occupe.value || sansAssociation.value || bilan.value) return
   const jeton = ++generation
   retour = document.activeElement as HTMLElement | null
   const selection = props.selection.map((l) => ({ ...l, participations: l.participations.map((p) => ({ ...p })) }))
@@ -88,8 +91,9 @@ async function preparer(type: Exclude<ApercuCorrectionLocuteurs['type'], 'indivi
     apercu.value = preparerApercuCorrectionLocuteurs(type, selection, details.inventaire, details.variables)
     selectionInitiale = selection.flatMap((l) => l.participations.map((p) => ({ entretienId: p.entretienId, participationId: p.participationId })))
     nom.value = apercu.value.locuteurs[0]?.nom ?? ''
-    remplacerNoms.value = !reunionSansRenommage.value; dissocies.value = []
-    if (reunionSansRenommage.value && !reunionImpossible.value) {
+    remplacerNoms.value = !reunionSansRenommage.value
+    dissocies.value = dissociationDirecte.value ? [cleParticipationCorrection(apercu.value.participations[1])] : []
+    if (actionDirecte.value) {
       preparation.value = false
       await confirmer()
       return
@@ -107,8 +111,9 @@ async function preparer(type: Exclude<ApercuCorrectionLocuteurs['type'], 'indivi
 async function confirmer() {
   if (!validationPossible.value || !apercu.value) return
   const courant = apercu.value
-  const reunionDirecte = reunionSansRenommage.value
-  const reunion = courant.type === 'regrouperSelection'
+  const directe = actionDirecte.value
+  const avecBilan = courant.type !== 'renommerGlobal'
+  const dissociees = selectionDissociee.value
   const commun = { attendu: courant.attendu, locuteurId: courant.locuteurs[0]?.id ?? '' }
   const commande: CommandeCorrectionLocuteurs = courant.type === 'renommerGlobal'
     ? { ...commun, type: 'renommerGlobal', nom: nom.value.trim() }
@@ -122,24 +127,27 @@ async function confirmer() {
   try {
     await corrigerLocuteurs(commande)
     if (jeton !== generation) return
-    if (reunion) {
-      reunionTerminee.value = { message: `${decrireParticipants(courant)} sont maintenant bien définis comme étant le même locuteur.`, differences: courant.differences }
+    if (courant.type === 'regrouperSelection') {
+      bilan.value = { titre: 'Locuteurs réunis', message: `${decrireParticipants(courant.participations)} sont maintenant bien définis comme étant le même locuteur.`, differences: courant.differences }
+    } else if (courant.type === 'dissocierSelection') {
+      bilan.value = { titre: 'Locuteurs dissociés', differences: { pseudos: [], variables: [] }, message: dissociationDirecte.value
+        ? `${decrireParticipants(courant.participations)} sont maintenant des locuteurs distincts.`
+        : `${decrireParticipants(dissociees)} ${dissociees.length > 1 ? 'ne sont plus associés' : 'n’est plus associé'} à « ${courant.locuteurs[0]?.nom} ».` }
     } else {
-      message.value = courant.type === 'renommerGlobal' ? 'Le nom a été modifié dans tous les entretiens associés.'
-        : 'Les entretiens cochés correspondent maintenant à des locuteurs indépendants.'
+      message.value = 'Le nom a été modifié dans tous les entretiens associés.'
     }
     dialogue.value?.close()
     apercu.value = null
-    if (!reunion) retour?.focus()
+    if (!avecBilan) retour?.focus()
     emit('termine', selectionInitiale)
-    if (reunion) {
+    if (avecBilan) {
       await nextTick()
       dialogueBilan.value?.showModal()
       fermerBilanBouton.value?.focus()
     }
   } catch (e) {
     if (jeton === generation) {
-      if (reunionDirecte) apercu.value = null
+      if (directe) apercu.value = null
       erreur.value = e instanceof Error ? e.message : String(e)
     }
   } finally {
@@ -171,16 +179,16 @@ onBeforeUnmount(() => { generation++; dialogue.value?.close(); dialogueBilan.val
     <p v-if="preparation" role="status">Préparation de l’aperçu… <button type="button" @click="fermer">Annuler la préparation</button></p>
     <BandeauRetourCorpus v-if="erreur && !apercu" type="erreur" @fermer="erreur = ''">{{ erreur }}</BandeauRetourCorpus>
     <BandeauRetourCorpus v-if="message" type="succes" @fermer="message = ''">{{ message }}</BandeauRetourCorpus>
-    <dialog v-if="reunionTerminee" ref="dialogueBilan" class="dialogue-correction bilan-reunion" aria-labelledby="titre-bilan-reunion" aria-describedby="message-bilan-reunion" @cancel.prevent="fermerBilan()">
-      <h2 id="titre-bilan-reunion" class="sr-only">Locuteurs réunis</h2>
+    <dialog v-if="bilan" ref="dialogueBilan" class="dialogue-correction bilan-reunion" aria-labelledby="titre-bilan-reunion" aria-describedby="message-bilan-reunion" @cancel.prevent="fermerBilan()">
+      <h2 id="titre-bilan-reunion" class="sr-only">{{ bilan.titre }}</h2>
       <button ref="fermerBilanBouton" type="button" class="fermer-dialogue" aria-label="Fermer" @click="fermerBilan()">×</button>
       <div id="message-bilan-reunion">
-        <p>{{ reunionTerminee.message }}</p>
-        <p v-if="reunionTerminee.differences.pseudos.length">Pour ce locuteur, il existe actuellement {{ reunionTerminee.differences.pseudos.length }} pseudos différents : {{ enumerer(reunionTerminee.differences.pseudos) }}.</p>
-        <p v-if="reunionTerminee.differences.variables.length">{{ reunionTerminee.differences.variables.length }} variable{{ reunionTerminee.differences.variables.length > 1 ? 's diffèrent' : ' diffère' }} : {{ enumerer(reunionTerminee.differences.variables) }}.</p>
+        <p>{{ bilan.message }}</p>
+        <p v-if="bilan.differences.pseudos.length">Pour ce locuteur, il existe actuellement {{ bilan.differences.pseudos.length }} pseudos différents : {{ enumerer(bilan.differences.pseudos) }}.</p>
+        <p v-if="bilan.differences.variables.length">{{ bilan.differences.variables.length }} variable{{ bilan.differences.variables.length > 1 ? 's diffèrent' : ' diffère' }} : {{ enumerer(bilan.differences.variables) }}.</p>
       </div>
     </dialog>
-    <dialog v-if="apercu && (!reunionSansRenommage || reunionImpossible)" ref="dialogue" class="dialogue-correction" :class="{ 'reunion-impossible': reunionImpossible }" aria-labelledby="titre-correction-locuteurs" :aria-describedby="reunionImpossible ? 'message-reunion-impossible' : undefined" :aria-busy="enregistrement" @cancel.prevent="fermer">
+    <dialog v-if="apercu && !actionDirecte" ref="dialogue" class="dialogue-correction" :class="{ 'reunion-impossible': reunionImpossible }" aria-labelledby="titre-correction-locuteurs" :aria-describedby="reunionImpossible ? 'message-reunion-impossible' : undefined" :aria-busy="enregistrement" @cancel.prevent="fermer">
       <h2 id="titre-correction-locuteurs" :class="{ 'sr-only': reunionImpossible }">{{ titre }}</h2>
       <template v-if="reunionImpossible">
         <button ref="annuler" type="button" class="fermer-dialogue" aria-label="Fermer" @click="fermer">×</button>
@@ -189,32 +197,33 @@ onBeforeUnmount(() => { generation++; dialogue.value?.close(); dialogueBilan.val
       <form v-else @submit.prevent="confirmer">
         <p v-if="apercu.type === 'renommerGlobal'">Le nom sera modifié dans les {{ nombreEntretiens }} entretien{{ nombreEntretiens > 1 ? 's' : '' }} associés, même ceux masqués par la recherche.</p>
         <p v-else-if="apercu.type === 'regrouperSelection'">Vous essayez de déclarer que {{ participantsReunion }} sont le même locuteur. Comme ils ont des noms différents, il leur faut un nom commun.</p>
-        <p v-else>Chaque entretien coché apparaîtra séparément dans la liste. Les autres resteront réunis. Les noms actuels seront conservés.</p>
-        <fieldset v-if="apercu.type !== 'regrouperSelection'" :disabled="enregistrement">
+        <p v-else>« {{ apercu.locuteurs[0]?.nom }} » est associé à {{ nombreEntretiens }} entretiens. Cochez ceux où il s’agit en fait d’une autre personne.</p>
+        <fieldset v-if="apercu.type === 'renommerGlobal'" :disabled="enregistrement">
           <legend>Entretiens concernés</legend>
           <ul class="entretiens-correction">
+            <li v-for="p in apercu.participations" :key="cleParticipationCorrection(p)">{{ p.entretienTitre }} · {{ p.nom }}</li>
+          </ul>
+          <label class="nom-correction">Nouveau nom<input v-model="nom" type="text" required /></label>
+        </fieldset>
+        <fieldset v-else-if="apercu.type === 'dissocierSelection'" :disabled="enregistrement" class="parametres-reunion">
+          <legend class="sr-only">Entretiens à dissocier</legend>
+          <ul class="entretiens-dissociation">
             <li v-for="p in apercu.participations" :key="cleParticipationCorrection(p)">
-              <label v-if="apercu.type === 'dissocierSelection'"><input v-model="dissocies" type="checkbox" :value="cleParticipationCorrection(p)" /> {{ p.entretienTitre }} · {{ p.nom }}</label>
-              <span v-else>{{ p.entretienTitre }} · {{ p.nom }}</span>
+              <label><input v-model="dissocies" type="checkbox" :value="cleParticipationCorrection(p)" /> « {{ p.nom }} » de l’entretien « {{ p.entretienTitre }} »</label>
             </li>
           </ul>
-          <template v-if="apercu.type === 'dissocierSelection'">
-            <p>{{ selectionDissociee.length }} entretien{{ selectionDissociee.length > 1 ? 's' : '' }} à dissocier ; {{ apercu.participations.length - selectionDissociee.length }} resteront associés au locuteur d’origine.</p>
-            <p v-if="tousDissocies" role="alert">Laissez au moins un entretien sur le locuteur d’origine.</p>
-            <p>Les cas fondés sur ce locuteur continueront à suivre le locuteur d’origine, pas les locuteurs dissociés.</p>
-          </template>
-          <label v-else class="nom-correction">Nouveau nom<input v-model="nom" type="text" required /></label>
+          <p v-if="tousDissocies" role="alert">Laissez au moins un entretien non coché.</p>
         </fieldset>
         <fieldset v-else :disabled="enregistrement" class="parametres-reunion">
           <legend class="sr-only">Nom commun et noms dans les entretiens</legend>
           <label class="nom-correction">Nom commun<input v-model="nom" type="text" required /></label>
           <label class="remplacer-noms"><span>Souhaitez-vous remplacer les noms actuels par ce nom commun dans les entretiens ?</span><input v-model="remplacerNoms" type="checkbox" /></label>
         </fieldset>
-        <p v-if="apercu.type !== 'regrouperSelection'">Les paroles, notes, pseudonymes, rôles, couleurs et données restent inchangés.</p>
+        <p v-if="apercu.type === 'renommerGlobal'">Les paroles, notes, pseudonymes, rôles, couleurs et données restent inchangés.</p>
         <p v-if="erreur" role="alert">{{ erreur }} Fermez cet aperçu et actualisez la liste avant de réessayer.</p>
         <div class="actions-dialogue">
           <button ref="annuler" type="button" :disabled="enregistrement" @click="fermer">Annuler</button>
-          <button type="submit" :disabled="!validationPossible || !!erreur">{{ enregistrement ? 'Enregistrement…' : apercu.type === 'renommerGlobal' ? 'Renommer dans tous les entretiens' : apercu.type === 'regrouperSelection' ? 'Valider' : 'Dissocier les entretiens cochés' }}</button>
+          <button type="submit" :disabled="!validationPossible || !!erreur">{{ enregistrement ? 'Enregistrement…' : apercu.type === 'renommerGlobal' ? 'Renommer dans tous les entretiens' : 'Valider' }}</button>
         </div>
       </form>
     </dialog>
@@ -240,6 +249,7 @@ h2 { margin-top: 0; font-size: 1.2rem; }
 fieldset { min-width: 0; margin: .8rem 0; border: 1px solid #dce2ec; border-radius: 5px; }
 .entretiens-correction { max-height: 30vh; overflow: auto; padding-left: 1.4rem; }
 .entretiens-correction li { padding: .3rem 0; overflow-wrap: anywhere; }
+.entretiens-dissociation { max-height: 40vh; overflow: auto; margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
 label { display: block; margin: .5rem 0; }
 .nom-correction input { display: block; box-sizing: border-box; width: 100%; margin-top: .3rem; padding: .5rem; }
 .parametres-reunion { margin: .8rem 0; padding: 0; border: 0; }

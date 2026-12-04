@@ -340,22 +340,21 @@ Les locuteurs apparaissent dans le corpus dès leur import ou leur ajout avec
 création. Ils restent indépendants, y compris lorsque leurs noms sont identiques.
 Entrée ou la sortie du champ modifié enregistre le nom et peut proposer un
 rapprochement avec un nom identique ou proche dans un autre entretien.
-Sans autre entretien associé, le changement de nom s’enregistre directement.
-Si d’autres entretiens sont associés, une fenêtre propose :
-- **Renommer dans cet entretien uniquement**, pour conserver le nom du corpus et
-  ceux des autres entretiens, sans changer les associations ;
-- **Renommer dans tous les entretiens**, pour appliquer le nouveau nom partout.
+Le nouveau nom ne concerne que cet entretien : il s’enregistre directement, sans
+fenêtre, et ne change ni les autres entretiens ni les associations. Pour appliquer
+un nom partout, utilisez **Renommer…** dans les locuteurs du corpus.
 
 Une proposition **Est-ce le même locuteur ?** n’est jamais une association
-automatique. **Confirmer** réunit les identités après vérification et reprend les
-seules informations choisies. **Plus tard** conserve l’identité indépendante déjà
+automatique. **Oui, c’est le même** (ou **Valider** après un choix parmi plusieurs
+propositions) réunit les identités après vérification et reprend les seules
+informations choisies. **Non** ou **Aucun** écarte les propositions. **Plus tard** conserve l’identité indépendante déjà
 créée. Un retrait volontaire d’association n’est pas annulé par un nouveau nom.
 
 Sur un corpus partagé, seules les éditions des entretiens réellement modifiés
 par la correction doivent être fermées.
-Depuis l’entretien ouvert, créer un locuteur indépendant ou modifier son nom dans
-ce seul entretien ne nécessite pas de fermer les autres éditions. Un renommage
-global ou un rapprochement ne demande de fermer que celles des entretiens modifiés. Les dernières
+Depuis l’entretien ouvert, créer un locuteur indépendant ou modifier son nom
+ne nécessite pas de fermer les autres éditions. Un rapprochement ne demande de
+fermer que celles des entretiens modifiés. Les dernières
 saisies sont enregistrées avant la correction. Hors ligne, la consultation reste
 possible sans permettre de modification.
 

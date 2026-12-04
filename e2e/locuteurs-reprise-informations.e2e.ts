@@ -27,13 +27,12 @@ test('le nommage affiche les informations divergentes et reprend la source chois
     await nom.fill('Marie Dupont')
     await nom.press('Tab')
     const dialogue = page.getByRole('dialog', { name: 'Est-ce le même locuteur ?' })
-    await dialogue.locator('.proposition-personne').getByRole('radio').check()
-    const sources = dialogue.getByRole('group', { name: 'Les informations diffèrent selon l’entretien. Choisissez celles à reprendre.' })
+    const sources = dialogue.getByRole('group', { name: 'Ils diffèrent selon l’entretien : lesquels reprendre ?' })
     await expect(sources.getByRole('radio', { name: /Source A.*Alice.*interviewer/ })).toBeVisible()
     await expect(sources.getByRole('radio', { name: /Source B.*Lou.*interviewé·e/ })).toBeVisible()
-    await expect(dialogue.getByRole('button', { name: 'Confirmer', exact: true })).toBeDisabled()
+    await expect(dialogue.getByRole('button', { name: 'Oui, c’est le même', exact: true })).toBeDisabled()
     await sources.getByRole('radio', { name: /Source A/ }).check()
-    await dialogue.getByRole('button', { name: 'Confirmer', exact: true }).click()
+    await dialogue.getByRole('button', { name: 'Oui, c’est le même', exact: true }).click()
     await expect(dialogue).toHaveCount(0)
     await page.getByRole('button', { name: 'Fermer la gestion des locuteurs' }).click()
     // Retour au corpus par le fil d'Ariane (pas de bouton « ← Corpus » dans la barre).
@@ -47,7 +46,7 @@ test('le nommage affiche les informations divergentes et reprend la source chois
   } finally { await app.close() }
 })
 
-test('Aucun de ces locuteurs écarte toutes les propositions sans sélection préalable', async () => {
+test('Aucun écarte toutes les propositions sans sélection préalable', async () => {
   const { app, page } = await ouvrir('sonal-nommage-refus-tous-')
   try {
     await page.evaluate(async () => {
@@ -65,13 +64,13 @@ test('Aucun de ces locuteurs écarte toutes les propositions sans sélection pr�
     await nom.fill('Marie Dupont')
     await nom.press('Tab')
     const dialogue = page.getByRole('dialog', { name: 'Est-ce le même locuteur ?' })
-    await expect(dialogue).toContainText('Des locuteurs portent déjà ce nom.')
+    await expect(dialogue).toContainText('ressemble à plusieurs locuteurs du corpus')
     await expect(dialogue.getByRole('radio')).toHaveCount(2)
-    await expect(dialogue.getByRole('button', { name: 'Confirmer', exact: true })).toHaveCount(0)
+    await expect(dialogue.getByRole('button', { name: 'Valider', exact: true })).toBeDisabled()
     const avant = await page.evaluate(async () => (window as any).sonal.corpus.inventaireIdentitesLocuteurs())
     expect(avant.locuteurs).toHaveLength(1)
     expect(avant.participations.find((p: any) => p.entretienId === 'e1' && p.nom === 'Marie Dupont').locuteurRef).toBe(avant.locuteurs[0].id)
-    await dialogue.getByRole('button', { name: 'Aucun de ces locuteurs', exact: true }).click()
+    await dialogue.getByRole('button', { name: 'Aucun', exact: true }).click()
     await expect(dialogue).toHaveCount(0)
     const apres = await page.evaluate(async () => (window as any).sonal.corpus.inventaireIdentitesLocuteurs())
     const cible = apres.participations.find((l: any) => l.entretienId === 'e1' && l.nom === 'Marie Dupont')

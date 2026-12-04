@@ -16,7 +16,7 @@ async function texteTranscription(page: Page): Promise<string> {
 async function nommer(page: Page, champ: Locator, nom: string) {
   await champ.fill(nom); await champ.press('Enter')
   await expect.poll(() => page.evaluate(async (nom) =>
-    (await window.sonal.corpus.inventaireIdentitesLocuteurs()).locuteurs.some((p) => p.nom === nom), nom)).toBe(true)
+    (await window.sonal.corpus.inventaireIdentitesLocuteurs()).participations.some((p) => p.nom === nom && !!p.locuteurRef), nom)).toBe(true)
   await expect(champ).toHaveValue(nom)
   await expect(champ).toBeEnabled()
   await expect(page.getByRole('status').filter({ hasText: /créé au niveau du corpus/ })).toHaveCount(0)
@@ -104,7 +104,7 @@ test('manuel : identifier les voix, attribuer une sélection puis supprimer sans
     await nommer(page, liste.nth(2).locator('.nom-loc'), 'Autre bénévole')
     await page.getByRole('button', { name: 'Fermer la gestion des locuteurs' }).click()
     const personneAvant = await page.evaluate(async () =>
-      (await window.sonal.corpus.inventaireIdentitesLocuteurs()).locuteurs.find((p) => p.nom === 'Autre bénévole')?.id)
+      (await window.sonal.corpus.inventaireIdentitesLocuteurs()).participations.find((p) => p.nom === 'Autre bénévole')?.locuteurRef)
     expect(personneAvant).toBeTruthy()
 
     const phrase = "surtout pour l'aide aux devoirs"
