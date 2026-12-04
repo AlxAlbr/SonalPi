@@ -89,14 +89,15 @@ export function useSyntheseCorpus(deps: {
   const variablesSynthese = computed(() => deps.variables.value.map((variable) => ({
     ...variable, portee: variable.portee === "participation" ? 'participation' as const : variable.portee,
   })))
-  const contexteResume = computed(() => ({
+  /** Noms des éléments du corpus, pour résumer les critères dans l'export et le bandeau de requête. */
+  const contexteResumeSynthese = computed(() => ({
     entretiens: Object.entries(deps.membership.value).map(([id, item]) => ({ id, nom: item.titre })),
     variables: variablesSynthese.value,
     locuteurs: locuteursSynthese.value,
     themes: deps.codebook.value,
     cas: Object.values(deps.cas.value),
   }))
-  const lignesResumeSynthese = computed(() => resumerFiltresSynthese(filtresAppliques.value ?? filtresSynthese.value, contexteResume.value))
+  const lignesResumeSynthese = computed(() => resumerFiltresSynthese(filtresAppliques.value ?? filtresSynthese.value, contexteResumeSynthese.value))
   const criteresActifsSynthese = computed(() => nombreCriteresSynthese(filtresAppliques.value ?? filtresSynthese.value))
   const calculSynthesePossible = computed(() => filtresSynthese.value.themes.mode === 'choix'
     || filtresSynthese.value.cas.mode === 'choix')
@@ -219,7 +220,7 @@ export function useSyntheseCorpus(deps: {
     modeTexteSynthese, representationSynthese, selectionExtraitSynthese,
     locuteursSynthese, entretiensCalculSynthese, extraitsSynthese, diagnosticsSynthese, resultatPerimeSynthese,
     calculeLeSynthese, entretiensAvecExtraitsSynthese, volumeTexteSynthese,
-    lignesResumeSynthese, criteresActifsSynthese, calculSynthesePossible,
+    contexteResumeSynthese, lignesResumeSynthese, criteresActifsSynthese, calculSynthesePossible,
     exportSynthesePossible, actualiserSynthese,
     perimerSynthese, reinitialiserSynthese, ouvrirExtraitSynthese,
   }

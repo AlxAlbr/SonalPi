@@ -2,6 +2,7 @@
 import { utiliserSonal } from '../../composables/sonal'
 import SyntheseCote from './synthese/SyntheseCote.vue'
 import SynthesePanneau from './synthese/SynthesePanneau.vue'
+import BandeauRequeteSynthese from './synthese/BandeauRequeteSynthese.vue'
 import LexicoCote from './lexico/LexicoCote.vue'
 import LexicoPanneau from './lexico/LexicoPanneau.vue'
 import AnalysesCote from './analyses-croisees/AnalysesCote.vue'
@@ -44,6 +45,8 @@ function choisirOnglet(id: OngletAnalyse) {
       @choisir="choisirOnglet"
     />
     <aside class="cote-analyse">
+      <!-- Hors de la zone qui défile : la requête reste visible quand on parcourt les critères. -->
+      <BandeauRequeteSynthese v-show="sousEspaceAnalyse === 'synthese'" class="bandeau-requete-cote" />
       <!-- Le masquage porte sur un conteneur : posé sur le composant, il forcerait
            à redessiner les trois outils à chaque changement d'onglet. -->
       <div class="cote-corps">
@@ -84,6 +87,7 @@ function choisirOnglet(id: OngletAnalyse) {
   overflow: hidden;
   min-width: 0;
 }
+.bandeau-requete-cote { margin-bottom: 10px; }
 .cote-corps {
   flex: 1;
   min-height: 0;
