@@ -249,7 +249,13 @@ onBeforeUnmount(() => { generation++; observateur?.disconnect() })
             <button type="button" title="Raccourcis clavier" aria-label="Raccourcis clavier de la sélection" :aria-expanded="raccourcisOuverts" @click="raccourcisOuverts = !raccourcisOuverts"><IconeActionLocuteur action="clavier" /></button>
             <button type="button" title="Actualiser" :disabled="occupe" @click="actualiser(true)"><IconeActionLocuteur action="actualiser" /><span class="sr-only">Actualiser</span></button>
           </div>
-          <p v-if="raccourcisOuverts" class="aide-selection">Espace pour cocher ou décocher ; flèches pour se déplacer ; Maj pour cocher une plage ; Ctrl ou ⌘ + A pour tout cocher dans les résultats ; Échap pour effacer la sélection.</p>
+          <div v-if="raccourcisOuverts" class="aide-selection">
+            <p>C’est ici possible de déclarer qu’un même locuteur est dans plusieurs entretiens.</p>
+            <p>Cochez les cases concernées. Une fois que deux cases sont cochées, un bouton flèche en haut vous permet d’indiquer que c’est le même locuteur.</p>
+            <p>Après une association, il reste possible de dissocier avec le bouton flèche correspondant.</p>
+            <p>Au niveau des raccourcis clavier, Maj-clic coche une plage.</p>
+            <p>Échap décoche tout.</p>
+          </div>
           <label class="recherche-locuteurs">Rechercher un nom ou un entretien<input ref="champRecherche" v-model="recherche" type="search" placeholder="Entrée pour ajouter un tag" @keydown.enter="ajouterTag" /></label>
           <ul v-if="tags.length" class="tags-recherche" aria-label="Recherches combinées avec OU"><li v-for="tag in tags" :key="tag">{{ tag }}<button type="button" :aria-label="`Retirer le tag ${tag}`" @click="retirerTag(tag)">×</button></li></ul>
           <p v-if="tags.length > 1" class="aide-selection">Résultats correspondant à au moins un tag.</p>
@@ -320,6 +326,7 @@ onBeforeUnmount(() => { generation++; observateur?.disconnect() })
 .recherche-locuteurs { display: flex; flex-direction: column; gap: .35rem; font-size: .85rem; }
 .recherche-locuteurs input { width: 100%; box-sizing: border-box; padding: .5rem; border: 1px solid #aebbd0; border-radius: 5px; }
 .aide-selection { color: #5d6878; font-size: .8rem; }
+.aide-selection p { margin: .35rem 0; }
 .liste-locuteurs { min-height: 100px; overflow-y: auto; display: flex; flex-direction: column; gap: var(--ecart-cartes, .25rem); flex: 1; }
 .liste-locuteurs .pastille { margin-right: .3rem; }
 .ligne-locuteur { box-sizing: border-box; height: var(--h-carte, 67px); flex-shrink: 0; display: flex; align-items: center; gap: .5rem; border: 1px solid transparent; padding: .4rem .6rem; border-radius: 5px; cursor: pointer; user-select: none; }

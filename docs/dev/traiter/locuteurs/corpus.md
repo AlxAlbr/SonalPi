@@ -109,7 +109,7 @@ Les commandes de `correctionsLocuteurs.ts` sont préparées depuis un inventaire
 complet, puis recontrôlées avant publication :
 
 - `renommerGlobal` change le nom corpus et les noms de ses participations ;
-- `regrouperSelection` réunit plusieurs identités, avec choix explicite de conserver
+- `regrouperSelection` réunit plusieurs identités, avec choix de conserver
   ou d’uniformiser les noms locaux ;
 - `dissocierSelection` rend les participations choisies indépendantes, avec leurs
   noms actuels, sans créer de parole ni demander de nouveau nom ;
@@ -133,6 +133,24 @@ vérifier la sélection, présenter tous les membres et repérer les conflits.
 `useCorpus.corrigerLocuteurs()` attend la sauvegarde, refuse un changement de
 contexte avant l’envoi puis invalide les projections et la matrice. La révision
 partagée s’appelle `revisionLocuteursCorpus`.
+
+Si les identités sélectionnées portent déjà le même nom, le clic publie directement
+la réunion après l’aperçu frais, en conservant tous les noms locaux. Le refus des
+participations présentes dans un même entretien reste prioritaire.
+Si les noms sont différents, la fenêtre énumère les participations et propose le
+premier nom comme nom commun modifiable. La case de remplacement des noms locaux
+est cochée par défaut ; la décocher conserve leurs noms sans changer le nom commun
+choisi pour le corpus. Seul « Valider » envoie la commande.
+Dans les deux cas, le bilan avec croix n’apparaît qu’après la réussite de la
+correction et reprend les noms et titres
+d’origine. Il survit au rafraîchissement de la sélection, mais pas à un changement
+de destination ou au démontage de l’onglet. Une erreur ne produit aucun bilan de
+réussite et ne déclenche aucun nouvel envoi automatique.
+Le bilan compare les informations de toutes les participations sélectionnées depuis
+le même inventaire frais. Il ne signale que plusieurs pseudonymes actifs distincts
+ou plusieurs valeurs renseignées pour une variable de participation, avec le libellé
+du catalogue frais. Les espaces périphériques, champs manquants et pseudos refusés
+ne créent pas de différence. Les informations locales ne sont jamais recopiées.
 
 Les définitions sont publiées avant leurs nouvelles références ; une identité
 absorbée n’est retirée qu’après remplacement de ses usages. Les identifiants et

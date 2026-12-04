@@ -52,7 +52,7 @@ async function monter(options: { actif?: boolean; distant?: boolean; lire?: Retu
     lireLocuteursCorpus: lire, ouvrirAuSegment, actualiserDistant, dossierCourantDir: dossier,
     urlWaveform: (id: string) => id === 'A' ? '/onde-A.png' : null,
     revisionLocuteursCorpus: revision, dernierTirage, vue, idDistantCourant: distant,
-    lectureSeule: ref(false), lireApercuLocuteurs: vi.fn(), corrigerLocuteurs: vi.fn(),
+    lectureSeule: ref(false), lireDetailsLocuteurs: vi.fn(), corrigerLocuteurs: vi.fn(),
     gesteDisponible: () => !distant.value,
     suiviLocuteurs: ref(null), erreurSuiviLocuteurs: ref(''), suiviLocuteursCharge: ref(true),
   }
@@ -447,8 +447,14 @@ test('les commandes sont à gauche et les cartes réutilisent les ondes disponib
   const b = await monter()
   expect(b.host.textContent).not.toContain('Ctrl ou ⌘ pour plusieurs')
   b.host.querySelector<HTMLButtonElement>('[aria-label="Raccourcis clavier de la sélection"]')!.click(); await nextTick()
-  expect(b.host.querySelector('.repertoire-locuteurs')?.textContent).toContain('Espace pour cocher ou décocher')
-  expect(b.host.querySelector('.repertoire-locuteurs')?.textContent).toContain('Maj pour cocher une plage')
+  const aide = b.host.querySelector('.aide-selection')!
+  expect([...aide.querySelectorAll('p')].map((p) => p.textContent)).toEqual([
+    'C’est ici possible de déclarer qu’un même locuteur est dans plusieurs entretiens.',
+    'Cochez les cases concernées. Une fois que deux cases sont cochées, un bouton flèche en haut vous permet d’indiquer que c’est le même locuteur.',
+    'Après une association, il reste possible de dissocier avec le bouton flèche correspondant.',
+    'Au niveau des raccourcis clavier, Maj-clic coche une plage.',
+    'Échap décoche tout.',
+  ])
   liste(b.host)[0].click(); await nextTick()
   expect(b.host.querySelector('.repertoire-locuteurs [title="Renommer…"]')).not.toBeNull()
   expect(b.host.querySelector('button[title="Effacer la sélection"]')).toBeNull()

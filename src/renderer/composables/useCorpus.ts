@@ -67,10 +67,6 @@ export function useCorpus(opts: { flush: () => Promise<void>; revision?: () => n
     return window.sonal.corpus.detailsLocuteursInventaire(pourCorrection)
   }
 
-  async function lireApercuLocuteurs() {
-    return (await lireDetailsLocuteurs(true)).inventaire
-  }
-
   async function lireLocuteursCorpus() {
     await opts.flush()
     return window.sonal.corpus.locuteursInventaire()
@@ -198,7 +194,6 @@ export function useCorpus(opts: { flush: () => Promise<void>; revision?: () => n
     commanderNotes,
     lireIdentitesLocuteurs,
     lireDetailsLocuteurs,
-    lireApercuLocuteurs,
     lireLocuteursCorpus,
     corrigerLocuteurs,
     // variables/modalités

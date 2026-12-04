@@ -1,4 +1,5 @@
 import type { Locuteur, ReferenceParticipation } from '../locuteurs'
+import type { Variable } from '../format'
 import type { InventaireIdentitesLocuteurs } from './inventaireLocuteurs'
 import type { LigneRepertoireLocuteurs } from './repertoireLocuteurs'
 import type { CommandeCorrectionLocuteurs } from './contratsLocuteurs'
@@ -9,6 +10,7 @@ export interface ApercuCorrectionLocuteurs {
   locuteurs: Locuteur[]
   participations: Array<ReferenceParticipation & { nom: string; entretienTitre: string }>
   conflits: Array<{ entretienId: string; titre: string }>
+  differences: { pseudos: string[]; variables: string[] }
 }
 
 export const cleParticipationCorrection = (p: ReferenceParticipation): string => JSON.stringify([p.entretienId, p.participationId])
@@ -18,6 +20,7 @@ export function preparerApercuCorrectionLocuteurs(
   type: ApercuCorrectionLocuteurs['type'],
   selection: readonly LigneRepertoireLocuteurs[],
   inventaire: InventaireIdentitesLocuteurs,
+  variables: readonly Variable[] = [],
 ): ApercuCorrectionLocuteurs {
   if (inventaire.indisponibles.length) throw new Error('Certains entretiens sont indisponibles. Rétablissez leur accès avant de corriger les locuteurs.')
   if (!selection.length || (type === 'regrouperSelection' ? selection.length < 2 : type === 'individualiserSelection' ? false : selection.length !== 1)) {
@@ -36,7 +39,7 @@ export function preparerApercuCorrectionLocuteurs(
       return { entretienId: p.entretienId, participationId: p.participationId, nom: p.nom, entretienTitre: p.entretienTitre }
     })
     if (new Set(participations.map(cleParticipationCorrection)).size !== participations.length) throw new Error('La sélection contient plusieurs fois la même voix.')
-    return { type, attendu: JSON.stringify(inventaire), locuteurs: [], participations, conflits: [] }
+    return { type, attendu: JSON.stringify(inventaire), locuteurs: [], participations, conflits: [], differences: { pseudos: [], variables: [] } }
   }
   const ids = selection.map((ligne) => ligne.locuteurId)
   if (ids.some((id) => !id)) throw new Error('Conservez d’abord séparément les entrées sans identité avant de les corriger ensemble.')
@@ -51,13 +54,18 @@ export function preparerApercuCorrectionLocuteurs(
     }
     return { ...locuteur }
   })
-  const participations = inventaire.participations.filter((p) => ids.includes(p.locuteurRef))
-    .map((p) => ({ entretienId: p.entretienId, participationId: p.participationId, nom: p.nom, entretienTitre: p.entretienTitre }))
+  const membres = inventaire.participations.filter((p) => ids.includes(p.locuteurRef))
+  const participations = membres.map((p) => ({ entretienId: p.entretienId, participationId: p.participationId, nom: p.nom, entretienTitre: p.entretienTitre }))
   if (type === 'dissocierSelection' && participations.length < 2) throw new Error('Ce locuteur intervient dans un seul entretien.')
   const conflits = type === 'regrouperSelection'
     ? [...new Set(participations.map((p) => p.entretienId))].flatMap((entretienId) => {
       const membres = participations.filter((p) => p.entretienId === entretienId)
       return membres.length > 1 ? [{ entretienId, titre: membres[0].entretienTitre }] : []
     }) : []
-  return { type, attendu: JSON.stringify(inventaire), locuteurs, participations, conflits }
+  // Les champs non renseignés ne sont pas des valeurs contradictoires.
+  const pseudos = [...new Set(membres.filter((p) => p.pseudoEtat !== 'refuse').map((p) => p.pseudo?.trim()).filter((p): p is string => !!p))]
+  const variablesDifferentes = variables.filter((v) => v.portee === 'participation'
+    && new Set(membres.map((p) => p.valeursLoc[v.id]?.trim()).filter(Boolean)).size > 1).map((v) => v.lib)
+  return { type, attendu: JSON.stringify(inventaire), locuteurs, participations, conflits,
+    differences: { pseudos: pseudos.length > 1 ? pseudos : [], variables: variablesDifferentes } }
 }
