@@ -78,6 +78,25 @@ test('le renommage depuis l’entretien est une sauvegarde ordinaire : corpus.cr
   expect(b.store.renommerParticipationLocale(demande).participations[0].nom).toBe('Mme Dupont')
 })
 
+test('après un échec d’écriture du renommage, une note reste sauvegardable sans rouvrir l’entretien', () => {
+  const b = banc(), avant = b.texte('A')
+  b.store.protegerLocuteursSession('A')
+  // Un dossier à la place du fichier temporaire fait échouer l’écriture atomique.
+  const temporaire = join(b.dir, 'entretiens/A.json.tmp')
+  mkdirSync(temporaire)
+  expect(() => b.store.renommerParticipationLocale(demande)).toThrow()
+  rmSync(temporaire, { recursive: true })
+  expect(b.texte('A')).toBe(avant)
+
+  const suite = structuredClone(b.f.entretiens[0].data)
+  suite.notes![0].corps = 'Note après échec'
+  b.store.ecrireEntretien('A', suite)
+  expect(JSON.parse(b.texte('A'))).toMatchObject({ notes: suite.notes, participations: suite.participations })
+  suite.participations[0].nom = demande.nom
+  expect(() => b.store.ecrireEntretien('A', suite)).toThrow('Les noms ont changé')
+  expect(b.store.renommerParticipationLocale(demande).participations[0].nom).toBe(demande.nom)
+})
+
 test('en distant, seul le droit de l’entretien ouvert est nécessaire', () => {
   const b = banc(), corpus = readFileSync(join(b.dir, 'corpus.crp'), 'utf8')
   b.store.lectureSeule = true; b.store.autoriserEcritureEntretien('A')

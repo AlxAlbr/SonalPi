@@ -7,7 +7,7 @@ import { ReconciliateurPublicationGitLab } from '../../src/main/gitlab/journalPu
 import { StockageLocalEntretienGitLab } from '../../src/main/gitlab/stockageSession'
 import { cleRessourceBailGitLab } from '../../src/main/gitlab/bailGitLab'
 import type { MiroirDistant } from '../../src/main/distant/miroir'
-import { configuration, configurationPresente, contenuDe, creerRacine, definirPrefixeBanc, lireFichier, nettoyer, ouvrirSession, pile, type Pile } from './qualificationBanc'
+import { configuration, configurationPresente, contenuDe, creerRacine, definirPrefixeBanc, lireFichier, nettoyer, nouveauDepot, ouvrirSession, pile, type Pile } from './qualificationBanc'
 import { fixtureLocuteursDistants } from '../fixtures/locuteursDistants'
 
 const reference = { entretienId: 'A', participationId: 'local' }
@@ -30,6 +30,27 @@ async function deposer(p: Pile, f: ReturnType<typeof fixtureLocuteursDistants>) 
 }
 
 decrire('locuteurs depuis une session sur GitLab réel', () => {
+  it('un renommage local préserve la modification concurrente du corpus', { timeout: 120_000 }, async () => {
+    const f = fixtureLocuteursDistants(), racine = await creerRacine('nom-local', { corpus: f.corpus })
+    const alice = pile({ racine, jeton: configuration.token1!, userId: 'user1', sessionId: 'nom-local', corpusLocal: f.corpus }), b = contexte(alice)
+    try {
+      await deposer(alice, f); await b.c.ouvrirEntretienPourEdition('A')
+      const chemin = `${racine}/corpus.crp`, tiers = nouveauDepot(configuration.token2!)
+      const source = await tiers.lireFichier(chemin, 'main')
+      const contenu = JSON.stringify({ ...f.corpus, nom: 'Modification du second compte' })
+      const commit = await tiers.publierCommit('main', 'Qualification : modification concurrente du corpus', [
+        { action: 'update', file_path: chemin, last_commit_id: source!.commitId, content: contenu },
+      ])
+      alice.store.renommerParticipationLocale({ ...reference, locuteurId: 'a', nomAvant: 'Alice A', nom: 'Mme Dupont' })
+      await b.c.marquerSessionSale(b.c.ressourceEntretien('A'))
+      expect(await b.c.publierEntretien('A')).toEqual({ ok: true })
+      expect(JSON.parse(contenuDe(await lireFichier(`${racine}/entretiens/A.json`, configuration.token1!))).participations[0].nom).toBe('Mme Dupont')
+      const apres = await lireFichier(chemin, configuration.token2!)
+      expect(contenuDe(apres)).toBe(contenu)
+      expect(apres.corps.last_commit_id).toBe(commit.id)
+    } finally { await b.c.fermerEntretien('A').catch(() => {}); nettoyer(alice) }
+  })
+
   it.each(['retrait', 'absente'] as const)('régulariser explicitement une association %s conserve les données et ne restaure pas le groupe', { timeout: 120_000 }, async (invalidite) => {
     const f = fixtureLocuteursDistants(), cible = f.entretiens[0].data.participations[0]
     cible.locuteurRef = invalidite === 'absente' ? 'disparu' : null

@@ -696,6 +696,10 @@ export class CorpusStore {
    *  et met à jour le lastModified du membership.
    *  Les données à écrire viennent de la classe PayloadEntretien (shared/format.ts). */
   ecrireEntretien(id: string, payload: PayloadEntretien): string {
+    return this.enregistrerEntretien(id, payload, this.nomsGlobauxSession.get(id))
+  }
+
+  private enregistrerEntretien(id: string, payload: PayloadEntretien, noms: ReadonlyMap<string, { locuteurId: string; nom: string }> | undefined): string {
     this.verifierEcritureEntretien(id)
     if (payload.pseudosDeclares !== undefined) normaliserPseudosDeclares(payload.pseudosDeclares)
     const definitionsLocales = payload.definitionsAnonLocales === undefined ? undefined : validerMemoireLocale(payload.definitionsAnonLocales)
@@ -717,7 +721,6 @@ export class CorpusStore {
         return enregistre && enregistre.locuteurRef !== p.locuteurRef
       })) throw new Error('Les associations des locuteurs ont changé. Rouvrez cet entretien avant de poursuivre les modifications.')
     }
-    const noms = this.nomsGlobauxSession.get(id)
     if (fichier.participations.some((p) => {
       const attendu = noms?.get(p.id)
       return attendu && p.locuteurRef === attendu.locuteurId && p.nom !== attendu.nom
@@ -1476,10 +1479,11 @@ export class CorpusStore {
       throw new Error('Le nom ou l’association de ce locuteur a changé. Vérifiez-le avant de réessayer.')
     }
     p.nom = nom
-    // Le nom choisi devient la référence attendue par les sauvegardes suivantes.
-    const attendu = this.nomsGlobauxSession.get(demande.entretienId)?.get(p.id)
-    if (attendu) attendu.nom = nom
-    this.ecrireEntretien(demande.entretienId, payload)
+    // La session ne change de référence qu’une fois le nouveau nom écrit.
+    const noms = new Map(this.nomsGlobauxSession.get(demande.entretienId))
+    noms.set(p.id, { locuteurId: demande.locuteurId, nom })
+    this.enregistrerEntretien(demande.entretienId, payload, noms)
+    this.nomsGlobauxSession.set(demande.entretienId, noms)
     const relecture = this.lireEntretien(demande.entretienId)
     if (!relecture.ok) throw new Error('Le nom a été enregistré mais sa relecture a échoué. Rouvrez cet entretien.')
     return relecture.data
