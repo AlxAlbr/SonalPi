@@ -455,6 +455,11 @@ export class TransactionsCorpus {
       || this.ajoutsVariante.lireEnvoi() || this.gardePseudos.lireEnvoi()) throw new Error('Terminez les autres opérations du corpus avant de corriger ses locuteurs.')
   }
 
+  retirerAlias(commande: import('../retraitAliasDistant').CommandeRetraitAliasDistant) {
+    exigerGeste('webdav', 'anon.retirer-alias'); this.exigerAutresOperationsLocuteurs()
+    return this.correctionsLocuteurs.retirerAlias(commande)
+  }
+
   lireDetailsLocuteursCorrection() {
     this.exigerAutresOperationsLocuteurs()
     return this.correctionsLocuteurs.lireDetails()

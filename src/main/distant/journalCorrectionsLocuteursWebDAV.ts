@@ -1,6 +1,7 @@
 import { chmodSync, existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { validerCorpusNatif, validerEntretienNatif } from '../../shared/natif/validation'
+import { planRetraitAliasDistant, type CommandeRetraitAliasDistant } from '../retraitAliasDistant'
 import { membresLocuteursRegle } from '../../shared/natif/lectureCas'
 import type { IdentiteCorrectionSession } from './sessionCorrectionLocuteurs'
 import { validerOperationNommageLocuteurs, type OperationNommageLocuteurs, validerCommandeCorrectionLocuteurs, type CommandeCorrectionLocuteurs } from '../../shared/corpus/contratsLocuteurs'
@@ -20,7 +21,7 @@ export interface JournalCorrectionLocuteursWebDAV {
   version: 1
   destination: string
   operationId: string
-  commande: CommandeCorrectionLocuteurs | OperationNommageLocuteurs
+  commande: CommandeCorrectionLocuteurs | OperationNommageLocuteurs | CommandeRetraitAliasDistant
   sessionLocale?: IdentiteCorrectionSession
   locuteurId: string
   corpusAvant: string
@@ -90,6 +91,14 @@ export class JournalCorrectionsLocuteursWebDAV {
     if (j.commande?.type === 'identifierAuNommage' || j.commande?.type === 'rapprocherAuNommage' || j.commande?.type === 'renommerParticipation') {
       validerOperationNommageLocuteurs(j.commande)
       if (!j.sessionLocale || j.sessionLocale.entretienId !== j.commande.demande.entretienId) throw new Error('Session absente')
+    } else if (j.commande?.type === 'retirerAlias') {
+      if (j.sessionLocale || !Number.isFinite(Date.parse(j.commande.date))) throw new Error('Retrait d’alias invalide')
+      const plan = planRetraitAliasDistant(j.corpusAvant, j.sources.map((s) => ({ id: s.id, contenu: s.avant })), j.commande)
+      const attendus = new Map(plan.entretiens.map((e) => [e.id, e.apres]))
+      if (JSON.stringify(JSON.parse(j.corpusApres)) !== JSON.stringify(plan.corpusApres)
+        || j.sources.some((s) => JSON.stringify(JSON.parse(s.apres)) !== JSON.stringify(attendus.get(s.id) ?? JSON.parse(s.avant)))
+        || j.etapes.length !== attendus.size + 1 || j.etapes.at(-1)?.chemin !== 'corpus.crp'
+        || new Set(j.etapes.map((e) => e.chemin)).size !== j.etapes.length) throw new Error('Plan de retrait d’alias invalide')
     } else validerCommandeCorrectionLocuteurs(j.commande)
     const avant: unknown = JSON.parse(j.corpusAvant), apres: unknown = JSON.parse(j.corpusApres)
     validerCorpusNatif(avant); validerCorpusNatif(apres)

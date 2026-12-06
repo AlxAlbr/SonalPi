@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { lancer, attendreAccueil, attendreCorpus, fermerAiguillage } from './util'
 import { intercepterOuvertureUrl, pathAvecShim, attendreUrlAutorisation, consentir, sessionQualification, type InterceptionOuvertureUrl, type SessionQualification } from './qualification/connexionOAuth'
+import { retirerAliasDistant } from './retraitAliasDistant'
 import { fixtureRenommageAnon } from '../test/fixtures/renommageAnon'
 import { ClientGitLab } from '../src/main/gitlab/client'
 import { BailGitLab, DepotCommitsGitLabClient, cleRessourceBailGitLab, cheminBailRessourceGitLab } from '../src/main/gitlab/bailGitLab'
@@ -73,9 +74,10 @@ async function instrumenter(app: ElectronApplication, projet: number, mode: Sond
     }
   }, { projet, mode })
 }
-async function banc(suffixe: string) {
+async function banc(suffixe: string, alias = false) {
   const id = randomUUID(), projet = await api<{ id: number; path_with_namespace: string }>('/projects', { method: 'POST', body: JSON.stringify({ name: `Sonal variantes ${suffixe} ${id}`, path: `sonal-variantes-${id}`, initialize_with_readme: true, default_branch: 'main', visibility: 'private' }) })
   const f = fixtureRenommageAnon(); f.corpus.nom = 'Variantes synthétiques'; f.corpus.reglesAnon.personne.pseudos = ['Claire']
+  if (alias) f.corpus.reglesAnon.personne.entite.push('Karin')
   f.corpus.variables.modalite = { id: 'modalite', lib: 'Variable', portee: "participation", priv: false, ordre: 0, vExport: 0, modalites: [{ id: 'Valeur', lib: 'Valeur', mExport: 1 }] }
   await api(`/projects/${projet.id}/repository/commits`, { method: 'POST', body: JSON.stringify({ branch: 'main', commit_message: 'fixture : variantes synthétiques', actions: [
     { action: 'create', file_path: 'corpus.crp', content: JSON.stringify(f.corpus) }, ...f.sources.map((s) => ({ action: 'create', file_path: `entretiens/${s.id}.json`, content: JSON.stringify(s.data) })),
@@ -93,6 +95,16 @@ async function banc(suffixe: string) {
 test.describe('Ajout de variante GitLab — parcours normal', () => {
   test.skip(!presente, 'variables GitLab OAuth/deux comptes absentes')
   test.setTimeout(180_000)
+  test('retrait d’alias distant retire uniquement les décisions liées', async ({ browser }) => {
+    const b = await banc('alias', true), profil = mkdtempSync(join(tmpdir(), 'sonal-alias-')), shim = intercepterOuvertureUrl(), session = await sessionQualification(browser, Boolean(config.ca))
+    const app = await lancerProfil(profil, shim)
+    try {
+      const page = await app.firstWindow(); await ouvrir(page, shim, session, b.projet)
+      await retirerAliasDistant(page, 'retirer')
+      expect(JSON.parse((await b.lire())!.contenu).reglesAnon.personne.entite).toEqual(['Karin'])
+      for (const [i, source] of (await b.sources()).entries()) expect(JSON.parse(source!.contenu).annotations).toEqual(b.f.sources[i].data.annotations.filter((a) => a.regle !== 'personne'))
+    } finally { await app.close(); await session.fermer(); shim.nettoyer(); rmSync(profil, { recursive: true, force: true }) }
+  })
   test('variante GitLab : slash, annulation, corpus tenu puis ajout avec entretien tenu inchangé', async ({ browser }, info) => {
     const b = await banc('nominal'), profil = mkdtempSync(join(tmpdir(), 'sonal-variante-oauth-')), shim = intercepterOuvertureUrl(), session = await sessionQualification(browser, Boolean(config.ca))
     const app = await lancerProfil(profil, shim)
@@ -109,7 +121,7 @@ test.describe('Ajout de variante GitLab — parcours normal', () => {
       modal = await editer(page); await page.screenshot({ path: info.outputPath('variante-gitlab-normale.png') })
       await page.setViewportSize({ width: 760, height: 700 }); await page.screenshot({ path: info.outputPath('variante-gitlab-reduite.png') })
       await modal.getByRole('button', { name: 'Enregistrer', exact: true }).click(); await expect(modal).toBeHidden()
-      await expect(page.getByRole('button', { name: 'Modifier les pseudonymes de Karine', exact: true })).toHaveText('Claire / Rebecca')
+      await expect(page.locator('.pseudo-table tr', { hasText: 'Karine' }).getByText('Claire / Rebecca', { exact: true })).toBeVisible()
       const attendu = structuredClone(b.f.corpus); attendu.reglesAnon.personne.pseudos.push('Rebecca')
       expect(JSON.parse((await b.lire())!.contenu)).toEqual(attendu); expect(await b.sources()).toEqual(avant); expect(await b.depot.lireFichier(chemin, 'main')).toEqual(bail)
       expect(await app.evaluate(() => (globalThis as unknown as { sondeVariante: Sonde }).sondeVariante.envois)).toBe(1)
@@ -141,7 +153,7 @@ test.describe('Ajout de variante GitLab — parcours normal', () => {
       await expect(modal.getByRole('button', { name: 'Enregistrer', exact: true })).toBeDisabled(); await modal.getByRole('button', { name: 'Fermer', exact: true }).click()
       await app.evaluate(() => { (globalThis as unknown as { sondeVariante: Sonde }).sondeVariante.mode = 'normal' })
       await page.locator('.synchro-zone button').click()
-      await expect(page.getByRole('button', { name: 'Modifier les pseudonymes de Karine', exact: true })).toHaveText('Claire / Rebecca')
+      await expect(page.locator('.pseudo-table tr', { hasText: 'Karine' }).getByText('Claire / Rebecca', { exact: true })).toBeVisible()
       expect(await app.evaluate(() => (globalThis as unknown as { sondeVariante: Sonde }).sondeVariante.envois)).toBe(1)
       expect(await b.sources()).toEqual(avant)
       expect(await b.depot.lireFichier(cheminBailRessourceGitLab(cleRessourceBailGitLab('main', 'corpus.crp')), 'main')).toBeNull()
@@ -159,7 +171,7 @@ test.describe('Ajout de variante GitLab — parcours normal', () => {
       expect(processus.kill('SIGKILL')).toBe(true); await sortie; mort = true; expect(processus.signalCode).toBe('SIGKILL')
       app = await lancerProfil(profil, shim, true); await instrumenter(app, b.projet.id)
       const reprise = await app.firstWindow(); await rouvrir(reprise, shim, session)
-      await expect(reprise.getByRole('button', { name: 'Modifier les pseudonymes de Karine', exact: true })).toHaveText('Claire / Rebecca')
+      await expect(reprise.locator('.pseudo-table tr', { hasText: 'Karine' }).getByText('Claire / Rebecca', { exact: true })).toBeVisible()
       expect(await b.depot.lireFichier(chemin, 'main')).toEqual(bail)
       const autre = await editer(reprise, 'Ailleurs', 'Nouvelle / Autre choix')
       await autre.getByRole('button', { name: 'Enregistrer', exact: true }).click(); await expect(autre.getByRole('alert')).toContainText('n’a pas pu être confirmé')

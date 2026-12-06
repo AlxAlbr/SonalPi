@@ -6,6 +6,7 @@ import { expect, test, type ElectronApplication, type Page } from '@playwright/t
 import { ClientWebDAV, ErreurHttp } from '../src/main/webdav/client'
 import { ProviderFilesLock } from '../src/main/verrous/providerFilesLock'
 import { ProviderPutConditionnel } from '../src/main/verrous/providerPutConditionnel'
+import { retirerAliasDistant } from './retraitAliasDistant'
 import { fixtureRenommageAnon } from '../test/fixtures/renommageAnon'
 import { lancer, attendreAccueil, fermerAiguillage } from './util'
 
@@ -57,7 +58,7 @@ async function editer(page: Page, entite = 'Karine', saisie = 'Claire / Rebecca'
   await modal.getByLabel('Nouvelle variante', { exact: true }).fill(ajoutee)
   return modal
 }
-async function banc(port: number) {
+async function banc(port: number, alias = false) {
   const base = `http://localhost:${port}`, parent = new ClientWebDAV({ baseUrl: `${base}/remote.php/dav/files/max/MonCorpus`, identifiants: { utilisateur: 'max', motDePasse: 'max-max-1234' } })
   const dossier = `sonde/electron-variante-${randomUUID()}`
   await parent.creerDossier('sonde'); await parent.creerDossier(dossier)
@@ -65,6 +66,7 @@ async function banc(port: number) {
   const tiers = new ClientWebDAV({ baseUrl: `${base}/remote.php/dav/files/olivier/MonCorpus/${dossier}`, identifiants: { utilisateur: 'olivier', motDePasse: 'olivier-olivier-5678' } })
   await client.creerDossier('entretiens'); await client.creerDossier('verrous')
   const f = fixtureRenommageAnon(); f.corpus.nom = 'Variantes synthétiques'; f.corpus.reglesAnon.personne.pseudos = ['Claire']
+  if (alias) f.corpus.reglesAnon.personne.entite.push('Karin')
   f.corpus.variables.modalite = { id: 'modalite', lib: 'Variable', portee: "participation", priv: false, ordre: 0, vExport: 0, modalites: [{ id: 'Valeur', lib: 'Valeur', mExport: 1 }] }
   await client.putTexte('corpus.crp', JSON.stringify(f.corpus, null, 2), { ifNoneMatch: '*' })
   for (const s of f.sources) await client.putTexte(`entretiens/${s.id}.json`, JSON.stringify(s.data, null, 2), { ifNoneMatch: '*' })
@@ -88,6 +90,19 @@ for (const port of [8080, 8081]) test.describe(`Ajout de variante WebDAV :${port
     const pret = await fetch(`http://localhost:${port}/status.php`, { signal: AbortSignal.timeout(800) }).then((r) => r.ok).catch(() => false)
     test.skip(!pret, 'Banc Nextcloud absent.')
   })
+  test('retrait d’alias distant conserve les décisions dans les entretiens', async () => {
+    const b = await banc(port, true), app = await b.lancement()
+    try {
+      const page = await app.firstWindow(); await connecter(page, b.client.config.baseUrl)
+      await retirerAliasDistant(page, 'conserver')
+      expect(JSON.parse(await b.client.getTexte('corpus.crp')).reglesAnon.personne.entite).toEqual(['Karin'])
+      for (const [i, source] of (await b.sources()).entries()) {
+        const data = JSON.parse(source.contenu)
+        expect(data.annotations).toEqual(b.f.sources[i].data.annotations.map(({ regle, ...a }) => regle === 'personne' ? a : { ...a, regle }))
+        expect(data.definitionsAnonLocales).toContainEqual({ entite: ['Karine'], pseudos: ['Claire'], categorie: 'PER', etat: 'declaration' })
+      }
+    } finally { await app.close(); await b.nettoyer() }
+  })
   test('slash, annulation, corpus tenu puis ajout ; entretien du second compte intact', async ({}, info) => {
     const b = await banc(port); let app: ElectronApplication | undefined; const rendre = await b.tenir('e1')
     try {
@@ -106,7 +121,7 @@ for (const port of [8080, 8081]) test.describe(`Ajout de variante WebDAV :${port
       await expect(modal.getByRole('button', { name: '+ Ajouter une variante', exact: true })).toHaveCount(0)
       await app.evaluate(() => { (globalThis as unknown as { sondeVarianteWebDAV: Sonde }).sondeVarianteWebDAV.lecturesEntretiens = 0 })
       await modal.getByRole('button', { name: 'Enregistrer', exact: true }).click(); await expect(modal).toBeHidden()
-      await expect(page.getByRole('button', { name: 'Modifier les pseudonymes de Karine', exact: true })).toHaveText('Claire / Rebecca')
+      await expect(page.locator('.pseudo-table tr', { hasText: 'Karine' }).getByText('Claire / Rebecca', { exact: true })).toBeVisible()
       const attendu = structuredClone(b.f.corpus); attendu.reglesAnon.personne.pseudos.push('Rebecca')
       expect(JSON.parse(await b.client.getTexte('corpus.crp'))).toEqual(attendu); expect(await b.sources()).toEqual(avant)
       expect(await app.evaluate(() => (globalThis as unknown as { sondeVarianteWebDAV: Sonde }).sondeVarianteWebDAV)).toMatchObject({ publies: ['corpus.crp'], lecturesEntretiens: 0 })
@@ -137,7 +152,7 @@ for (const port of [8080, 8081]) test.describe(`Ajout de variante WebDAV :${port
       await modal.getByRole('button', { name: 'Fermer', exact: true }).click()
       await app.evaluate(() => { (globalThis as unknown as { sondeVarianteWebDAV: Sonde }).sondeVarianteWebDAV.mode = 'normal' })
       await page.locator('.synchro-zone button').click()
-      await expect(page.getByRole('button', { name: 'Modifier les pseudonymes de Karine', exact: true })).toHaveText('Claire / Rebecca')
+      await expect(page.locator('.pseudo-table tr', { hasText: 'Karine' }).getByText('Claire / Rebecca', { exact: true })).toBeVisible()
       expect(await b.sources()).toEqual(avant); expect(await b.verrou()).toBeNull()
       expect(await app.evaluate(() => (globalThis as unknown as { sondeVarianteWebDAV: Sonde }).sondeVarianteWebDAV.publies)).toEqual(['corpus.crp'])
     } finally { if (app) await app.close(); await b.nettoyer() }
@@ -154,7 +169,7 @@ for (const port of [8080, 8081]) test.describe(`Ajout de variante WebDAV :${port
       const processus = app.process(), sortie = new Promise<NodeJS.Signals | null>((r) => processus.once('exit', (_code, signal) => r(signal)))
       processus.kill('SIGKILL'); expect(await sortie).toBe('SIGKILL'); app = undefined
       app = await b.relance(); await instrumenter(app, b.client.config.baseUrl); page = await app.firstWindow(); await connecter(page, b.client.config.baseUrl, false)
-      await expect(page.getByRole('button', { name: 'Modifier les pseudonymes de Karine', exact: true })).toHaveText('Claire / Rebecca')
+      await expect(page.locator('.pseudo-table tr', { hasText: 'Karine' }).getByText('Claire / Rebecca', { exact: true })).toBeVisible()
       expect(await b.verrou()).toEqual(bail); expect(await b.sources()).toEqual(avant)
       let autre = await editer(page, 'Ailleurs', 'Nouvelle / Alba')
       await autre.getByRole('button', { name: 'Enregistrer', exact: true }).click(); await expect(autre.getByRole('alert')).toContainText('n’a pas pu être confirmé')

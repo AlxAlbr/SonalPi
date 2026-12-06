@@ -51,7 +51,6 @@ const {
   gesteDisponible,
   reglesAnon,
   revisionCorpus,
-  fournisseurCourant,
   demanderEditionRegleCorpus,
   apresAjoutRegleCorpus,
 } = utiliserSonal()
@@ -62,7 +61,7 @@ const regleEditee = ref<RegleAnon | null>(null)
 const ajoutRegleDisponible = computed(() => !lectureSeule.value && gesteDisponible('ajoutVarianteAnon'))
 const renommageRegleDisponible = computed(() => !lectureSeule.value && gesteDisponible('pseudonymisationGlobale'))
 const retraitVarianteRegleDisponible = computed(() => !lectureSeule.value && gesteDisponible('retraitVarianteAnon'))
-const retraitAliasRegleDisponible = computed(() => !lectureSeule.value && !['gitlab', 'webdav'].includes(fournisseurCourant?.value ?? ''))
+const retraitAliasRegleDisponible = computed(() => !lectureSeule.value && gesteDisponible('retraitAliasAnon'))
 function ouvrirRegle(regleId: string | undefined) {
   const regle = reglesAnon.value.find((r) => r.id === regleId)
   if (regle) regleEditee.value = JSON.parse(JSON.stringify(regle)) as RegleAnon

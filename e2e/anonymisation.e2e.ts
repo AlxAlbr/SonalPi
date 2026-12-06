@@ -165,7 +165,7 @@ test('renommage global local : annulation, source périmée, inventaire confirm�
     await dialogue.getByRole('checkbox').check()
     await dialogue.getByRole('button', { name: 'Confirmer le renommage global' }).click()
     await expect(dialogue).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Modifier les pseudonymes de Karine', exact: true })).toHaveText('Nouvelle / Rebecca')
+    await expect(page.locator('.pseudo-table tr', { hasText: 'Karine' }).getByText('Nouvelle / Rebecca', { exact: true })).toBeVisible()
     const apres = await page.evaluate(async (ids) => Promise.all(ids.map((id) => window.sonal.corpus.lireEntretien(id))), ids)
     for (let n = 0; n < frais.length; n++) {
       const a = frais[n], b = apres[n]
@@ -248,7 +248,7 @@ test('ajout de variante local : annulation, définition périmée refusée puis 
     await page.setViewportSize({ width: 760, height: 700 })
     await modal.getByRole('button', { name: 'Enregistrer', exact: true }).click()
     await expect(modal).toBeHidden()
-    await expect(page.getByRole('button', { name: 'Modifier les pseudonymes de Karine', exact: true })).toHaveText('Claire / Rebecca')
+    await expect(page.locator('.pseudo-table tr', { hasText: 'Karine' }).getByText('Claire / Rebecca', { exact: true })).toBeVisible()
     await ouvrirAjout()
     await expect(modal.getByLabel('Pseudonyme', { exact: true })).toHaveValue('Claire')
     await expect(modal.getByLabel('Variante 2', { exact: true })).toHaveValue('Rebecca')
@@ -289,7 +289,7 @@ test('ajout de variante local : erreur après écriture reconnue par actualisati
     expect((await page.evaluate(() => window.sonal.corpus.reglesAnon())).find((r) => r.entite[0] === 'Karine')!.pseudos).toEqual(['Claire', 'Rebecca'])
     await modal.getByRole('button', { name: 'Fermer', exact: true }).click()
     await page.locator('.actualiser-pseudo').click()
-    await expect(page.getByRole('button', { name: 'Modifier les pseudonymes de Karine', exact: true })).toHaveText('Claire / Rebecca')
+    await expect(page.locator('.pseudo-table tr', { hasText: 'Karine' }).getByText('Claire / Rebecca', { exact: true })).toBeVisible()
     expect(await page.evaluate(() => window.sonal.corpus.lireEntretien('e1'))).toEqual(avant)
   } finally { await app.close() }
 })
@@ -607,17 +607,16 @@ test('règle du corpus : ajouter puis retirer un alias depuis la fenêtre de mod
     await page.evaluate(() => window.sonal.corpus.regleAnonCreer('Lyon', ['Ville']))
     await page.getByRole('button', { name: 'Pseudonymisation', exact: true }).click()
     const modal = page.getByRole('dialog', { name: 'Modifier la règle', exact: true })
-    // L'entité s'ouvre comme le pseudo ; un champ par valeur, sans « / ».
-    await page.getByRole('button', { name: 'Modifier les alias de Lyon', exact: true }).click()
+    await page.getByRole('button', { name: 'Gérer les alias de Lyon', exact: true }).click()
     await modal.getByRole('button', { name: '+ Ajouter un alias', exact: true }).click()
     await modal.getByLabel('Nouvel alias', { exact: true }).fill('Lyons')
-    await expect(modal.getByRole('button', { name: '+ Ajouter une variante', exact: true })).toBeDisabled()
+    await expect(modal.getByRole('button', { name: '+ Ajouter une variante', exact: true })).toHaveCount(0)
     await modal.getByRole('button', { name: 'Enregistrer', exact: true }).click()
     await expect(modal).toBeHidden()
-    await expect(page.getByRole('button', { name: 'Modifier les alias de Lyon / Lyons', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Gérer les alias de Lyon / Lyons', exact: true })).toBeVisible()
     expect((await page.evaluate(() => window.sonal.corpus.reglesAnon()))[0].entite).toEqual(['Lyon', 'Lyons'])
 
-    await page.getByRole('button', { name: 'Modifier les alias de Lyon / Lyons', exact: true }).click()
+    await page.getByRole('button', { name: 'Gérer les alias de Lyon / Lyons', exact: true }).click()
     await modal.getByRole('button', { name: 'Retirer l’alias Lyons', exact: true }).click()
     const retrait = page.getByRole('dialog', { name: 'Retirer un alias', exact: true })
     await expect(retrait).toContainText('Aucun passage n’est pseudonymisé sous « Lyons »')

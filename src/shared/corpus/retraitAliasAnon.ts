@@ -73,7 +73,7 @@ export function inventorierRetraitAliasAnon(corpus: CorpusFichier, sources: Sour
     try { decisions = decisionsDeAlias(d, regle, alias) }
     catch { obstacles.push({ code: 'source-indisponible', entretienId: s.id, titre: s.titre }); continue }
     if (!decisions.length) continue
-    if (d.annotations.some((a) => typeof a.id !== 'string' || !a.id.trim())) {
+    if (new Set(d.annotations.map((a) => a.id)).size !== d.annotations.length || d.annotations.some((a) => typeof a.id !== 'string' || !a.id.trim())) {
       obstacles.push({ code: 'annotations-ambigues', entretienId: s.id, titre: s.titre })
     }
     if (demande.mode === 'conserver') {

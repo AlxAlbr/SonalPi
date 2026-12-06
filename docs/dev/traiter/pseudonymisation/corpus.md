@@ -130,8 +130,10 @@ le texte est exactement cet alias :
 
 Une règle garde toujours au moins un alias. Le moteur pur est dans
 `src/shared/corpus/retraitAliasAnon.ts` ; le service local dans
-`src/main/retraitsAliasAnon.ts`. Ce geste n’est pas encore disponible pour
-GitLab et WebDAV.
+`src/main/retraitsAliasAnon.ts`. Sur GitLab et WebDAV,
+`src/main/retraitAliasDistant.ts` recalcule le retrait sur les fichiers
+publiés et refuse toute modification depuis le bilan ; tous les entretiens
+du corpus doivent être disponibles pour l’engager.
 
 ## Renommer une variante
 

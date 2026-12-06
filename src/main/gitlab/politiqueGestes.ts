@@ -45,6 +45,7 @@ export type PorteeGesteCorpus =
   | 'pseudonymisation-ajout-variante'
   /** Retrait d’une variante et repli des choix liés, après bilan et confirmation. */
   | 'pseudonymisation-retrait-variante'
+  | 'pseudonymisation-retrait-alias'
   /** Import ciblé, avec publication et reprise propres au fournisseur. */
   | 'correspondances-entretiens'
   /** Réaffectation des codages, avec création éventuelle de catégories. */
@@ -80,6 +81,7 @@ export const PORTEEES_OVERTES_GITLAB: PorteeGesteCorpus[] = [
   'pseudonymisation-suppression-globale',
   'pseudonymisation-ajout-variante',
   'pseudonymisation-retrait-variante',
+  'pseudonymisation-retrait-alias',
   'themes-reaffectation',
   'themes-reaffectation-suppression',
   'corrections-locuteurs-corpus',
@@ -102,6 +104,7 @@ export const PORTEES_OUVERTES_WEBDAV: PorteeGesteCorpus[] = [
   'pseudonymisation-suppression-globale',
   'pseudonymisation-ajout-variante',
   'pseudonymisation-retrait-variante',
+  'pseudonymisation-retrait-alias',
   'corrections-locuteurs-corpus',
   'corrections-locuteurs-reprise',
   'locuteur-session',
@@ -126,6 +129,7 @@ const PORTEEES_ACCORDEES: Record<FournisseurCorpus, readonly PorteeGesteCorpus[]
     'pseudonymisation-suppression-globale',
     'pseudonymisation-ajout-variante',
     'pseudonymisation-retrait-variante',
+    'pseudonymisation-retrait-alias',
     'indisponible',
     'corrections-locuteurs-corpus',
     'corrections-locuteurs-reprise',
@@ -207,6 +211,7 @@ const PORTEE_PAR_GESTE: Readonly<Record<GesteCorpus, PorteeGesteCorpus>> = {
   'anon.supprimer-partout': 'pseudonymisation-suppression-globale',
   'anon.ajouter-pseudo': 'definitions-corpus',
   'anon.ajouter-variante': 'pseudonymisation-ajout-variante',
+  'anon.retirer-alias': 'pseudonymisation-retrait-alias',
   'anon.retirer-variante': 'pseudonymisation-retrait-variante',
   'anon.supprimer-regle': 'suppression-definition',
   'anon.renommer-theme': 'definitions-corpus',
@@ -367,6 +372,7 @@ const PARCOURS_PAR_FOURNISSEUR: Record<FournisseurCorpus, Omit<
   | 'suppressionAnonGlobale'
   | 'ajoutVarianteAnon'
   | 'retraitVarianteAnon'
+  | 'retraitAliasAnon'
   | 'transfertThemes'
   | 'divisionThemes'
   | 'fusionThemes'
@@ -424,6 +430,7 @@ export function matriceCapacites(fournisseur: FournisseurCorpus): CapacitesCorpu
     dissociationGlobale: portees.has('pseudonymisation-dissociation'),
     suppressionAnonGlobale: portees.has('pseudonymisation-suppression-globale'),
     ajoutVarianteAnon: portees.has('pseudonymisation-ajout-variante'),
+    retraitAliasAnon: portees.has('pseudonymisation-retrait-alias'),
     retraitVarianteAnon: portees.has('pseudonymisation-retrait-variante'),
     transfertThemes: gesteAutorise(fournisseur, 'theme.transferer'),
     divisionThemes: gesteAutorise(fournisseur, 'theme.diviser'),

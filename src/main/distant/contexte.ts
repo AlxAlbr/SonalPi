@@ -350,6 +350,11 @@ export class ContexteCorpusDistant {
     }
   }
 
+  retirerAlias(commande: import('../retraitAliasDistant').CommandeRetraitAliasDistant) {
+    this.verifierContexteCorrectionLocuteurs()
+    return this.transactions.retirerAlias(commande)
+  }
+
   async instantaneCorrespondances() {
     this.exigerOuvert()
     return this.transactions.instantaneCorrespondances()

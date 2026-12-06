@@ -111,7 +111,7 @@ onUnmounted(() => { vivant = false; generation++; reprendreTirage?.(); reprendre
       <button v-else-if="!enCours" :disabled="!disponible || incertain" @click="preparer">Actualiser le bilan</button>
       <p v-if="erreur" role="alert" class="erreur">{{ erreur }}</p>
       <details v-if="diagnostic"><summary>Informations pour l’assistance</summary><p>{{ diagnostic }}</p></details>
-      <p v-if="!disponible">Le retrait d’un alias n’est pas encore disponible pour ce corpus.</p>
+      <p v-if="!disponible">Le retrait d’un alias n’est pas disponible pour ce corpus.</p>
     </div>
   </div>
 </template>

@@ -11,6 +11,7 @@ import { inventorierLocuteurs } from '../../shared/corpus/inventaireLocuteurs'
 import { normaliserCategoriesNote } from '../../shared/entretien/notes'
 import { validerCorpusNatif, validerEntretienNatif } from '../../shared/natif/validation'
 import { exigerAbsenceDissociationWebDAV } from '../../shared/corpus/barriereDissociationWebDAV'
+import { planRetraitAliasDistant, type CommandeRetraitAliasDistant } from '../retraitAliasDistant'
 import { preparerNommageLocuteurs, preparerCorrectionLocuteurs } from '../preparationCorrectionsLocuteurs'
 import { MAX_ENTRETIENS_CORRECTION_WEBDAV, JournalCorrectionsLocuteursWebDAV, idSourceLocuteursValide, type JournalCorrectionLocuteursWebDAV, type FichierCorrectionLocuteurs } from './journalCorrectionsLocuteursWebDAV'
 
@@ -64,7 +65,7 @@ export class CorrectionsLocuteursWebDAV {
     const j = this.journal.lire()
     if (!j || j.termine || j.abandonne) return null
     const actions: Record<JournalCorrectionLocuteursWebDAV['commande']['type'], string> = {
-      identifierAuNommage: 'Création du locuteur', rapprocherAuNommage: 'Rapprochement des locuteurs',
+      retirerAlias: 'Retrait d’un alias de pseudonymisation', identifierAuNommage: 'Création du locuteur', rapprocherAuNommage: 'Rapprochement des locuteurs',
       renommerGlobal: 'Renommage des locuteurs', renommerParticipation: 'Renommage dans un entretien', regrouperSelection: 'Réunion des locuteurs',
       dissocierSelection: 'Dissociation des locuteurs', individualiserSelection: 'Conservation séparée des voix',
       supprimerVide: 'Suppression d’un locuteur sans entretien', ecarterRapprochement: 'Distinction des locuteurs',
@@ -100,6 +101,8 @@ export class CorrectionsLocuteursWebDAV {
     } finally { this.enCours = false; this.contexteSession = undefined }
   }
 
+  retirerAlias(commande: CommandeRetraitAliasDistant) { return this.appliquerOperation(commande) }
+
   appliquer(commande: CommandeCorrectionLocuteurs): Promise<string> {
     validerCommandeCorrectionLocuteurs(commande)
     return this.appliquerOperation(commande)
@@ -127,7 +130,9 @@ export class CorrectionsLocuteursWebDAV {
       return await this.avecProtections(null, async (courants, reservations, reserver) => {
         const corpus = courants.get('corpus.crp')!
         const sources = [...courants].filter(([chemin]) => chemin !== 'corpus.crp').map(([chemin, s]) => ({ id: chemin.slice(11, -5), contenu: s.contenu }))
-        const plan = commande.type === 'identifierAuNommage' || commande.type === 'rapprocherAuNommage' || commande.type === 'renommerParticipation'
+        const plan = commande.type === 'retirerAlias'
+          ? { ...planRetraitAliasDistant(corpus.contenu, sources, commande), locuteurId: '' }
+          : commande.type === 'identifierAuNommage' || commande.type === 'rapprocherAuNommage' || commande.type === 'renommerParticipation'
           ? preparerNommageLocuteurs(corpus.contenu, sources, commande) : preparerCorrectionLocuteurs(corpus.contenu, sources, commande)
         if (this.sessionCourante) {
           const id = this.sessionCourante.identite.entretienId

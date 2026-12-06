@@ -32,6 +32,7 @@ const TOUTES_CAPACITES: CapacitesCorpus = {
   suppressionAnonGlobale: true,
   ajoutVarianteAnon: true,
   retraitVarianteAnon: true,
+  retraitAliasAnon: true,
   transfertThemes: true,
   divisionThemes: true,
   fusionThemes: true,

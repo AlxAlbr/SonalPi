@@ -21,13 +21,15 @@ const emit = defineEmits<{
   selectionner: [id: string]
   trier: [colonne: TriAnon]
   categoriser: [id: string, categorie: string]
-  modifierPseudos: [id: string]
+  modifierPseudos: [id: string, volet: 'alias' | 'pseudo']
   dissocier: [id: string]
   supprimerPartout: [id: string]
 }>()
-// La fenêtre de modification s'ouvre depuis l'entité comme depuis le pseudo.
 const modifiable = computed(() => props.renommageDisponible !== undefined || props.ajoutVarianteDisponible !== undefined || props.retraitVarianteDisponible !== undefined)
 const modificationPossible = computed(() => !!(props.renommageDisponible || props.ajoutVarianteDisponible || props.retraitVarianteDisponible) && !props.lectureSeule)
+function consulter(e: MouseEvent, id: string) {
+  if (e.target instanceof Element && !e.target.closest('button, select')) emit('selectionner', id)
+}
 function ariaTri(colonne: TriAnon) {
   return props.tri !== colonne ? 'none' : props.descendant ? 'descending' : 'ascending'
 }
@@ -45,9 +47,15 @@ function ariaTri(colonne: TriAnon) {
       </tr>
     </thead>
     <tbody>
-      <tr v-for="ligne in lignes" :key="ligne.regle.id" :class="[etatRegleAnon(ligne.scan?.total, frais), { sel: selection === ligne.regle.id }]">
-        <td class="cell-entite" :title="ligne.regle.entite.join(' / ')"><button v-if="modifiable" class="variante" :disabled="!modificationPossible" :aria-label="`Modifier les alias de ${ligne.regle.entite.join(' / ')}`" title="Modifier la règle : alias et pseudonymes" @click="emit('modifierPseudos', ligne.regle.id)">{{ abregerEntite(ligne.regle.entite.join(' / ')) }}</button><span v-else>{{ abregerEntite(ligne.regle.entite.join(' / ')) }}</span></td>
-        <td class="cell-pseudo"><button v-if="modifiable" class="variante" :disabled="!modificationPossible" :aria-label="`Modifier les pseudonymes de ${ligne.regle.entite.join(' / ')}`" title="Modifier la règle : alias et pseudonymes" @click="emit('modifierPseudos', ligne.regle.id)">{{ ligne.regle.pseudos.join(' / ') }}</button><span v-else>{{ ligne.regle.pseudos.join(' / ') }}</span><span v-if="collisions.has(ligne.regle.id)" class="collision" title="Pseudo également déclaré pour une autre entité ; les règles restent indépendantes" aria-label="Collision de pseudo"> ⚠</span></td>
+      <tr v-for="ligne in lignes" :key="ligne.regle.id" :class="[etatRegleAnon(ligne.scan?.total, frais), { sel: selection === ligne.regle.id }]" @click="consulter($event, ligne.regle.id)">
+        <td class="cell-entite"><div class="valeur-action">
+          <span :title="ligne.regle.entite.join(' / ')">{{ abregerEntite(ligne.regle.entite.join(' / ')) }}</span>
+          <button v-if="modifiable" class="outil" :disabled="!modificationPossible" :aria-label="`Gérer les alias de ${ligne.regle.entite.join(' / ')}`" data-aide="Gérer les alias" @click="emit('modifierPseudos', ligne.regle.id, 'alias')">⋯</button>
+        </div></td>
+        <td class="cell-pseudo"><div class="valeur-action">
+          <span><span>{{ ligne.regle.pseudos.join(' / ') }}</span><span v-if="collisions.has(ligne.regle.id)" class="collision" title="Pseudo également déclaré pour une autre entité ; les règles restent indépendantes" aria-label="Collision de pseudo"> ⚠</span></span>
+          <button v-if="modifiable" class="outil" :disabled="!modificationPossible" :aria-label="`Modifier les pseudonymes de ${ligne.regle.entite.join(' / ')}`" data-aide="Renommer le pseudo" @click="emit('modifierPseudos', ligne.regle.id, 'pseudo')">✎</button>
+        </div></td>
         <td class="cell-etat"><BadgesAnon :compteurs="ligne.scan?.total" :variantes="ligne.scan?.variantes" :frais="frais" /></td>
         <td class="cell-actions">
           <button class="loupe" :aria-label="`Voir les entretiens pour ${ligne.regle.entite.join(' / ')}`" :aria-pressed="selection === ligne.regle.id" title="Voir les entretiens concernés" @click="emit('selectionner', ligne.regle.id)">🔍</button>
@@ -70,23 +78,29 @@ function ariaTri(colonne: TriAnon) {
 .pseudo-table { width: 100%; min-width: 320px; table-layout: fixed; border-collapse: collapse; font-size: .85rem; }
 /* Entité et pseudo se partagent la place ; état et actions gardent la largeur de leur contenu. */
 .col-etat { width: 4.5rem; }
-.col-actions { width: 7rem; }
+.col-actions { width: 4.75rem; }
 th, td { border: 1px solid #ddd; padding: .35rem .4rem; text-align: left; overflow-wrap: anywhere; }
 th { background: #f3f6fa; position: sticky; top: 0; z-index: 1; overflow-wrap: normal; }
 th button { border: 0; background: transparent; cursor: pointer; text-align: center; font: inherit; font-weight: bold; }
 th:nth-child(-n+4), td:nth-child(-n+3) { text-align: center; }
 .cell-etat :deep(.badges-anon) { justify-content: center; max-width: 100%; }
-.cell-entite { color: #626262; font-style: italic; }
-.cell-entite .variante { font-style: italic; }
-.cell-pseudo { color: #1565c0; font-weight: bold; white-space: pre-wrap; }
-.variante { color: inherit; font: inherit; border: 0; border-bottom: 1px dashed currentColor; padding: 0; background: transparent; cursor: pointer; white-space: inherit; text-align: center; }
-.variante:disabled { cursor: default; border-bottom: 0; }
+.cell-entite, .cell-pseudo { color: #000; }
+.cell-entite { font-style: italic; }
+.cell-pseudo { white-space: pre-wrap; }
+tbody tr:has(.cell-entite) { cursor: pointer; }
+.valeur-action { display: flex; align-items: center; gap: .15rem; }
+.valeur-action > span { flex: 1; min-width: 0; }
+.outil { position: relative; flex: none; width: 1.5rem; height: 1.5rem; padding: 0; border: 0; border-radius: 4px; background: transparent; color: inherit; font-size: 1rem; cursor: pointer; }
+.outil:disabled { cursor: default; opacity: .5; }
+.outil:hover, .outil:focus-visible { background: #dce8f4; }
+.outil:hover::after, .outil:focus-visible::after { content: attr(data-aide); position: absolute; z-index: 2; top: 100%; left: 50%; transform: translateX(-50%); padding: .2rem .4rem; border-radius: 4px; background: #283746; color: white; font: normal .8rem/1.3 sans-serif; white-space: nowrap; pointer-events: none; }
 .ok { background: #e8f5e9; }
 .todo { background: #fff3e0; }
 .sel { outline: 2px solid #1565c0; outline-offset: -2px; }
 .cell-actions { text-align: center; white-space: nowrap; }
-.loupe { border: 0; background: transparent; cursor: pointer; padding: .15rem; }
-.supprimer-partout, .dissocier { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin: .1rem; padding: 0; font-size: .9rem; vertical-align: middle; cursor: pointer; }
+.loupe { display: block; margin: 0 auto .1rem; padding: .18rem .4rem; border: 1px solid #aeb8c2; border-radius: 5px; background: #f7f8fa; cursor: pointer; font-size: 1.2rem; line-height: 1.15; }
+.loupe:hover, .loupe[aria-pressed="true"] { background: #e2eaf2; border-color: #788b9d; }
+.supprimer-partout, .dissocier { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin: .1rem; padding: 0; font-size: .75rem; vertical-align: middle; cursor: pointer; }
 .supprimer-partout { color: #b00020; }
 .supprimer-partout:disabled, .dissocier:disabled { cursor: default; opacity: .5; }
 .cat-select, .categorie { display: block; max-width: 100%; margin: .25rem auto 0; border: 1px solid #bbb; border-radius: 999px; padding: .1rem .3rem; font-size: .72rem; background: white; }

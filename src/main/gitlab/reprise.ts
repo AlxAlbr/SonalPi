@@ -54,11 +54,12 @@ export async function reprendreAjoutsVarianteGitLab(options: OptionsRepriseGitLa
 /** Reconnaît les corrections du corpus avant le tirage, sans renvoyer leurs commits. */
 export async function reprendreCorrectionsLocuteursGitLab(options: OptionsRepriseGitLab): Promise<void> {
   const reconciliateur = new ReconciliateurPublicationGitLab(options.depot, options.journal)
-  for (const entree of options.journal.lister().filter((e) => e.operationId.startsWith('locuteurs-'))) {
+  const correction = (e: { operationId: string }) => /^(locuteurs|retrait-alias)-/.test(e.operationId)
+  for (const entree of options.journal.lister().filter(correction)) {
     await reconcilierPublication(entree, options, reconciliateur)
   }
-  if (options.journal.lister().some((e) => e.operationId.startsWith('locuteurs-'))) {
-    throw new Error('La correction des locuteurs n’a pas pu être vérifiée. Aucun nouvel envoi autorisé ; actualisez ou rouvrez ce corpus.')
+  if (options.journal.lister().some(correction)) {
+    throw new Error('La correction du corpus n’a pas pu être vérifiée. Aucun nouvel envoi autorisé ; actualisez ou rouvrez ce corpus.')
   }
 }
 

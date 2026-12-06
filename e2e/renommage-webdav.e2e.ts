@@ -131,7 +131,7 @@ for (const port of [8080, 8081]) test.describe(`renommage WebDAV :${port}`, () =
       await expect(confirmer).toBeDisabled()
       await modal.getByRole('checkbox').check(); await confirmer.click()
       await expect(modal).not.toBeVisible({ timeout: 90_000 })
-      await expect(page.getByRole('button', { name: 'Modifier les pseudonymes de Karine', exact: true })).toHaveText('Nouvelle / Rebecca', { timeout: 90_000 })
+      await expect(page.locator('.pseudo-table tr', { hasText: 'Karine' }).getByText('Nouvelle / Rebecca', { exact: true })).toBeVisible({ timeout: 90_000 })
       expect(await b.client.getTexte('entretiens/e1.json')).toBe(premier)
       for (const id of ['e1', 'e2']) {
         const apres = JSON.parse(await b.client.getTexte(`entretiens/${id}.json`))

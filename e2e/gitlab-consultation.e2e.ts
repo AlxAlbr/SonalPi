@@ -778,7 +778,7 @@ test.describe('Consultation GitLab à deux profils', () => {
       await modal.getByRole('checkbox').check()
       await modal.getByRole('button', { name: 'Confirmer le renommage global' }).click()
       await expect(modal).toHaveCount(0)
-      await expect(page.getByRole('button', { name: 'Modifier les pseudonymes de Karine', exact: true })).toHaveText('Nouvelle / Rebecca')
+      await expect(page.locator('.pseudo-table tr', { hasText: 'Karine' }).getByText('Nouvelle / Rebecca', { exact: true })).toBeVisible()
       for (const s of f.sources) {
         const fichier = await api<{ content: string }>(`/projects/${projet.id}/repository/files/${encodeURIComponent(`entretiens/${s.id}.json`)}?ref=main`, configuration.token1 as string)
         const apres = JSON.parse(Buffer.from(fichier.content, 'base64').toString('utf8'))
