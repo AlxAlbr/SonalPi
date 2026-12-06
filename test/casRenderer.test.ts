@@ -122,6 +122,28 @@ describe('orchestration renderer des cas', () => {
     expect(outil.cas.projectionsCas.value).toEqual({})
   })
 
+  test('les noms proposés pour les cas suivent le nom local ou le nom commun sans modifier l’inventaire', async () => {
+    const outil = outilLot()
+    const inventaire = {
+      locuteurs: outil.locuteurs, notes: [], indisponibles: [],
+      participations: [
+        { entretienId: 'e1', entretienTitre: 'Même titre', participationId: 'a', index: 0, locuteurRef: 'p0', nom: 'Fatima', valeursLoc: {} },
+        { entretienId: 'e1', entretienTitre: 'Même titre', participationId: 'b', index: 1, locuteurRef: 'p1', nom: 'Paul', valeursLoc: {} },
+        { entretienId: 'e2', entretienTitre: 'Même titre', participationId: 'b', index: 0, locuteurRef: 'p1', nom: 'Paul', valeursLoc: {} },
+      ],
+    }
+    const avant = JSON.stringify(inventaire)
+    outil.lireIdentitesLocuteurs.mockResolvedValue(inventaire)
+    const apercu = await outil.cas.preparerLotCas({ type: 'locuteurs', ids: ['p0', 'p1'], inclureEnqueteurs: false }, 'individuel')
+    expect(apercu.map((item) => item.cas.nom)).toEqual(['Fatima', 'Homonyme'])
+    expect(apercu.map((item) => item.cas.regles)).toEqual([
+      [{ type: 'locuteurs', membres: [{ locuteurId: 'p0', inclureEnqueteurs: false }] }],
+      [{ type: 'locuteurs', membres: [{ locuteurId: 'p1', inclureEnqueteurs: false }] }],
+    ])
+    expect(outil.cas.inventaireLocuteursCas.value?.locuteurs[0].nom).toBe('Homonyme')
+    expect(JSON.stringify(inventaire)).toBe(avant)
+  })
+
   test('prévisualise 30 personnes avec noms distincts et une seule lecture de chaque source', async () => {
     const outil = outilLot()
     const apercu = await outil.cas.preparerLotCas({ type: "locuteurs", ids: outil.locuteurs.map((personne) => personne.id), inclureEnqueteurs: false }, 'individuel')

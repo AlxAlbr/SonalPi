@@ -4,6 +4,7 @@ import { utiliserSonal } from '../../../composables/sonal'
 import { membresPersonnesRegle, type RegleCas, type RattachementCas } from '../../../../shared/corpus/cas'
 import type { PassageCasProjete } from '../../../editor/cas'
 import type { ApercuPersonneCas } from '../../../composables/corpus/useCasCorpus'
+import { projeterNomsLocuteurs } from '../../../../shared/corpus/nomsLocuteurs'
 import CreationLotCas from './CreationLotCas.vue'
 import CreationFamilleCas from './CreationFamilleCas.vue'
 import AttributsCasFiche from './AttributsCasFiche.vue'
@@ -63,7 +64,7 @@ onBeforeUnmount(enregistrerContextePanneau('organiser-cas', () => {
   return () => { recherche.value = etat.recherche; filtreFamille.value = etat.famille }
 }))
 
-const personnes = computed(() => inventaireLocuteursCas.value?.locuteurs ?? [])
+const personnes = computed(() => inventaireLocuteursCas.value ? projeterNomsLocuteurs(inventaireLocuteursCas.value) : [])
 const casFiltres = computed(() => {
   const cle = recherche.value.trim().toLocaleLowerCase('fr')
   const candidats = listeCas.value.filter((cas) => !filtreFamille.value || cas.familleId === filtreFamille.value)

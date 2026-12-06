@@ -1176,8 +1176,8 @@ export class CorpusStore {
         locuteurRef: participation.locuteurRef, interviewer: participation.interviewer,
         pseudo: participation.pseudo, pseudoEtat: participation.pseudoEtat, valeursLoc: participation.valeursLoc,
       })),
-    })))
-    return { ...projection, indisponibles: [...indisponibles, ...projection.indisponibles] }
+    })), indisponibles)
+    return projection
   }
 
   private lireNoteJournal(entretienId: string, noteId: string):

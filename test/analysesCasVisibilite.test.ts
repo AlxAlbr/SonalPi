@@ -69,7 +69,7 @@ describe('visibilité des critères Cas', () => {
     expect(lexico.calculeLeLexico.value).toBeNull()
   })
   test('le résultat encore affiché garde sa restriction jusqu’au recalcul suivant', async () => {
-    vi.stubGlobal('window', { sonal: { corpus: { inventaireIdentitesLocuteurs: async () => ({ locuteurs: [] }) } } })
+    vi.stubGlobal('window', { sonal: { corpus: { inventaireIdentitesLocuteurs: async () => ({ locuteurs: [], participations: [], notes: [], indisponibles: [] }) } } })
     const { cas, synthese } = creer()
     cas.value = { c1: casVide }
     synthese.filtresSynthese.value.themes = { mode: 'choix', ids: ['t1'] }
@@ -87,7 +87,7 @@ describe('visibilité des critères Cas', () => {
     expect(synthese.filtreCasIndisponibleSynthese.value).toBe(false)
   })
   test('sans autre critère, retirer un cas disparu efface aussitôt l’avertissement', async () => {
-    vi.stubGlobal('window', { sonal: { corpus: { inventaireIdentitesLocuteurs: async () => ({ locuteurs: [] }) } } })
+    vi.stubGlobal('window', { sonal: { corpus: { inventaireIdentitesLocuteurs: async () => ({ locuteurs: [], participations: [], notes: [], indisponibles: [] }) } } })
     const { cas, synthese } = creer()
     cas.value = { c1: casVide }
     synthese.filtresSynthese.value.cas = { mode: 'choix', ids: ['c1'] }

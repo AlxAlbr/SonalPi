@@ -40,7 +40,8 @@ test('recalcule les extraits dès que la sélection change dans l’espace d’a
 
     // Restreindre aux paroles d'un locuteur relance le calcul, sans bouton à cliquer.
     await cote.locator('[data-tour="section-locuteurs-synthese"]').click()
-    await cote.getByRole('checkbox', { name: 'Identité corpus de Karine', exact: true }).check()
+    await expect(cote.getByRole('checkbox', { name: 'Identité corpus de Karine', exact: true })).toHaveCount(0)
+    await cote.getByRole('checkbox', { name: 'Karine', exact: true }).check()
     await expect(panneau.locator('.bilan')).toHaveText(/^1 extrait\s*dans 1 entretien/)
     await expect(cote.locator('[data-tour="section-locuteurs-synthese"] .resume')).toHaveText('1 choisi')
     await expect(cote.getByRole('checkbox', { name: 'Locuteurs non associés', exact: true })).not.toBeChecked()

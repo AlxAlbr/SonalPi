@@ -1,6 +1,7 @@
 import { computed, ref, toRaw, watch, type Ref } from 'vue'
 import type { EntretienFichier, EntretienRef, Variable } from '../../../shared/format'
 import type { InventaireIdentitesLocuteurs } from '../../../shared/corpus/inventaireLocuteurs'
+import { projeterNomsLocuteurs } from '../../../shared/corpus/nomsLocuteurs'
 import {
   normaliserNomCas,
   compterUsagesAttributCas,
@@ -236,7 +237,7 @@ export function useCasCorpus(deps: {
         : null
       const sources = await chargerSources(idsSources(courants))
       if (maGeneration !== generation) return
-      const personnes = Object.fromEntries((inventaire?.locuteurs ?? []).map((personne) => [personne.id, personne]))
+      const personnes = Object.fromEntries((inventaire ? projeterNomsLocuteurs(inventaire) : []).map((personne) => [personne.id, personne]))
       const preparees = preparerSourcesPassages(sources)
       const corpus = corpusPourProjections()
       projectionsCas.value = Object.fromEntries(courants.map((courant) => [
@@ -376,7 +377,7 @@ export function useCasCorpus(deps: {
     inclureEnqueteurs: boolean,
   ): Promise<ApercuPersonneCas> {
     const inventaire = await chargerInventaireLocuteurs()
-    const personne = inventaire.locuteurs.find((candidate) => candidate.id === personneId)
+    const personne = projeterNomsLocuteurs(inventaire).find((candidate) => candidate.id === personneId)
     if (!personne) throw new Error("Cette personne n'existe plus.")
     const sources = await chargerSources(Object.keys(deps.membership.value))
     const date = new Date().toISOString()
@@ -410,7 +411,7 @@ export function useCasCorpus(deps: {
     }
     const corpusAttendu = generationCorpus
     const inventaire = choix.type === "locuteurs" ? await chargerInventaireLocuteurs(true) : null
-    const candidats = choix.type === "locuteurs" ? inventaire!.locuteurs : entretiensCas.value
+    const candidats = choix.type === "locuteurs" ? projeterNomsLocuteurs(inventaire!) : entretiensCas.value
     const parId = new Map(candidats.map((candidat) => [candidat.id, candidat.nom]))
     for (const id of choix.ids) {
       if (!parId.has(id)) throw new Error('Une source sélectionnée n’existe plus. Actualisez la sélection.')
@@ -433,7 +434,7 @@ export function useCasCorpus(deps: {
     })
     const sources = preparerSourcesPassages(await chargerSources(idsSources(nouveaux)))
     if (corpusAttendu !== generationCorpus) throw new Error('Le corpus a changé. Recommencez la création.')
-    const personnes = Object.fromEntries((inventaire?.locuteurs ?? []).map((personne) => [personne.id, personne]))
+    const personnes = Object.fromEntries((inventaire ? projeterNomsLocuteurs(inventaire) : []).map((personne) => [personne.id, personne]))
     return nouveaux.map((cas) => {
       const personnesRetenues = new Set(cas.regles.flatMap(membresPersonnesRegle).map((membre) => membre.locuteurId))
       const projection = projeterCasDepuisSourcesPreparees({ membership: deps.membership.value, locuteurs: personnes, variables: Object.fromEntries(variablesCas.value.map((v) => [v.id, v])) }, cas, sources, modeTexteCas.value)

@@ -1,5 +1,6 @@
 import type { Locuteur, ParticipationLocuteur, ReferenceParticipation } from '../locuteurs'
 import { blocsParoleDepuisDocument, statistiquesLocuteurs } from '../entretien/statistiquesLocuteurs'
+import { projeterNomsLocuteurs } from './nomsLocuteurs'
 
 export interface ParticipationRepertoireLocuteurs extends ReferenceParticipation {
   entretienTitre: string
@@ -46,13 +47,6 @@ export interface SourceRepertoireLocuteurs {
   corpsTexte: unknown
   participations: readonly (Pick<ParticipationLocuteur, 'id' | 'index' | 'nom' | 'locuteurRef' | 'interviewer' | 'associationRetiree'>
     & Partial<Pick<ParticipationLocuteur, 'pseudo' | 'pseudoEtat' | 'valeursLoc'>>)[]
-}
-
-/** Nom présenté dans le corpus : celui des entretiens quand ils concordent,
- *  sinon le nom commun du locuteur. Renommer dans un entretien ne modifie donc pas le corpus. */
-export function nomAfficheLocuteur(nomCommun: string, nomsParticipations: readonly string[]): string {
-  const noms = new Set(nomsParticipations.map((nom) => nom.trim()).filter(Boolean))
-  return (noms.size === 1 ? [...noms][0] : nomCommun.trim()) || 'Locuteur sans nom'
 }
 
 function projeterEntretien(locuteurs: Readonly<Record<string, Locuteur>>, entretien: SourceRepertoireLocuteurs) {
@@ -108,11 +102,13 @@ function projeterEntretien(locuteurs: Readonly<Record<string, Locuteur>>, entret
 export function projeterRepertoireLocuteurs(
   locuteurs: Readonly<Record<string, Locuteur>>,
   entretiens: readonly SourceRepertoireLocuteurs[],
+  sourcesIndisponibles: VueLocuteursCorpus['indisponibles'] = [],
 ): VueLocuteursCorpus {
   const groupes = new Map<string, LigneRepertoireLocuteurs>()
   const resultats: EntretienLocuteursCorpus[] = []
   const aVerifier: ParticipationRepertoireLocuteurs[] = []
-  const indisponibles: VueLocuteursCorpus['indisponibles'] = []
+  const sourcesNoms: (Pick<ParticipationLocuteur, 'nom' | 'locuteurRef' | 'associationRetiree'> & { entretienId: string })[] = []
+  const indisponibles = [...sourcesIndisponibles]
   for (const entree of entretiens) {
     try {
       const projection = projeterEntretien(locuteurs, entree)
@@ -127,12 +123,18 @@ export function projeterRepertoireLocuteurs(
       }
       resultats.push(projection.entretien)
       aVerifier.push(...projection.aVerifier)
+      for (const p of entree.participations) sourcesNoms.push({
+        entretienId: entree.id, nom: p.nom, locuteurRef: p.locuteurRef, associationRetiree: p.associationRetiree,
+      })
     } catch (e) {
       indisponibles.push({ id: entree.id, titre: entree.titre, raison: e instanceof Error ? e.message : String(e) })
     }
   }
+  const noms = new Map(projeterNomsLocuteurs({
+    locuteurs: Object.values(locuteurs), indisponibles, participations: sourcesNoms,
+  }).map((l) => [l.id, l.nom]))
   for (const groupe of groupes.values()) {
-    if (groupe.locuteurId) groupe.nom = nomAfficheLocuteur(locuteurs[groupe.locuteurId].nom, groupe.participations.map((p) => p.nom))
+    if (groupe.locuteurId) groupe.nom = noms.get(groupe.locuteurId)!
   }
   for (const tour of resultats.flatMap((entretien) => entretien.tours)) {
     if (tour.cle) tour.nom = groupes.get(tour.cle)?.nom ?? tour.nom

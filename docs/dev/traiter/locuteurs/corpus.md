@@ -7,10 +7,14 @@ et pseudonymes dans des bulles, sans panneau de détails. Le nom commun
 appartient au corpus ; noms locaux, pseudonymes, rôles, valeurs et notes restent dans
 chaque entretien. Voir les [garanties par fournisseur](fournisseurs.md).
 
-La ligne d’un locuteur affiche `nomAfficheLocuteur()` : le nom de ses entretiens
-quand ils portent tous le même, sinon le nom commun. Un nom changé dans un seul
-entretien est donc visible dans le corpus sans que `corpus.crp` soit réécrit.
-Les aperçus de correction comparent la sélection à ce même nom affiché.
+`nomsLocuteurs.ts` centralise les noms présentés dans les vues du corpus.
+Un locuteur présent dans un seul entretien affiche son nom local ; dès qu’il est
+présent dans plusieurs entretiens, son nom commun reste affiché, même si les noms
+locaux concordent. Un inventaire incomplet conserve prudemment le nom commun.
+La liste Locuteurs, les Cas, les filtres et bilans de Synthèse et Lexico utilisent
+la même projection. Les aperçus de correction comparent la sélection à ce même nom.
+Cette projection ne modifie ni les données enregistrées ni les inventaires bruts
+utilisés pour vérifier les corrections. Les noms des paroles restent locaux.
 
 ## Consultation des interventions
 
@@ -278,6 +282,7 @@ courants ; une fixture n’est pas une réimplémentation de la transaction mét
 | Gardes et dispatch | `src/main/index.ts`, `src/main/gitlab/politiqueGestes.ts` |
 | Publication et reprise distante | Voir [fournisseurs.md](fournisseurs.md) |
 | Projection compacte | `src/shared/corpus/repertoireLocuteurs.ts` |
+| Noms présentés dans les vues du corpus | `src/shared/corpus/nomsLocuteurs.ts` |
 | Liste et informations | `LocuteursCorpus.vue`, `InformationsLocuteurCorpus.vue` |
 | Nommage et relecture | `useLocuteursEntretien.ts`, `RapprochementNommage.vue`, `identificationLocuteurs.ts` |
 

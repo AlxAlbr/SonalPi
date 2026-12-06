@@ -311,6 +311,11 @@ entretien indique la part des mots sélectionnés dans toute sa transcription,
 y compris les passages non attribués ou dont le locuteur reste à vérifier.
 Il ne s’agit pas de durées audio. Une source indisponible rend le bilan incomplet.
 
+Les listes du corpus affichent le nom local d’un locuteur présent dans un seul
+entretien. Un locuteur associé à plusieurs entretiens garde son nom commun, même
+si les noms locaux concordent. Les Cas et les filtres de Synthèse et Lexico suivent
+la même règle ; les noms dans les entretiens restent inchangés.
+
 Les corrections partent de cette sélection :
 
 - **Renommer…** change le nom commun et les noms des participations associées ;

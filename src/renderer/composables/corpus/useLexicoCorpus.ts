@@ -1,6 +1,7 @@
 import { computed, ref, shallowRef, toRaw, watch, type Ref } from 'vue'
 import type { Categorie, EntretienFichier, EntretienRef, Variable } from '../../../shared/format'
 import type { Locuteur } from '../../../shared/locuteurs'
+import { projeterNomsLocuteurs } from '../../../shared/corpus/nomsLocuteurs'
 import type { Cas } from '../../../shared/corpus/cas'
 import { agregerOccurrencesLexico, selectionnerOccurrencesLexico } from '../../../shared/lexico/moteur'
 import { filtresLexicoParDefaut, type DiagnosticLexico, type FiltresLexico, type OccurrenceLexico, type PlageLexico, type TraitementsLexico } from '../../../shared/lexico/types'
@@ -232,7 +233,7 @@ export function useLexicoCorpus(deps: {
       try {
         // L'inventaire ne force pas la publication de l'entretien ouvert.
         // Ses locuteurs seront relus depuis l'instantané en mémoire ci-dessous.
-        locuteurs = (await window.sonal.corpus.inventaireIdentitesLocuteurs()).locuteurs
+        locuteurs = projeterNomsLocuteurs(await window.sonal.corpus.inventaireIdentitesLocuteurs())
       } catch (erreur) {
         diagnostics.push({ titre: 'Locuteurs', message: erreur instanceof Error ? erreur.message : String(erreur) })
       }

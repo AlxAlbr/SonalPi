@@ -1,7 +1,8 @@
 import type { Locuteur, ReferenceParticipation } from '../locuteurs'
 import type { Variable } from '../format'
 import type { InventaireIdentitesLocuteurs } from './inventaireLocuteurs'
-import { nomAfficheLocuteur, type LigneRepertoireLocuteurs } from './repertoireLocuteurs'
+import type { LigneRepertoireLocuteurs } from './repertoireLocuteurs'
+import { nomAfficheLocuteur } from './nomsLocuteurs'
 import type { CommandeCorrectionLocuteurs } from './contratsLocuteurs'
 
 export interface ApercuCorrectionLocuteurs {
@@ -49,7 +50,7 @@ export function preparerApercuCorrectionLocuteurs(
     const membres = inventaire.participations.filter((p) => p.locuteurRef === ligne.locuteurId)
     const signature = (participations: readonly (ReferenceParticipation & { nom: string; entretienTitre: string })[]) =>
       participations.map((p) => JSON.stringify([cleParticipationCorrection(p), p.nom, p.entretienTitre])).sort().join('\n')
-    const nom = locuteur && nomAfficheLocuteur(locuteur.nom, membres.map((p) => p.nom))
+    const nom = locuteur && nomAfficheLocuteur(locuteur.nom, membres)
     if (!locuteur || nom !== ligne.nom || signature(membres) !== signature(ligne.participations)) {
       throw new Error('Les locuteurs ou leurs entretiens ont changé. Actualisez la liste puis vérifiez votre sélection.')
     }

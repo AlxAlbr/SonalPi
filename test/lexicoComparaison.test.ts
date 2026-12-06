@@ -107,7 +107,7 @@ describe('Lexico — texte original des concordances', () => {
       meta: { valeursGen: {} },
     }
     vi.stubGlobal('window', { sonal: { corpus: {
-      inventaireIdentitesLocuteurs: async () => ({ locuteurs: [] }),
+      inventaireIdentitesLocuteurs: async () => ({ locuteurs: [], participations: [], notes: [], indisponibles: [] }),
       lireEntretien: async () => ({ ok: true, data }),
     } } })
     const scope = effectScope()

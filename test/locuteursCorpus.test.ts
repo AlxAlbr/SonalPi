@@ -49,15 +49,32 @@ describe('Répertoire calculé des locuteurs et participations', () => {
     expect(JSON.stringify([locuteurs, entretiens])).toBe(avant)
   })
 
-  test('affiche le nom des entretiens quand ils concordent, sinon le nom commun', () => {
+  test('affiche le nom local pour un entretien et garde le nom commun pour plusieurs, même concordants', () => {
     const locuteurs: Record<string, Locuteur> = { seul: { id: 'seul', nom: 'Nouveau locuteur' }, accord: { id: 'accord', nom: 'Ancien' }, commun: { id: 'commun', nom: 'Marie' } }
     const vue = projeterRepertoireLocuteurs(locuteurs, [
       source('a', 'Fatima', 'seul'), source('b', ' Paul ', 'accord'), source('c', 'Paul', 'accord'),
       source('d', 'Mme Dupont', 'commun'), source('e', 'Marie D.', 'commun'),
     ])
-    expect(vue.locuteurs.map((l) => l.nom)).toEqual(['Fatima', 'Paul', 'Marie'])
+    expect(vue.locuteurs.map((l) => l.nom)).toEqual(['Fatima', 'Ancien', 'Marie'])
+    expect(vue.entretiens[1].tours[0].nom).toBe('Ancien')
     expect(vue.entretiens[0].tours[0].nom).toBe('Fatima')
     expect(vue.entretiens[3].tours[0].nom).toBe('Marie')
+  })
+
+  test('une source indisponible ne transforme pas une identité partagée en locuteur isolé', () => {
+    const absente = { id: 'b', titre: 'Entretien B', raison: 'Absent' }
+    const vue = projeterRepertoireLocuteurs({ p: { id: 'p', nom: 'Nom commun' } }, [source('a', 'Variante locale', 'p')], [absente])
+    expect(vue.locuteurs[0].nom).toBe('Nom commun')
+    expect(vue.entretiens[0].tours[0].nom).toBe('Nom commun')
+    expect(vue.indisponibles).toEqual([absente])
+  })
+
+  test('une source mal formée reste signalée et ne casse pas le calcul des noms disponibles', () => {
+    const invalide = source('b', 'Marie', 'p')
+    invalide.participations = null as unknown as SourceRepertoireLocuteurs['participations']
+    const vue = projeterRepertoireLocuteurs({ p: { id: 'p', nom: 'Nom commun' } }, [source('a', 'Marie', 'p'), invalide])
+    expect(vue.locuteurs[0].nom).toBe('Nom commun')
+    expect(vue.indisponibles).toEqual([{ id: 'b', titre: 'Entretien b', raison: expect.any(String) }])
   })
 
   test('classe par entretien puis par participation, en gardant chaque locuteur à sa première source', () => {

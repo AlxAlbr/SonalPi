@@ -55,8 +55,9 @@ l’association et tous les autres champs sont conservés.
 Ce changement suit le chemin d’une sauvegarde ordinaire de l’entretien : sur GitLab
 et Nextcloud, il n’utilise que le droit de l’entretien ouvert et ne lit ni ne
 verrouille `corpus.crp`. Un autre utilisateur occupé sur le corpus ne le bloque donc
-pas. Le corpus affiche ce nom tant que les entretiens du locuteur portent le même ;
-sinon il affiche le nom commun. La validation peut ensuite proposer les
+pas. Le corpus affiche ce nom si le locuteur n’est présent que dans cet entretien ;
+une identité partagée entre plusieurs entretiens garde son nom commun.
+La validation peut ensuite proposer les
 rapprochements habituels, calculés sur la copie de l’ordinateur, sans les appliquer.
 Les index et les paragraphes ne sont jamais réécrits ; leur affichage retrouve le
 nouveau nom par référence.

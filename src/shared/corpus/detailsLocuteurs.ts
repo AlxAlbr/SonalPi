@@ -3,6 +3,7 @@ import type { Variable, NoteCategory } from '../format'
 import type { InventaireIdentitesLocuteurs, VueParticipationLocuteur } from './inventaireLocuteurs'
 import { cleParticipationCorrection } from './apercusCorrectionsLocuteurs'
 import { suggestionsLocuteurs } from './rapprochementsLocuteurs'
+import { projeterNomsLocuteurs } from './nomsLocuteurs'
 
 export interface DetailsLocuteurs {
   inventaire: InventaireIdentitesLocuteurs
@@ -17,7 +18,7 @@ export function notesSelectionLocuteurs(inventaire: InventaireIdentitesLocuteurs
 }
 
 export function examinerLocuteurs(inventaire: InventaireIdentitesLocuteurs, limite = 100) {
-  const identites = new Map(inventaire.locuteurs.map((l) => [l.id, l]))
+  const identites = new Map(projeterNomsLocuteurs(inventaire).map((l) => [l.id, l]))
   const cle = (p: VueParticipationLocuteur) => p.locuteurRef && identites.has(p.locuteurRef)
     ? JSON.stringify(['locuteur', p.locuteurRef]) : JSON.stringify(['participation', p.entretienId, p.participationId])
   const groupes = new Map<string, VueParticipationLocuteur[]>()
