@@ -24,10 +24,10 @@ function dessiner() {
   canvas.width = Math.round(largeur * ratio)
   canvas.height = Math.round(hauteur * ratio)
   contexte.scale(ratio, ratio)
-  contexte.globalAlpha = .55
+  contexte.globalAlpha = .9
   for (const tour of selectionnes.value) {
     contexte.fillStyle = props.couleurs[tour.cle!]
-    contexte.fillRect(tour.debut / 100 * largeur, 1, Math.max(1, (tour.fin - tour.debut) / 100 * largeur), Math.max(0, hauteur - 2))
+    contexte.fillRect(tour.debut / 100 * largeur, 1, Math.max(2, (tour.fin - tour.debut) / 100 * largeur), Math.max(0, hauteur - 2))
   }
 }
 function ouvrir(event: MouseEvent) {

@@ -79,7 +79,8 @@ test('liste unique, homonymes distingués par leur entretien, filtre des entreti
   expect(liste(b.host).map((b) => b.querySelector('strong')?.textContent)).toEqual(['Alice', 'Bob', 'Jean', 'Jean'])
   expect(liste(b.host)[2].querySelector('.sources-locuteur')?.textContent).toBe('Entretien C')
   expect(liste(b.host)[3].querySelector('.sources-locuteur')?.textContent).toBe('Entretien D')
-  expect(b.host.querySelectorAll('.entretien-interventions')).toHaveLength(4)
+  expect(b.host.querySelectorAll('.entretien-interventions')).toHaveLength(0)
+  expect(b.host.querySelector('.invitation-selection')?.textContent).toContain('Sélectionnez un ou plusieurs locuteurs')
   liste(b.host)[0].click()
   await nextTick()
   expect(selection(b.host)).toEqual(['a'])
@@ -104,7 +105,7 @@ test('le masquage se règle à droite, conserve la sélection et persiste au ret
   expect(masquer.checked).toBe(true)
   expect(b.host.querySelector('.perimetre-entretiens')).toBeNull()
   expect(b.host.querySelectorAll('input[type=radio]')).toHaveLength(0)
-  expect(b.host.querySelectorAll('.entretien-interventions')).toHaveLength(4)
+  expect(b.host.querySelectorAll('.entretien-interventions')).toHaveLength(0)
   liste(b.host)[1].click(); await nextTick()
   expect(b.host.querySelectorAll('.entretien-interventions')).toHaveLength(1)
   masquer.click(); await nextTick()
@@ -118,7 +119,7 @@ test('le masquage se règle à droite, conserve la sélection et persiste au ret
   expect(b.host.querySelectorAll('.entretien-interventions')).toHaveLength(1)
   b.dossier.value = '/autre'; await nextTick(); await nextTick()
   expect(b.host.querySelector<HTMLInputElement>('.masquer-entretiens input')!.checked).toBe(true)
-  expect(b.host.querySelectorAll('.entretien-interventions')).toHaveLength(4)
+  expect(b.host.querySelectorAll('.entretien-interventions')).toHaveLength(0)
 })
 
 test('le zoom commun aux deux colonnes compacte l’affichage sans changer les résultats', async () => {
@@ -154,7 +155,8 @@ test('les cases et leurs libellés ajoutent et retirent des locuteurs sans touch
   expect(selection(b.host)).toEqual(['b'])
   liste(b.host)[1].click(); await nextTick()
   expect(selection(b.host)).toEqual([])
-  expect(b.host.querySelectorAll('.entretien-interventions')).toHaveLength(4)
+  expect(b.host.querySelectorAll('.entretien-interventions')).toHaveLength(0)
+  expect(b.host.querySelector('.invitation-selection')).not.toBeNull()
 })
 
 test('Maj-clic coche une plage et le clavier déplace le focus sans changer les cases', async () => {

@@ -51,7 +51,7 @@ function fond(extrait: ExtraitSynthese, couleurTheme: (id: string) => string) {
     >
       <div class="carte-entete">
         <span class="ent-titre" :title="ligne.titre">{{ ligne.titre }}</span>
-        <span v-if="ligne.compte" class="compte">{{ ligne.compte }}</span>
+        <span v-if="ligne.compte" class="compte">({{ ligne.compte }})</span>
       </div>
       <CadreOndeCorpus :source="urlOnde(ligne.id)">
         <button
@@ -76,6 +76,8 @@ function fond(extrait: ExtraitSynthese, couleurTheme: (id: string) => string) {
 </template>
 
 <style scoped>
+/* Même présentation que les cartes de l'onglet Locuteurs du corpus : */
+/* titre au-dessus de l'onde, dont la hauteur suit le zoom. */
 .cartes {
   list-style: none;
   margin: 0;
@@ -86,10 +88,10 @@ function fond(extrait: ExtraitSynthese, couleurTheme: (id: string) => string) {
 }
 .carte {
   box-sizing: border-box;
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
-  height: var(--h-carte, auto);
   padding: 0.3rem 0.5rem;
   border: 1px solid #e0e0ea;
   border-radius: 6px;
@@ -98,18 +100,10 @@ function fond(extrait: ExtraitSynthese, couleurTheme: (id: string) => string) {
   contain-intrinsic-size: auto 4.5rem;
 }
 .carte.hors { opacity: 0.45; }
-.carte-entete { display: flex; align-items: center; gap: 0.5rem; flex: none; }
-.ent-titre {
-  flex: 1;
-  min-width: 0;
-  font-size: 0.85rem;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.compte { flex: none; color: #6b6b66; font-size: 0.74rem; white-space: nowrap; }
-.carte .spectro-cadre { flex: 1 1 0; min-height: 0; height: auto; }
+.carte-entete { display: flex; flex: none; gap: 0.3rem; min-width: 0; font-size: 0.85rem; font-weight: 600; }
+.ent-titre { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.compte { flex: none; white-space: nowrap; font-weight: 400; }
+.carte .spectro-cadre { box-sizing: border-box; flex: none; height: calc(18px + (var(--h-carte, 67px) - 22px) * 0.4); }
 .zone {
   position: absolute;
   top: 1px;
@@ -124,35 +118,32 @@ function fond(extrait: ExtraitSynthese, couleurTheme: (id: string) => string) {
 .zone:hover { opacity: 0.95; outline: 1px solid #111; }
 .zone:focus-visible, .zone.selection { opacity: 1; outline: 2px solid #172554; outline-offset: 1px; z-index: 2; }
 
-/* Compact : titre dans une colonne fixe, onde au milieu, compte à droite. */
-.densite-compact .carte,
-.densite-tres-compact .carte { flex-direction: row; align-items: center; }
-.densite-compact .carte-entete,
-.densite-tres-compact .carte-entete { display: contents; }
-.densite-compact .spectro-cadre,
-.densite-tres-compact .spectro-cadre { order: 1; align-self: stretch; }
-.densite-compact .compte { order: 2; flex-basis: 5.5rem; text-align: right; }
-.densite-compact .carte { gap: 0.5rem; padding: 3px 0.5rem 3px 0.6rem; border-radius: 8px; }
-.densite-compact .ent-titre { flex: 0 0 10rem; }
+/* Compact : marges et texte resserrés. */
+.densite-compact .carte { gap: 0.15rem; padding: 1px 0.4rem; }
+.densite-compact .carte-entete { font-size: 0.78rem; line-height: 1.1; }
+.densite-compact .compte,
+.densite-tres-compact .compte { font-size: 0.68rem; }
 
 /* Très compact : une fine bande par entretien, titre posé sur l'onde. */
-.densite-tres-compact .carte { position: relative; padding: 1px; border-radius: 8px; }
-.densite-tres-compact .spectro-cadre { border-radius: 7px; }
-.densite-tres-compact :deep(.spectro) { border-radius: 7px; }
-.densite-tres-compact .ent-titre {
+/* Il s'efface au survol ou au clavier pour laisser voir les extraits. */
+.densite-tres-compact .carte { position: relative; padding: 1px; gap: 0; contain-intrinsic-size: auto 1.5rem; }
+.densite-tres-compact .carte-entete {
   position: absolute;
-  left: 0.6rem;
+  left: 0.5rem;
   top: 50%;
   transform: translateY(-50%);
   z-index: 5;
-  max-width: 40%;
-  padding: 0 0.3rem;
+  max-width: 65%;
+  padding: 0 0.2rem;
+  color: #263344;
   font-size: 0.72rem;
-  font-weight: 500;
-  line-height: 1.2;
-  background: rgba(255, 255, 255, 0.92);
+  font-weight: 700;
+  text-shadow: 0 0 2px #fff, 0 1px 3px #ffffffbf;
   pointer-events: none;
+  transition: opacity 0.12s;
 }
-.densite-tres-compact .compte { display: none; }
+.densite-tres-compact .carte:hover .carte-entete,
+.densite-tres-compact .carte:focus-within .carte-entete { opacity: 0; }
 .vide { padding: 1rem; color: #6b6b66; text-align: center; font-size: 0.85rem; }
+@media (prefers-reduced-motion: reduce) { .densite-tres-compact .carte-entete { transition: none; } }
 </style>

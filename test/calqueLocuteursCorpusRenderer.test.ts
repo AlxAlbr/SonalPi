@@ -24,7 +24,7 @@ test('le calque ne dessine que les tours sélectionnés, sur l’axe complet et 
   const app = createApp({ render: () => h(BarreInterventionsLocuteurs, { titre: 'A', tours, couleurs: couleurs.value, source: '/onde.png', onOuvrir: ouvrir }) })
   apps.push(app); app.mount(host); await nextTick()
   expect(contexte.fillRect.mock.calls).toEqual([[0, 1, 10, 23], [90, 1, 10, 23]])
-  expect(contexte.globalAlpha).toBe(.55)
+  expect(contexte.globalAlpha).toBe(.9)
   expect(host.querySelector('img')?.getAttribute('src')).toBe('/onde.png')
   const bouton = host.querySelector('button')!
   vi.spyOn(bouton, 'getBoundingClientRect').mockReturnValue({ left: 0, width: 100 } as DOMRect)

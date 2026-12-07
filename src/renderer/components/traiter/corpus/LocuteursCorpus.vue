@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { utiliserSonal } from '../../../composables/sonal'
 import { useZoomEntretiens } from '../../../composables/useZoomEntretiens'
 import ZoomEntretiens from '../../app/ZoomEntretiens.vue'
+import { vHauteurDisponible } from '../../../directives/hauteurDisponible'
 import { selectionnerLocuteurs, type SelectionListeLocuteurs } from '../../../composables/corpus/selectionListeLocuteurs'
 import type { EntretienLocuteursCorpus, TourLocuteurCorpus, VueLocuteursCorpus } from '../../../../shared/corpus/repertoireLocuteurs'
 import { couleurPourLocuteur } from '../../../../shared/entretien/locuteurs'
@@ -33,7 +34,6 @@ const occupe = ref(false)
 const charge = ref(false)
 const erreur = ref('')
 const limiteLocuteurs = ref(200)
-const limiteEntretiens = ref(20)
 let generation = 0
 const visible = computed(() => props.actif && vue.value === 'corpus')
 const normaliser = (texte: string) => texte.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('fr')
@@ -62,7 +62,6 @@ const entretiens = computed(() => {
   const ids = new Set(selectionnes.value.flatMap((locuteur) => locuteur.participations.map((p) => p.entretienId)))
   return donnees.value.entretiens.filter((entretien) => ids.has(entretien.id))
 })
-const entretiensAffiches = computed(() => entretiens.value.slice(0, limiteEntretiens.value))
 const nombreMasques = computed(() => {
   const visibles = new Set(ordre.value)
   return selectionnes.value.filter((l) => !visibles.has(l.cle)).length
@@ -209,15 +208,13 @@ watch(panneau, (element) => {
   observateur = new ResizeObserver(() => { if (element.clientWidth > 720) largeur.value = borner(largeur.value) })
   observateur.observe(element)
 })
-watch(() => selection.value.cles.join('\n'), () => { limiteEntretiens.value = 20 })
-watch(masquerNonCorrespondants, () => { limiteEntretiens.value = 20 })
 watch([dossierCourantDir, idDistantCourant], () => {
   generation++
   donnees.value = vide()
   selection.value = { cles: [], ancre: null }
   effacerRecherche(); raccourcisOuverts.value = false
   masquerNonCorrespondants.value = true; statistiques.value = false; charge.value = false; erreur.value = ''
-  limiteLocuteurs.value = 200; limiteEntretiens.value = 20
+  limiteLocuteurs.value = 200
 })
 watch([visible, dossierCourantDir, idDistantCourant, revisionLocuteursCorpus, dernierTirage], () => {
   if (visible.value) void actualiser()
@@ -240,7 +237,7 @@ onBeforeUnmount(() => { generation++; observateur?.disconnect() })
         <summary>{{ donnees.indisponibles.length }} entretien{{ donnees.indisponibles.length > 1 ? 's' : '' }} indisponible{{ donnees.indisponibles.length > 1 ? 's' : '' }} — vue incomplète</summary>
         <ul><li v-for="source in donnees.indisponibles" :key="source.id">{{ source.titre }} : {{ source.raison }}</li></ul>
       </details>
-      <div v-if="charge" ref="panneau" class="vue-locuteurs" :class="'densite-' + densite" :style="{ '--largeur-locuteurs': largeur + 'px' }">
+      <div v-if="charge" ref="panneau" v-hauteur-disponible class="vue-locuteurs" :class="'densite-' + densite" :style="{ '--largeur-locuteurs': largeur + 'px' }">
         <aside class="repertoire-locuteurs" aria-label="Liste des locuteurs">
           <div class="actions-selection" role="group" aria-label="Actions des locuteurs">
             <CorrectionsLocuteursCorpus v-if="visible" :key="dossierCourantDir ?? ''" :selection="selectionnes" :indisponible="occupe || !!erreur || !!donnees.indisponibles.length"
@@ -284,7 +281,7 @@ onBeforeUnmount(() => { generation++; observateur?.disconnect() })
           @pointerdown="($event.currentTarget as HTMLElement).setPointerCapture($event.pointerId)" @pointermove="redimensionner" @pointerup="terminer" @pointercancel="terminer" @keydown="ajuster"></div>
         <section class="interventions-locuteurs" aria-label="Interventions dans les entretiens">
           <div class="outils-interventions">
-            <label class="masquer-entretiens"><input v-model="masquerNonCorrespondants" type="checkbox" /> Masquer les entretiens qui ne correspondent pas</label>
+            <label v-show="selectionnes.length" class="masquer-entretiens"><input v-model="masquerNonCorrespondants" type="checkbox" /> Masquer les entretiens qui ne correspondent pas</label>
             <ZoomEntretiens class="zoom-locuteurs" libelle="Densité des entretiens et des locuteurs" />
           </div>
           <div class="contenu-interventions">
@@ -293,15 +290,17 @@ onBeforeUnmount(() => { generation++; observateur?.disconnect() })
               <li v-if="selectionnes.length > 20">Et {{ selectionnes.length - 20 }} autres locuteurs.</li>
             </ul>
             <StatistiquesSelectionLocuteurs v-if="statistiques && selectionnes.length" :selection="selectionnes" :entretiens="donnees.entretiens" :couleurs="couleurs" :incomplet="!!donnees.indisponibles.length" @ouvrir="ouvrirConflit" />
-            <div class="cartes-interventions">
-              <article v-for="entretien in entretiensAffiches" :key="entretien.id" class="entretien-interventions" :data-entretien-id="entretien.id">
-                <h3><span class="titre-entretien" :title="entretien.titre">{{ entretien.titre }}</span><span v-if="selectionnes.length" class="compte-interventions"> ({{ toursSelectionnes(entretien).length }}<template v-if="densite !== 'tres-compact'"> intervention{{ toursSelectionnes(entretien).length !== 1 ? 's' : '' }}</template>)</span></h3>
-                <BarreInterventionsLocuteurs :titre="entretien.titre" :tours="entretien.tours" :couleurs="couleurs" :source="urlWaveform(entretien.id)" @ouvrir="ouvrir(entretien.id, $event)" />
-                <p v-if="!entretien.tours.length">Aucune prise de parole à afficher.</p>
-              </article>
-            </div>
-            <p v-if="!entretiens.length">{{ donnees.indisponibles.length ? 'Aucun entretien lisible à afficher.' : 'Aucun entretien à afficher.' }}</p>
-            <button v-if="entretiensAffiches.length < entretiens.length" type="button" @click="limiteEntretiens += 20">Afficher les entretiens suivants ({{ entretiens.length - entretiensAffiches.length }})</button>
+            <p v-if="!selectionnes.length" class="invitation-selection">Sélectionnez un ou plusieurs locuteurs dans la liste pour voir leurs interventions dans les entretiens.</p>
+            <template v-else>
+              <div class="cartes-interventions">
+                <article v-for="entretien in entretiens" :key="entretien.id" class="entretien-interventions" :data-entretien-id="entretien.id">
+                  <h3><span class="titre-entretien" :title="entretien.titre">{{ entretien.titre }}</span><span class="compte-interventions"> ({{ toursSelectionnes(entretien).length }}<template v-if="densite !== 'tres-compact'"> intervention{{ toursSelectionnes(entretien).length !== 1 ? 's' : '' }}</template>)</span></h3>
+                  <BarreInterventionsLocuteurs :titre="entretien.titre" :tours="entretien.tours" :couleurs="couleurs" :source="urlWaveform(entretien.id)" @ouvrir="ouvrir(entretien.id, $event)" />
+                  <p v-if="!entretien.tours.length">Aucune prise de parole à afficher.</p>
+                </article>
+              </div>
+              <p v-if="!entretiens.length">{{ donnees.indisponibles.length ? 'Aucun entretien lisible à afficher.' : 'Aucun entretien à afficher.' }}</p>
+            </template>
           </div>
         </section>
       </div>
@@ -310,7 +309,7 @@ onBeforeUnmount(() => { generation++; observateur?.disconnect() })
 
 <style scoped>
 .locuteurs-corpus { min-width: 0; }
-.vue-locuteurs { display: grid; grid-template-columns: var(--largeur-locuteurs) 6px minmax(0, 1fr); gap: 12px; margin-top: 1rem; height: calc(100vh - 270px); min-height: 360px; }
+.vue-locuteurs { display: grid; grid-template-columns: var(--largeur-locuteurs) 6px minmax(0, 1fr); gap: 12px; margin-top: 1rem; box-sizing: border-box; height: var(--hauteur-disponible, calc(100vh - 270px)); min-height: 360px; }
 .repertoire-locuteurs { display: flex; flex-direction: column; min-height: 0; overflow: auto; border: 1px solid #dce2ec; border-radius: 8px; padding: .8rem; }
 .repertoire-locuteurs > :not(.liste-locuteurs) { flex-shrink: 0; }
 .separateur-locuteurs { background: #e8edf5; cursor: col-resize; touch-action: none; border-radius: 5px; }
@@ -339,6 +338,7 @@ onBeforeUnmount(() => { generation++; observateur?.disconnect() })
 .outils-interventions { flex: none; display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; margin-bottom: .6rem; }
 .masquer-entretiens { display: inline-flex; align-items: center; gap: .35rem; color: #555; font-size: .8rem; cursor: pointer; }
 .masquer-entretiens input { margin: 0; }
+.invitation-selection { margin: 2rem auto; max-width: 28rem; color: #5d6878; text-align: center; }
 .zoom-locuteurs { padding-right: 0; font-size: .8rem; }
 .contenu-interventions { flex: 1; min-height: 0; overflow-y: auto; padding: 3px; }
 .densite-compact .ligne-locuteur { padding: 0 .5rem; font-size: .85rem; line-height: 1.1; }
