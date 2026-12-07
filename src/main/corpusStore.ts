@@ -9,7 +9,7 @@ import {
   statSync,
   unlinkSync,
 } from 'node:fs'
-import { join, extname, basename, normalize, isAbsolute, resolve, sep } from 'node:path'
+import { join, extname, basename, normalize, isAbsolute, resolve, sep, parse } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 import * as corpusModel from '../shared/corpus'
@@ -239,6 +239,37 @@ export interface PreparationOuvertureCorpus {
   readonly contenuCorpusInitial: string | null
 }
 
+/** Un audio peut être référencé sur un lecteur réseau ou un disque absent de ce poste.
+ *  Sous Windows, vérifier un tel chemin bloque l'application plusieurs dizaines de secondes.
+ *  Une racine (lecteur ou partage) qui a tardé à répondre est donc tenue pour absente un moment,
+ *  sans être interrogée de nouveau pour chacun des audios qu'elle porte. */
+const SEUIL_RACINE_LENTE_MS = 1500
+const OUBLI_RACINE_LENTE_MS = 5 * 60 * 1000
+const racinesLentes = new Map<string, number>()
+
+export function existeAudio(chemin: string, maintenant: () => number = Date.now): boolean {
+  const racine = parse(chemin).root.toLowerCase()
+  const constat = racine ? racinesLentes.get(racine) : undefined
+  if (constat !== undefined && maintenant() - constat < OUBLI_RACINE_LENTE_MS) return false
+  const debut = maintenant()
+  const existe = existsSync(chemin)
+  if (existe) racinesLentes.delete(racine)
+  else if (racine && maintenant() - debut > SEUIL_RACINE_LENTE_MS) racinesLentes.set(racine, maintenant())
+  return existe
+}
+
+/** Oublie les racines lentes, quand l'utilisateur désigne lui-même un audio. */
+export function oublierRacinesLentes(): void {
+  racinesLentes.clear()
+}
+
+/** Références audio lues dans un fichier d'entretien, avec l'état du fichier au moment de la lecture. */
+interface LectureAudioEntretien {
+  mtimeMs: number
+  taille: number
+  distant: unknown
+}
+
 /** Les RÈGLES du corpus vivent dans `shared/corpus/` (pures) ;
  *  ICI on ne fait que lire → appliquer → écrire.
  *  Cette classe est le point d'entrée de toutes les opérations sur le corpus,
@@ -259,6 +290,10 @@ export class CorpusStore {
    *  Évite de relire les fichiers entretiens à chaque requête média ;
    *  invalidé à chaque mutation, recalculé paresseusement. */
   private cacheRefsAudio: Map<string, string> | null = null
+
+  /** Désignations distantes lues dans chaque entretien, relues seulement quand le fichier change.
+   *  Le lecteur audio interroge le store à chaque requête : sans ce cache, tout le corpus serait relu à chaque fois. */
+  private readonly cacheAudioDistant = new Map<string, LectureAudioEntretien>()
 
   /** Ids des sauvegardes à faire : un entretien ouvert est en session.
    *  Rempli à la lecture, vidé au 1er write suivant (.bak avec rotation 1→2).
@@ -2107,6 +2142,7 @@ export class CorpusStore {
    *  pour une comparaison fiable des chemins.
    *  Écriture ciblée comme `poserValeur` (pas de rotation `.bak`). */
   assignerAudio(id: string, source: string): { audioRef: string } | null {
+    oublierRacinesLentes()
     this.verifierEcritureEntretien(id)
     const f = this.entretienFile(id)
     // Normaliser : certains dialogs (Linux) renvoient `file://` → natif.
@@ -2230,6 +2266,7 @@ export class CorpusStore {
   /** Associe UN FICHIER LOCAL à un entretien, sans copie ni écriture partagée.
    *  Retourne le chemin enregistré (null = source inexistante). */
   associerAudioLocal(id: string, source: string): { audioRef: string } | null {
+    oublierRacinesLentes()
     const ref = normaliserCheminAudio(source)
     if (!existsSync(ref)) return null
     const locaux = this.lireAudiosLocaux()
@@ -2255,7 +2292,7 @@ export class CorpusStore {
         out.set(id, join(this.dir, copie.chemin))
         continue
       }
-      out.set(id, existsSync(ref) ? ref : locaux[id] ?? ref)
+      out.set(id, existeAudio(ref) ? ref : locaux[id] ?? ref)
     }
     // Désignation SANS audioRef (création directe en distant) : la seule piste partagée est le fichier serveur.
     // On ne retient que si sa copie est là.
@@ -2296,7 +2333,7 @@ export class CorpusStore {
         normalize(effectif) === cible ||
         (locaux[id] && normalize(locaux[id]) === cible)
       ) {
-        return existsSync(effectif) ? effectif : null
+        return existeAudio(effectif) ? effectif : null
       }
     }
     // Désignation sans audioRef : la seule ref stockée est le chemin miroir.
@@ -2314,7 +2351,7 @@ export class CorpusStore {
   verifierAudios(): Record<string, 'ok' | 'manquant'> {
     const out: Record<string, 'ok' | 'manquant'> = {}
     for (const [id, ref] of this.audiosResolus()) {
-      out[id] = existsSync(ref) ? 'ok' : 'manquant'
+      out[id] = existeAudio(ref) ? 'ok' : 'manquant'
     }
     // Les anciens chemins d'un autre système restent à reconnecter, sans être servis comme fichiers locaux.
     for (const id of Object.keys(this.ouvrir().membership)) {
@@ -2345,31 +2382,44 @@ export class CorpusStore {
     return out
   }
 
-  /** Désignations distantes (id → meta.audioDistant), relues À CHAQUE appel :
-   *  contrairement aux `audioRef`, elles arrivent par le PULL du miroir — une
-   *  écriture extérieure au store qu'aucun appel métier n'invalide, donc pas
-   *  de cache ici (fichiers petits, fréquence faible). */
+  /** Désignations distantes (id → meta.audioDistant).
+   *  Elles arrivent aussi par le tirage du miroir, une écriture extérieure au store :
+   *  chaque fichier est donc relu dès que sa date ou sa taille change. */
   private refsAudioDistants(): Map<string, { chemin: string }> {
     this.verifierEntretienLisible()
     const out = new Map<string, { chemin: string }>()
     const corpus = this.ouvrir()
+    for (const id of [...this.cacheAudioDistant.keys()]) if (!corpus.membership[id]) this.cacheAudioDistant.delete(id)
     for (const id of Object.keys(corpus.membership)) {
-      const f = this.entretienFile(id)
-      if (!existsSync(f)) continue
-      try {
-        const data = JSON.parse(readFileSync(f, 'utf8')) as EntretienFichier
-        const d = data.meta?.audioDistant
-        if (
-          d && typeof d.chemin === 'string' && d.chemin &&
-          !d.chemin.startsWith('/') && !d.chemin.includes('\\') && !d.chemin.includes('\0') &&
-          !d.chemin.split('/').some((segment) => !segment || segment === '.' || segment === '..') &&
-          (this.fournisseurMiroir !== 'gitlab' || d.fournisseur === 'gitlab')
-        ) out.set(id, { chemin: d.chemin })
-      } catch {
-        /* fichier illisible : pas de désignation retenue */
-      }
+      const d = this.lireAudioDistant(id) as EntretienFichier['meta']['audioDistant'] | undefined
+      if (
+        d && typeof d.chemin === 'string' && d.chemin &&
+        !d.chemin.startsWith('/') && !d.chemin.includes('\\') && !d.chemin.includes('\0') &&
+        !d.chemin.split('/').some((segment) => !segment || segment === '.' || segment === '..') &&
+        (this.fournisseurMiroir !== 'gitlab' || d.fournisseur === 'gitlab')
+      ) out.set(id, { chemin: d.chemin })
     }
     return out
+  }
+
+  /** Désignation distante brute d'un entretien, depuis le cache tant que son fichier est inchangé. */
+  private lireAudioDistant(id: string): unknown {
+    const f = this.entretienFile(id)
+    let etat: { mtimeMs: number; size: number }
+    try { etat = statSync(f) } catch {
+      this.cacheAudioDistant.delete(id)
+      return undefined
+    }
+    const connu = this.cacheAudioDistant.get(id)
+    if (connu && connu.mtimeMs === etat.mtimeMs && connu.taille === etat.size) return connu.distant
+    let distant: unknown
+    try {
+      distant = (JSON.parse(readFileSync(f, 'utf8')) as EntretienFichier).meta?.audioDistant
+    } catch {
+      /* fichier illisible : pas de désignation retenue */
+    }
+    this.cacheAudioDistant.set(id, { mtimeMs: etat.mtimeMs, taille: etat.size, distant })
+    return distant
   }
 
   /** Invalide le cache `refsAudio` (à appeler sur toute mutation d'`audioRef`). */

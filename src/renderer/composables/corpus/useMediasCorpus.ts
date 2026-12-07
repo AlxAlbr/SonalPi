@@ -34,6 +34,8 @@ export function useMediasCorpus(deps: {
   selection: SelectionMediaCorpus
   entretien: EntretienMediaCorpus
   chargerLecteur: (audio: string | null, waveform: string | null) => void
+  /** Affiche une forme d'onde dans le lecteur, sans recharger l'audio en cours. */
+  afficherOndeLecteur?: (waveform: string | null) => void
   perimerScanAnon: () => void
   choisirSrt: () => Promise<{ nom: string; contenu: string } | null>
   distantActif: () => boolean
@@ -137,13 +139,36 @@ export function useMediasCorpus(deps: {
     await genererEtEcrireWaveform(id, audioRef)
   }
 
+  /** Formes d'onde en cours de calcul, ou impossibles à produire pendant cette session.
+   *  Un audio que le poste ne sait pas décoder n'est ainsi relu qu'une fois,
+   *  et non à chaque ouverture de son entretien. */
+  const ondesEnCours = new Map<string, Promise<boolean>>()
+  const ondesImpossibles = new Set<string>()
+
+  /** Calcule la forme d'onde manquante d'un entretien ; un calcul déjà lancé est partagé, jamais refait. */
+  function completerOnde(id: string, audioRef: string): Promise<boolean> {
+    const cle = `${id}\n${audioRef}`
+    if (ondesImpossibles.has(cle)) return Promise.resolve(false)
+    const enCours = ondesEnCours.get(cle)
+    if (enCours) return enCours
+    const calcul = genererEtEcrireWaveform(id, audioRef)
+      .then((chemin) => {
+        if (!chemin) ondesImpossibles.add(cle)
+        return Boolean(chemin)
+      })
+      .finally(() => ondesEnCours.delete(cle))
+    ondesEnCours.set(cle, calcul)
+    return calcul
+  }
+
   async function regenererOndesManquantes(): Promise<void> {
     const cibles = Object.entries(audiosCorpus.value).filter(([, media]) => media.audio && !media.waveform)
     if (cibles.length === 0) return
+    let produites = 0
     for (const [id, media] of cibles) {
-      await genererEtEcrireWaveform(id, media.audio!)
+      if (await completerOnde(id, media.audio!)) produites++
     }
-    await rafraichirAudios()
+    if (produites) await rafraichirAudios()
   }
 
   function urlWaveform(id: string): string | null {
@@ -182,15 +207,21 @@ export function useMediasCorpus(deps: {
       return
     }
     verificationMediaDistant.value = null
-    if (!media.waveform) {
-      const chemin = await genererEtEcrireWaveform(id, audioRef)
-      if (chemin) await rafraichirAudios()
-    }
-    const waveform = audiosCorpus.value[id]?.waveform
     deps.chargerLecteur(
       urlMediaAudio(audioRef),
-      waveform ? urlMediaWaveform(id, Date.now()) : null,
+      media.waveform ? urlMediaWaveform(id, Date.now()) : null,
     )
+    // Le calcul d'une forme d'onde lit tout l'audio : il ne retarde pas l'ouverture de l'entretien,
+    // la forme d'onde apparaît dans le lecteur dès qu'elle est prête.
+    if (!media.waveform) void completerOndeOuverte(id, audioRef)
+  }
+
+  async function completerOndeOuverte(id: string, audioRef: string): Promise<void> {
+    if (!(await completerOnde(id, audioRef))) return
+    await rafraichirAudios()
+    if (deps.entretien.ouvertId.value === id && audiosCorpus.value[id]?.waveform) {
+      deps.afficherOndeLecteur?.(urlMediaWaveform(id, Date.now()))
+    }
   }
 
   /** Dossier du serveur où sont déposés les audios importés depuis ce poste. */

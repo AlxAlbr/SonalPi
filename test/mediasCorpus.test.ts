@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { useMediasCorpus } from '../src/renderer/composables/corpus/useMediasCorpus'
+import { genererEtEcrireWaveform } from '../src/renderer/audio/waveform'
 
 vi.mock('../src/renderer/audio/waveform', () => ({
   urlMediaAudio: (chemin: string) => `media:${chemin}`,
@@ -48,6 +49,43 @@ describe('résolution du lecteur après migration', () => {
     expect(f.charger).toHaveBeenCalledExactlyOnceWith(null, null)
     expect(f.verifier).toHaveBeenCalledExactlyOnceWith('medias/voix.wav')
     expect(f.medias.etatAudioOuvert.value.etat).toBe('distant-gitlab')
+  })
+})
+
+describe('forme d’onde à l’ouverture d’un entretien', () => {
+  function banc(onde: string | null) {
+    const charger = vi.fn(), afficherOnde = vi.fn()
+    const audios = vi.fn(async () => ({ e: { audio: '/poste/voix.wav', waveform: null as string | null } }))
+    vi.stubGlobal('window', { sonal: { corpus: { audios }, distant: { surEtatLectureMedia: vi.fn(() => vi.fn()) } } })
+    vi.mocked(genererEtEcrireWaveform).mockReset().mockImplementation(async () => {
+      audios.mockResolvedValue({ e: { audio: '/poste/voix.wav', waveform: onde } })
+      return onde
+    })
+    const medias = useMediasCorpus({
+      membership: ref({}), selection: { corpusSelId: ref(null), corpusSelMeta: ref(null), rafraichirMetaSelection: async () => {} },
+      entretien: { ouvertId: ref('e'), meta: { audioRef: '/poste/voix.wav' }, sauver: async () => {}, reouvrir: async () => true },
+      chargerLecteur: charger, afficherOndeLecteur: afficherOnde, perimerScanAnon: () => {}, choisirSrt: async () => null,
+      distantActif: () => false, fournisseurDistant: () => null, etatBaseMedia: () => 'sans-objet', actualiserDistant: async () => true,
+    })
+    return { medias, charger, afficherOnde }
+  }
+
+  it('l’audio est chargé sans attendre le calcul, la forme d’onde s’affiche ensuite', async () => {
+    const b = banc('png/e.png')
+    await b.medias.majAudioEntretien('e')
+    expect(b.charger).toHaveBeenCalledExactlyOnceWith('media:/poste/voix.wav', null)
+    await vi.waitFor(() => expect(b.afficherOnde).toHaveBeenCalledWith('waveform:e'))
+    expect(b.charger).toHaveBeenCalledTimes(1)
+  })
+
+  it('un audio dont la forme d’onde échoue n’est pas relu à chaque ouverture', async () => {
+    const b = banc(null)
+    await b.medias.majAudioEntretien('e')
+    await vi.waitFor(() => expect(genererEtEcrireWaveform).toHaveBeenCalledTimes(1))
+    await b.medias.majAudioEntretien('e')
+    await b.medias.regenererOndesManquantes()
+    expect(genererEtEcrireWaveform).toHaveBeenCalledTimes(1)
+    expect(b.afficherOnde).not.toHaveBeenCalled()
   })
 })
 

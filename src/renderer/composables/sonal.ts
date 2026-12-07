@@ -352,6 +352,7 @@ export function creerSonal() {
       reouvrir: ent.ouvrir,
     },
     chargerLecteur: audio.charger,
+    afficherOndeLecteur: (waveform) => { audio.waveformUrl.value = waveform },
     perimerScanAnon: corpus.perimerScanAnon,
     choisirSrt: () => window.sonal.dialog.choisirSrt(racineSourcesExercice() ?? undefined),
     distantActif: () => distantActifPourMedias(),
