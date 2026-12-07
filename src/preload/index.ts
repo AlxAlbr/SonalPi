@@ -52,6 +52,7 @@ import type {
   SourceDocumentCadre,
 } from '../shared/docsCadre'
 import type { ScanRegle } from '../shared/corpus/scanAnon'
+import type { BilanImportThemes, ThemeEchange } from '../shared/corpus/echangeThemes'
 import type {
   ApercuOperationTheme,
   DemandeOperationTheme,
@@ -323,6 +324,8 @@ contextBridge.exposeInMainWorld('sonal', {
       invoquer('corpus:ajouterCategorie', nom, parent),
     modifierCategorie: (id: string, patch: PatchCategorie): Promise<CorpusFichier> =>
       invoquer('corpus:modifierCategorie', id, patch),
+    importerThemes: (themes: ThemeEchange[]): Promise<BilanImportThemes & { corpus: CorpusFichier }> =>
+      invoquer('corpus:importerThemes', themes),
     deplacerCategorie: (id: string, sens: -1 | 1): Promise<CorpusFichier> =>
       invoquer('corpus:deplacerCategorie', id, sens),
     migrerCategorie: (id: string, nouveauParent: string | null): Promise<CorpusFichier> =>
@@ -611,9 +614,9 @@ contextBridge.exposeInMainWorld('sonal', {
       invoquer('dialog:choisirDossier', kind, proposition),
     choisirExport: (nomSuggere: string, contenu: string, encodage?: 'utf8' | 'windows-1252'): Promise<string | null> =>
       invoquer('dialog:choisirExport', nomSuggere, contenu, encodage),
-    /** Choisir un modèle de modalités au format JSON. */
-    choisirJson: (defaultPath?: string): Promise<{ nom: string; contenu: string } | null> =>
-      invoquer('dialog:choisirJson', defaultPath),
+    /** Choisir un fichier JSON ; `libelle` nomme le filtre (modèle de modalités par défaut). */
+    choisirJson: (defaultPath?: string, libelle?: string): Promise<{ nom: string; contenu: string } | null> =>
+      invoquer('dialog:choisirJson', defaultPath, libelle),
   },
   /** Exports d'entretien dont le BUFFER est construit côté main (DOCX, PDF). */
   export: {

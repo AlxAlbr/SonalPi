@@ -4,6 +4,7 @@ import { visiblesThemes } from '../../../../shared/corpus/categories'
 import { utiliserSonal } from '../../../composables/sonal'
 import EditionThemes from '../partages/themes/EditionThemes.vue'
 import MenuTheme from '../partages/themes/MenuTheme.vue'
+import ImportExportThemes from '../partages/themes/ImportExportThemes.vue'
 
 defineProps<{ lectureSeuleContenu: boolean }>()
 
@@ -131,6 +132,7 @@ function basculerToutesDescriptions() {
             <path d="m2 22 .414-.414" />
           </svg>
         </button>
+        <ImportExportThemes compact classe-bouton="gabarit-icone" />
         <button
           v-if="!lectureSeule"
           type="button"

@@ -1270,6 +1270,9 @@ function enregistrerIpcCorpus(): () => Promise<void> {
   ipcMain.handle('corpus:modifierCategorie', (_e, id: string, patch: PatchCategorie) =>
     executerDefinitions('theme.modifier', (cible) => cible.modifierCategorie(id, patch)),
   )
+  ipcMain.handle('corpus:importerThemes', (_e, themes: unknown) =>
+    executerDefinitions('theme.creer', (cible) => cible.importerThemes(themes)),
+  )
   ipcMain.handle('corpus:deplacerCategorie', (_e, id: string, sens: -1 | 1) =>
     executerDefinitions('theme.deplacer', (cible) => cible.deplacerCategorie(id, sens)),
   )
@@ -3165,11 +3168,11 @@ function enregistrerIpcCorpus(): () => Promise<void> {
   // Import d'un MODÈLE de modalités (« Importer un modèle… » dans l'éditeur de variables) :
   //  le dialogue n'accepte qu'un JSON, lu ici (même gabarit que dialog:choisirTexte) ;
   //  la validation du contenu se fait côté renderer.
-  ipcMain.handle('dialog:choisirJson', async (e, defaultPath?: string) => {
+  ipcMain.handle('dialog:choisirJson', async (e, defaultPath?: string, libelle?: string) => {
     const r = await montrerOuvrir(e, {
       defaultPath,
       properties: ['openFile'],
-      filters: [{ name: 'Modèle de modalités (JSON)', extensions: ['json'] }],
+      filters: [{ name: `${typeof libelle === 'string' && libelle ? libelle : 'Modèle de modalités'} (JSON)`, extensions: ['json'] }],
     })
     if (r.canceled || r.filePaths.length === 0) return null
     return { nom: basename(r.filePaths[0]), contenu: readFileSync(r.filePaths[0], 'utf8') }

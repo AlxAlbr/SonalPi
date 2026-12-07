@@ -55,6 +55,7 @@ import type {
   ParamsAnon,
 } from '../shared/format'
 import type { ScanRegle } from '../shared/corpus/scanAnon'
+import type { BilanImportThemes, ThemeEchange } from '../shared/corpus/echangeThemes'
 import type {
   ApercuOperationTheme,
   DemandeOperationTheme,
@@ -171,6 +172,7 @@ declare global {
           parent?: string | null,
         ) => Promise<{ id: string; corpus: CorpusFichier }>
         modifierCategorie: (id: string, patch: PatchCategorie) => Promise<CorpusFichier>
+        importerThemes: (themes: ThemeEchange[]) => Promise<BilanImportThemes & { corpus: CorpusFichier }>
         deplacerCategorie: (id: string, sens: -1 | 1) => Promise<CorpusFichier>
         migrerCategorie: (id: string, nouveauParent: string | null) => Promise<CorpusFichier>
         supprimerCategorie: (id: string, exceptId?: string, avecCodages?: boolean) => Promise<ResultatSuppressionCategorie>
@@ -303,7 +305,7 @@ declare global {
         choisirAudio: (defaultPath?: string) => Promise<string | null>
         choisirDossier: (kind?: 'sources' | 'corpus' | 'projet', proposition?: string) => Promise<string | null>
         choisirExport: (nomSuggere: string, contenu: string, encodage?: 'utf8' | 'windows-1252') => Promise<string | null>
-        choisirJson: (defaultPath?: string) => Promise<{ nom: string; contenu: string } | null>
+        choisirJson: (defaultPath?: string, libelle?: string) => Promise<{ nom: string; contenu: string } | null>
       }
       /** Exports d'entretien dont le BUFFER est construit côté main (DOCX, PDF). */
       export: {

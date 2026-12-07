@@ -19,6 +19,7 @@ import { ecrireFichierDurable } from './synchronisationDossier'
 import { preparerCreationEntretienNatif } from './preparationsNatives'
 import { validerLotValeur } from '../shared/corpus/valeursVariables'
 import { validerCorpusV2 } from '../shared/ouvertureFichier'
+import { importerThemes as importerThemesCodebook, validerThemes, type BilanImportThemes } from '../shared/corpus/echangeThemes'
 import { ajouterVarianteAnon, type DemandeAjoutVarianteAnon, type ResultatAjoutVarianteAnon } from '../shared/corpus/variantesAnon'
 import type { ScanRegle } from '../shared/corpus/scanAnon'
 import { appliquerImportCorrespondances, type LigneImportCorrespondance, type ChoixImportCorrespondance } from '../shared/corpus/importCorrespondances'
@@ -1572,6 +1573,16 @@ export class CorpusStore {
     corpusModel.modifierCategorie(corpus, id, patch)
     this.ecrireJsonAtomique(this.corpusFile, corpus)
     return corpus
+  }
+
+  /** Ajoute en une seule écriture les thèmes d'un fichier importé. */
+  importerThemes(themes: unknown): BilanImportThemes & { corpus: CorpusFichier } {
+    this.verifierEcriture()
+    const valides = validerThemes(themes)
+    const corpus = this.ouvrir()
+    const bilan = importerThemesCodebook(corpus.codebook, valides, () => genId('cat'))
+    if (bilan.ajoutes) this.ecrireJsonAtomique(this.corpusFile, corpus)
+    return { ...bilan, corpus }
   }
 
   deplacerCategorie(id: string, sens: -1 | 1): CorpusFichier {

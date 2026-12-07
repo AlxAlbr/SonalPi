@@ -5,6 +5,7 @@ import EditionThemes from '../partages/themes/EditionThemes.vue'
 import MenuTheme from '../partages/themes/MenuTheme.vue'
 import PseudonymisationCorpus from './PseudonymisationCorpus.vue'
 import ThemesOpsCorpus from './ThemesOpsCorpus.vue'
+import ImportExportThemes from '../partages/themes/ImportExportThemes.vue'
 import { operationGlobaleEnCours } from '../../../operationGlobaleCorpus'
 import LocuteursCorpus from './LocuteursCorpus.vue'
 import CadreOndeCorpus from './CadreOndeCorpus.vue'
@@ -454,6 +455,7 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
         aide="Le codebook du corpus. Le codage se fait dans les entretiens ; ici, on réorganise les codages."
       >
         <button v-if="!lectureSeule" class="editer-themes" :disabled="operationGlobaleEnCours" @click="editerThemes = true">✏️ Éditer les thèmes</button>
+        <ImportExportThemes />
       </BarreOngletCorpus>
 
       <BarreOngletCorpus
