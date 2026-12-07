@@ -1,9 +1,9 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ecrireProjetQualcoder } from '../src/main/exportQualcoder'
+import { ecrireProjetQualcoder, nomProjetLibre } from '../src/main/exportQualcoder'
 import type { QualcoderExportModel } from '../src/shared/export/qualcoder/modele'
 
 const dossier = mkdtempSync(join(tmpdir(), 'sonal-qualcoder-'))
@@ -51,8 +51,30 @@ describe('écriture d’un projet QualCoder natif', () => {
     }
   })
 
+  it('donne une date lisible par QualCoder à une source qui n’en a pas', () => {
+    // QualCoder découpe cette date pour l'afficher : une valeur vide l'empêche d'ouvrir le codage.
+    ecrireProjetQualcoder(modele(), dossier)
+    const base = new DatabaseSync(join(dossier, 'data.qda'))
+    try {
+      const { date } = base.prepare('SELECT date FROM source').get() as { date: string | null }
+      expect(date).toMatch(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/)
+    } finally {
+      base.close()
+    }
+  })
+
   it('refuse d’écraser un projet existant', () => {
     ecrireProjetQualcoder(modele(), dossier)
     expect(() => ecrireProjetQualcoder(modele(), dossier)).toThrow(/déjà/)
+  })
+})
+
+describe('nom proposé pour un nouveau projet QualCoder', () => {
+  it('garde le nom demandé s’il est libre, sinon ajoute un numéro sans toucher aux projets existants', () => {
+    mkdirSync(dossier, { recursive: true })
+    expect(nomProjetLibre(dossier, 'Corpus_qualcoder.qda')).toBe('Corpus_qualcoder.qda')
+    mkdirSync(join(dossier, 'Corpus_qualcoder.qda'))
+    mkdirSync(join(dossier, 'Corpus_qualcoder (2).qda'))
+    expect(nomProjetLibre(dossier, 'Corpus_qualcoder.qda')).toBe('Corpus_qualcoder (3).qda')
   })
 })

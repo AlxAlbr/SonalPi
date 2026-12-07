@@ -634,8 +634,8 @@ contextBridge.exposeInMainWorld('sonal', {
     /** Session d'écriture d'un LOT de corpus : dossier choisi une fois, puis
      *  écritures atomiques limitées à ce dossier (noms re-sécurisés au main). */
     corpus: {
-      choisirDossier: (nomSuggere: string): Promise<string | null> =>
-        invoquer('export:corpusChoisirDossier', nomSuggere),
+      choisirDossier: (nomSuggere: string, nouveauProjet?: boolean): Promise<string | null> =>
+        invoquer('export:corpusChoisirDossier', nomSuggere, nouveauProjet),
       lister: (): Promise<string[]> => invoquer('export:corpusLister'),
       ecrireTexte: (nom: string, contenu: string): Promise<ResultatEcritureCorpus> =>
         invoquer('export:corpusEcrireTexte', nom, contenu),

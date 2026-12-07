@@ -1,5 +1,5 @@
 import { mkdirSync, existsSync } from 'node:fs'
-import { join } from 'node:path'
+import { extname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import type { QualcoderExportModel } from '../shared/export/qualcoder/modele'
 
@@ -81,6 +81,18 @@ function nomsDistincts(elements: Array<{ id: string; nom: string; parentNom: str
     resultat.set(element.id, nomUnique(utilises, souhaite))
   }
   return resultat
+}
+
+/** Premier nom de projet libre dans `emplacement` :
+ *  « Corpus_qualcoder.qda », puis « Corpus_qualcoder (2).qda », etc.
+ *  Un projet déjà exporté n'est ainsi jamais proposé au remplacement. */
+export function nomProjetLibre(emplacement: string, nom: string): string {
+  const extension = extname(nom)
+  const base = nom.slice(0, nom.length - extension.length)
+  let candidat = nom
+  let rang = 2
+  while (existsSync(join(emplacement, candidat))) candidat = `${base} (${rang++})${extension}`
+  return candidat
 }
 
 /** Écrit un projet QualCoder natif dans un dossier vide. */

@@ -440,7 +440,7 @@ export function useOperationsCorpus(deps: {
         casSelectionnes,
         owner: 'SonalPi',
       })
-      const dossier = await window.sonal.export.corpus.choisirDossier(`${modele.nom}_qualcoder.qda`)
+      const dossier = await window.sonal.export.corpus.choisirDossier(`${modele.nom}_qualcoder.qda`, true)
       if (!dossier) return { etat: 'annule' }
       try {
         await window.sonal.export.corpus.ecrireQualcoder(modele)

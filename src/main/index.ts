@@ -3132,8 +3132,8 @@ function enregistrerIpcCorpus(): () => Promise<void> {
   )
   // Session d'écriture d'un lot de corpus : dossier choisi UNE fois, puis
   // écritures atomiques limitées à ce dossier (noms re-sécurisés au main).
-  ipcMain.handle('export:corpusChoisirDossier', (e, nomSuggere: string) =>
-    choisirDossierCorpus(e, nomSuggere),
+  ipcMain.handle('export:corpusChoisirDossier', (e, nomSuggere: string, nouveauProjet?: boolean) =>
+    choisirDossierCorpus(e, nomSuggere, nouveauProjet === true),
   )
   ipcMain.handle('export:corpusLister', (e) => listerDossierCorpus(e))
   ipcMain.handle('export:corpusEcrireTexte', (e, nom: string, contenu: string) =>

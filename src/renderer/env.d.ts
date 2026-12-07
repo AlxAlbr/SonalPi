@@ -318,7 +318,7 @@ declare global {
         /** Session d'écriture d'un LOT : dossier choisi une fois, puis
          *  écritures atomiques limitées à ce dossier. */
         corpus: {
-          choisirDossier: (nomSuggere: string) => Promise<string | null>
+          choisirDossier: (nomSuggere: string, nouveauProjet?: boolean) => Promise<string | null>
           lister: () => Promise<string[]>
           ecrireTexte: (nom: string, contenu: string) => Promise<ResultatEcritureCorpus>
           ecrireDocx: (demande: DemandeExportDocxCorpus, nom: string) => Promise<ResultatEcritureCorpus>
