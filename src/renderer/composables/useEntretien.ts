@@ -11,6 +11,7 @@ import { pluginLecture } from '../editor/lecture'
 import { pluginMenuContexte } from '../editor/menuContexte'
 import { pluginCopiePseudonymisee } from '../editor/copiePseudonymisee'
 import { pluginSelectionAffichee } from '../editor/selectionAffichee'
+import { pluginJointures } from '../editor/jointures'
 import { pluginCommentairesMarge } from '../editor/commentairesMarge'
 import { pluginReperage } from '../editor/reperage'
 import { pluginRecherche } from '../editor/recherche'
@@ -504,6 +505,7 @@ export function useEntretien(deps: {
         pluginMenuContexte(entretien, annotationsEntretien.ouvrirMenuContexte),
         pluginCopiePseudonymisee(entretien),
         pluginSelectionAffichee(),
+        pluginJointures(annotationsEntretien.fusionnerJointure),
         pluginCommentairesMarge(entretien, editerCommentaire),
       ]
     },

@@ -28,6 +28,8 @@ export function pluginRemapJournal(journal: Journal): Plugin {
           const inv = e.inverse
           if (inv.type === 'reposerAnnotation') {
             remapperAnnotations([inv.annotation], tr.mapping)
+          } else if (inv.type === 'defusionnerCodages') {
+            remapperAnnotations(inv.annotations, tr.mapping)
           } else if (inv.type === 'restaurerLocs') {
             for (const b of inv.blocs) b.pos = tr.mapping.map(b.pos, -1)
           }

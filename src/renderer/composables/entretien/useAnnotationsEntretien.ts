@@ -6,6 +6,7 @@ import { texteSelectionAffichee } from '../../editor/copiePseudonymisee'
 import { selectionAffichee, effacerSelection } from '../../editor/selectionAffichee'
 import { trouverCodage, ajouterCodage, retirerAnnotation, ajouterCommentaire, modifierCommentaire, type Entretien } from '../../../shared/entretien/entretien'
 import type { Annotation } from '../../../shared/entretien/annotation'
+import { plageFusionnee, remplacerParFusion } from '../../../shared/entretien/fusionCodages'
 import type { Inverse } from '../../../shared/entretien/journal'
 
 type LireEditeur = () => Editor | null
@@ -55,6 +56,54 @@ export function useAnnotationsEntretien(deps: {
     texte: string
   } | null>(null)
   // --- Gestes de codage (clic sur un thème = coder la sélection) ---
+  const texteEntre = (ed: Editor) => (from: number, to: number) => ed.state.doc.textBetween(from, to, '\n')
+
+  /** Pose le thème `code` sur la plage et journalise le geste.
+   *  Un passage du même thème qui chevauche la plage, la touche ou n'en est séparé que par de la ponctuation
+   *  ne forme avec elle qu'un seul codage.
+   *  Renvoie 'deja' quand la plage porte déjà entièrement ce thème. */
+  function poserCodage(ed: Editor, plage: { from: number; to: number }, code: string): 'pose' | 'fusionne' | 'deja' {
+    const fusion = plageFusionnee(entretien, plage, code, texteEntre(ed))
+    if (fusion.absorbes.some((a) => a.from === fusion.from && a.to === fusion.to)) return 'deja'
+    if (fusion.absorbes.length === 0) {
+      const a = ajouterCodage(entretien, { ...plage, code, auteur }, genId)
+      if (a) deps.enregistrerAction(`Codage posé : ${deps.nomCode(code)}`, { type: 'retirerAnnotation', annotationId: a.id })
+      return 'pose'
+    }
+    const absorbes = fusion.absorbes.map((a) => ({ ...a }))
+    const a = remplacerParFusion(entretien, { ...fusion, code, auteur }, genId)
+    deps.enregistrerAction(
+      `Codage posé et fusionné : ${deps.nomCode(code)}`,
+      { type: 'defusionnerCodages', annotationId: a.id, annotations: absorbes },
+    )
+    return 'fusionne'
+  }
+
+  /** Réunit deux passages voisins d'un même thème en un seul codage (proposé au survol de leur jointure). */
+  function fusionnerJointure(idAvant: string, idApres: string) {
+    const ed = deps.lireEditeur()
+    if (!ed?.isEditable) return
+    const avant = entretien.annotations.find((a) => a.id === idAvant && a.type === 'codage')
+    const apres = entretien.annotations.find((a) => a.id === idApres && a.type === 'codage')
+    if (!avant || !apres || avant.code !== apres.code || !avant.code) return
+    const code = avant.code
+    const absorbes = [{ ...avant }, { ...apres }]
+    const a = remplacerParFusion(entretien, {
+      from: Math.min(avant.from, apres.from),
+      to: Math.max(avant.to, apres.to),
+      code,
+      auteur,
+      absorbes: [avant, apres],
+    }, genId)
+    deps.enregistrerAction(
+      `Passages fusionnés : ${deps.nomCode(code)}`,
+      { type: 'defusionnerCodages', annotationId: a.id, annotations: absorbes },
+    )
+    deps.rafraichirProjections()
+    deps.rafraichirDecorations()
+    deps.planifierSauvegarde()
+  }
+
   /** Code la sélection courante (snap au mot) avec `code`. Il faut au moins un
    *  caractère sélectionné : sans sélection, on se contente d'afficher le hint,
    *  pour ne jamais coder un mot que l'utilisateur n'a pas désigné lui-même.
@@ -83,13 +132,9 @@ export function useAnnotationsEntretien(deps: {
         `Codage retiré : ${deps.nomCode(code)}`,
         { type: 'reposerAnnotation', annotation: existant },
       )
-    } else {
-      const a = ajouterCodage(entretien, { ...snapped, code, auteur }, genId)
-      if (a)
-        deps.enregistrerAction(
-          `Codage posé : ${deps.nomCode(code)}`,
-          { type: 'retirerAnnotation', annotationId: a.id },
-        )
+    } else if (poserCodage(ed, snapped, code) === 'deja') {
+      hintCodage.value = 'Ce passage porte déjà ce thème. Pour le retirer, faites un clic droit sur le passage.'
+      return
     }
     deps.rafraichirProjections()
     deps.rafraichirDecorations()
@@ -145,20 +190,7 @@ export function useAnnotationsEntretien(deps: {
     }
     let ajouts = 0
     for (const code of codes) {
-      const dejaApplique = entretien.annotations.some((a) =>
-        a.type === 'codage' &&
-        a.code === code &&
-        a.from <= plage.from &&
-        a.to >= plage.to,
-      )
-      if (dejaApplique) continue
-      const annotation = ajouterCodage(entretien, { ...plage, code, auteur }, genId)
-      if (!annotation) continue
-      deps.enregistrerAction(
-        `Codage posé : ${deps.nomCode(code)}`,
-        { type: 'retirerAnnotation', annotationId: annotation.id },
-      )
-      ajouts++
+      if (poserCodage(ed, plage, code) !== 'deja') ajouts++
     }
     modePipette.value = null
     themesPipette.value = []
@@ -442,6 +474,7 @@ export function useAnnotationsEntretien(deps: {
     menuContextuel,
     editionCommentaire,
     coderAvec,
+    fusionnerJointure,
     basculerPipette,
     traiterClicPipette,
     retirerCodagesDuCode,

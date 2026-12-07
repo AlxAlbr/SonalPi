@@ -35,6 +35,8 @@ export type Inverse =
   | { type: 'retirerAnnotation'; annotationId: string }
   /** Inverse de « retirer » : re-poser l'objet retiré (remappé en continu par journalRemap). */
   | { type: 'reposerAnnotation'; annotation: Annotation }
+  /** Inverse d'une fusion de codages : retirer le codage fusionné et re-poser ceux qu'il a remplacés. */
+  | { type: 'defusionnerCodages'; annotationId: string; annotations: Annotation[] }
   /** Inverse de « éditer un commentaire » ;
    *  restaurer l'auteur et le texte d'avant, sans position (la plage ne bouge
    *  pas, l'id suffit). */
@@ -115,6 +117,13 @@ export function estApplicable(inverse: Inverse, ctx: CtxInverse): boolean {
         (inverse.annotation.type !== 'codage' || !ctx.themeExiste || !!inverse.annotation.code && ctx.themeExiste(inverse.annotation.code)) &&
         !ctx.entretien.annotations.some((a) => a.id === inverse.annotation.id)
       )
+    case 'defusionnerCodages':
+      return (
+        ctx.entretien.annotations.some((a) => a.id === inverse.annotationId) &&
+        inverse.annotations.every((o) =>
+          !estOrpheline(o) && !ctx.entretien.annotations.some((a) => a.id === o.id),
+        )
+      )
     case 'editerAnnotation':
       return ctx.entretien.annotations.some((a) => a.id === inverse.annotationId)
     case 'restaurerLocs':
@@ -154,6 +163,10 @@ export function appliquerInverse(inverse: Inverse, ctx: CtxInverse): boolean {
       return true
     case 'reposerAnnotation':
       ctx.entretien.annotations.push(inverse.annotation)
+      return true
+    case 'defusionnerCodages':
+      retirerAnnotation(ctx.entretien, inverse.annotationId)
+      ctx.entretien.annotations.push(...inverse.annotations)
       return true
     case 'editerAnnotation': {
       const a = ctx.entretien.annotations.find((x) => x.id === inverse.annotationId)

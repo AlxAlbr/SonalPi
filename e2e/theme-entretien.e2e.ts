@@ -156,6 +156,48 @@ test('les gestes des thèmes n’utilisent que la sélection visible à l’écr
   }
 })
 
+test('deux passages voisins d’un même thème ne forment qu’un codage', async () => {
+  const { app, page } = await ouvrir('sonal-fusion-codages-')
+  try {
+    // Un passage qui chevauche un autre du même thème le prolonge au lieu de s'y superposer.
+    await selectionner(page, 'Karine habite')
+    await coderTheme(page, 'Lieu')
+    // Le premier codage découpe le texte en plusieurs nœuds : la sélection les traverse.
+    await page.evaluate(() => {
+      const parcours = document.createTreeWalker(document.querySelector('.editeur')!, NodeFilter.SHOW_TEXT)
+      const noeuds: Node[] = []
+      while (parcours.nextNode()) noeuds.push(parcours.currentNode)
+      const debut = noeuds.find((n) => n.textContent!.includes('habite'))!
+      const fin = noeuds.find((n) => n.textContent!.includes('Lyon'))!
+      ;(document.querySelector('.editeur') as HTMLElement).focus()
+      getSelection()!.setBaseAndExtent(
+        debut, debut.textContent!.indexOf('habite'),
+        fin, fin.textContent!.indexOf('Lyon') + 'Lyon'.length,
+      )
+    })
+    await coderTheme(page, 'Lieu')
+    await expect.poll(() => compterAnnotations(page)).toBe(1)
+    await expect(page.locator('.editeur .annot').first()).toHaveAttribute('title', 'Lieu')
+
+    // Séparés par un espace, deux passages restent distincts : la jointure propose de les réunir.
+    await selectionner(page, 'depuis')
+    await coderTheme(page, 'Lieu')
+    await expect.poll(() => compterAnnotations(page)).toBe(2)
+    const jointure = page.locator('.editeur .jointure-codage')
+    await expect(jointure).toHaveCount(1)
+    await jointure.hover()
+    await expect(page.locator('.editeur .jointure-survolee').first()).toBeVisible()
+    const proposition = page.locator('.proposition-fusion button')
+    await expect(proposition).toHaveText('Fusionner « Lieu »')
+    await proposition.click()
+    await expect.poll(() => compterAnnotations(page)).toBe(1)
+    await expect(jointure).toHaveCount(0)
+    await expect(page.locator('.proposition-fusion')).toBeHidden()
+  } finally {
+    await app.close()
+  }
+})
+
 test('supprimer un thème utilisé exige de fermer l’entretien avant de confirmer au corpus', async () => {
   const { app, page } = await ouvrir('sonal-ds10-')
 
