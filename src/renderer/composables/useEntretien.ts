@@ -18,6 +18,7 @@ import { pluginRecherche } from '../editor/recherche'
 import { pluginRemapJournal } from '../editor/journalRemap'
 import { reinitialiserHistoriqueFrappe, traiterRaccourciAnnulation } from '../editor/historiqueFrappe'
 import { creerDetectionDoubleAlt, estToucheAlt, SEUIL_DOUBLE_APPUI } from '../editor/raccourcisLecture'
+import { creerSaisieRaccourciLocuteur } from '../editor/raccourcisLocuteurs'
 import { libelleGouttiere, nomDeLocuteur } from '../../shared/entretien/locuteurs'
 import { estOrpheline, type Annotation } from '../../shared/entretien/annotation'
 import type { Entretien } from '../../shared/entretien/entretien'
@@ -513,6 +514,12 @@ export function useEntretien(deps: {
   // Le double appui sur Espace contrôle la lecture sans ajouter de texte.
   let derniereEspace = 0
   const doubleAlt = creerDetectionDoubleAlt()
+  const saisieLocuteur = creerSaisieRaccourciLocuteur()
+  /** Attribue le locuteur de ce numéro dans la liste, s'il existe. */
+  function attribuerLocuteurNumero(editable: boolean, numero: number) {
+    const locuteur = locuteurs.value[numero - 1]
+    if (locuteur && editable) attribuerLoc(locuteur.index)
+  }
   /** Verrou tenu par autrui sur l'entretien OUVERT (null sinon) — alimente le
    *  bandeau « tenu par X depuis HH:MM ». */
   const verrouAutrui = ref<{ userId: string; machineId: string; acquiredAt: string } | null>(null)
@@ -533,6 +540,12 @@ export function useEntretien(deps: {
         blur: () => {
           derniereEspace = 0
           doubleAlt.reinitialiser()
+          saisieLocuteur.reinitialiser()
+          return false
+        },
+        keyup: (view, event) => {
+          const numero = saisieLocuteur.relache(event)
+          if (numero !== null) attribuerLocuteurNumero(view.editable, numero)
           return false
         },
       },
@@ -540,6 +553,13 @@ export function useEntretien(deps: {
       // Pour le double Espace, la première espace insérée est retirée.
       handleKeyDown: (view, event) => {
         if (traiterRaccourciAnnulation(view, event)) return true
+        // Ctrl suivi du numéro d'un locuteur l'attribue,
+        // même quand l'onglet Locuteurs n'est pas affiché.
+        const raccourciLocuteur = saisieLocuteur.appui(event, locuteurs.value.length)
+        if (raccourciLocuteur.consomme) {
+          if (raccourciLocuteur.numero !== null) attribuerLocuteurNumero(view.editable, raccourciLocuteur.numero)
+          return true
+        }
         const decalage = doubleAlt.appui(event)
         if (estToucheAlt(event)) {
           derniereEspace = 0

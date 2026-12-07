@@ -213,15 +213,22 @@ watch(
         Pour sélectionner un long passage : cliquez au début, puis maintenez <kbd class="touche">⇧ Maj</kbd> et cliquez à la fin.
         Tout le texte entre les deux est sélectionné. Vous pouvez aussi étendre la sélection au clavier avec <kbd class="touche">⇧ Maj</kbd> + flèches.
       </p>
+      <p class="raccourci-separe">
+        Pour attribuer un locuteur sans passer par cet onglet, sélectionnez un passage dans le texte,
+        puis appuyez sur <kbd class="touche">Ctrl</kbd> + <kbd class="touche">1</kbd> pour le premier locuteur de la liste,
+        <kbd class="touche">Ctrl</kbd> + <kbd class="touche">2</kbd> pour le deuxième, et ainsi de suite.
+      </p>
     </div>
 
     <p v-if="editionNomsSuspendue && !renommageEnCours" role="alert">Les dernières paroles sont sauvegardées. Rouvrez le corpus avant de modifier à nouveau cet entretien.</p>
     <div class="attribuer">
       <div class="boutons-loc">
-        <div v-for="l in locuteurs" :key="l.index" class="choix-loc">
+        <div v-for="(l, rang) in locuteurs" :key="l.index" class="choix-loc">
           <button
             class="gabarit-ligne attr"
             :aria-label="l.nom"
+            :title="`Raccourci : Ctrl + ${[...String(rang + 1)].join(' + ')}`"
+            :aria-keyshortcuts="rang < 9 ? `Control+${rang + 1}` : undefined"
             :aria-describedby="`details-locuteur-${l.index}`"
             :disabled="editionIndisponible"
             @click="attribuerLoc(l.index)"
@@ -372,6 +379,9 @@ watch(
 </template>
 
 <style scoped>
+.raccourci-separe {
+  margin-top: 0.6rem;
+}
 .locuteurs {
   border: 1px solid #ddd;
   border-radius: 8px;
