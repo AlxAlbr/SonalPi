@@ -17,6 +17,14 @@
   cursor: url('../assets/icones/anon-selection.svg') 5 16, text;
 }
 
+.colonne-droite.pipette-relever .editeur {
+  cursor: url('../assets/icones/curseur-pipette.svg') 3 29, crosshair;
+}
+
+.colonne-droite.pinceau-appliquer .editeur {
+  cursor: url('../assets/icones/curseur-pinceau.svg') 3 27, crosshair;
+}
+
 /* Gouttière des locuteurs (refonte étape 2, §3.2) : le nom passe AU-DESSUS du
  * bloc (layout SonalPi1 .ligloc) — barré + [pseudo] sans décaler le texte, qui
  * démarre pleine largeur dessous. Le widget est BLOC (sa propre ligne) ; le
@@ -93,6 +101,54 @@
 .editeur .annot {
   border-radius: 2px;
   padding-bottom: 4px;
+}
+
+/* Jointure entre deux passages proches d'un même thème : soulignée en transparence,
+ * elle propose leur fusion au survol. */
+.editeur .jointure-codage {
+  cursor: pointer;
+}
+.editeur .jointure-survolee {
+  background-color: rgba(46, 115, 216, 0.12);
+}
+.proposition-fusion {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  /* Posée juste au-dessus de la jointure ; la marge basse laisse passer la souris sans fermer la bulle. */
+  transform: translate(-50%, -100%);
+  padding: 0 0 0.35rem;
+}
+.proposition-fusion[hidden] {
+  display: none;
+}
+.proposition-fusion button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.55rem 0.2rem 0.4rem;
+  border: 1px solid #c9d0da;
+  border-radius: 999px;
+  background: #fff;
+  color: #2b3d55;
+  font: inherit;
+  font-size: 0.78rem;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(23, 32, 42, 0.14);
+}
+.proposition-fusion button svg {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  color: #17202a;
+}
+.proposition-fusion button:hover {
+  border-color: #2e73d8;
+  background: #f0f6ff;
+  color: #1565c0;
 }
 
 /* Occurrence anonymisée : texte original BARRÉ en bleu ciel + pseudo affiché

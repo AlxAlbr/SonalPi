@@ -101,10 +101,23 @@ test('import SRT+audio en un geste → copie dans le corpus, forme d’onde, lec
 
   // --- Synchro (itération 1) : caler la lecture au milieu du cue 2 → SON bloc est surligné.
   await page.evaluate(() => {
+    document.body.dataset.defilementsAudio = '0'
+    HTMLElement.prototype.scrollIntoView = function () {
+      if (this.closest('.editeur')) {
+        document.body.dataset.defilementsAudio = String(Number(document.body.dataset.defilementsAudio) + 1)
+      }
+    }
+  })
+  const suiviLecture = page.locator('.suivi-lecture')
+  await expect(suiviLecture).toHaveAttribute('aria-pressed', 'true')
+  await expect(suiviLecture).toHaveAttribute('title', 'Désactiver le défilement automatique')
+  await expect(suiviLecture.locator('svg path').last()).toHaveAttribute('d', 'M11.5 10V7a4 4 0 0 0-8 0v2')
+  await page.evaluate(() => {
     ;(document.querySelector('audio') as HTMLAudioElement).currentTime = 1.8
   })
   await expect(page.locator('.editeur .plage-lue')).toHaveCount(1)
   await expect(page.locator('.editeur .plage-lue')).toContainText('Deuxième segment')
+  await expect.poll(() => page.locator('body').getAttribute('data-defilements-audio')).toBe('1')
 
   // --- S7 : CLIC dans le texte → la tête de lecture se cale au temps interpolé
   // à cet endroit (comme SonalPi1) — cliquer DANS LE TEXTE du cue 2 (pas au
@@ -116,6 +129,24 @@ test('import SRT+audio en un geste → copie dans le corpus, forme d’onde, lec
   expect(tClic).toBeLessThanOrEqual(2.5)
   await expect(page.locator('.editeur .plage-lue')).toContainText('Deuxième segment')
 
+  // Le lien de clic au texte est indépendant du défilement automatique.
+  const audioClicTexte = page.locator('.audio-clic-texte')
+  await expect(audioClicTexte).toHaveAttribute('aria-pressed', 'true')
+  await audioClicTexte.click()
+  await expect(audioClicTexte).toHaveAttribute('aria-pressed', 'false')
+  await page.evaluate(() => {
+    ;(document.querySelector('audio') as HTMLAudioElement).currentTime = 0
+  })
+  await page.locator('.editeur p').first().click({ position: { x: 30, y: 14 } })
+  expect(await page.evaluate(() => (document.querySelector('audio') as HTMLAudioElement).currentTime)).toBe(0)
+  await audioClicTexte.click()
+  await expect(audioClicTexte).toHaveAttribute('aria-pressed', 'true')
+  await page.waitForTimeout(600)
+  await page.locator('.editeur p').nth(1).click({ position: { x: 30, y: 14 } })
+  await expect
+    .poll(() => page.evaluate(() => (document.querySelector('audio') as HTMLAudioElement).currentTime))
+    .toBeGreaterThan(1)
+
   // --- S7 : ÉDITER pendant la lecture — les ancres sont remappées comme les
   //  annotations, le surlignage reste sur le MÊME texte (une seule décoration).
 //  Le caret va en FIN de ligne avant la frappe (le clic ci-dessus l'a posé
@@ -126,11 +157,36 @@ test('import SRT+audio en un geste → copie dans le corpus, forme d’onde, lec
   await expect(page.locator('.editeur .plage-lue')).toHaveCount(1)
   await expect(page.locator('.editeur .plage-lue')).toContainText('Deuxième segment')
 
-  // Avancer dans le cue 3 → le surlignage suit.
+  // Le surlignage continue de suivre la lecture sans déplacer le texte.
+  await suiviLecture.click()
+  await expect(suiviLecture).toHaveAttribute('aria-pressed', 'false')
+  await expect(suiviLecture.locator('svg path').last()).toHaveAttribute('d', 'M8 10V7a4 4 0 0 1 8 0v3')
   await page.evaluate(() => {
+    document.body.dataset.defilementsAudio = '0'
     ;(document.querySelector('audio') as HTMLAudioElement).currentTime = 3.0
   })
   await expect(page.locator('.editeur .plage-lue')).toContainText('Troisième')
+  await expect.poll(() => page.locator('body').getAttribute('data-defilements-audio')).toBe('0')
+
+  // Réactiver le suivi rejoint immédiatement le passage en cours.
+  await suiviLecture.click()
+  await expect(suiviLecture).toHaveAttribute('aria-pressed', 'true')
+  await expect(suiviLecture).toHaveAttribute('title', 'Désactiver le défilement automatique')
+  await expect.poll(() => page.locator('body').getAttribute('data-defilements-audio')).toBe('1')
+
+  // Parcourir le texte audio à l'arrêt ne coupe pas le suivi.
+  await page.locator('.editeur').dispatchEvent('wheel', { deltaY: 300 })
+  await expect(suiviLecture).toHaveAttribute('aria-pressed', 'true')
+
+  // Pendant la lecture, un petit mouvement ne coupe pas le suivi ; un déplacement net le désactive.
+  await page.evaluate(() => document.querySelector('audio')!.dispatchEvent(new Event('play')))
+  await page.waitForTimeout(300)
+  await page.locator('.editeur').dispatchEvent('wheel', { deltaY: 20 })
+  await expect(suiviLecture).toHaveAttribute('aria-pressed', 'true')
+  await page.locator('.editeur').dispatchEvent('wheel', { deltaY: 48 })
+  await expect(suiviLecture).toHaveAttribute('aria-pressed', 'false')
+  await expect(suiviLecture).toHaveAttribute('title', 'Activer le défilement automatique')
+  await page.evaluate(() => document.querySelector('audio')!.dispatchEvent(new Event('pause')))
 
   // --- Clic-tour : la gouttière du 1er bloc cale le lecteur au deb du tour (0 s).
   await page.locator('.editeur .gouttiere-loc').first().click()
@@ -141,7 +197,9 @@ test('import SRT+audio en un geste → copie dans le corpus, forme d’onde, lec
   // --- Clic sur la BANDE : seek TEMPOREL proportionnel (au milieu ≈ durée/2).
   const bande = page.locator('.lecteur-audio .bande')
   const box = (await bande.boundingBox())!
+  await page.evaluate(() => { document.body.dataset.defilementsAudio = '0' })
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await expect.poll(() => page.locator('body').getAttribute('data-defilements-audio')).toBe('1')
   const t = await page.evaluate(() => (document.querySelector('audio') as HTMLAudioElement).currentTime)
   expect(t).toBeGreaterThan(1.5)
   expect(t).toBeLessThan(2.5)

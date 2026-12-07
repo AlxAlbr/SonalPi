@@ -15,6 +15,8 @@ const {
   usages,
   hintCodage,
   coderAvec,
+  modePipette,
+  basculerPipette,
   lectureSeule,
 } = utiliserSonal()
 
@@ -83,6 +85,53 @@ function basculerToutesDescriptions() {
           @click="basculerToutesDescriptions"
         >Descriptions</button>
         <button
+          v-if="!lectureSeule && !lectureSeuleContenu"
+          type="button"
+          class="gabarit-icone outil-pipette-theme"
+          :aria-pressed="modePipette !== null"
+          :aria-label="modePipette === 'prelever'
+            ? 'Copier la sélection ou cliquer un passage ; recliquer pour annuler'
+            : modePipette === 'appliquer'
+              ? 'Appliquer les thèmes à la sélection ou cliquer un mot ; recliquer pour annuler'
+              : 'Copier les thèmes d’un passage'"
+          :title="modePipette === 'prelever'
+            ? 'Copier la sélection ou cliquer un passage ; recliquer pour annuler'
+            : modePipette === 'appliquer'
+              ? 'Appliquer les thèmes à la sélection ou cliquer un mot ; recliquer pour annuler'
+              : 'Copier les thèmes d’un passage'"
+          @click="basculerPipette"
+        >
+          <!-- Icônes « brush » et « pipette » de Lucide (https://lucide.dev), licence ISC. -->
+          <svg
+            v-if="modePipette === 'appliquer'"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m11 10 3 3" />
+            <path d="M6.5 21A3.5 3.5 0 1 0 3 17.5a2.62 2.62 0 0 1-.708 1.792A1 1 0 0 0 3 21z" fill="#e2b45b" />
+            <path d="M9.969 17.031 21.378 5.624a1 1 0 0 0-3.002-3.002L6.967 14.031" />
+          </svg>
+          <svg
+            v-else
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m12 9-8.414 8.414A2 2 0 0 0 3 18.828v1.344a2 2 0 0 1-.586 1.414A2 2 0 0 1 3.828 21h1.344a2 2 0 0 0 1.414-.586L15 12" />
+            <path d="m18 9 .4.4a1 1 0 1 1-3 3l-3.8-3.8a1 1 0 1 1 3-3l.4.4 3.4-3.4a1 1 0 1 1 3 3z" />
+            <path d="m2 22 .414-.414" />
+          </svg>
+        </button>
+        <button
           v-if="!lectureSeule"
           type="button"
           class="gabarit-action"
@@ -96,6 +145,7 @@ function basculerToutesDescriptions() {
       <p>
         Cliquez sur un thème pour coder le passage sélectionné. Le chiffre à droite indique combien de passages sont déjà codés avec ce thème.
         Un thème grisé est inactif : il n’apparaît plus dans le texte.
+        Utilisez la pipette pour reprendre les thèmes d’un passage et les appliquer ailleurs.
       </p>
     </div>
     <p v-if="hintCodage" class="gabarit-indication hint-codage">{{ hintCodage }}</p>
@@ -159,6 +209,10 @@ function basculerToutesDescriptions() {
 </template>
 
 <style scoped>
+.outil-pipette-theme svg {
+  width: 1.1rem;
+  height: 1.1rem;
+}
 .gabarit-libelle {
   width: auto;
   padding: 0 0.55rem;

@@ -3,8 +3,10 @@ import type { Editor } from '@tiptap/core'
 import type { CibleMenuContexte } from '../../editor/menuContexte'
 import { snapToWord } from '../../editor/snap'
 import { texteSelectionAffichee } from '../../editor/copiePseudonymisee'
+import { selectionAffichee, effacerSelection } from '../../editor/selectionAffichee'
 import { trouverCodage, ajouterCodage, retirerAnnotation, ajouterCommentaire, modifierCommentaire, type Entretien } from '../../../shared/entretien/entretien'
 import type { Annotation } from '../../../shared/entretien/annotation'
+import { plageFusionnee, remplacerParFusion } from '../../../shared/entretien/fusionCodages'
 import type { Inverse } from '../../../shared/entretien/journal'
 
 type LireEditeur = () => Editor | null
@@ -33,6 +35,8 @@ export function useAnnotationsEntretien(deps: {
   const auteur = 'moi'
   const genId = () => 'a-' + Math.random().toString(36).slice(2, 9)
   const hintCodage = ref<string | null>(null)
+  const modePipette = ref<'prelever' | 'appliquer' | null>(null)
+  const themesPipette = ref<string[]>([])
   const menuContextuel = ref<{
     x: number
     y: number
@@ -52,6 +56,54 @@ export function useAnnotationsEntretien(deps: {
     texte: string
   } | null>(null)
   // --- Gestes de codage (clic sur un thème = coder la sélection) ---
+  const texteEntre = (ed: Editor) => (from: number, to: number) => ed.state.doc.textBetween(from, to, '\n')
+
+  /** Pose le thème `code` sur la plage et journalise le geste.
+   *  Un passage du même thème qui chevauche la plage, la touche ou n'en est séparé que par de la ponctuation
+   *  ne forme avec elle qu'un seul codage.
+   *  Renvoie 'deja' quand la plage porte déjà entièrement ce thème. */
+  function poserCodage(ed: Editor, plage: { from: number; to: number }, code: string): 'pose' | 'fusionne' | 'deja' {
+    const fusion = plageFusionnee(entretien, plage, code, texteEntre(ed))
+    if (fusion.absorbes.some((a) => a.from === fusion.from && a.to === fusion.to)) return 'deja'
+    if (fusion.absorbes.length === 0) {
+      const a = ajouterCodage(entretien, { ...plage, code, auteur }, genId)
+      if (a) deps.enregistrerAction(`Codage posé : ${deps.nomCode(code)}`, { type: 'retirerAnnotation', annotationId: a.id })
+      return 'pose'
+    }
+    const absorbes = fusion.absorbes.map((a) => ({ ...a }))
+    const a = remplacerParFusion(entretien, { ...fusion, code, auteur }, genId)
+    deps.enregistrerAction(
+      `Codage posé et fusionné : ${deps.nomCode(code)}`,
+      { type: 'defusionnerCodages', annotationId: a.id, annotations: absorbes },
+    )
+    return 'fusionne'
+  }
+
+  /** Réunit deux passages voisins d'un même thème en un seul codage (proposé au survol de leur jointure). */
+  function fusionnerJointure(idAvant: string, idApres: string) {
+    const ed = deps.lireEditeur()
+    if (!ed?.isEditable) return
+    const avant = entretien.annotations.find((a) => a.id === idAvant && a.type === 'codage')
+    const apres = entretien.annotations.find((a) => a.id === idApres && a.type === 'codage')
+    if (!avant || !apres || avant.code !== apres.code || !avant.code) return
+    const code = avant.code
+    const absorbes = [{ ...avant }, { ...apres }]
+    const a = remplacerParFusion(entretien, {
+      from: Math.min(avant.from, apres.from),
+      to: Math.max(avant.to, apres.to),
+      code,
+      auteur,
+      absorbes: [avant, apres],
+    }, genId)
+    deps.enregistrerAction(
+      `Passages fusionnés : ${deps.nomCode(code)}`,
+      { type: 'defusionnerCodages', annotationId: a.id, annotations: absorbes },
+    )
+    deps.rafraichirProjections()
+    deps.rafraichirDecorations()
+    deps.planifierSauvegarde()
+  }
+
   /** Code la sélection courante (snap au mot) avec `code`. Il faut au moins un
    *  caractère sélectionné : sans sélection, on se contente d'afficher le hint,
    *  pour ne jamais coder un mot que l'utilisateur n'a pas désigné lui-même.
@@ -59,7 +111,7 @@ export function useAnnotationsEntretien(deps: {
   function coderAvec(code: string) {
     const ed = deps.lireEditeur()
     if (!ed) return
-    const { from, to } = ed.state.selection
+    const { from, to } = selectionAffichee(ed.view) ?? { from: 0, to: 0 }
     const snapped = snapToWord(ed.state, from, to)
     if (from >= to || snapped.from >= snapped.to) {
       hintCodage.value = 'Sélectionne d’abord du texte, puis clique un thème (re-clic = retirer).'
@@ -80,18 +132,129 @@ export function useAnnotationsEntretien(deps: {
         `Codage retiré : ${deps.nomCode(code)}`,
         { type: 'reposerAnnotation', annotation: existant },
       )
-    } else {
-      const a = ajouterCodage(entretien, { ...snapped, code, auteur }, genId)
-      if (a)
-        deps.enregistrerAction(
-          `Codage posé : ${deps.nomCode(code)}`,
-          { type: 'retirerAnnotation', annotationId: a.id },
-        )
+    } else if (poserCodage(ed, snapped, code) === 'deja') {
+      hintCodage.value = 'Ce passage porte déjà ce thème. Pour le retirer, faites un clic droit sur le passage.'
+      return
     }
     deps.rafraichirProjections()
     deps.rafraichirDecorations()
     deps.planifierSauvegarde()
   }
+
+  function preleverThemes(from: number, to: number) {
+    const ed = deps.lireEditeur()
+    if (!ed) return
+    const plage = snapToWord(ed.state, from, to)
+    if (plage.from >= plage.to) {
+      hintCodage.value = 'Choisissez un mot ou un passage qui porte des thèmes.'
+      modePipette.value = 'prelever'
+      return
+    }
+    const codes = [...new Set(entretien.annotations
+      .filter((a) =>
+        a.type === 'codage' &&
+        !!a.code &&
+        a.from < plage.to &&
+        a.to > plage.from &&
+        deps.estCodeActif(a.code),
+      )
+      .map((a) => a.code!))]
+    if (codes.length === 0) {
+      hintCodage.value = 'Aucun thème actif sur ce mot ou passage. Choisissez une autre source.'
+      modePipette.value = 'prelever'
+      themesPipette.value = []
+      return
+    }
+    themesPipette.value = codes
+    modePipette.value = 'appliquer'
+    hintCodage.value =
+      `Thèmes copiés : ${codes.map(deps.nomCode).join(', ')}. Cliquez sur un mot, ` +
+      'ou sélectionnez un passage et cliquez sur le pinceau.'
+  }
+
+  function appliquerThemes(from: number, to: number) {
+    const ed = deps.lireEditeur()
+    if (!ed?.isEditable) return
+    const plage = snapToWord(ed.state, from, to)
+    if (plage.from >= plage.to) {
+      hintCodage.value = 'Choisissez un mot ou un passage à coder.'
+      return
+    }
+    const codesInactifs = themesPipette.value.filter((code) => !deps.estCodeActif(code))
+    const codes = themesPipette.value.filter(deps.estCodeActif)
+    if (codes.length === 0) {
+      hintCodage.value = 'Les thèmes copiés ne sont plus actifs.'
+      modePipette.value = null
+      themesPipette.value = []
+      return
+    }
+    let ajouts = 0
+    for (const code of codes) {
+      if (poserCodage(ed, plage, code) !== 'deja') ajouts++
+    }
+    modePipette.value = null
+    themesPipette.value = []
+    if (ajouts > 0) {
+      deps.rafraichirProjections()
+      deps.rafraichirDecorations()
+      deps.planifierSauvegarde()
+    }
+    hintCodage.value = codesInactifs.length
+      ? 'Les thèmes inactifs copiés n’ont pas été appliqués.'
+      : ajouts > 0
+        ? 'Thèmes appliqués.'
+        : 'Ces thèmes sont déjà présents sur ce passage.'
+  }
+
+  /** Une fois les thèmes copiés, la source est désélectionnée :
+   *  le prochain clic sur le pinceau ne doit pas viser le passage d'origine. */
+  function preleverDepuisSelection(from: number, to: number) {
+    preleverThemes(from, to)
+    const ed = deps.lireEditeur()
+    if (ed && modePipette.value === 'appliquer') effacerSelection(ed.view)
+  }
+
+  function basculerPipette() {
+    const ed = deps.lireEditeur()
+    if (!ed?.isEditable) return
+    const plage = selectionAffichee(ed.view)
+    const { from, to } = plage ?? { from: 0, to: 0 }
+    const empty = !plage
+    if (modePipette.value === 'prelever') {
+      if (!empty) preleverDepuisSelection(from, to)
+      else {
+        modePipette.value = null
+        themesPipette.value = []
+        hintCodage.value = null
+      }
+      return
+    }
+    if (modePipette.value === 'appliquer') {
+      if (!empty) appliquerThemes(from, to)
+      else {
+        modePipette.value = null
+        themesPipette.value = []
+        hintCodage.value = null
+      }
+      return
+    }
+    if (!empty) {
+      preleverDepuisSelection(from, to)
+      return
+    }
+    modePipette.value = 'prelever'
+    themesPipette.value = []
+    hintCodage.value = 'Cliquez sur un mot à copier, ou sélectionnez un passage et cliquez sur la pipette.'
+  }
+
+  function traiterClicPipette(pos: number): boolean {
+    const mode = modePipette.value
+    if (!mode) return false
+    if (mode === 'prelever') preleverThemes(pos, pos)
+    else appliquerThemes(pos, pos)
+    return true
+  }
+
   /** Retire du modèle tous les codages d'un thème (support de la suppression
    *  d'un thème depuis l'entretien). Ne persiste pas — l'appelant orchestre le save. */
   function retirerCodagesDuCode(code: string): number {
@@ -299,15 +462,21 @@ export function useAnnotationsEntretien(deps: {
 
   function reinitialiser() {
     hintCodage.value = null
+    modePipette.value = null
+    themesPipette.value = []
     fermerMenu()
     editionCommentaire.value = null
   }
 
   return {
     hintCodage,
+    modePipette,
     menuContextuel,
     editionCommentaire,
     coderAvec,
+    fusionnerJointure,
+    basculerPipette,
+    traiterClicPipette,
     retirerCodagesDuCode,
     ouvrirMenuContexte,
     fermerMenu,
