@@ -1,3 +1,4 @@
+import { ref, watch } from 'vue'
 import type { Ref } from 'vue'
 import type { Editor } from '@tiptap/vue-3'
 import { lecturePluginKey } from '../editor/lecture'
@@ -44,8 +45,30 @@ export function useSynchroAudio(deps: {
   /** Plage actuellement surlignée (cache d'égalité : on ne dispatch que si elle CHANGE —
    *  le remap du plugin suit les éditions entre-temps). */
   let plageLue: { de: number; a: number } | null = null
+  const suiviLecture = ref(true)
+
+  function defilerVersPlageLue() {
+    const ed = deps.editor.value
+    if (!ed || !suiviLecture.value) return
+    ed.view.dom.querySelector<HTMLElement>('.plage-lue')
+      ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+
+  function defilerVersTemps(t: number) {
+    const ed = deps.editor.value
+    const idx = plageCourante(ancresTexte(), t)
+    if (!ed || idx == null) return
+    const dom = ed.view.domAtPos(deps.ancres[idx.g].pos).node
+    const el = dom instanceof HTMLElement ? dom : dom.parentElement
+    el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+
+  watch(suiviLecture, (actif) => {
+    if (actif) defilerVersPlageLue()
+  })
+
   /** Cale le surlignage sur l'instant de lecture `t` (null = éteindre),
-   *  et fait défiler le texte vers la plage lue.
+   *  et fait défiler le texte vers la plage lue si le suivi est actif.
    *  La plage = les 2 ancres du MODÈLE qui encadrent `t` (indices partagés avec la
    *  projection, ordre 1:1).
    */
@@ -57,11 +80,7 @@ export function useSynchroAudio(deps: {
     if (plage?.de === plageLue?.de && plage?.a === plageLue?.a) return
     plageLue = plage
     ed.view.dispatch(ed.state.tr.setMeta(lecturePluginKey, plage))
-    if (plage) {
-      const dom = ed.view.domAtPos(plage.de).node
-      const el = dom instanceof HTMLElement ? dom : dom.parentElement
-      el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    }
+    if (plage) defilerVersPlageLue()
   }
 
   /** Éteint le surlignage SANS passer par la garde d'égalité de `majPlageLue` :
@@ -134,5 +153,5 @@ export function useSynchroAudio(deps: {
     projection = null
   }
 
-  return { majPlageLue, eteindre, allerAuTexte, tempsAuTexte, tempsDuBloc, oublierProjection }
+  return { majPlageLue, eteindre, allerAuTexte, tempsAuTexte, tempsDuBloc, defilerVersTemps, oublierProjection, suiviLecture }
 }

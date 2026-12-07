@@ -482,6 +482,7 @@ export function useEntretien(deps: {
   // --- État de persistance de l'entretien ouvert ---
   const refusFormat = ref<string | null>(null)
   const etatSauvegarde = ref<'à jour' | 'modifié' | 'sauvegarde…'>('à jour')
+  const audioSuitClicTexte = ref(true)
   let chargement = false
 
   // --- Éditeur TipTap + plugins (moteur POC vendoré) ---
@@ -514,10 +515,10 @@ export function useEntretien(deps: {
     extensions: [StarterKit, BlocAttributs, MoteurExtension],
     editorProps: {
       attributes: { class: 'editeur' },
-      // Un CLIC (pas un drag de sélection) → seek audio à cet endroit.
-      // On ne consomme pas l'événement : le curseur se place normalement.
+      // Un clic, sans glisser, cale l'audio à cet endroit si l'option est active.
+      // L'événement reste libre pour placer normalement le curseur.
       handleClick: (_view, pos) => {
-        deps.clicTexte?.(pos)
+        if (audioSuitClicTexte.value) deps.clicTexte?.(pos)
         return false
       },
       handleDOMEvents: {
@@ -746,7 +747,7 @@ export function useEntretien(deps: {
   }
 
   // --- Synchro audio (ancres temporelles) : scope dédié — le pont temps ↔ texte ---
-  const { majPlageLue, eteindre: eteindrePlageLue, allerAuTexte, tempsAuTexte, tempsDuBloc, oublierProjection } =
+  const { majPlageLue, eteindre: eteindrePlageLue, allerAuTexte, tempsAuTexte, tempsDuBloc, defilerVersTemps, oublierProjection, suiviLecture } =
     useSynchroAudio({ editor, ancres: entretien.ancres })
 
   // --- Horodatage d'un tour : lecture et modification des temps de ses ancres ---
@@ -1530,6 +1531,9 @@ export function useEntretien(deps: {
     resumeOuvert,
     // synchro audio
     majPlageLue,
+    defilerVersTemps,
+    suiviLecture,
+    audioSuitClicTexte,
     allerAuTexte,
     tempsDuBloc,
     tempsAuTexte,

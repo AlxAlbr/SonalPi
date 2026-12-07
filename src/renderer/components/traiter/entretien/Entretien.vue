@@ -55,6 +55,7 @@ const {
   retirerCodageMenu,
   editor,
   audio,
+  suiviLecture,
   verrouAutrui,
   statutSession,
   editionNomsSuspendue,
@@ -95,6 +96,21 @@ async function publierAMaDemande() {
 type OngletLateral = 'notes' | 'donnees' | 'recherche' | 'journal'
 const enteteEditeur = ref<HTMLElement | null>(null)
 let animationNavigationTexte: number | null = null
+let defilementTranscript = 0
+let dernierDefilementTranscript = 0
+const SEUIL_DEFILEMENT_MANUEL = 48
+const FENETRE_DEFILEMENT_MANUEL = 250
+
+function desactiverSuiviApresDefilement(event: WheelEvent) {
+  if (!suiviLecture.value || event.deltaY === 0) return
+  const maintenant = performance.now()
+  if (maintenant - dernierDefilementTranscript > FENETRE_DEFILEMENT_MANUEL) defilementTranscript = 0
+  dernierDefilementTranscript = maintenant
+  defilementTranscript += Math.abs(event.deltaY)
+  if (defilementTranscript < SEUIL_DEFILEMENT_MANUEL) return
+  defilementTranscript = 0
+  suiviLecture.value = false
+}
 
 // Le défilement natif au clavier ne tient pas compte des barres fixes.
 function garderCurseurVisible(event: KeyboardEvent) {
@@ -770,7 +786,12 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
               </button>
             </div>
           </div>
-          <EditorContent :editor="editor" class="cadre" @keydown.capture="garderCurseurVisible" />
+          <EditorContent
+            :editor="editor"
+            class="cadre"
+            @keydown.capture="garderCurseurVisible"
+            @wheel.passive="desactiverSuiviApresDefilement"
+          />
         </div>
 
         <aside class="volet-notes" :class="{ ouvert: voletNotesOuvert }" :inert="!voletNotesOuvert">
