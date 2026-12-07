@@ -10,6 +10,7 @@ import { pluginGouttiere, gouttierePluginKey } from '../editor/locuteursGutter'
 import { pluginLecture } from '../editor/lecture'
 import { pluginMenuContexte } from '../editor/menuContexte'
 import { pluginCopiePseudonymisee } from '../editor/copiePseudonymisee'
+import { pluginSelectionAffichee } from '../editor/selectionAffichee'
 import { pluginCommentairesMarge } from '../editor/commentairesMarge'
 import { pluginReperage } from '../editor/reperage'
 import { pluginRecherche } from '../editor/recherche'
@@ -461,9 +462,12 @@ export function useEntretien(deps: {
   })
   const {
     hintCodage,
+    modePipette,
     menuContextuel,
     editionCommentaire,
     coderAvec,
+    basculerPipette,
+    traiterClicPipette,
     retirerCodagesDuCode,
     fermerMenu,
     commenterPlage,
@@ -499,6 +503,7 @@ export function useEntretien(deps: {
         pluginRecherche(),
         pluginMenuContexte(entretien, annotationsEntretien.ouvrirMenuContexte),
         pluginCopiePseudonymisee(entretien),
+        pluginSelectionAffichee(),
         pluginCommentairesMarge(entretien, editerCommentaire),
       ]
     },
@@ -518,6 +523,7 @@ export function useEntretien(deps: {
       // Un clic, sans glisser, cale l'audio à cet endroit si l'option est active.
       // L'événement reste libre pour placer normalement le curseur.
       handleClick: (_view, pos) => {
+        traiterClicPipette(pos)
         if (audioSuitClicTexte.value) deps.clicTexte?.(pos)
         return false
       },
@@ -1423,6 +1429,8 @@ export function useEntretien(deps: {
     annulerEntree,
     // gestes
     coderAvec,
+    modePipette,
+    basculerPipette,
     retirerCodagesDuCode,
     attribuerLoc,
     renommerParticipation,

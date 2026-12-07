@@ -11,6 +11,7 @@ import {
   ouvrirEditionThemes,
   fermerEditionThemes,
   selectionner,
+  compterAnnotations,
 } from './util'
 
 /**
@@ -72,6 +73,87 @@ test('créer un thème depuis l’entretien (fenêtre d’édition) → apparaî
   await fermerEditionThemes(page)
   await expect(page.locator('.theme-coder', { hasText: 'Nouveau thème' })).toHaveCount(1)
   await app.close()
+})
+
+test('la pipette copie les thèmes d’un passage sans remplacer ceux de la cible', async () => {
+  const { app, page } = await ouvrir('sonal-pipette-')
+  try {
+    await selectionner(page, 'Karine')
+    await coderTheme(page, 'Lieu')
+    await selectionner(page, 'Lyon')
+    await coderTheme(page, 'Famille')
+    await expect.poll(() => compterAnnotations(page)).toBe(2)
+
+    await page.locator('.editeur').focus()
+    await page.keyboard.press('ArrowRight')
+    const pipette = page.locator('.outil-pipette-theme')
+    await pipette.click()
+    await expect(page.locator('.colonne-droite')).toHaveClass(/pipette-relever/)
+
+    await selectionner(page, 'Karine')
+    await pipette.click()
+    await expect(page.locator('.colonne-droite')).toHaveClass(/pinceau-appliquer/)
+    await expect(page.locator('.hint-codage')).toContainText('Lieu')
+
+    await selectionner(page, 'Lyon')
+    await pipette.click()
+    await expect.poll(() => compterAnnotations(page)).toBe(3)
+    await expect(page.locator('.editeur .annot').filter({ hasText: 'Lyon' })).toHaveCount(1)
+    await expect(page.locator('.colonne-droite')).not.toHaveClass(/pipette-relever|pinceau-appliquer/)
+  } finally {
+    await app.close()
+  }
+})
+
+test('les gestes des thèmes n’utilisent que la sélection visible à l’écran', async () => {
+  const { app, page } = await ouvrir('sonal-pipette-fantome-')
+  const texteSelectionne = () => page.evaluate(() => window.getSelection()?.toString() ?? '')
+  try {
+    // Après un codage, le passage reste surligné : on peut lui ajouter un second thème.
+    await selectionner(page, 'Karine')
+    await coderTheme(page, 'Lieu')
+    await expect.poll(texteSelectionne).toBe('Karine')
+    await coderTheme(page, 'Famille')
+    await expect.poll(() => compterAnnotations(page)).toBe(2)
+
+    // Copier depuis la sélection la désélectionne, pour ne pas réappliquer sur la source.
+    const pipette = page.locator('.outil-pipette-theme')
+    await pipette.click()
+    await expect(page.locator('.colonne-droite')).toHaveClass(/pinceau-appliquer/)
+    await expect.poll(texteSelectionne).toBe('')
+    await pipette.click()
+    await expect(page.locator('.colonne-droite')).not.toHaveClass(/pipette-relever|pinceau-appliquer/)
+
+    // Un clic hors du texte efface la sélection : la pipette attend alors une source.
+    await selectionner(page, 'Karine')
+    await page.locator('.gabarit-legende').click()
+    await expect.poll(texteSelectionne).toBe('')
+    await pipette.click()
+    await expect(page.locator('.colonne-droite')).toHaveClass(/pipette-relever/)
+    await expect(page.locator('.hint-codage')).not.toContainText('Thèmes copiés')
+
+    // Une sélection sur deux tours reste entièrement surlignée après le codage.
+    await page.evaluate(() => {
+      const textes = (p: Element) => {
+        const parcours = document.createTreeWalker(p, NodeFilter.SHOW_TEXT)
+        const noeuds: Node[] = []
+        while (parcours.nextNode()) noeuds.push(parcours.currentNode)
+        return noeuds
+      }
+      const [premier, second] = document.querySelectorAll('.editeur p')
+      const debut = textes(premier).find((n) => n.textContent!.includes('Karine'))!
+      const fin = textes(second).at(-1)!
+      ;(document.querySelector('.editeur') as HTMLElement).focus()
+      getSelection()!.setBaseAndExtent(debut, debut.textContent!.indexOf('Karine'), fin, fin.textContent!.length)
+    })
+    const deuxTours = await texteSelectionne()
+    expect(deuxTours).toContain('retraite')
+    expect(deuxTours).toContain('famille')
+    await coderTheme(page, 'Travail')
+    await expect.poll(texteSelectionne).toBe(deuxTours)
+  } finally {
+    await app.close()
+  }
 })
 
 test('supprimer un thème utilisé exige de fermer l’entretien avant de confirmer au corpus', async () => {

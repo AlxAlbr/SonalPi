@@ -54,6 +54,7 @@ const {
   supprimerCommentaire,
   retirerCodageMenu,
   editor,
+  modePipette,
   audio,
   suiviLecture,
   verrouAutrui,
@@ -101,8 +102,10 @@ let dernierDefilementTranscript = 0
 const SEUIL_DEFILEMENT_MANUEL = 48
 const FENETRE_DEFILEMENT_MANUEL = 250
 
+// Seul un défilement manuel pendant la lecture coupe le suivi :
+// parcourir le texte audio à l'arrêt ne doit pas le désactiver.
 function desactiverSuiviApresDefilement(event: WheelEvent) {
-  if (!suiviLecture.value || event.deltaY === 0) return
+  if (!suiviLecture.value || !audio.enLecture.value || event.deltaY === 0) return
   const maintenant = performance.now()
   if (maintenant - dernierDefilementTranscript > FENETRE_DEFILEMENT_MANUEL) defilementTranscript = 0
   dernierDefilementTranscript = maintenant
@@ -376,6 +379,8 @@ const affichageNoms = computed(() => (outilVisible('anon') ? 'comparer' : 'pseud
  *  (les règles CSS globales de editeur.css s'y accrochent). */
 const classesColonneDroite = computed(() => ({
   'selection-pseudo-active': outilVisible('anon') && ajoutSelectionActif.value,
+  'pipette-relever': modePipette.value === 'prelever',
+  'pinceau-appliquer': modePipette.value === 'appliquer',
   'noms-pseudonymise': affichageNoms.value === 'pseudonymise',
   // Hors de l'onglet Locuteurs, les libellés passent en gris pour ne pas distraire.
   'locuteurs-discrets': !outilVisible('locuteurs'),

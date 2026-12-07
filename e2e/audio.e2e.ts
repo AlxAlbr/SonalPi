@@ -111,7 +111,7 @@ test('import SRT+audio en un geste → copie dans le corpus, forme d’onde, lec
   const suiviLecture = page.locator('.suivi-lecture')
   await expect(suiviLecture).toHaveAttribute('aria-pressed', 'true')
   await expect(suiviLecture).toHaveAttribute('title', 'Désactiver le défilement automatique')
-  await expect(suiviLecture.locator('svg path').last()).toHaveAttribute('d', 'M8 10V7a4 4 0 0 1 8 0v-1.5')
+  await expect(suiviLecture.locator('svg path').last()).toHaveAttribute('d', 'M11.5 10V7a4 4 0 0 0-8 0v2')
   await page.evaluate(() => {
     ;(document.querySelector('audio') as HTMLAudioElement).currentTime = 1.8
   })
@@ -174,12 +174,19 @@ test('import SRT+audio en un geste → copie dans le corpus, forme d’onde, lec
   await expect(suiviLecture).toHaveAttribute('title', 'Désactiver le défilement automatique')
   await expect.poll(() => page.locator('body').getAttribute('data-defilements-audio')).toBe('1')
 
-  // Un petit mouvement ne coupe pas le suivi ; un déplacement net le désactive.
+  // Parcourir le texte audio à l'arrêt ne coupe pas le suivi.
+  await page.locator('.editeur').dispatchEvent('wheel', { deltaY: 300 })
+  await expect(suiviLecture).toHaveAttribute('aria-pressed', 'true')
+
+  // Pendant la lecture, un petit mouvement ne coupe pas le suivi ; un déplacement net le désactive.
+  await page.evaluate(() => document.querySelector('audio')!.dispatchEvent(new Event('play')))
+  await page.waitForTimeout(300)
   await page.locator('.editeur').dispatchEvent('wheel', { deltaY: 20 })
   await expect(suiviLecture).toHaveAttribute('aria-pressed', 'true')
   await page.locator('.editeur').dispatchEvent('wheel', { deltaY: 48 })
   await expect(suiviLecture).toHaveAttribute('aria-pressed', 'false')
   await expect(suiviLecture).toHaveAttribute('title', 'Activer le défilement automatique')
+  await page.evaluate(() => document.querySelector('audio')!.dispatchEvent(new Event('pause')))
 
   // --- Clic-tour : la gouttière du 1er bloc cale le lecteur au deb du tour (0 s).
   await page.locator('.editeur .gouttiere-loc').first().click()

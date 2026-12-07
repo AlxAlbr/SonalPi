@@ -188,8 +188,8 @@ function clicBande(e: MouseEvent) {
             <path d="M8 10V7a4 4 0 0 1 8 0v3" />
           </svg>
           <svg v-else viewBox="0 0 24 24" aria-hidden="true">
-            <rect x="5.5" y="10" width="13" height="10" rx="2" />
-            <path d="M8 10V7a4 4 0 0 1 8 0v-1.5" />
+            <rect x="9" y="10" width="13" height="10" rx="2" />
+            <path d="M11.5 10V7a4 4 0 0 0-8 0v2" />
           </svg>
         </button>
         <button

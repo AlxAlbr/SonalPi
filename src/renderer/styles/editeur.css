@@ -17,6 +17,14 @@
   cursor: url('../assets/icones/anon-selection.svg') 5 16, text;
 }
 
+.colonne-droite.pipette-relever .editeur {
+  cursor: url('../assets/icones/curseur-pipette.svg') 3 29, crosshair;
+}
+
+.colonne-droite.pinceau-appliquer .editeur {
+  cursor: url('../assets/icones/curseur-pinceau.svg') 3 27, crosshair;
+}
+
 /* Gouttière des locuteurs (refonte étape 2, §3.2) : le nom passe AU-DESSUS du
  * bloc (layout SonalPi1 .ligloc) — barré + [pseudo] sans décaler le texte, qui
  * démarre pleine largeur dessous. Le widget est BLOC (sa propre ligne) ; le
