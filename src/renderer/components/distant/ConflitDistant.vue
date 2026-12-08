@@ -7,9 +7,10 @@ import { comparerParagraphes, paragraphesDuTexte, type ParagrapheCompare } from 
 import type { EntretienFichier } from '../../../shared/format'
 
 /**
- *  Bandeau affiché quand l'entretien ouvert a été modifié ailleurs, par exemple sur le site Nextcloud.
+ *  Bandeau affiché quand l'entretien ouvert a été modifié en ligne, par exemple sur le site Nextcloud.
  *  L'entretien reste tel que l'utilisateur l'a ouvert et il peut continuer à travailler ;
  *  rien n'est envoyé ni remplacé tant qu'il n'a pas choisi quelle version garder.
+ *  Mêmes choix et mêmes libellés que le dialogue proposé à l'ouverture (DivergenceCopie).
  */
 const {
   statutSession, editor, lireVersionServeurConflit, garderMaVersionConflit, prendreVersionServeurConflit,
@@ -53,7 +54,7 @@ async function voirDifferences() {
     texteServeur.value = paragraphesDuTexte(version.corpsTexte)
     comparaisonOuverte.value = true
   } catch (e) {
-    afficherErreurGlobale(e, 'La version du serveur n’a pas pu être lue')
+    afficherErreurGlobale(e, 'La version en ligne n’a pas pu être lue')
   }
 }
 
@@ -82,7 +83,7 @@ function confirmer() {
   if (confirmation.value === 'garder') {
     void executer(garderMaVersionConflit, 'Envoi de votre version…', 'Votre version n’a pas pu être envoyée')
   } else if (confirmation.value === 'prendre') {
-    void executer(prendreVersionServeurConflit, 'Chargement de la version du serveur…', 'La version du serveur n’a pas pu être chargée')
+    void executer(prendreVersionServeurConflit, 'Chargement de la version en ligne…', 'La version en ligne n’a pas pu être chargée')
   }
 }
 function reunir() {
@@ -91,56 +92,55 @@ function reunir() {
   void executer(async () => {
     await absorberFusion(version)
     await garderMaVersionConflit()
-  }, 'Réunion des deux versions…', 'Les deux versions n’ont pas pu être réunies')
+  }, 'Combinaison des deux versions…', 'Les deux versions n’ont pas pu être combinées')
 }
 </script>
 
 <template>
   <div v-if="depuis" class="conflit-distant" role="alert">
     <p>
-      ⚠️ <b>Cet entretien a été modifié ailleurs</b> (par exemple sur le site Nextcloud), vu à {{ depuis }}.
-      Vous pouvez continuer à travailler : vos modifications restent sur ce poste,
-      mais rien n’est envoyé tant que vous n’avez pas choisi quelle version garder.
+      ⚠️ <b>Cet entretien a été modifié en ligne</b> à {{ depuis }}.
+      Vous pouvez continuer à travailler ; rien ne sera envoyé tant que vous n’aurez pas choisi quelle version garder.
     </p>
     <div class="actions">
-      <button :disabled="enCours" @click="voirDifferences">Voir les différences</button>
+      <button :disabled="enCours" @click="voirDifferences">Comparer</button>
       <button
         v-if="reunissable"
         :disabled="enCours"
-        title="Le texte est le même des deux côtés : les annotations, valeurs et locuteurs ajoutés sur le serveur rejoignent votre version."
+        title="Le texte est le même des deux côtés : les thèmes, commentaires, locuteurs et valeurs ajoutés en ligne rejoignent votre version."
         @click="reunir"
-      >Réunir les deux versions</button>
+      >Combiner les deux</button>
       <button class="primaire" :disabled="enCours" @click="confirmation = 'garder'">Garder ma version</button>
-      <button class="danger" :disabled="enCours" @click="confirmation = 'prendre'">Prendre la version du serveur</button>
+      <button class="danger" :disabled="enCours" @click="confirmation = 'prendre'">Garder la version en ligne</button>
     </div>
     <div v-if="confirmation" class="confirmation">
-      <p v-if="confirmation === 'garder'">Votre version va remplacer celle du serveur : les modifications faites ailleurs seront perdues. Continuer ?</p>
-      <p v-else>La version du serveur va remplacer la vôtre : vos modifications faites sur ce poste depuis l’ouverture seront perdues. Continuer ?</p>
+      <p v-if="confirmation === 'garder'">Les modifications faites en ligne seront effacées.</p>
+      <p v-else>Vos modifications faites depuis l’ouverture de l’entretien seront effacées.</p>
       <div class="actions">
         <button class="danger" :disabled="enCours" @click="confirmer">
-          {{ confirmation === 'garder' ? 'Oui, remplacer la version du serveur' : 'Oui, abandonner mes modifications' }}
+          {{ confirmation === 'garder' ? 'Effacer la version en ligne' : 'Effacer mes modifications' }}
         </button>
-        <button :disabled="enCours" @click="confirmation = null">Non</button>
+        <button :disabled="enCours" @click="confirmation = null">Annuler</button>
       </div>
     </div>
 
     <Teleport to="body">
       <div v-if="comparaisonOuverte" class="voile-conflit" @click.self="comparaisonOuverte = false">
-        <section class="modale-conflit" role="dialog" aria-label="Différences avec la version du serveur">
+        <section class="modale-conflit" role="dialog" aria-label="Comparer avec la version en ligne">
           <div class="entete">
-            <h3>Version du serveur</h3>
+            <h3>Version en ligne</h3>
             <button class="fermer" aria-label="Fermer" @click="comparaisonOuverte = false">✕</button>
           </div>
           <p class="bilan">
             <template v-if="nbDifferences > 0">
-              {{ nbDifferences }} passage{{ nbDifferences > 1 ? 's' : '' }} de la version du serveur
-              diffère{{ nbDifferences > 1 ? 'nt' : '' }} de la vôtre ; ils sont surlignés.
+              {{ nbDifferences }} passage{{ nbDifferences > 1 ? 's' : '' }}
+              diffère{{ nbDifferences > 1 ? 'nt' : '' }} de votre version ; ils sont surlignés.
             </template>
-            <template v-else>Le texte est identique ; les différences portent sur les thèmes, commentaires, locuteurs ou valeurs.</template>
+            <template v-else>Même texte ; seuls les thèmes, commentaires, locuteurs ou valeurs diffèrent.</template>
           </p>
           <div class="options">
             <label><input v-model="seulementDifferences" type="checkbox"> Seulement les passages différents</label>
-            <button @click="copierTexteServeur">Copier tout le texte du serveur</button>
+            <button @click="copierTexteServeur">Copier le texte en ligne</button>
           </div>
           <div class="texte-version">
             <p v-for="(p, i) in paragraphesAffiches" :key="i" :class="{ different: p.different }">{{ p.texte || ' ' }}</p>

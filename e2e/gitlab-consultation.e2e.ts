@@ -1169,7 +1169,7 @@ test.describe('Consultation GitLab à deux profils', () => {
 
       await pageA.getByRole('button', { name: 'Publier maintenant' }).click()
       await expect(pageA.locator('.statut-session.divergence')).toContainText(
-        /Droit d’édition perdu|Le serveur a changé/,
+        /Vous ne pouvez plus modifier cet entretien|modifié en ligne pendant votre travail/,
       )
       await expect(pageA.locator('.editeur')).toHaveAttribute('contenteditable', 'false')
       await expect(pageA.locator('.editeur')).toContainText(`Ancien poste ${idExecution}.`)

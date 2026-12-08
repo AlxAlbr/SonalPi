@@ -356,7 +356,7 @@ export function useCasCorpus(deps: {
     } catch (erreur) {
       if (corpusAttendu !== generationCorpus) throw erreur
       etatSauvegardeCas.value = 'conflit'
-      messageCas.value = erreur instanceof Error ? erreur.message : String(erreur)
+      messageCas.value = `Modification non enregistrée : ${erreur instanceof Error ? erreur.message : String(erreur)}`
       try {
         const corpus = await window.sonal.corpus.ouvrir()
         if (corpusAttendu !== generationCorpus) throw erreur

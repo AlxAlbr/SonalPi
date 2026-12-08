@@ -7,17 +7,18 @@ import type { EntretienFichier } from '../../../shared/format'
 
 /**
  *  Dialogue proposé à l'ouverture d'un entretien quand des modifications faites sur ce poste
- *  n'ont pas pu être envoyées, parce que l'entretien avait été modifié ailleurs entre-temps.
- *  L'entretien ouvert montre la version du serveur ; celle de l'utilisateur est gardée à part.
- *  Il peut la consulter, la garder, ajouter ses annotations quand le texte est le même,
- *  la supprimer, ou décider plus tard : rien n'est jamais écrasé sans son choix.
+ *  n'ont pas pu être envoyées, parce que l'entretien avait été modifié en ligne entre-temps.
+ *  L'entretien ouvert montre la version en ligne ; celle de l'utilisateur est gardée à part.
+ *  Il doit choisir avant de continuer : rien n'est jamais écrasé sans son choix.
+ *  Quand l'entretien est en lecture seule, il peut seulement fermer le dialogue ;
+ *  la question revient à la prochaine ouverture.
  */
 const {
   divergenceProposee,
   confirmerFusion,
   jeterDivergence,
   garderMaVersion,
-  plusTardDivergence,
+  fermerDivergence,
   entretienEditable,
   editor,
 } = utiliserSonal()
@@ -73,64 +74,61 @@ async function executer(action: () => Promise<void>, titreErreur: string) {
 
 function confirmer() {
   if (confirmation.value === 'garder') void executer(garderMaVersion, 'Votre version n’a pas pu être reprise')
-  else if (confirmation.value === 'jeter') void executer(jeterDivergence, 'Votre version n’a pas pu être supprimée')
+  else if (confirmation.value === 'jeter') void executer(jeterDivergence, 'Votre version n’a pas pu être effacée')
 }
-function ajouterAnnotations() {
-  void executer(confirmerFusion, 'Vos annotations n’ont pas pu être ajoutées')
+function combiner() {
+  void executer(confirmerFusion, 'Les deux versions n’ont pas pu être combinées')
 }
 </script>
 
 <template>
   <Teleport to="body">
     <div v-if="divergenceProposee" class="voile-divergence">
-      <div class="modale-divergence" :class="{ large: versionVisible }" role="dialog" aria-label="Entretien modifié ailleurs">
-        <h3>⚠️ Cet entretien a été modifié ailleurs</h3>
+      <div class="modale-divergence" :class="{ large: versionVisible }" role="dialog" aria-label="Entretien modifié en ligne">
+        <h3>⚠️ Cet entretien a été modifié en ligne</h3>
         <p class="intro">
-          Pendant que vous travailliez sur cet entretien dans SonalPi, il a aussi été modifié ailleurs,
-          par exemple sur le site Nextcloud. Pour ne rien écraser, vos modifications n’ont pas été envoyées :
+          Vos dernières modifications n’ont pas été envoyées, car l’entretien a été modifié en ligne entre-temps.
+          Vous voyez la version en ligne ;
           <b>votre version du {{ quand(divergenceProposee.date) }} est gardée sur ce poste</b>.
-          L’entretien ouvert montre la version actuelle, celle du serveur.
         </p>
         <p v-if="!entretienEditable" class="note verrou">
-          🔒 L’entretien est ouvert en lecture seule : vous pouvez consulter votre version,
-          mais pour la garder, rouvrez l’entretien quand il sera disponible.
+          🔒 Quelqu’un d’autre travaille sur cet entretien.
+          Vous pouvez consulter votre version ; vous pourrez choisir quand l’entretien sera libre.
         </p>
 
         <ul class="choix">
           <li>
             <button :disabled="enCours" @click="basculerVersion">
-              {{ versionVisible ? 'Masquer ma version' : 'Voir ma version' }}
+              {{ versionVisible ? 'Masquer la comparaison' : 'Comparer' }}
             </button>
-            <span>Affiche le texte de votre version et signale les passages qui diffèrent de la version actuelle.</span>
+            <span>Affiche votre version et surligne les passages qui diffèrent de la version en ligne.</span>
+          </li>
+          <li v-if="divergenceProposee.fusionnable">
+            <button :disabled="enCours || !entretienEditable" @click="combiner">Combiner les deux</button>
+            <span>Même texte des deux côtés : vos thèmes, commentaires et valeurs rejoignent la version en ligne.</span>
           </li>
           <li>
             <button class="primaire" :disabled="enCours || !entretienEditable" @click="confirmation = 'garder'">Garder ma version</button>
-            <span>Votre version remplace la version actuelle ; les modifications faites ailleurs sont perdues.</span>
-          </li>
-          <li v-if="divergenceProposee.fusionnable">
-            <button :disabled="enCours || !entretienEditable" @click="ajouterAnnotations">Ajouter mes annotations</button>
-            <span>Le texte est le même des deux côtés : vos thèmes, commentaires et valeurs sont ajoutés à la version actuelle.</span>
+            <span>Les modifications faites en ligne sont effacées.</span>
           </li>
           <li>
-            <button class="danger" :disabled="enCours" @click="confirmation = 'jeter'">Garder la version actuelle</button>
-            <span>Votre version est supprimée de ce poste. C’est définitif.</span>
+            <button class="danger" :disabled="enCours" @click="confirmation = 'jeter'">Garder la version en ligne</button>
+            <span>Votre version est effacée de ce poste.</span>
           </li>
-          <li>
-            <button class="lien" :disabled="enCours" @click="plusTardDivergence">Décider plus tard</button>
+          <li v-if="!entretienEditable">
+            <button class="lien" :disabled="enCours" @click="fermerDivergence">Fermer</button>
             <span>Votre version reste gardée sur ce poste ; la question reviendra à la prochaine ouverture.</span>
           </li>
         </ul>
 
         <div v-if="confirmation" class="confirmation" role="alert">
-          <p v-if="confirmation === 'garder'">
-            Votre version va remplacer la version actuelle : les modifications faites ailleurs seront perdues. Continuer ?
-          </p>
-          <p v-else>Votre version va être supprimée de ce poste. C’est définitif. Continuer ?</p>
+          <p v-if="confirmation === 'garder'">Les modifications faites en ligne seront effacées.</p>
+          <p v-else>Votre version sera effacée de ce poste.</p>
           <div class="boutons-confirmation">
             <button class="danger" :disabled="enCours" @click="confirmer">
-              {{ confirmation === 'garder' ? 'Oui, garder ma version' : 'Oui, supprimer ma version' }}
+              {{ confirmation === 'garder' ? 'Effacer la version en ligne' : 'Effacer ma version' }}
             </button>
-            <button :disabled="enCours" @click="confirmation = null">Non</button>
+            <button :disabled="enCours" @click="confirmation = null">Annuler</button>
           </div>
         </div>
 
@@ -138,14 +136,14 @@ function ajouterAnnotations() {
           <div class="entete-version">
             <b>Votre version du {{ quand(divergenceProposee.date) }}</b>
             <label><input v-model="seulementDifferences" type="checkbox"> Seulement les passages différents</label>
-            <button @click="copierTexte">Copier tout le texte</button>
+            <button @click="copierTexte">Copier mon texte</button>
           </div>
           <p class="bilan">
             <template v-if="nbDifferences > 0">
               {{ nbDifferences }} passage{{ nbDifferences > 1 ? 's' : '' }} diffère{{ nbDifferences > 1 ? 'nt' : '' }}
-              de la version actuelle.
+              de la version en ligne.
             </template>
-            <template v-else>Le texte est identique à la version actuelle.</template>
+            <template v-else>Même texte que la version en ligne.</template>
             Votre version compte {{ copie.annotations.length }} annotation{{ copie.annotations.length > 1 ? 's' : '' }}
             (thèmes, commentaires, pseudonymisation), non affichées ici.
           </p>

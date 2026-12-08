@@ -235,7 +235,8 @@ export function useOperationsCorpus(deps: {
     divergenceProposee.value = null
   }
 
-  function plusTardDivergence(): void {
+  /** Ferme le dialogue sans choisir, quand l'entretien est en lecture seule ; la copie reste sur ce poste. */
+  function fermerDivergence(): void {
     divergenceProposee.value = null
   }
 
@@ -574,7 +575,7 @@ export function useOperationsCorpus(deps: {
     confirmerFusion,
     jeterDivergence,
     garderMaVersion,
-    plusTardDivergence,
+    fermerDivergence,
     ajouterEntretien,
     exportOuvert,
     ouvrirExport,

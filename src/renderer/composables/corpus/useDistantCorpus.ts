@@ -10,6 +10,7 @@ import type {
 } from '../../../shared/distant'
 import { appliquerStatutSession as appliquerStatutSessionApplication } from '../../couturesApplication'
 import { estRefusApplication, nettoyerMessage } from '../../erreurs'
+import { TRAVAIL_GARDE, messageEnvoiArrete } from '../../messagesDistant'
 import { tirageAutomatiqueSuspendu } from '../../tirageAutomatique'
 import { annoncerFermeture } from '../../attente'
 import type { EntretienFichier } from '../../../shared/format'
@@ -341,11 +342,11 @@ export function useDistantCorpus(deps: {
           const preserve = await deps.entretien.preserverEtAnnulerSauvegarde()
           if (!preserve) {
             publiErreur.value =
-              'La dernière modification n’a pas pu être mise de côté. Gardez cette fenêtre ouverte pour ne pas la perdre.'
+              'La dernière modification n’a pas pu être enregistrée sur ce poste. Gardez cette fenêtre ouverte pour ne pas la perdre.'
           }
         } catch {
           publiErreur.value =
-            'La dernière modification n’a pas pu être mise de côté. Gardez cette fenêtre ouverte pour ne pas la perdre.'
+            'La dernière modification n’a pas pu être enregistrée sur ce poste. Gardez cette fenêtre ouverte pour ne pas la perdre.'
         }
       },
     })
@@ -364,7 +365,7 @@ export function useDistantCorpus(deps: {
     }
   }
 
-  /* Entretien modifié ailleurs pendant son ouverture : l'envoi attend le choix de l'utilisateur. */
+  /* Entretien modifié en ligne pendant son ouverture : l'envoi attend le choix de l'utilisateur. */
 
   /** Version du serveur, pour la comparer à celle affichée. */
   async function lireVersionServeurConflit(): Promise<EntretienFichier | null> {
@@ -379,7 +380,7 @@ export function useDistantCorpus(deps: {
     await deps.entretien.viderSauvegarde()
     const resultat = await window.sonal.corpus.garderMaVersion(id)
     if (resultat.ok) noterSynchro()
-    else publiErreur.value = `Votre version n’a pas pu être envoyée : ${resultat.raison ?? 'raison inconnue'}. Elle reste sur ce poste.`
+    else publiErreur.value = messageEnvoiArrete(resultat.raison)
     await rafraichirStatutSession()
   }
 
@@ -403,22 +404,7 @@ export function useDistantCorpus(deps: {
       const resultat = await window.sonal.corpus.publierEntretien(id)
       // Le bandeau du conflit explique déjà la situation et propose les choix.
       if (!resultat.ok && resultat.raison !== 'conflit-distant') {
-        const messages: Record<string, string> = {
-          conflit:
-            'Le serveur a changé pendant notre session. Vos modifications ont été mises de côté localement — rien n’a été écrasé.',
-          'droit-perdu':
-            'Le droit d’édition GitLab a été perdu. Le travail local est conservé et la session reste suspendue.',
-          droits:
-            'Les droits GitLab nécessaires à la publication ont été retirés. Le travail local est conservé.',
-          limite:
-            'GitLab a refusé la publication pour une limite de service. Le travail local est conservé.',
-          indetermine:
-            'Le résultat de la publication est indéterminé. Le travail local et son journal sont conservés.',
-          reseau:
-            'La publication GitLab a échoué côté réseau. Le travail local est conservé.',
-        }
-        publiErreur.value = messages[resultat.raison ?? ''] ?? resultat.raison ??
-          'La publication n’a pas abouti. Le travail local est conservé.'
+        publiErreur.value = messageEnvoiArrete(resultat.raison)
       }
       if (resultat.ok) noterSynchro()
       await rafraichirStatutSession()
@@ -428,8 +414,8 @@ export function useDistantCorpus(deps: {
       // les autres refus gardent leur explication.
       const detail = nettoyerMessage(e)
       publiErreur.value = /fetch failed|ENOTFOUND|ECONN|ETIMEDOUT|EAI_AGAIN|network/i.test(detail)
-        ? 'Serveur injoignable — réessayez « Publier maintenant ».'
-        : `La publication n’a pas abouti : ${detail}`
+        ? `${messageEnvoiArrete('reseau')} Réessayez « Publier maintenant ».`
+        : `L’envoi n’a pas abouti. ${TRAVAIL_GARDE} Détail : ${detail}`
       await rafraichirStatutSession()
       return false
     }
