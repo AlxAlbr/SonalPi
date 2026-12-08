@@ -66,6 +66,19 @@ async function avecReessais<T>(operation: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Réessaie une écriture que le serveur refuse le temps de finir une autre opération sur le fichier,
+ *  par exemple la suppression du verrou précédent. Un 423 n'écrit rien : la reprise est sans risque. */
+async function sauf423<T>(operation: () => Promise<T>): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await operation()
+    } catch (e) {
+      if (!(e instanceof ErreurHttp && e.statut === 423) || i >= DELAIS_REESSAI_VERROU_MS.length) throw e
+      await new Promise((r) => setTimeout(r, DELAIS_REESSAI_VERROU_MS[i]))
+    }
+  }
+}
+
 /** Fabrique le contenu d'un verrou pour notre session. */
 export function contenuVerrou(
   identite: { userId: string; machineId: string; sessionId: string },
@@ -365,7 +378,7 @@ export class ProviderPutConditionnel implements VerrouProvider {
     contenu: string,
     options: Parameters<ClientWebDAV['putTexte']>[2],
   ): Promise<string> {
-    const etagReponse = await this.client.putTexte(chemin, contenu, options)
+    const etagReponse = await sauf423(() => this.client.putTexte(chemin, contenu, options))
     if (etagReponse) return etagReponse
     const relu = await avecReessais(() => this.client.getTexteAvecEtag(chemin))
     if (!relu.etag || relu.contenu !== contenu) throw new ErreurHttp(500, 'Réservation écrite sans version vérifiable')

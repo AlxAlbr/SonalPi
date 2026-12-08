@@ -40,6 +40,26 @@ function banc() {
   return { serveur, requetes, interception, provider, verifierConditions }
 }
 
+describe('réservations — refus passager du serveur', () => {
+  it('une création refusée en 423 juste après une libération est redemandée', async () => {
+    DELAIS_REESSAI_VERROU_MS.fill(0)
+    const b = banc()
+    let refus = 2
+    b.interception.avant = (r) => r.method === 'PUT' && refus-- > 0 ? new Response('verrouillé', { status: 423 }) : undefined
+    expect((await b.provider().acquerir(CHEMIN)).ok).toBe(true)
+    expect(b.requetes.filter((r) => r.method === 'PUT')).toHaveLength(3)
+    b.verifierConditions()
+  })
+
+  it('un 423 persistant reste une erreur', async () => {
+    DELAIS_REESSAI_VERROU_MS.fill(0)
+    const b = banc()
+    b.interception.avant = (r) => r.method === 'PUT' ? new Response('verrouillé', { status: 423 }) : undefined
+    await expect(b.provider().acquerir(CHEMIN)).rejects.toMatchObject({ statut: 423 })
+    expect(b.serveur.contenuDe(CHEMIN)).toBeUndefined()
+  })
+})
+
 describe('réservations — changements entre vérification et action', () => {
   it.each(['avant', 'apres'] as const)('un battement ne remplace pas le concurrent arrivé %s la relecture', async (moment) => {
     const b = banc()

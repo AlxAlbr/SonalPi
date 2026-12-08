@@ -309,6 +309,27 @@ describe('Publication', () => {
     expect(b.sessions.etat(ID)).toMatchObject({ etat: 'a-nous', sale: true })
   })
 
+  it('les champs vides ajoutés par l’éditeur à l’ouverture ne comptent pas comme une modification', async () => {
+    const b = banc()
+    await b.miroir.tirer()
+    await b.sessions.ouvrir(ID)
+    const publie = JSON.parse(b.serveur.contenuDe(`entretiens/${ID}.json`)!)
+    const complete = {
+      ...publie,
+      lastModified: new Date().toISOString(),
+      meta: { ...publie.meta, audioDistant: null },
+      pseudosDeclares: {},
+      definitionsAnonLocales: [],
+      legacy: { tabAnon: null, notes: '' },
+    }
+    writeFileSync(b.fichierLocal, JSON.stringify(complete, null, 2))
+    b.sessions.noterSale(ID)
+    expect(b.sessions.etat(ID)).toMatchObject({ etat: 'a-nous', sale: false })
+    writeFileSync(b.fichierLocal, JSON.stringify({ ...complete, legacy: { tabAnon: null, notes: 'une note' } }, null, 2))
+    b.sessions.noterSale(ID)
+    expect(b.sessions.etat(ID)).toMatchObject({ etat: 'a-nous', sale: true })
+  })
+
   it('une modification arrivée pendant le PUT reste sale', async () => {
     const b = banc()
     await b.miroir.tirer()

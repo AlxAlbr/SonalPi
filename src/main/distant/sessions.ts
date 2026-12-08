@@ -89,6 +89,22 @@ const DELAI_VERROU_ILLISIBLE_MS = 30 * 60_000
 const dossierDe = (chemin: string) => chemin.slice(0, chemin.lastIndexOf('/'))
 const nomDe = (chemin: string) => chemin.slice(chemin.lastIndexOf('/') + 1)
 
+/** Retire les champs vides (null, chaîne vide, liste ou objet vide) des objets ;
+ *  les éléments des listes sont conservés. */
+function sansChampsVides(valeur: unknown): unknown {
+  if (Array.isArray(valeur)) return valeur.map(sansChampsVides)
+  if (!valeur || typeof valeur !== 'object') return valeur
+  const resultat: Record<string, unknown> = {}
+  for (const [cle, v] of Object.entries(valeur)) {
+    const nettoye = sansChampsVides(v)
+    const vide = nettoye === null || nettoye === undefined || nettoye === ''
+      || (Array.isArray(nettoye) && nettoye.length === 0)
+      || (typeof nettoye === 'object' && !Array.isArray(nettoye) && Object.keys(nettoye as object).length === 0)
+    if (!vide) resultat[cle] = nettoye
+  }
+  return resultat
+}
+
 /** Id d'entretien porté par un chemin VERROUILLÉ — les deux conventions de
  *  variante (`entretiens/<id>.json` en A, `verrous/<id>.lock.json` en B). */
 function idDe(cheminVerrou: string): string | null {
@@ -273,13 +289,14 @@ export class SessionsDEntretien {
     }
   }
 
-  /** Vrai si deux versions d'un entretien ne diffèrent que par leur date d'enregistrement. */
+  /** Vrai si deux versions d'un entretien ne diffèrent que par leur date d'enregistrement.
+   *  Un champ absent et le même champ vide, que l'éditeur ajoute à l'enregistrement, sont équivalents. */
   private identiqueA(texte: string, reference: string | null): boolean {
     if (reference === null) return false
     try {
       const contenu = (t: string) => {
         const { lastModified: _date, ...reste } = JSON.parse(t) as Record<string, unknown>
-        return signaturePayloadEntretien(reste)
+        return signaturePayloadEntretien(sansChampsVides(reste))
       }
       return contenu(texte) === contenu(reference)
     } catch {

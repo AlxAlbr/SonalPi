@@ -131,6 +131,8 @@ export class TransactionsCorpus {
   private readonly ajoutsVariante: AjoutsVarianteAnonWebDAV
   private readonly correctionsLocuteurs: CorrectionsLocuteursWebDAV
   private mutationsEnCours = 0
+  /** Fin de la dernière mutation demandée : les mutations d'un même poste passent l'une après l'autre. */
+  private fileMutations: Promise<void> = Promise.resolve()
 
   constructor(
     private readonly client: ClientWebDAV,
@@ -493,11 +495,24 @@ export class TransactionsCorpus {
     return this.correctionsLocuteurs.reconcilier(id)
   }
 
+  /** Deux gestes rapprochés, comme créer puis renommer un thème, attendent leur tour
+   *  au lieu de se disputer la réservation du corpus prise par ce même poste. */
   private async avecMutation<T>(action: () => Promise<T>): Promise<T> {
     this.exigerSansImportCorrespondances()
     this.exigerSansRenommage()
     this.mutationsEnCours++
-    try { return await action() } finally { this.mutationsEnCours-- }
+    const precedente = this.fileMutations
+    let terminer!: () => void
+    this.fileMutations = new Promise<void>((resolve) => { terminer = resolve })
+    try {
+      await precedente
+      this.exigerSansImportCorrespondances()
+      this.exigerSansRenommage()
+      return await action()
+    } finally {
+      this.mutationsEnCours--
+      terminer()
+    }
   }
 
   private exigerImportDisponible(): void {
@@ -848,6 +863,7 @@ export class TransactionsCorpus {
       const store = this.getStore()
       const plan = store.preparerSuppressionEntretien(id, impactAttendu)
       const contenuCorpus = JSON.stringify(plan.corpusApres, null, 2)
+      let archive: string | null = null
       try {
         let etagCorpusPublie = ''
         try {
@@ -861,6 +877,7 @@ export class TransactionsCorpus {
         const destination = await this.destinationCorbeilleDistante(id)
         try {
           await this.client.deplacer(CHEMIN_ENTRETIEN(id), destination)
+          archive = destination
         } catch (e) {
           if (!(e instanceof ErreurHttp && e.statut === 404)
             && !await this.deplacementConfirme(CHEMIN_ENTRETIEN(id), destination)) {
@@ -869,12 +886,13 @@ export class TransactionsCorpus {
               'Le membership a été mis à jour mais le fichier entretien n\u2019a pas pu être archivé sur le serveur — il sera récupéré au prochain passage.',
             )
           }
+          if (!(e instanceof ErreurHttp && e.statut === 404)) archive = destination
         }
         store.appliquerTransactionFichiers(plan)
         if (etagCorpusPublie) this.miroir.noterEtagPublie(CHEMIN_CORPUS, etagCorpusPublie)
         return plan.corpusApres
       } finally {
-        await providerEntretien.liberer(cheminVerrou).catch(() => {})
+        await providerEntretien.liberer(this.cheminVerrouApresArchivage(cheminVerrou, archive)).catch(() => {})
       }
     } catch (e) {
       throw classifier(e)
@@ -907,6 +925,7 @@ export class TransactionsCorpus {
         const providerEntretien = this.providerPourEntretien()
         const cheminVerrou = this.cheminVerrouEntretien(id)
         let entretienVerrouille = false
+        let archive: string | null = null
         try {
           const acqE = await providerEntretien.acquerir(cheminVerrou)
           if (!acqE.ok) continue
@@ -915,15 +934,17 @@ export class TransactionsCorpus {
           const destination = await this.destinationCorbeilleDistante(id)
           try {
             await this.client.deplacer(source, destination)
+            archive = destination
           } catch (e) {
             if (!(e instanceof ErreurHttp && e.statut === 404)
               && !await this.deplacementConfirme(source, destination)) continue
+            if (!(e instanceof ErreurHttp && e.statut === 404)) archive = destination
           }
           this.archiverOrphelinLocal(id, basename(destination))
           archives.push(id)
         } finally {
           if (entretienVerrouille) {
-            await providerEntretien.liberer(cheminVerrou).catch(() => {})
+            await providerEntretien.liberer(this.cheminVerrouApresArchivage(cheminVerrou, archive)).catch(() => {})
           }
         }
       }
@@ -1570,6 +1591,12 @@ export class TransactionsCorpus {
 
   private cheminVerrouEntretien(id: string): string {
     return this.options.verrouNatif ? CHEMIN_ENTRETIEN(id) : `verrous/${id}.lock.json`
+  }
+
+  /** Une réservation native est posée sur le fichier lui-même et le suit dans la corbeille ;
+   *  c'est donc à son nouvel emplacement qu'il faut la libérer. */
+  private cheminVerrouApresArchivage(cheminVerrou: string, archive: string | null): string {
+    return this.options.verrouNatif && archive ? archive : cheminVerrou
   }
 
   /** ETag serveur courant d'un fichier, observé par PROPFIND Depth:1. */

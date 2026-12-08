@@ -422,6 +422,12 @@ export class ServeurWebDAVMemoire {
     }
     this.entrees.delete(source)
     this.entrees.set(destination, e)
+    // Comme sur Nextcloud, la réservation native suit le fichier déplacé.
+    const verrou = this.verrousNatifs.get(source)
+    if (verrou) {
+      this.verrousNatifs.delete(source)
+      this.verrousNatifs.set(destination, verrou)
+    }
     return new Response(null, { status: 201 })
   }
 

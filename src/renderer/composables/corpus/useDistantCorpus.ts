@@ -9,7 +9,7 @@ import type {
   ProgressionTransfert,
 } from '../../../shared/distant'
 import { appliquerStatutSession as appliquerStatutSessionApplication } from '../../couturesApplication'
-import { nettoyerMessage } from '../../erreurs'
+import { estRefusApplication, nettoyerMessage } from '../../erreurs'
 import { tirageAutomatiqueSuspendu } from '../../tirageAutomatique'
 import { annoncerFermeture } from '../../attente'
 import type { EntretienFichier } from '../../../shared/format'
@@ -301,7 +301,8 @@ export function useDistantCorpus(deps: {
       noterSynchro(tirage.date)
       return true
     } catch (erreur) {
-      enLigne.value = false
+      // Un tirage refusé le temps qu'une autre opération se termine ne signifie pas que le serveur est injoignable.
+      if (!estRefusApplication(erreur)) enLigne.value = false
       if (!silencieux) throw erreur
       return false
     } finally {
