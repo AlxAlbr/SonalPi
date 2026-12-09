@@ -29,6 +29,17 @@ test('une modification en attente ne fait pas passer le corpus hors ligne et lai
   expect(b.distant.repriseCorrectionLocuteursPossible()).toBe(true)
 })
 
+test('un tirage refusé par une autre opération en cours ne fait pas passer le corpus hors ligne', async () => {
+  const refus = new Error("Error invoking remote method 'distant:tirer': Error: Une correction des locuteurs reste à terminer.")
+  const tirer = vi.fn(async (): Promise<ResultatTiragePublic | null> => { throw refus }), b = creerContexte(tirer)
+  b.distant.activerDistant('webdav', [])
+  await expect(b.distant.actualiserDistant(true)).resolves.toBe(false)
+  expect(b.distant.enLigne.value).toBe(true)
+  tirer.mockRejectedValueOnce(new Error("Error invoking remote method 'distant:tirer': TypeError: fetch failed"))
+  await expect(b.distant.actualiserDistant(true)).resolves.toBe(false)
+  expect(b.distant.enLigne.value).toBe(false)
+})
+
 function creerContexte(tirer: () => Promise<ResultatTiragePublic | null>) {
   let signalerProgression: (progression: {
     sens: 'rapatriement' | 'televersement'

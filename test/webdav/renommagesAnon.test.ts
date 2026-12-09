@@ -153,7 +153,7 @@ for (const natif of [false, true]) describe(`renommage WebDAV ciblé — ${natif
     expect(await b.service.appliquer(p)).toMatchObject({ statut: 'indetermine', annotations: 0, definitionModifiee: true })
     expect(b.service.lireSuivi()!.indeterminee).toBe(true)
     b.pieges.avant = async () => {}; b.pieges.apres = async () => {}
-    await expect(b.reprendre(b.creer())).rejects.toThrow('verrou reste tenu')
+    await expect(b.reprendre(b.creer())).rejects.toThrow(/réservé|en cours de modification/)
     expect(await b.reprendre()).toMatchObject({ statut: 'termine', annotations: 4 })
     expect(b.puts).toEqual(['corpus.crp', 'entretiens/e1.json', 'entretiens/e2.json'])
   })

@@ -121,7 +121,7 @@ for (const port of [8080, 8081]) {
         expect(await b.service.appliquer(b.preparation)).toMatchObject({ statut: 'indetermine', annotations: 0 })
         b.panne.apresE1 = false; b.panne.lectures = false
         const avant = await b.origin.getTexte('entretiens/e1.json')
-        await expect(b.reprendre(b.creer())).rejects.toThrow('verrou reste tenu')
+        await expect(b.reprendre(b.creer())).rejects.toThrow(/réservé|en cours de modification/)
         expect(await b.reprendre()).toMatchObject({ statut: 'termine', annotations: 4 })
         expect(await b.origin.getTexte('entretiens/e1.json')).toBe(avant)
         expect(b.puts).toHaveLength(3)
@@ -170,7 +170,7 @@ for (const port of [8080, 8081]) {
         const relance = b.creer()
         expect(relance.lireSuivi()).toMatchObject({ indeterminee: true, bilan: { annotations: 0 } })
         const premier = await b.origin.getTexte('entretiens/e1.json')
-        await expect(b.reprendre(relance)).rejects.toThrow('verrou reste tenu')
+        await expect(b.reprendre(relance)).rejects.toThrow(/réservé|en cours de modification/)
         expect(b.puts).toEqual([])
         // Le processus synthétique est mort : cette libération extérieure n’est pas un geste de l’application.
         const corpus = await b.origin.getTexteAvecEtag('verrous/corpus.lock.json')

@@ -105,31 +105,32 @@ rien dire. Vous pouvez toujours ouvrir un entretien — c'est le serveur, à ce
 moment-là, qui vérifiera si vous êtes le second. Le message disparaît dès
 qu'une actualisation réussit.
 
-## Si l'entretien est modifié ailleurs pendant que vous travaillez
+## Si l'entretien est modifié en ligne pendant que vous travaillez
 
 Sans le verrouillage natif de Nextcloud, rien n'empêche de modifier un entretien ouvert dans
 SonalPi **en dehors de l'application**, par exemple dans l'éditeur du site Nextcloud.
 L'entretien ouvert ne change jamais tout seul : SonalPi garde la version que vous avez ouverte.
-Il détecte la modification dans la minute, et au plus tard à l'envoi suivant :
+Il détecte la modification dans la minute, et au plus tard à l'envoi suivant.
 
-- un bandeau vous prévient ; vous pouvez continuer à travailler, vos modifications sont
-  enregistrées sur ce poste mais **rien n'est envoyé** tant que vous n'avez pas choisi ;
-- **Voir les différences** affiche la version du serveur, avec les passages qui diffèrent
-  de la vôtre signalés, et un bouton pour copier son texte ;
-- **Réunir les deux versions**, proposé seulement si le texte est le même des deux côtés :
-  les annotations, valeurs et locuteurs ajoutés sur le serveur rejoignent votre version,
-  qui est ensuite envoyée ;
-- **Garder ma version** : votre version remplace celle du serveur ; les modifications faites
-  ailleurs sont perdues ;
-- **Prendre la version du serveur** : elle remplace la vôtre à l'écran ; vos modifications
-  faites sur ce poste depuis l'ouverture sont perdues.
+Un bandeau jaune vous prévient. Vous pouvez continuer à travailler : vos modifications sont
+enregistrées sur ce poste, mais **rien n'est envoyé** tant que vous n'avez pas choisi.
+Les mêmes choix sont proposés partout :
+
+- **Comparer** affiche l'autre version, avec les passages différents surlignés,
+  et un bouton pour copier son texte ;
+- **Combiner les deux**, proposé seulement si le texte est le même des deux côtés :
+  les thèmes, commentaires, locuteurs et valeurs des deux versions sont réunis ;
+- **Garder ma version** : les modifications faites en ligne sont effacées ;
+- **Garder la version en ligne** : vos modifications sont effacées.
 
 Ces deux derniers choix demandent une confirmation. Tant qu'aucun n'est fait, l'entretien
 ne peut pas être fermé avec des modifications non envoyées.
 
-Si la version du serveur ne peut pas être lue au moment du conflit, l'édition est suspendue
-par prudence. En rouvrant l'entretien, une fenêtre propose alors de voir, garder ou supprimer
-votre version mise de côté.
+Si la version en ligne ne peut pas être lue au moment du conflit, l'édition est mise en pause
+par prudence ; la barre d'état propose alors **Choisir une version**. En rouvrant l'entretien,
+une fenêtre propose les mêmes choix, à partir de votre version gardée sur ce poste.
+Il faut choisir avant de continuer. Si quelqu'un d'autre travaille sur l'entretien à ce moment-là,
+vous pouvez seulement consulter votre version ou l'effacer ; la question revient à la prochaine ouverture.
 
 Le texte n'est jamais fusionné automatiquement. Pour empêcher ces modifications parallèles,
 l'administrateur du serveur peut activer l'application Nextcloud *files_lock* :
@@ -137,10 +138,10 @@ SonalPi l'utilise alors de lui-même et Nextcloud bloque l'édition des entretie
 
 ## Après un crash ou une fermeture brutale
 
-À la réouverture du corpus distant, l'application liste les entretiens restés ouverts sur VOTRE
-machine et propose : **Envoyer mes modifications** (votre dernière version part sur le serveur,
-c'est le choix habituel) ou **Ne pas les envoyer** (le serveur garde la version précédente ;
-la copie locale reste conservée). Après une libération réussie, l'entretien redevient disponible pour tous.
+À la réouverture du corpus distant, l'application liste les entretiens dont les dernières
+modifications n'ont pas été envoyées, et propose : **Envoyer ma version** (c'est le choix habituel)
+ou **Garder la version en ligne** (une copie de votre version reste sur ce poste).
+Une fois le choix appliqué, l'entretien redevient disponible pour tous.
 
 Si la fermeture brutale a eu lieu pendant une modification des définitions du corpus (règles,
 thèmes…), la réservation correspondante est libérée automatiquement à la réouverture,

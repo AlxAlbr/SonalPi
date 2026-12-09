@@ -11,6 +11,15 @@ const boutons: Record<OperationAterminer['destination'], string> = {
   locuteurs: 'Voir les locuteurs', themes: 'Voir les thématiques', anon: 'Voir les pseudonymes',
   import: 'Voir l’import', actualiser: 'Vérifier l’enregistrement',
 }
+/** Résultat de la dernière vérification demandée, pour que le clic ait toujours une réponse visible. */
+const verification = ref('')
+async function verifier() {
+  verification.value = ''
+  await actualiserOperationsAterminer()
+  if (!operations.value.length || erreur.value) return
+  const heure = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  verification.value = `Vérifié à ${heure} : ${operations.value.length > 1 ? 'ces modifications restent' : 'cette modification reste'} à terminer. Ouvrez son suivi pour la reprendre.`
+}
 async function consulter(operation: OperationAterminer) {
   if (enCours.value || operationGlobaleEnCours.value) return
   enCours.value = true
@@ -33,7 +42,8 @@ async function consulter(operation: OperationAterminer) {
       </li>
     </ul>
     <p v-if="erreur && operations.length" role="alert">L’avancement ne peut pas être vérifié pour le moment. Le dernier suivi reste affiché.</p>
-    <button type="button" :disabled="lecture || enCours || operationGlobaleEnCours" @click="actualiserOperationsAterminer">Vérifier l’avancement</button>
+    <p v-if="verification" class="verification">{{ verification }}</p>
+    <button type="button" :disabled="lecture || enCours || operationGlobaleEnCours" @click="verifier">Vérifier l’avancement</button>
   </section>
 </template>
 

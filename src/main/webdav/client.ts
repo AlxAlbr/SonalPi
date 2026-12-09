@@ -703,9 +703,11 @@ export class ClientWebDAV {
 /** Normalise un ETag ;
  *  Nextcloud (comme beaucoup de serveurs) encadre la valeur entre guillemets
  *  doubles dans les en-têtes ; les comparaisons de manifeste exigent une forme
- *  canonique sans guillemets. */
+ *  canonique sans guillemets.
+ *  Un serveur Apache qui compresse sa réponse ajoute « -gzip » ou « -br » à l'ETag du fichier,
+ *  puis refuse cette forme dans une condition : on rend l'ETag du fichier lui-même. */
 export function retirerGuillemets(etag: string): string {
-  return etag.replace(/^"|"$/g, '')
+  return etag.replace(/^"|"$/g, '').replace(/-(?:gzip|br)$/, '')
 }
 
 /** En-têtes d'un `HEAD` : ce que le serveur dit du fichier, sans le lire. */

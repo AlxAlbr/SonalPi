@@ -271,7 +271,7 @@ async function valider() {
         <p class="aide-ajout">
           Sans fichier : commencez par les notes. Vous pourrez assigner l'audio et la transcription plus tard.
         </p>
-        <p v-if="audioChemin" class="note-ref-audio">
+        <p v-if="audioChemin && !fournisseurCourant" class="note-ref-audio">
           L'audio est <strong>référencé, pas copié</strong> : le fichier d'origine doit rester à cet endroit.
         </p>
         <p v-if="lectureEnCours" role="status">Lecture du fichier…</p>

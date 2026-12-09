@@ -20,9 +20,12 @@ const MESSAGES: Record<string, string> = {
   reseau: `Le serveur est injoignable. ${TRAVAIL_GARDE}`,
 }
 
-/** Message affiché quand l'envoi s'arrête, à partir du code renvoyé par le serveur ou la session. */
+/** Message affiché quand l'envoi s'arrête, à partir du code renvoyé par le serveur ou la session.
+ *  Une raison inconnue rédigée en phrase est ajoutée en détail ; un code interne ne l'est pas. */
 export function messageEnvoiArrete(raison?: string | null): string {
-  return (raison ? MESSAGES[raison] : undefined) ?? `L’envoi n’a pas abouti. ${TRAVAIL_GARDE}`
+  if (raisonConnue(raison)) return MESSAGES[raison!]
+  const detail = raison && /^\p{Lu}/u.test(raison) ? ` Détail : ${raison}` : ''
+  return `L’envoi n’a pas abouti. ${TRAVAIL_GARDE}${detail}`
 }
 
 /** Vrai si le code correspond à une situation connue, décrite par `messageEnvoiArrete`. */

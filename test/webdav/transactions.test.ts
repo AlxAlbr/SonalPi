@@ -179,6 +179,18 @@ describe('Transaction générique', () => {
     expect(store.lectureSeule).toBe(true)
   })
 
+  it('deux gestes rapprochés du même poste passent l’un après l’autre', async () => {
+    const { serveur, store, tx } = await banc()
+    const [a, b, c] = await Promise.all([
+      tx.executer(() => store.ajouterCategorie('Premier', null)),
+      tx.executer(() => store.ajouterCategorie('Deuxième', null)),
+      tx.executer(() => store.ajouterCategorie('Troisième', null)),
+    ])
+    const codebook = corpusServeur(serveur).codebook
+    expect([a, b, c].map((r) => codebook[r.id].nom)).toEqual(['Premier', 'Deuxième', 'Troisième'])
+    expect(serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+  })
+
   it('refus de verrou : « définitions en cours de modification par olivier »', async () => {
     const { clientOlivier, tx } = await banc()
     const pOlivier = new ProviderPutConditionnel(clientOlivier, IDENTITE_OLIVIER)
@@ -468,6 +480,17 @@ describe('Réconciliation des fichiers orphelins', () => {
     expect(serveur.contenuDe('corbeille/orphelin.json')).toBeDefined()
     expect(serveur.contenuDe('entretiens/e1.json')).toBeDefined()
   })
+
+  it('avec les réservations natives, le fichier archivé n’en garde aucune', async () => {
+    const { serveur, clientMax, miroir, store } = await banc()
+    const tx = new TransactionsCorpus(clientMax, miroir, () => store, IDENTITE_MAX, { verrouNatif: true })
+    serveur.poser('entretiens/orphelin.json', entretienE1())
+
+    await expect(tx.reconcilierFichiersOrphelins()).resolves.toEqual(['orphelin'])
+
+    expect(serveur.contenuDe('corbeille/orphelin.json')).toBeDefined()
+    expect(serveur.verrouNatifDe('corbeille/orphelin.json')).toBeUndefined()
+  })
 })
 
 describe('Suppression d\u2019entretien — double verrou', () => {
@@ -484,6 +507,15 @@ describe('Suppression d\u2019entretien — double verrou', () => {
     expect(serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
     // Localement, le store a retiré le membership (fichiers en corbeille du miroir).
     expect(store.ouvrir().membership.e1).toBeUndefined()
+  })
+
+  it('avec les réservations natives, l’entretien mis à la corbeille n’en garde aucune', async () => {
+    const { serveur, clientMax, miroir, store } = await banc()
+    const tx = new TransactionsCorpus(clientMax, miroir, () => store, IDENTITE_MAX, { verrouNatif: true })
+    await tx.supprimerEntretien('e1')
+    expect(serveur.contenuDe('corbeille/e1.json')).toBeDefined()
+    expect(serveur.verrouNatifDe('corbeille/e1.json')).toBeUndefined()
+    expect(serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
   })
 
   it('retire atomiquement les rattachements confirmés et conserve les recueils', async () => {

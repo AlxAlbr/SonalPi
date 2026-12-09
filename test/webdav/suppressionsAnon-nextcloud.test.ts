@@ -138,7 +138,7 @@ for (const port of [8080, 8081]) {
         expect(r).toMatchObject({ statut: 'indetermine', annotations: 0 })
         b.panne.reponse = ''; b.panne.lectures = ''
         const acquis = await b.origin.getTexte('entretiens/e1.json')
-        await expect(b.creer().relireSuivi(r.operationId)).rejects.toThrow('verrou reste tenu')
+        await expect(b.creer().relireSuivi(r.operationId)).rejects.toThrow(/réservé|en cours de modification/)
         expect(await b.service.relireSuivi(r.operationId)).toMatchObject({ annotations: 4, statut: 'partiel' })
         expect(await b.reprendre(r.operationId)).toMatchObject({ statut: 'termine', annotations: 8 })
         expect(await b.origin.getTexte('entretiens/e1.json')).toBe(acquis)
@@ -180,7 +180,7 @@ for (const port of [8080, 8081]) {
         expect(suivi).toMatchObject({ statut: 'indetermine', annotations: 0 })
         const bail = await b.origin.getTexteAvecEtag('verrous/corpus.lock.json')
         const droitCible = b.natif ? await b.origin.etatVerrouNatif('entretiens/e1.json') : await b.origin.getTexteAvecEtag('verrous/e1.lock.json')
-        await expect(relance.relireSuivi(suivi.operationId)).rejects.toThrow('verrou reste tenu')
+        await expect(relance.relireSuivi(suivi.operationId)).rejects.toThrow(/réservé|en cours de modification/)
         expect(await b.origin.getTexteAvecEtag('verrous/corpus.lock.json')).toEqual(bail)
         expect(b.natif ? await b.origin.etatVerrouNatif('entretiens/e1.json') : await b.origin.getTexteAvecEtag('verrous/e1.lock.json')).toEqual(droitCible)
         const utilisateur = await fetch(`${base}/ocs/v2.php/cloud/user?format=json`, {

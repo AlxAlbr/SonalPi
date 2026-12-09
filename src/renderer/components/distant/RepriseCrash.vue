@@ -7,8 +7,8 @@ import { avecAttente } from '../../attente'
 /**
  *  Dialogue affiché à l'ouverture d'un corpus distant quand SonalPi s'est fermé
  *  alors que des entretiens étaient ouverts sur ce poste.
- *  Ces entretiens restent réservés à l'utilisateur tant qu'il n'a pas choisi :
- *  envoyer la version enregistrée sur ce poste, ou garder celle du serveur.
+ *  Ces entretiens restent bloqués pour les autres tant que l'utilisateur n'a pas choisi :
+ *  envoyer la version enregistrée sur ce poste, ou garder la version en ligne.
  *  Dans les deux cas, l'entretien redevient ensuite disponible pour tous.
  */
 const { orphelinsDistants, membership, reprendreOrphelin, abandonnerOrphelin } = utiliserSonal()
@@ -23,18 +23,18 @@ const liste = computed(() =>
 
 const raisons: Record<string, string> = {
   divergence:
-    'l’entretien a été modifié sur le serveur entre-temps. Rien n’a été envoyé ; vos modifications restent sur ce poste.',
-  'pas de copie locale': 'aucune version n’a été trouvée sur ce poste.',
-  'deja libere': 'l’entretien n’était plus réservé à votre nom. Rien n’a été envoyé : rouvrez-le pour vérifier son contenu.',
+    'L’entretien a été modifié en ligne entre-temps. Rien n’a été envoyé ; votre version reste sur ce poste.',
+  'pas de copie locale': 'Aucune version n’a été trouvée sur ce poste.',
+  'deja libere': 'Quelqu’un d’autre a pu modifier l’entretien entre-temps. Rien n’a été envoyé ; rouvrez-le pour vérifier son contenu.',
 }
 
 const enCours = ref<string | null>(null)
 async function reprendre(chemin: string, titre: string) {
   enCours.value = chemin
   try {
-    const resultat = await avecAttente(`Envoi de « ${titre} » au serveur…`, () => reprendreOrphelin(chemin))
+    const resultat = await avecAttente(`Envoi de « ${titre} »…`, () => reprendreOrphelin(chemin))
     if (!resultat.ok) {
-      afficherErreurGlobale(raisons[resultat.raison ?? ''] ?? resultat.raison ?? 'raison inconnue.',
+      afficherErreurGlobale(raisons[resultat.raison ?? ''] ?? `Rien n’a été envoyé ; votre version reste sur ce poste. Détail : ${resultat.raison ?? 'inconnu'}`,
         `« ${titre} » n’a pas été envoyé`)
     }
   } catch (e) {
@@ -46,9 +46,9 @@ async function reprendre(chemin: string, titre: string) {
 async function abandonner(chemin: string, titre: string) {
   enCours.value = chemin
   try {
-    await avecAttente(`Libération de « ${titre} »…`, () => abandonnerOrphelin(chemin))
+    await avecAttente(`Déblocage de « ${titre} »…`, () => abandonnerOrphelin(chemin))
   } catch (e) {
-    afficherErreurGlobale(e, `« ${titre} » n’a pas pu être libéré`)
+    afficherErreurGlobale(e, `« ${titre} » n’a pas pu être débloqué`)
   } finally {
     enCours.value = null
   }
@@ -60,12 +60,11 @@ const heureDe = (iso: string) => new Date(iso).toLocaleString()
 <template>
   <Teleport to="body">
     <div v-if="liste.length > 0" class="voile-reprise">
-      <div class="modale-reprise" role="dialog" aria-label="Entretiens restés ouverts">
-        <h3>🔄 Entretiens restés ouverts</h3>
+      <div class="modale-reprise" role="dialog" aria-label="Modifications non envoyées">
+        <h3>🔄 Modifications non envoyées</h3>
         <p class="intro">
-          SonalPi s’est fermé avant d’avoir pu envoyer vos dernières modifications au serveur.
-          Les entretiens ci-dessous restent <b>réservés à votre nom</b> :
-          personne d’autre ne peut les modifier tant que vous n’avez pas choisi.
+          SonalPi s’est fermé avant d’envoyer vos dernières modifications.
+          Ces entretiens restent <b>bloqués pour les autres</b> tant que vous n’avez pas choisi.
         </p>
         <ul class="liste-orphelins">
           <li v-for="o in liste" :key="o.cheminVerrou" class="orphelin">
@@ -75,28 +74,24 @@ const heureDe = (iso: string) => new Date(iso).toLocaleString()
             </div>
             <div class="orph-actions">
               <button class="primaire" :disabled="enCours === o.cheminVerrou" @click="reprendre(o.cheminVerrou, o.titre)">
-                Envoyer mes modifications
+                Envoyer ma version
               </button>
               <button :disabled="enCours === o.cheminVerrou" @click="abandonner(o.cheminVerrou, o.titre)">
-                Ne pas les envoyer
+                Garder la version en ligne
               </button>
             </div>
           </li>
         </ul>
         <dl class="note">
-          <dt>Envoyer mes modifications <span class="conseil">(choix habituel)</span></dt>
+          <dt>Envoyer ma version <span class="conseil">(choix habituel)</span></dt>
+          <dd>Vous retrouvez votre travail tel que vous l’aviez laissé.</dd>
+          <dt>Garder la version en ligne</dt>
           <dd>
-            La version enregistrée sur ce poste juste avant la fermeture remplace celle du serveur.
-            Vous retrouvez votre travail tel que vous l’aviez laissé.
-          </dd>
-          <dt>Ne pas les envoyer</dt>
-          <dd>
-            Le serveur garde la version précédente ; vos dernières modifications ne sont pas envoyées.
-            Une copie reste conservée sur ce poste.
+            Vos dernières modifications ne sont pas envoyées ; une copie reste sur ce poste.
             À choisir seulement si vous pensez qu’elles étaient erronées.
           </dd>
         </dl>
-        <p class="note">Après une libération réussie, l’entretien redevient disponible pour tout le monde.</p>
+        <p class="note">Une fois votre choix appliqué, l’entretien redevient disponible pour tout le monde.</p>
       </div>
     </div>
   </Teleport>

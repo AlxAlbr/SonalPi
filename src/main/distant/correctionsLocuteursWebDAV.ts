@@ -50,6 +50,8 @@ function contenuAvant(etape: FichierCorrectionLocuteurs): string {
 export class CorrectionsLocuteursWebDAV {
   private readonly journal: JournalCorrectionsLocuteursWebDAV
   private enCours = false
+  /** Vrai pendant une simple lecture des locuteurs, qui ne laisse rien à terminer. */
+  private lectureEnCours = false
   private publicationIncertaine = false
   private contexteSession?: ContexteSessionLocuteursWebDAV
   private sessionCourante?: SessionCorrectionLocuteursWebDAV
@@ -75,6 +77,7 @@ export class CorrectionsLocuteursWebDAV {
   }
 
   exigerDisponible(): void {
+    if (this.lectureEnCours && !this.lireSuivi()) throw new Error('La liste des locuteurs est en cours de lecture. Réessayez dans un instant.')
     if (this.enCours || this.lireSuivi()) throw new Error('Une correction des locuteurs reste à terminer. Ouvrez l’onglet Locuteurs pour consulter son suivi avant de modifier le corpus.')
   }
 
@@ -86,7 +89,7 @@ export class CorrectionsLocuteursWebDAV {
   }
 
   async lireDetails(copie?: CopieSessionLocuteursWebDAV): Promise<DetailsLocuteurs> {
-    this.exigerDisponible(); this.enCours = true
+    this.exigerDisponible(); this.enCours = true; this.lectureEnCours = true
     this.contexteSession = copie ? { entretienId: copie.entretienId, creation: copie.creation === true } : undefined
     try {
       const lecture = await this.lireEnsemble()
@@ -98,7 +101,7 @@ export class CorrectionsLocuteursWebDAV {
       if (copie && !lecture.sources.has(copie.entretienId)) throw new Error('Cet entretien ne fait plus partie du corpus.')
       return { inventaire: { ...inventorierLocuteurs(lecture.corpus, entretiens), indisponibles: [] },
         variables: Object.values(lecture.corpus.variables), categories: normaliserCategoriesNote(lecture.corpus.categoriesNote) }
-    } finally { this.enCours = false; this.contexteSession = undefined }
+    } finally { this.enCours = false; this.lectureEnCours = false; this.contexteSession = undefined }
   }
 
   retirerAlias(commande: CommandeRetraitAliasDistant) { return this.appliquerOperation(commande) }

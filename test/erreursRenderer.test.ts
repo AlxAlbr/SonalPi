@@ -24,6 +24,18 @@ describe('bannière globale du renderer', () => {
     expect(erreurGlobale.value).toBe(message)
   })
 
+  it('retire aussi le nom des classes d’erreur métier', () => {
+    expect(afficherErreurGlobale(new Error(
+      "Error invoking remote method 'corpus:modifierCategorie': ErreurTransaction: Le serveur a refusé l'opération (423).",
+    ))).toBe("Le serveur a refusé l'opération (423).")
+    expect(afficherErreurGlobale(new Error(
+      "Error invoking remote method 'corpus:x': RefusGesteError: Geste indisponible.",
+    ))).toBe('Geste indisponible.')
+    expect(afficherErreurGlobale(new Error(
+      "Error invoking remote method 'corpus:x': Erreur : texte conservé.",
+    ))).toBe('Erreur : texte conservé.')
+  })
+
   it('n’efface pas une erreur plus récente à la réussite suivante', () => {
     const fermeture = afficherErreurGlobale('Échec de fermeture.')
     afficherErreurGlobale('Une autre erreur est survenue.')

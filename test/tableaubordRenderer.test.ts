@@ -58,7 +58,7 @@ describe('useTableauBordCorpus — commandes', () => {
     })
     await expect(composable.poserCellule('ent-1', 'contact', { statut: 'ok' })).rejects.toThrow()
     expect(composable.etatSauvegardeTableau.value).toBe('conflit')
-    expect(composable.messageTableau.value).toBe('La case a changé.')
+    expect(composable.messageTableau.value).toBe('Modification non enregistrée : La case a changé.')
     composable.reinitialiserTableauBord()
     expect(composable.etatSauvegardeTableau.value).toBe('à jour')
     expect(composable.messageTableau.value).toBeNull()

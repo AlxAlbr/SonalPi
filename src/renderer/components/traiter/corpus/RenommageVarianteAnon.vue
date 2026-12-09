@@ -26,7 +26,6 @@ const motifs: Record<MotifRefusRenommage, string> = {
   'annotations-ambigues': 'Identités ou recouvrements d’annotations ambigus.',
 }
 const fournisseur = computed(() => suivi.value?.fournisseur ?? apercu.value?.lecture ?? props.fournisseur ?? 'gitlab')
-const nomFournisseur = computed(() => fournisseur.value === 'webdav' ? 'WebDAV' : fournisseur.value === 'gitlab' ? 'GitLab' : 'local')
 const applicationPossible = computed(() => suiviLu.value && !enCours.value && props.disponible && apercu.value?.faisable && apercu.value.applicationDisponible && apercu.value.definitionModifiee && confirme.value)
 function activite(valeur: boolean) { if (vivant) { enCours.value = valeur; emit('activite', valeur) } }
 async function chargerSuivi() {
@@ -102,7 +101,7 @@ onUnmounted(() => { vivant = false; clearInterval(minuterie); emit('activite', f
       <p>{{ (apercu?.regle ?? regle).entite.join(' / ') }} — variante actuelle : <strong>{{ apercu?.demande.ancienPseudo ?? ancienPseudo }}</strong>.</p>
       <p>Seuls les usages textuels déjà pseudonymisés et liés à cette règle seront renommés, y compris les usages masqués. Aucune occurrence en attente n’est appliquée. Exceptions, autres variantes, décisions indépendantes et locuteurs restent intacts.</p>
       <section v-if="suivi" class="attention">
-        <h4>Lot {{ nomFournisseur }} à reprendre</h4>
+        <h4>Changement de pseudonyme à terminer</h4>
         <p>{{ suivi.demande.ancienPseudo }} → {{ suivi.demande.nouveauPseudo }}. {{ suivi.bilan.entretiens }} entretien(s) mis à jour.</p>
         <p>Les changements déjà enregistrés sont conservés. Préparez la suite, puis confirmez les entretiens restant à modifier.</p>
         <p v-if="suivi.indeterminee">Le résultat d’un enregistrement reste à vérifier avant de continuer.</p>
@@ -114,9 +113,9 @@ onUnmounted(() => { vivant = false; clearInterval(minuterie); emit('activite', f
         <p v-if="suivi.bilan.ciblesRetirees?.length">Cibles sans usage restant, retirées lors d’un nouveau consentement : {{ suivi.bilan.ciblesRetirees.join(', ') }}.</p>
         </details>
       </section>
-      <button v-if="!suiviLu || suivi" :disabled="enCours" @click="chargerSuivi">Relire le suivi {{ nomFournisseur }}</button>
+      <button v-if="!suiviLu || suivi" :disabled="enCours" @click="chargerSuivi">Vérifier l’état</button>
       <label>Nouveau pseudonyme<textarea v-model="nouveau" rows="2" :disabled="enCours || !disponible || !!suivi || !suiviLu" @keydown.enter.exact.prevent="analyser" /></label>
-      <button :disabled="enCours || !nouveau.trim() || !disponible || !suiviLu" @click="analyser">{{ suivi ? 'Recalculer la reprise' : 'Préparer l’inventaire' }}</button>
+      <button :disabled="enCours || !nouveau.trim() || !disponible || !suiviLu" @click="analyser">{{ suivi ? 'Préparer la reprise' : 'Préparer l’inventaire' }}</button>
       <template v-if="apercu">
         <p role="status">{{ apercu.renommages }} annotation(s) à renommer, dont {{ apercu.inclusesRenommees }} masquée(s), dans {{ apercu.entretiensModifies }} entretien(s). La définition conserve ses autres variantes.</p>
         <p v-if="!apercu.definitionModifiee">Aucune modification : le libellé est inchangé.</p>

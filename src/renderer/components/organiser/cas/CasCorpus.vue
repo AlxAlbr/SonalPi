@@ -398,7 +398,7 @@ function clePassage(passage: PassageCasProjete, index: number): string {
           {{ projectionCas.observationsModalite.membres }} membre(s) observé(s) ; {{ projectionCas.observationsModalite.valeursAbsentes }} valeur(s) absente(s), hors regroupement ; {{ projectionCas.observationsModalite.enqueteursExclus }} enquêteur(s) exclu(s).
         </p>
         <header class="barre-cas">
-          <span class="etat-enregistrement" :class="etatSauvegardeCas">{{ etatSauvegardeCas }}</span>
+          <span class="etat-enregistrement" :class="etatSauvegardeCas">{{ etatSauvegardeCas === 'conflit' ? 'non enregistré' : etatSauvegardeCas }}</span>
           <input
             v-model="nomBrouillon"
             class="nom-cas"

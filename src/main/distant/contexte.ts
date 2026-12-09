@@ -197,6 +197,10 @@ export class ContexteCorpusDistant {
   }
   lireSuiviSuppressionAnon() { this.exigerOuvert(); return this.transactions.lireSuiviSuppressionAnon() }
   relireSuiviSuppressionAnon(id: string) { return this.avecLectureSuppression(() => this.transactions.relireSuiviSuppressionAnon(id)) }
+  abandonnerSuppressionAnon(id: string) {
+    exigerGeste('webdav', 'anon.supprimer-partout')
+    return this.avecLectureSuppression(() => this.transactions.abandonnerSuppressionAnon(id))
+  }
   oublierApercuSuppressionAnon(token: string) { this.transactions.oublierApercuSuppressionAnon(token) }
   suppressionAnonDisponible() {
     this.exigerOuvert()

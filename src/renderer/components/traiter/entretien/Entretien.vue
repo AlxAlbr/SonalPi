@@ -18,6 +18,7 @@ import PanneauCommentairesEntretien from './PanneauCommentairesEntretien.vue'
 import PanneauJournalEntretien from './PanneauJournalEntretien.vue'
 import PanneauLocuteursEntretien from './PanneauLocuteursEntretien.vue'
 import ConflitDistant from '../../distant/ConflitDistant.vue'
+import { messageEnvoiArrete } from '../../../messagesDistant'
 import PanneauBalisesEntretien from './PanneauBalisesEntretien.vue'
 import ModaleReglagesEntretien from './ModaleReglagesEntretien.vue'
 import PanneauNotesEntretien from './PanneauNotesEntretien.vue'
@@ -401,18 +402,9 @@ const roContenu = computed(
 
 const messageSessionSuspendue = computed(() => {
   if (statutSession.value.etat !== 'degrade') return ''
-  const messages: Record<string, string> = {
-    conflit: 'Cet entretien a été modifié ailleurs pendant que vous travailliez dessus (par exemple sur le site Nextcloud). '
-      + 'L’édition est arrêtée pour ne rien écraser ; vos modifications non envoyées sont gardées sur ce poste.',
-    'droit-perdu': 'Droit d’édition perdu — le travail local est conservé.',
-    droits: 'Droits GitLab retirés — le travail local est conservé.',
-    limite: 'Limite GitLab atteinte — le travail local est conservé.',
-    indetermine: 'Résultat de publication à vérifier — le travail local est conservé.',
-    reseau: 'Perte réseau — le travail local est conservé.',
-  }
-  return messages[statutSession.value.raison ?? ''] ??
-    'La session est suspendue — le travail local est conservé.'
+  return messageEnvoiArrete(statutSession.value.raison)
 })
+const conflitSuspendu = computed(() => statutSession.value.etat === 'degrade' && statutSession.value.raison === 'conflit')
 
 // Compteur « i/N » de la boîte recherche/remplacement (vide sans requête).
 const compteRecherche = computed(() => {
@@ -519,7 +511,7 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
         🔒 Ouvert en lecture seule — verrou tenu par <b>{{ verrouAutrui.userId }}</b><template v-if="verrouAutrui.acquiredAt">
         depuis {{ new Date(verrouAutrui.acquiredAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }}</template>.
       </div>
-      <!-- Entretien modifié ailleurs pendant son ouverture : l'utilisateur choisit la version à garder. -->
+      <!-- Entretien modifié en ligne pendant son ouverture : l'utilisateur choisit la version à garder. -->
       <ConflitDistant />
       <div
         class="grille-ent"
@@ -539,7 +531,7 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
                le bandeau 🔒 au-dessus parle déjà. -->
           <span v-if="statutSession.etat === 'degrade'" class="statut-session divergence suspendue">
             ⚠️ {{ messageSessionSuspendue }}
-            <button class="publier-maintenant" @click="rouvrirEntretienSuspendu">Rouvrir pour choisir</button>
+            <button class="publier-maintenant" @click="rouvrirEntretienSuspendu">{{ conflitSuspendu ? 'Choisir une version' : 'Rouvrir l’entretien' }}</button>
           </span>
           <template v-else-if="statutSession.etat === 'a-nous'">
             <span v-if="publiErreur" class="statut-session divergence">⚠️ {{ publiErreur }}</span>

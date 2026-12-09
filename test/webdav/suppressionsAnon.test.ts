@@ -305,13 +305,50 @@ for (const natif of [false, true]) describe(`suppression WebDAV : verrous ${nati
     expect(b.puts).toEqual(['corpus.crp'])
     expect((await new ProviderPutConditionnel(b.client, () => ({ userId: 'max', machineId: 'nouveau', sessionId: 'autre' })).acquerir('verrous/corpus.lock.json')).ok).toBe(false)
   })
+  it('abandon d’une suppression partielle : barrière levée, règle conservée, entretien traité laissé tel quel, suivi effacé', async () => {
+    const b = banc(natif), rendre = await b.tenir('e2')
+    const p = await b.service.preparer(demande), r = await b.service.appliquer(p.token, true)
+    expect(r.statut).toBe('partiel')
+    const acquis = b.serveur.contenuDe('entretiens/e1.json')
+    await rendre()
+    await b.service.abandonner(r.operationId)
+    expect(b.corpus().suppressionAnon).toBeUndefined()
+    expect(b.corpus().reglesAnon.personne).toBeDefined()
+    expect(b.serveur.contenuDe('entretiens/e1.json')).toBe(acquis)
+    expect(b.service.lireSuivi()).toBeNull()
+    expect(JSON.parse(b.miroirs.get('corpus.crp')!).suppressionAnon).toBeUndefined()
+    expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+    // La règle peut de nouveau être supprimée.
+    const nouvelle = await b.service.preparer(demande)
+    expect((await b.service.appliquer(nouvelle.token, true)).statut).toBe('termine')
+  })
+  it('abandon refusé tant que le résultat d’un envoi reste à vérifier', async () => {
+    const b = banc(natif); let bloque = false
+    b.pieges.apres = async (p, init) => { if (p === 'entretiens/e1.json' && init.method === 'PUT') { bloque = true; throw new Error('réponse perdue') } }
+    b.pieges.avant = async (p, init) => { if (bloque && p === 'entretiens/e1.json' && init.method === 'GET') throw new Error('lecture indisponible') }
+    const p = await b.service.preparer(demande), r = await b.service.appliquer(p.token, true)
+    await expect(b.service.abandonner(r.operationId)).rejects.toThrow('Vérifier l’état')
+    expect(b.corpus().suppressionAnon).toBeDefined()
+    expect(b.service.lireSuivi()).not.toBeNull()
+  })
+  it('un abandon redemandé après la levée de la barrière efface seulement le suivi', async () => {
+    const b = banc(natif), rendre = await b.tenir('e2')
+    const p = await b.service.preparer(demande), r = await b.service.appliquer(p.token, true)
+    await rendre()
+    const corpus = b.corpus(); delete corpus.suppressionAnon
+    b.serveur.poser('corpus.crp', JSON.stringify(corpus, null, 2))
+    const avant = b.puts.length
+    await b.service.abandonner(r.operationId)
+    expect(b.puts.length).toBe(avant)
+    expect(b.service.lireSuivi()).toBeNull()
+  })
   it('une nouvelle instance refuse le verrou persistant du même compte, puis reprend après reconnaissance par le détenteur vivant', async () => {
     const b = banc(natif); let bloque = false
     b.pieges.apres = async (p, init) => { if (p === 'entretiens/e1.json' && init.method === 'PUT') { bloque = true; throw new Error('réponse perdue') } }
     b.pieges.avant = async (p, init) => { if (bloque && p === 'entretiens/e1.json' && init.method === 'GET') throw new Error('lecture indisponible') }
     const p = await b.service.preparer(demande), r = await b.service.appliquer(p.token, true), autre = b.creer()
     bloque = false
-    await expect(autre.relireSuivi(r.operationId)).rejects.toThrow('verrou reste tenu')
+    await expect(autre.relireSuivi(r.operationId)).rejects.toThrow(/réservé|en cours de modification/)
     expect(b.puts).toEqual(['corpus.crp', 'entretiens/e1.json'])
     await b.service.relireSuivi(r.operationId)
     b.pieges.apres = async () => {}

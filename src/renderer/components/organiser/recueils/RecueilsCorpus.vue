@@ -220,7 +220,7 @@ async function changerCommentaire(item: ItemRecueil) {
       <p v-if="!recueilOuvert" class="vide grande">Créez ou ouvrez un recueil.</p>
       <template v-else>
         <header class="barre-recueil">
-          <span class="etat-enregistrement" :class="etatSauvegardeRecueil">{{ etatSauvegardeRecueil }}</span>
+          <span class="etat-enregistrement" :class="etatSauvegardeRecueil">{{ etatSauvegardeRecueil === 'conflit' ? 'non enregistré' : etatSauvegardeRecueil }}</span>
           <input
             class="nom-recueil"
             :value="recueilOuvert.nom"

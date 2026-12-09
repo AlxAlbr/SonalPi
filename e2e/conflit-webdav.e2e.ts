@@ -74,12 +74,12 @@ test.describe('entretien modifié sur le serveur pendant son ouverture', () => {
     const { page, client, nettoyer } = await preparerConflit()
     try {
       const bandeau = page.locator('.conflit-distant')
-      await bandeau.getByRole('button', { name: 'Voir les différences' }).click()
-      const comparaison = page.getByRole('dialog', { name: 'Différences avec la version du serveur' })
+      await bandeau.getByRole('button', { name: 'Comparer' }).click()
+      const comparaison = page.getByRole('dialog', { name: 'Comparer avec la version en ligne' })
       await expect(comparaison).toContainText('ÉCRIT SUR LE SITE')
       await comparaison.getByRole('button', { name: 'Fermer' }).click()
       await bandeau.getByRole('button', { name: 'Garder ma version' }).click()
-      await bandeau.getByRole('button', { name: 'Oui, remplacer la version du serveur' }).click()
+      await bandeau.getByRole('button', { name: 'Effacer la version en ligne' }).click()
       await expect(bandeau).toHaveCount(0, { timeout: 60_000 })
       await expect.poll(async () => JSON.stringify(JSON.parse(await lire(client, 'entretiens/C.json')).corpsTexte), { timeout: 60_000 }).toContain('LOCAL')
 
@@ -99,8 +99,8 @@ test.describe('entretien modifié sur le serveur pendant son ouverture', () => {
     const { page, client, nettoyer } = await preparerConflit()
     try {
       const bandeau = page.locator('.conflit-distant')
-      await bandeau.getByRole('button', { name: 'Prendre la version du serveur' }).click()
-      await bandeau.getByRole('button', { name: 'Oui, abandonner mes modifications' }).click()
+      await bandeau.getByRole('button', { name: 'Garder la version en ligne' }).click()
+      await bandeau.getByRole('button', { name: 'Effacer mes modifications' }).click()
       await expect(bandeau).toHaveCount(0, { timeout: 60_000 })
       await expect(page.locator('.editeur')).toContainText('ÉCRIT SUR LE SITE')
       await expect(page.locator('.editeur')).not.toContainText('LOCAL')

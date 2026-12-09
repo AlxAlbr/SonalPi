@@ -30,6 +30,7 @@ import {
 import { afficherErreurGlobale, effacerErreurGlobaleSi, infoGlobale } from '../../erreurs'
 import { preparerFermetureEntretien, creerGardeOuverture, MESSAGE_OUVERTURE_EN_COURS } from '../../couturesApplication'
 import { avecAttente, pendantChoixUtilisateur } from '../../attente'
+import { TRAVAIL_GARDE, messageEnvoiArrete, raisonConnue } from '../../messagesDistant'
 import type { DemandeOuvertureExterne } from '../../../shared/ouvertureFichier'
 
 interface ProfilCycleCorpus {
@@ -555,12 +556,11 @@ export function useCycleCorpus(deps: {
     })
     const resultat = await window.sonal.corpus.fermerEntretien(id)
     if (!resultat.fermee) {
-      const geste = resultat.raison === 'publication' ? 'publier les modifications' : 'libérer le verrou'
       if (resultat.message === 'conflit-distant') {
-        throw new Error('Cet entretien a été modifié ailleurs pendant que vous travailliez dessus. '
-          + 'Choisissez d’abord quelle version garder, dans le bandeau en haut de l’entretien.')
+        throw new Error('Avant de fermer, choisissez quelle version garder dans le bandeau jaune en haut de l’entretien.')
       }
-      throw new Error(resultat.message ?? `Impossible de ${geste}.`)
+      if (raisonConnue(resultat.message)) throw new Error(messageEnvoiArrete(resultat.message))
+      throw new Error(`L’entretien n’a pas pu être fermé. ${TRAVAIL_GARDE}${resultat.message ? ` Détail : ${resultat.message}` : ''}`)
     }
     if (deps.distant.idCourant.value) {
       deps.distant.appliquerStatutSession({ etat: 'aucune' })
