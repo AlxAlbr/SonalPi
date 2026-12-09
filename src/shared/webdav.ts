@@ -15,6 +15,8 @@ export interface DestinationWebDAVPublic {
   id: string
   urlServeur: string
   utilisateur: string
+  /** Nom du corpus : celui de la copie locale, sinon le dossier de l'adresse. */
+  nom: string
   motDePasseDisponible: boolean
 }
 

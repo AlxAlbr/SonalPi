@@ -35,6 +35,8 @@ export interface DestinationGitLabPublic {
   authentification: AuthentificationGitLab
   projetId: number
   nomProjet: string
+  /** Nom du corpus : celui de la copie locale, sinon le nom du projet. */
+  nom: string
   branche: string
   racine: string
   /** Le compte connecté a-t-il un credential utilisable pour cette destination ? */

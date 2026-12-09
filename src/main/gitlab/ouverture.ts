@@ -65,6 +65,7 @@ export function destinationGitLabPublique(
     authentification: compte.authentification,
     projetId: destination.projetId,
     nomProjet: destination.nomProjet,
+    nom: (destination.nomProjet || `Projet ${destination.projetId}`) + (destination.racine ? ` / ${destination.racine}` : ''),
     branche: destination.branche,
     racine: destination.racine,
     connexionDisponible: connexionDisponible(compte.id),

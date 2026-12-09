@@ -391,6 +391,29 @@ function retirerRecent(dir: string): void {
   ecrireSettings(s)
   majMenu()
 }
+/** Nom d'un corpus distant : celui de sa copie locale, sinon le nom de repli. */
+function nomCorpusDistant(id: string, repli: string): string {
+  try {
+    const miroirCorpus = JSON.parse(
+      readFileSync(join(app.getPath('userData'), 'miroirs', id, 'corpus.crp'), 'utf8'),
+    ) as { nom?: string }
+    if (miroirCorpus.nom) return miroirCorpus.nom
+  } catch {
+    /* Le nom de repli reste affiché tant que la copie locale est absente. */
+  }
+  return repli
+}
+
+/** Dernier dossier d'une adresse WebDAV, lisible (« Mon corpus » plutôt que « Mon%20corpus »). */
+function nomDepuisAdresse(adresse: string): string {
+  const dossier = basename(adresse.replace(/\/+$/, ''))
+  try {
+    return decodeURIComponent(dossier)
+  } catch {
+    return dossier
+  }
+}
+
 /** Mémorise l'ouverture d'un corpus distant dans les récents (id de compte). */
 function ajouterRecentDistant(id: string): void {
   const s = lireSettings()
@@ -839,17 +862,12 @@ function enregistrerIpcCorpus(): () => Promise<void> {
         const compteGitLab = destinationGitLab
           ? comptesGitLab.get(destinationGitLab.compteId)
           : undefined
-        let nom = compteWebDAV
-          ? basename(compteWebDAV.urlServeur)
-          : destinationGitLab?.nomProjet || `Projet ${destinationGitLab?.projetId}`
-        try {
-          const miroirCorpus = JSON.parse(
-            readFileSync(join(app.getPath('userData'), 'miroirs', id, 'corpus.crp'), 'utf8'),
-          ) as { nom?: string }
-          if (miroirCorpus.nom) nom = miroirCorpus.nom
-        } catch {
-          /* Le nom configuré reste affiché tant que le miroir est absent. */
-        }
+        const nom = nomCorpusDistant(
+          id,
+          compteWebDAV
+            ? nomDepuisAdresse(compteWebDAV.urlServeur)
+            : destinationGitLab?.nomProjet || `Projet ${destinationGitLab?.projetId}`,
+        )
         return {
           type: 'distant',
           id,
@@ -2301,6 +2319,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
     id: config.id,
     urlServeur: config.urlServeur,
     utilisateur: config.utilisateur,
+    nom: nomCorpusDistant(config.id, nomDepuisAdresse(config.urlServeur)),
     motDePasseDisponible: coffre.motDePasseDisponible(config.id),
   })
 
@@ -2312,6 +2331,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
         (compteId) => authentificationGitLab.aConnecte(compteId),
       ))
       .filter((destination): destination is DestinationGitLabPublic => destination !== null)
+      .map((destination) => ({ ...destination, nom: nomCorpusDistant(destination.id, destination.nom) }))
 
   /** Nettoyage best effort après refus de création : supprime la FEUILLE que nous venons de créer.
    *  (Dossiers vides sans corpus, jamais un dossier préexistant de l'utilisateur.) */
