@@ -252,6 +252,7 @@ declare global {
         supprimerRegleAnonPartout: (token: string, confirmee: boolean) => Promise<BilanSuppressionAnon | BilanSuppressionDistant>
         suiviSuppressionAnon: () => Promise<SuiviSuppressionAnon | null>
         relireSuiviSuppressionAnon: (operationId: string) => Promise<BilanSuppressionDistant>
+        abandonnerSuppressionAnon: (operationId: string) => Promise<void>
         apercuRepriseSuppressionAnon: (operationId: string) => Promise<ApercuSuppressionAnon>
         apercuDissociationAnon: (demande: DemandeDissociationAnon) => Promise<ApercuDissociationAnon>
         dissocierRegleAnon: (token: string, confirmee: boolean) => Promise<BilanDissociationAnon | BilanDissociationDistant>

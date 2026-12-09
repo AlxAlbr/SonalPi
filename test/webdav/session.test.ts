@@ -5,6 +5,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
+import { randomUUID } from 'node:crypto'
 import { mkdtempSync, readFileSync, existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -1330,6 +1331,33 @@ describe('Verrou des définitions laissé par un crash', () => {
       autoriser(b, true)
       expect((await garde(b, 'garde-k').acquerir(CHEMIN)).ok).toBe(false)
       expect(b.serveur.contenuDe(CHEMIN)).toContain('garde-ancien')
+      autoriserRepriseVerrousPerimes(b.serveur.baseUrl, null)
+    })
+
+    const operation = (prefixe: string) => `${prefixe}-${randomUUID()}`
+    const poserOperation = (b: ReturnType<typeof banc>, sessionId: string) => b.serveur.poser(CHEMIN, JSON.stringify({
+      userId: 'max', machineId: 'poste-1', sessionId, acquiredAt: '2020-01-01T00:00:00.000Z', refreshedAt: '2020-01-01T00:00:00.000Z', ttl: 300,
+    }))
+
+    it('laissée par une opération restée à terminer : reprise par la même opération, même si le corpus l’interdit', async () => {
+      const b = banc()
+      poserOperation(b, operation('suppression-anon'))
+      autoriser(b, false)
+      const reprise = operation('suppression-anon')
+      expect((await garde(b, reprise).acquerir(CHEMIN)).ok).toBe(true)
+      expect(b.serveur.contenuDe(CHEMIN)).toContain(reprise)
+      autoriserRepriseVerrousPerimes(b.serveur.baseUrl, null)
+    })
+
+    it('laissée par une opération : conservée pour une autre opération ou une session d’édition', async () => {
+      const b = banc()
+      const laissee = operation('suppression-anon')
+      poserOperation(b, laissee)
+      autoriser(b, false)
+      expect((await garde(b, operation('rename')).acquerir(CHEMIN)).ok).toBe(false)
+      expect((await garde(b, operation('garde')).acquerir(CHEMIN)).ok).toBe(false)
+      expect((await garde(b, 's-edition').acquerir(CHEMIN)).ok).toBe(false)
+      expect(b.serveur.contenuDe(CHEMIN)).toContain(laissee)
       autoriserRepriseVerrousPerimes(b.serveur.baseUrl, null)
     })
   })

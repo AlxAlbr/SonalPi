@@ -36,6 +36,28 @@ export function abandonneParCePoste(v: ContenuVerrou, maintenant = Date.now()): 
   return Number.isFinite(pose) && pose < LANCEMENT_MS
 }
 
+/** Opération longue qui a posé un verrou, lue au début de son identifiant de session,
+ *  par exemple « suppression-anon » ; null pour une session d'édition. */
+export function operationDuVerrou(sessionId: string): string | null {
+  return /^([a-z]+(?:-[a-z]+)*)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.exec(sessionId)?.[1] ?? null
+}
+
+/** Opérations qui peuvent reprendre un verrou abandonné par la même opération sur ce poste.
+ *  Chacune ne tourne qu'une fois à la fois et réutilise toujours les verrous qu'elle garde volontairement :
+ *  un verrou abandonné de la même opération ne sert donc plus à personne.
+ *  Sans cette reprise, une opération restée à terminer ne pourrait jamais retrouver sa réservation. */
+const OPERATIONS_REPRENABLES = new Set(['suppression-anon', 'retrait-variante', 'dissociation', 'rename', 'theme'])
+
+/** Vrai si l'opération qui a posé ce verrou peut le reprendre une fois abandonné. */
+export function operationReprenable(sessionId: string): boolean {
+  return OPERATIONS_REPRENABLES.has(operationDuVerrou(sessionId) ?? '')
+}
+
+/** Vrai si le verrou a été posé par la même opération longue que celle qui le demande. */
+export function repriseParMemeOperation(sessionIdTenu: string, sessionIdDemande: string): boolean {
+  return operationReprenable(sessionIdTenu) && operationDuVerrou(sessionIdTenu) === operationDuVerrou(sessionIdDemande)
+}
+
 /** Enregistre, ou retire avec null, l'autorisation de reprise pour un serveur. */
 export function autoriserRepriseVerrousPerimes(baseUrl: string, autorisation: AutorisationReprise | null): void {
   if (autorisation) autorisationsReprise.set(baseUrl, autorisation)
@@ -295,7 +317,8 @@ export class ProviderPutConditionnel implements VerrouProvider {
     const moi = this.identite()
     if (!tenuPar || tenuPar.machineId !== moi.machineId || tenuPar.sessionId === moi.sessionId) return false
     if (!abandonneParCePoste(tenuPar)) return false
-    if (!autorisationsReprise.get(this.client.config.baseUrl)?.(cheminVerrou)) return false
+    if (!repriseParMemeOperation(tenuPar.sessionId, moi.sessionId)
+      && !autorisationsReprise.get(this.client.config.baseUrl)?.(cheminVerrou)) return false
     try {
       if (!(await this.supprimerSiToujoursNotre(cheminVerrou, tenuPar))) return false
     } catch (e) {

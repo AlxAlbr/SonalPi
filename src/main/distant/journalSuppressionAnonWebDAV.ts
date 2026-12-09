@@ -38,6 +38,12 @@ export class JournalSuppressionAnonWebDAV {
       this.valider(j); return j
     } catch { throw new Error('Le journal de suppression WebDAV est invalide ou illisible. Aucun écrasement autorisé.') }
   }
+  /** Efface le suivi, une fois la suppression abandonnée. */
+  effacer(): void {
+    if (!existsSync(this.chemin)) return
+    unlinkSync(this.chemin)
+    synchroniserDossier(dirname(this.chemin))
+  }
   ecrire(j: LotSuppressionWebDAV): void {
     this.valider(j)
     const contenu = JSON.stringify(j)

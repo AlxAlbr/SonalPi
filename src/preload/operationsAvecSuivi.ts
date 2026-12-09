@@ -21,6 +21,7 @@ const operationsAvecSuivi = new Set([
   'corpus:apercuRepriseDissociationAnon',
   'corpus:supprimerRegleAnonPartout',
   'corpus:relireSuiviSuppressionAnon',
+  'corpus:abandonnerSuppressionAnon',
   'corpus:apercuRepriseSuppressionAnon',
   'corpus:retirerVarianteAnon',
   'corpus:relireSuiviRetraitVarianteAnon',

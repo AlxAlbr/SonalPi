@@ -213,6 +213,42 @@ export class SuppressionsAnonWebDAV {
       return this.bilan(j)
     } finally { this.enCours = false }
   }
+  /** Abandonne une suppression restée à terminer. La barrière qui bloque les autres opérations
+   *  est retirée du corpus publié ; la règle reste en place et les entretiens déjà traités ne sont pas rétablis.
+   *  Refusé tant qu'un envoi reste à vérifier ; un abandon interrompu peut être redemandé. */
+  async abandonner(operationId: string): Promise<void> {
+    if (this.enCours) throw new Error('Attendez la fin de la suppression en cours.')
+    const j = this.exigerLot(operationId)
+    if (j.envoi) throw new Error('Le résultat du dernier envoi reste à vérifier. Cliquez sur « Vérifier l’état » avant d’abandonner.')
+    this.enCours = true
+    try {
+      if (j.barriereConfirmee) {
+        await this.avecVerrous([], async (maintenir, garantir) => {
+          await maintenir()
+          const source = await this.lire('corpus.crp'), corpus = this.corpus(source.contenu)
+          if (corpus.suppressionAnon === undefined) return
+          if (!egaux(lireBarriereSuppressionAnon(corpus), barriereSuppressionWebDAV(j))) {
+            throw new Error('Une autre suppression est en attente sur le serveur. Rien n’a été modifié.')
+          }
+          const apres = structuredClone(corpus)
+          delete apres.suppressionAnon
+          const contenu = this.serialiser(apres, source.contenu)
+          garantir()
+          try {
+            await this.deps.client.putTexte('corpus.crp', contenu, { ifMatch: source.etag })
+          } catch (e) {
+            if (e instanceof ErreurHttp && e.statut === 412) throw new Error('Le corpus vient d’être modifié. Réessayez.')
+            throw e
+          }
+          const relu = await this.lire('corpus.crp')
+          if (this.corpus(relu.contenu).suppressionAnon !== undefined) throw new Error('Le serveur n’a pas confirmé l’abandon. Réessayez.')
+          this.deps.miroir('corpus.crp', relu.contenu, relu.etag)
+        })
+      }
+      this.journal.effacer()
+      this.miroirIncomplet = false
+    } finally { this.enCours = false }
+  }
   private installerActuels(j: LotSuppressionWebDAV, s: Instantane) {
     try {
       this.deps.miroir('corpus.crp', s.sourceCorpus.contenu, s.sourceCorpus.etag)

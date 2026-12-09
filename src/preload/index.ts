@@ -436,6 +436,7 @@ contextBridge.exposeInMainWorld('sonal', {
     supprimerRegleAnonPartout: (token: string, confirmee: boolean): Promise<BilanSuppressionAnon | BilanSuppressionDistant> => invoquer('corpus:supprimerRegleAnonPartout', token, confirmee),
     suiviSuppressionAnon: (): Promise<SuiviSuppressionAnon | null> => invoquer('corpus:suiviSuppressionAnon'),
     relireSuiviSuppressionAnon: (operationId: string): Promise<BilanSuppressionDistant> => invoquer('corpus:relireSuiviSuppressionAnon', operationId),
+    abandonnerSuppressionAnon: (operationId: string): Promise<void> => invoquer('corpus:abandonnerSuppressionAnon', operationId),
     apercuRepriseSuppressionAnon: (operationId: string): Promise<ApercuSuppressionAnon> => invoquer('corpus:apercuRepriseSuppressionAnon', operationId),
     apercuDissociationAnon: (demande: DemandeDissociationAnon): Promise<ApercuDissociationAnon> => invoquer('corpus:apercuDissociationAnon', demande),
     dissocierRegleAnon: (token: string, confirmee: boolean): Promise<BilanDissociationAnon | BilanDissociationDistant> => invoquer('corpus:dissocierRegleAnon', token, confirmee),

@@ -422,6 +422,7 @@ export class TransactionsCorpus {
   }
   lireSuiviSuppressionAnon() { return this.suppressions.lireSuivi() }
   relireSuiviSuppressionAnon(id: string) { return this.suppressions.relireSuivi(id) }
+  abandonnerSuppressionAnon(id: string) { return this.suppressions.abandonner(id) }
   get suppressionEnCours() { return this.suppressions.occupe }
   cibleSuppressionProtegee(id: string) { return this.suppressions.cibleProtegee(id) }
 

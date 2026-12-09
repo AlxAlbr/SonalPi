@@ -1,5 +1,26 @@
 import { MARGE_DERIVE_S, type ContenuVerrou } from '../verrous/types'
-import { abandonneParCePoste } from '../verrous/providerPutConditionnel'
+import { abandonneParCePoste, operationDuVerrou, operationReprenable } from '../verrous/providerPutConditionnel'
+import { operationsAterminer, type TypeOperationAterminer } from '../../shared/corpus/operationsAterminer'
+
+/** Opérations longues qui marquent leurs verrous, avec leur nom dans le bandeau des modifications à terminer. */
+const OPERATIONS: Record<string, TypeOperationAterminer> = {
+  'suppression-anon': 'suppression',
+  'retrait-variante': 'retrait',
+  dissociation: 'dissociation',
+  rename: 'renommage',
+  theme: 'themes',
+  import: 'import',
+  locuteurs: 'locuteurs',
+  garde: 'publication',
+}
+
+/** Nom de l'opération qui a posé le verrou, en minuscule pour une phrase ; null pour une session d'édition. */
+function nomOperation(sessionId: string): string | null {
+  const type = OPERATIONS[operationDuVerrou(sessionId) ?? '']
+  if (!type) return null
+  const titre = operationsAterminer[type].titre
+  return titre.charAt(0).toLowerCase() + titre.slice(1)
+}
 
 /** Heure lisible d'un horodatage, avec la date s'il ne date pas d'aujourd'hui. */
 function moment(iso: string, maintenant: Date): string {
@@ -10,7 +31,7 @@ function moment(iso: string, maintenant: Date): string {
 }
 
 /** Message affiché quand les définitions du corpus sont réservées par quelqu'un d'autre.
- *  Il dit qui, depuis quand, et si la réservation vient d'une session interrompue de ce poste.
+ *  Il dit qui, depuis quand, et si la réservation vient d'une opération ou d'une session interrompue de ce poste.
  *  Le détail complet part dans la console pour l'assistance. */
 export function messageRefusDefinitions(tenuPar: ContenuVerrou | null, machineId?: string, maintenant = new Date()): string {
   console.warn('[verrou corpus] refus d’acquisition, détenteur :', JSON.stringify(tenuPar))
@@ -19,8 +40,16 @@ export function messageRefusDefinitions(tenuPar: ContenuVerrou | null, machineId
       'Réessayez dans un instant ; si le blocage dure plus d’une demi-heure, fermez puis rouvrez le corpus pour le lever.'
   }
   const cePoste = !!machineId && tenuPar.machineId === machineId
-  const debut = `Le corpus est en cours de modification par ${tenuPar.userId}${cePoste ? ' sur ce poste' : ''}` +
-    ` (dernière activité à ${moment(tenuPar.refreshedAt, maintenant)}).`
+  const activite = `dernière activité à ${moment(tenuPar.refreshedAt, maintenant)}`
+  const operation = cePoste ? nomOperation(tenuPar.sessionId) : null
+  if (operation && abandonneParCePoste(tenuPar, maintenant.getTime()) && operationReprenable(tenuPar.sessionId)) {
+    return `Le corpus est réservé sur ce poste par une opération restée inachevée : ${operation} (${activite}). ` +
+      'Terminez-la depuis le bandeau « Une modification reste à terminer » ; le corpus sera alors libéré.'
+  }
+  if (operation && !abandonneParCePoste(tenuPar, maintenant.getTime())) {
+    return `Le corpus est réservé sur ce poste par une opération en cours : ${operation}. Attendez qu’elle se termine, puis réessayez.`
+  }
+  const debut = `Le corpus est en cours de modification par ${tenuPar.userId}${cePoste ? ' sur ce poste' : ''} (${activite}).`
   if (cePoste && abandonneParCePoste(tenuPar, maintenant.getTime())) {
     return `${debut} Cette réservation vient d’une session de SonalPi interrompue. ` +
       'Fermez puis rouvrez le corpus pour la libérer.'

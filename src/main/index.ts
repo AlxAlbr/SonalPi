@@ -1723,6 +1723,11 @@ function enregistrerIpcCorpus(): () => Promise<void> {
     if (contextesDistants.actuel !== contexte) throw new Error('Le corpus a changé. Rouvrez le corpus cible.')
     return bilan
   })
+  ipcMain.handle('corpus:abandonnerSuppressionAnon', async (_e, operationId: string) => {
+    const contexte = contextesDistants.actuel
+    if (!estContexteNextcloud(contexte)) throw new Error('L’abandon n’est proposé que pour un corpus Nextcloud.')
+    await contexte.abandonnerSuppressionAnon(operationId)
+  })
   ipcMain.handle('corpus:apercuRepriseSuppressionAnon', async (_e, operationId: string) => {
     exigerGeste(fournisseurCourant(), 'anon.supprimer-partout')
     const contexte = contextesDistants.actuel
