@@ -45,6 +45,7 @@ async function instrumenter(app: ElectronApplication, racine: string, perte: Son
 async function connecter(page: Page, url: string, nouveau = true, app?: ElectronApplication) {
   await attendreAccueil(page); await page.locator('.carte-demo.distant-corpus').click()
   if (nouveau) {
+    await page.locator('.modale-distant .lien-saisie').click()
     await page.locator('.modale-distant input.champ').nth(0).fill(url)
     await page.locator('.modale-distant input.champ').nth(1).fill('max')
     await page.locator('.modale-distant input[type=password]').fill('max-max-1234')

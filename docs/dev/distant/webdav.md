@@ -83,3 +83,33 @@ Tests mémoire : `test/webdav/session.test.ts`, `test/webdav/transactions.test.t
 `test/webdav/contrat-nextcloud.test.ts`, `test/webdav/scenario-deux-postes.test.ts`,
 `test/webdav/scenario-e3b-divergence.test.ts` et `e2e/multi-utilisateur.e2e.ts`.
 Préparer les bancs avant ces tests et respecter leur exécution séquentielle.
+
+## Connexion par le navigateur
+
+La connexion à Nextcloud n'exige ni adresse WebDAV ni mot de passe saisi.
+`connexionNavigateur.ts` suit le Login Flow v2 de Nextcloud : un POST sur
+`/index.php/login/v2` renvoie l'adresse à ouvrir dans le navigateur et un jeton
+de suivi, puis Sonal interroge le point de suivi jusqu'à la réponse (404 tant que
+l'accès n'est pas autorisé, 200 une seule fois avec `loginName` et `appPassword`).
+Les adresses renvoyées doivent rester sur l'origine saisie, et HTTP n'est admis que
+sur l'hôte local. Le nom affiché sur la page d'autorisation vient de l'en-tête
+`User-Agent` (« Sonal »).
+
+- Le nom de connexion peut différer de l'identifiant des fichiers (e-mail, SSO) :
+  l'adresse DAV utilise l'identifiant lu sur `/ocs/v2.php/cloud/user`.
+- `parcoursNextcloud.ts` garde en mémoire du process principal une session par
+  connexion (mot de passe compris, expiration après 30 min d'inactivité) ; le
+  renderer ne voit qu'un identifiant de session. Il liste les dossiers par PROPFIND
+  et repère `corpus.crp`.
+- `serveursNextcloud.ts` réunit les serveurs fournis (`SERVEURS_NEXTCLOUD_DISTRIBUTION`,
+  à compléter), les serveurs des comptes déjà enregistrés et ceux retenus dans
+  `serveurs-nextcloud.json`. Un compte déjà enregistré sur le même site évite le
+  navigateur.
+- Une fois le dossier choisi, `webdav:choisirCorpus` et `webdav:creerCorpusDans`
+  réutilisent `connecterWebDAV` et `creerWebDAV` : le coffre, les identifiants de
+  corpus et les miroirs restent ceux de la saisie manuelle.
+- Interface : `ConnexionNextcloud.vue`, partagé par « Ouvrir » et « Nouveau corpus
+  distant ».
+
+Tests : `test/webdav/connexionNavigateur.test.ts`,
+`test/webdav/parcoursNextcloud.test.ts` et `test/connexionNextcloudRenderer.test.ts`.

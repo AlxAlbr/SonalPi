@@ -385,6 +385,8 @@ export function useCycleCorpus(deps: {
       await appliquerOuvertureDistante(
         await window.sonal.webdav.ouvrir(id, motDePasse),
       )
+      // Le corpus rejoint les récents à l'ouverture : la liste de l'accueil doit le montrer au retour.
+      await deps.profil.rafraichirRecents()
     })
   }
 
@@ -444,6 +446,22 @@ export function useCycleCorpus(deps: {
     const resultat = await window.sonal.webdav.creer(params)
     if (!resultat.ok) throw new Error(resultat.note)
     await deps.profil.rafraichirRecents()
+    await ouvrirCorpusWebDAV(resultat.compte.id)
+    return resultat.compte
+  }
+
+  /** Ouvre le corpus déjà présent dans un dossier Nextcloud choisi après connexion. */
+  async function ouvrirCorpusNextcloudChoisi(sessionId: string, chemin: string) {
+    const resultat = await window.sonal.webdav.choisirCorpus(sessionId, chemin)
+    if (!resultat.ok) throw new Error(resultat.note)
+    await ouvrirCorpusWebDAV(resultat.compte.id)
+    return resultat.compte
+  }
+
+  /** Crée un corpus dans un nouveau dossier Nextcloud, puis l'ouvre. */
+  async function creerCorpusNextcloudDans(sessionId: string, cheminParent: string, nomCorpus: string) {
+    const resultat = await window.sonal.webdav.creerCorpusDans(sessionId, cheminParent, nomCorpus)
+    if (!resultat.ok) throw new Error(resultat.note)
     await ouvrirCorpusWebDAV(resultat.compte.id)
     return resultat.compte
   }
@@ -641,6 +659,8 @@ export function useCycleCorpus(deps: {
     migrerGitLab,
     reprendreMigrationGitLab,
     creerCorpusWebDAV,
+    ouvrirCorpusNextcloudChoisi,
+    creerCorpusNextcloudDans,
     oublierDestinationWebDAV,
     rafraichirCorpusSansFermer,
     nettoyerMiroirChange,

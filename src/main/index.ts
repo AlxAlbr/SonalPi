@@ -7,6 +7,7 @@ import type {
   SaveDialogReturnValue,
 } from 'electron'
 import { join, basename, extname, dirname } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { readFileSync, writeFileSync, createReadStream, statSync, existsSync, readdirSync, copyFileSync, mkdirSync } from 'node:fs'
 import { Readable } from 'node:stream'
 import {
@@ -38,8 +39,29 @@ import { encoderWindows1252, type EncodageTexte } from '../shared/export/encodag
 import { ExemplesLocaux } from './exemples'
 import type { DossierFichiersExercice, ExempleId, MemoireExemples, InstallationExemple } from '../shared/exemples'
 import { preferencesRenderer, securiserNavigation } from './securiteFenetre'
-import { ClientWebDAV, ErreurHttp } from './webdav/client'
+import { ClientWebDAV, ErreurHttp, verifierTransportWebDAV } from './webdav/client'
 import { profilerServeur, sonderFilesLock } from './webdav/sondes'
+import {
+  ErreurConnexionNextcloud,
+  demarrerConnexionNextcloud,
+  estNextcloud,
+  lireIdentifiantFichiers,
+  normaliserAdresseServeur,
+  type TentativeConnexionNextcloud,
+} from './webdav/connexionNavigateur'
+import {
+  SessionsNextcloud,
+  adresseDossier,
+  listerContenuNextcloud,
+  nomDossierDepuisCorpus,
+  normaliserCheminNextcloud,
+  type SessionNextcloud,
+} from './webdav/parcoursNextcloud'
+import {
+  ServeursNextcloud,
+  identifiantFichiersDepuisAdresseDav,
+  siteDepuisAdresseDav,
+} from './webdav/serveursNextcloud'
 import {
   coffreReel,
   type ConfigCorpusDistant,
@@ -132,10 +154,14 @@ import type {
   ResultatPreparationLectureMedia,
 } from '../shared/distant'
 import type {
+  ConnexionNextcloudPublique,
   DemandeConnexionWebDAV,
   DemandeCreationWebDAV,
+  DemarrageConnexionNextcloud,
   DestinationWebDAVPublic,
+  ResultatAttenteConnexionNextcloud,
   ResultatConnexionWebDAV,
+  ResultatDetectionServeur,
 } from '../shared/webdav'
 import type {
   DemandeConfigurationBaseMedia,
@@ -2294,7 +2320,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
       const u = new URL(baseUrl)
       const segments = u.pathname.split('/').filter(Boolean)
       const parent = [u.origin, ...segments.slice(0, -1)].join('/')
-      await new ClientWebDAV({ baseUrl: parent, identifiants }).supprimer(segments[segments.length - 1])
+      await new ClientWebDAV({ baseUrl: parent, identifiants }).supprimer(decodeURIComponent(segments[segments.length - 1]))
     } catch {
       /* best effort : des dossiers vides restants sont sans danger */
     }
@@ -2356,7 +2382,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
     })),
   )
 
-  ipcMain.handle('webdav:connecter', async (_e, params: DemandeConnexionWebDAV): Promise<ResultatConnexionWebDAV> => {
+  const connecterWebDAV = async (params: DemandeConnexionWebDAV): Promise<ResultatConnexionWebDAV> => {
     const client = new ClientWebDAV({
       baseUrl: params.urlServeur.replace(/\/+$/, ''),
       identifiants: { utilisateur: params.utilisateur, motDePasse: params.motDePasse },
@@ -2380,12 +2406,13 @@ function enregistrerIpcCorpus(): () => Promise<void> {
       compte: sansSecret(config),
       profil: { preconditions: profil.preconditions, filesLock: profil.filesLock },
     }
-  })
+  }
+  ipcMain.handle('webdav:connecter', (_e, params: DemandeConnexionWebDAV) => connecterWebDAV(params))
 
   /** Crée un corpus WebDAV sans écraser un corpus existant.
    *  La destination est enregistrée après publication ; le renderer enchaîne sur l'ouverture.
    */
-  ipcMain.handle('webdav:creer', async (_e, params: DemandeCreationWebDAV): Promise<ResultatConnexionWebDAV> => {
+  const creerWebDAV = async (params: DemandeCreationWebDAV): Promise<ResultatConnexionWebDAV> => {
     const baseUrl = params.urlServeur.trim().replace(/\/+$/, '')
     const identifiants = { utilisateur: params.utilisateur.trim(), motDePasse: params.motDePasse }
     try {
@@ -2420,7 +2447,164 @@ function enregistrerIpcCorpus(): () => Promise<void> {
       }
       throw e
     }
+  }
+  ipcMain.handle('webdav:creer', (_e, params: DemandeCreationWebDAV) => creerWebDAV(params))
+
+  /** Connexion à Nextcloud par le navigateur, puis choix du dossier dans l'application. */
+  const sessionsNextcloud = new SessionsNextcloud()
+  const serveursNextcloud = new ServeursNextcloud(
+    join(app.getPath('userData'), 'serveurs-nextcloud.json'),
+    () => coffre.lister().map((compte) => compte.urlServeur),
+  )
+  const tentativesNextcloud = new Map<string, TentativeConnexionNextcloud>()
+  const connexionPublique = (session: SessionNextcloud): ConnexionNextcloudPublique => ({
+    sessionId: session.id,
+    urlServeur: session.urlServeur,
+    utilisateur: session.utilisateur,
   })
+  const messageParcours = (e: unknown): Error => {
+    if (e instanceof ErreurHttp) {
+      if (e.statut === 401 || e.statut === 403) {
+        return new Error('Le serveur refuse ce compte. Connectez-vous de nouveau.')
+      }
+      if (e.statut === 404) return new Error('Ce dossier est introuvable sur le serveur.')
+    }
+    return e instanceof Error ? e : new Error('Le serveur ne répond pas.')
+  }
+
+  ipcMain.handle('webdav:serveursConnus', () => serveursNextcloud.lister())
+
+  ipcMain.handle('webdav:detecterServeur', async (_e, saisie: string): Promise<ResultatDetectionServeur> => {
+    const urlServeur = normaliserAdresseServeur(String(saisie))
+    if (!urlServeur) {
+      return { ok: false, note: 'Saisissez le nom de domaine de votre Nextcloud, par exemple nuage.exemple.org.' }
+    }
+    try {
+      verifierTransportWebDAV(urlServeur)
+    } catch (e) {
+      return { ok: false, note: e instanceof Error ? e.message : 'Adresse de serveur invalide.' }
+    }
+    if (!(await estNextcloud(urlServeur))) {
+      return { ok: false, note: 'Ce serveur n’a pas été reconnu comme un Nextcloud.' }
+    }
+    return { ok: true, serveur: { urlServeur, nom: new URL(urlServeur).host, origine: 'poste' } }
+  })
+
+  ipcMain.handle(
+    'webdav:demarrerConnexion',
+    async (_e, saisie: string, autreCompte?: boolean): Promise<DemarrageConnexionNextcloud> => {
+      const urlServeur = normaliserAdresseServeur(String(saisie))
+      if (!urlServeur) return { etat: 'echec', note: 'Adresse de serveur invalide.' }
+      if (!autreCompte) {
+        // Un compte déjà enregistré sur ce serveur évite de repasser par le navigateur.
+        const existant = coffre.lister().find(
+          (compte) => siteDepuisAdresseDav(compte.urlServeur) === urlServeur && coffre.motDePasseDisponible(compte.id),
+        )
+        const identifiantFichiers = existant ? identifiantFichiersDepuisAdresseDav(existant.urlServeur) : null
+        const motDePasse = existant ? coffre.motDePasse(existant.id) : null
+        if (existant && identifiantFichiers && motDePasse) {
+          const session = sessionsNextcloud.creer({
+            urlServeur,
+            identifiantFichiers,
+            utilisateur: existant.utilisateur,
+            motDePasse,
+          })
+          return { etat: 'connecte', connexion: connexionPublique(session) }
+        }
+      }
+      try {
+        const tentative = await demarrerConnexionNextcloud(urlServeur)
+        const tentativeId = randomUUID()
+        tentativesNextcloud.set(tentativeId, tentative)
+        // L'adresse reste affichée dans l'interface si le navigateur ne s'ouvre pas.
+        shell.openExternal(tentative.lien).catch(() => undefined)
+        return { etat: 'attente', tentativeId, lien: tentative.lien }
+      } catch (e) {
+        if (e instanceof ErreurConnexionNextcloud) return { etat: 'echec', note: e.message }
+        throw e
+      }
+    },
+  )
+
+  ipcMain.handle(
+    'webdav:attendreConnexion',
+    async (_e, tentativeId: string): Promise<ResultatAttenteConnexionNextcloud> => {
+      const tentative = tentativesNextcloud.get(tentativeId)
+      if (!tentative) return { ok: false, annulee: false, note: 'Cette connexion n’est plus en cours.' }
+      try {
+        const acces = await tentative.attendre()
+        const identifiantFichiers = await lireIdentifiantFichiers(acces)
+        const session = sessionsNextcloud.creer({
+          urlServeur: acces.urlServeur,
+          identifiantFichiers,
+          utilisateur: acces.identifiantConnexion,
+          motDePasse: acces.motDePasseApplication,
+        })
+        serveursNextcloud.retenir(acces.urlServeur)
+        return { ok: true, connexion: connexionPublique(session) }
+      } catch (e) {
+        if (e instanceof ErreurConnexionNextcloud) {
+          return { ok: false, annulee: e.motif === 'annulee', note: e.message }
+        }
+        throw e
+      } finally {
+        tentativesNextcloud.delete(tentativeId)
+      }
+    },
+  )
+
+  ipcMain.handle('webdav:annulerConnexion', (_e, tentativeId: string) => {
+    tentativesNextcloud.get(tentativeId)?.annuler()
+  })
+
+  ipcMain.handle('webdav:parcourir', async (_e, sessionId: string, chemin: string) => {
+    try {
+      return await listerContenuNextcloud(sessionsNextcloud.obtenir(sessionId), chemin)
+    } catch (e) {
+      throw messageParcours(e)
+    }
+  })
+
+  ipcMain.handle(
+    'webdav:choisirCorpus',
+    async (_e, sessionId: string, chemin: string): Promise<ResultatConnexionWebDAV> => {
+      const session = sessionsNextcloud.obtenir(sessionId)
+      try {
+        const contenu = await listerContenuNextcloud(session, chemin)
+        if (!contenu.contientCorpus) {
+          return { ok: false as const, note: 'Ce dossier ne contient pas de corpus Sonal.' }
+        }
+      } catch (e) {
+        throw messageParcours(e)
+      }
+      return connecterWebDAV({
+        urlServeur: adresseDossier(session, chemin),
+        utilisateur: session.utilisateur,
+        motDePasse: session.motDePasse,
+      })
+    },
+  )
+
+  ipcMain.handle(
+    'webdav:creerCorpusDans',
+    async (_e, sessionId: string, cheminParent: string, nomCorpus: string): Promise<ResultatConnexionWebDAV> => {
+      const session = sessionsNextcloud.obtenir(sessionId)
+      let chemin: string
+      try {
+        const parent = normaliserCheminNextcloud(cheminParent)
+        const dossier = nomDossierDepuisCorpus(nomCorpus)
+        chemin = parent ? `${parent}/${dossier}` : dossier
+      } catch (e) {
+        return { ok: false as const, note: e instanceof Error ? e.message : 'Nom de corpus invalide.' }
+      }
+      return creerWebDAV({
+        urlServeur: adresseDossier(session, chemin),
+        utilisateur: session.utilisateur,
+        motDePasse: session.motDePasse,
+        nomCorpus,
+      })
+    },
+  )
 
   /** Prépare entièrement un corpus distant avant de fermer l'ancien contexte,
    *  puis effectue une bascule atomique. */

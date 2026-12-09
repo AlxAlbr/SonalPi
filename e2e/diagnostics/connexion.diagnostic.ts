@@ -51,6 +51,7 @@ async function attendreEtRemplir(p: import('@playwright/test').Page) {
   await expect(p.locator('.ecran.accueil')).toBeVisible({ timeout: 20000 })
   await p.locator('.carte-demo.distant-corpus').click()
   await expect(p.locator('.modale-distant')).toBeVisible()
+  await p.locator('.modale-distant .lien-saisie').click()
   await p.locator('.modale-distant input.champ').nth(0).fill('http://localhost:8080/remote.php/dav/files/max/MonCorpus')
   await p.locator('.modale-distant input.champ').nth(1).fill('max')
   await p.locator('.modale-distant input[type=password]').fill('max-max-1234')

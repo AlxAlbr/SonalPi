@@ -3,6 +3,7 @@ import { computed, ref, onMounted } from 'vue'
 import { utiliserSonal } from '../../composables/sonal'
 import { useProjetGitLab } from '../../composables/corpus/useProjetGitLab'
 import AideGitLab from './AideGitLab.vue'
+import ConnexionNextcloud from './ConnexionNextcloud.vue'
 import type { DestinationGitLabPublic } from '../../../shared/gitlab'
 import type { DestinationWebDAVPublic, ProfilCapacitesWebDAV } from '../../../shared/webdav'
 
@@ -34,6 +35,7 @@ const motDePasse = ref('')
 const enCours = ref(false)
 const erreur = ref<string | null>(null)
 const aideGitLabOuverte = ref(false)
+const saisieManuelle = ref(false)
 const reprisesGitLab = ref(false)
 const erreurReprisesGitLab = ref<string | null>(null)
 const profilConnecte = ref<ProfilCapacitesWebDAV | null>(null)
@@ -296,8 +298,9 @@ async function oublierBaseMedia(destinationId: string) {
           </ul>
         </div>
 
-        <!-- 2 — connexion -->
-        <template v-if="!profilConnecte">
+        <!-- 2 — connexion par le navigateur, ou saisie manuelle -->
+        <ConnexionNextcloud v-if="!saisieManuelle" mode="ouvrir" @fermer="emit('fermer')" />
+        <template v-else-if="!profilConnecte">
           <div class="question">
             <span class="q-lbl">URL du corpus sur le serveur</span>
             <input
@@ -333,6 +336,11 @@ async function oublierBaseMedia(destinationId: string) {
             (fonctionnel, invisible dans l'UI web Nextcloud).
           </span>
         </div>
+        <button class="lien-saisie" type="button" @click="saisieManuelle = !saisieManuelle">
+          {{ saisieManuelle
+            ? '← Se connecter par le navigateur'
+            : 'Saisie manuelle (adresse WebDAV et mot de passe d’application)' }}
+        </button>
         </template>
 
         <template v-else>
@@ -511,7 +519,7 @@ async function oublierBaseMedia(destinationId: string) {
         <div class="pied-modale">
           <button class="annuler" :disabled="enCours" @click="emit('fermer')">Fermer</button>
           <button
-            v-if="fournisseur === 'nextcloud' && !profilConnecte"
+            v-if="fournisseur === 'nextcloud' && saisieManuelle && !profilConnecte"
             class="valider"
             :disabled="stockageSecuriseDisponible === null || enCours || !urlServeur.trim() || !utilisateur.trim() || !motDePasse"
             @click="connecter"
@@ -586,6 +594,16 @@ async function oublierBaseMedia(destinationId: string) {
   margin-top: 0.35rem;
   color: #777;
   font-size: 0.72rem;
+}
+.lien-saisie {
+  align-self: flex-start;
+  border: 0;
+  background: transparent;
+  color: #1565c0;
+  cursor: pointer;
+  font-size: 0.76rem;
+  text-decoration: underline;
+  padding: 0;
 }
 .intro-gitlab {
   display: flex;

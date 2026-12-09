@@ -21,6 +21,7 @@ test('diagnostic du verrou natif avec le compte max', async () => {
     await attendreAccueil(page)
     await page.locator('.carte-demo.distant-corpus').click()
     await expect(page.locator('.modale-distant')).toBeVisible()
+    await page.locator('.modale-distant .lien-saisie').click()
     await page.locator('.modale-distant input.champ').nth(0)
       .fill('http://localhost:8080/remote.php/dav/files/max/MonCorpus')
     await page.locator('.modale-distant input.champ').nth(1).fill('max')

@@ -50,6 +50,20 @@ describe('PublieurCorpus.publierSquelette', () => {
     expect(noms).toEqual(expect.arrayContaining(['entretiens', 'verrous', 'presence', 'corbeille', 'DocsPrepaProjet']))
   })
 
+  it('crée les dossiers dont le nom contient des espaces et des accents sous leur vrai nom', async () => {
+    const serveur = new ServeurWebDAVMemoire()
+    const chemin = '/' + ['Équipe terrain', 'Mon corpus n°1'].map(encodeURIComponent).join('/')
+    await publieurVersSousDossier(serveur, chemin).publierSquelette('Mon corpus n°1')
+
+    // Les dossiers portent leur vrai nom, pas une version encodée une seconde fois.
+    const racine = new ClientWebDAV({ baseUrl: serveur.baseUrl, identifiants: serveur.identifiants }, serveur.fetch)
+    const dossiers = (await racine.propfind('')).filter((e) => e.dossier).map((e) => e.chemin)
+    expect(dossiers).toContain('Équipe terrain/Mon corpus n°1')
+    expect(dossiers.some((d) => d.includes('%'))).toBe(false)
+    const corpus = new ClientWebDAV({ baseUrl: serveur.baseUrl + chemin, identifiants: serveur.identifiants }, serveur.fetch)
+    expect(JSON.parse(await corpus.getTexte('corpus.crp'))).toEqual(squeletteCorpus('Mon corpus n°1'))
+  })
+
   it('refuse NET si un corpus existe déjà (garde If-None-Match) et n’écrase rien', async () => {
     const serveur = new ServeurWebDAVMemoire()
     const publieur = publieurVersSousDossier(serveur)

@@ -150,6 +150,7 @@ async function connecterEtOuvrir(
 ): Promise<void> {
   await attendreAccueil(page)
   await page.locator('.carte-demo.distant-corpus').click()
+  await page.locator('.modale-distant .lien-saisie').click()
   await page.locator('.modale-distant input.champ').nth(0).fill(urlDav)
   await page.locator('.modale-distant input.champ').nth(1).fill(u)
   await page.locator('.modale-distant input[type=password]').fill(mdp)

@@ -247,6 +247,7 @@ async function connecterEtOuvrir(
   await page.locator('.carte-demo.distant-corpus').click()
   await pause(page, `${qui} saisit l'URL du corpus, son login et son mot de passe d'application…`)
   // La modale : URL, login, mot de passe d'application, « Se connecter ».
+  await page.locator('.modale-distant .lien-saisie').click()
   await page.locator('.modale-distant input.champ').nth(0).fill(urlDav)
   await page.locator('.modale-distant input.champ').nth(1).fill(u)
   await page.locator('.modale-distant input[type=password]').fill(mdp)

@@ -536,6 +536,16 @@ contextBridge.exposeInMainWorld('sonal', {
     oublierDestination: (id) => invoquer('gitlab:oublierDestination', id),
   } satisfies ApiGitLab,
   webdav: {
+    serveursConnus: () => invoquer('webdav:serveursConnus'),
+    detecterServeur: (saisie) => invoquer('webdav:detecterServeur', saisie),
+    demarrerConnexion: (urlServeur, autreCompte) =>
+      invoquer('webdav:demarrerConnexion', urlServeur, autreCompte),
+    attendreConnexion: (tentativeId) => invoquer('webdav:attendreConnexion', tentativeId),
+    annulerConnexion: (tentativeId) => invoquer('webdav:annulerConnexion', tentativeId),
+    parcourir: (sessionId, chemin) => invoquer('webdav:parcourir', sessionId, chemin),
+    choisirCorpus: (sessionId, chemin) => invoquer('webdav:choisirCorpus', sessionId, chemin),
+    creerCorpusDans: (sessionId, cheminParent, nomCorpus) =>
+      invoquer('webdav:creerCorpusDans', sessionId, cheminParent, nomCorpus),
     lister: () => invoquer('webdav:lister'),
     connecter: (demande) => invoquer('webdav:connecter', demande),
     creer: (demande) => invoquer('webdav:creer', demande),

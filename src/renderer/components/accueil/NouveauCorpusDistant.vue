@@ -3,16 +3,21 @@ import { computed, onMounted, ref } from 'vue'
 import { utiliserSonal } from '../../composables/sonal'
 import { useProjetGitLab } from '../../composables/corpus/useProjetGitLab'
 import AideGitLab from './AideGitLab.vue'
+import ConnexionNextcloud from './ConnexionNextcloud.vue'
+import type { ConnexionNextcloudPublique } from '../../../shared/webdav'
 
 /** Assistant commun de création d'un corpus distant. */
 const emit = defineEmits<{ (e: 'fermer'): void }>()
-const { creerCorpusWebDAV, creerEtOuvrirGitLab } = utiliserSonal()
+const { creerCorpusWebDAV, creerCorpusNextcloudDans, creerEtOuvrirGitLab } = utiliserSonal()
 
 const fournisseur = ref<'nextcloud' | 'gitlab'>('nextcloud')
 const stockageSecuriseDisponible = ref<boolean | null>(null)
 const enCours = ref(false)
 const erreur = ref<string | null>(null)
 const aideGitLabOuverte = ref(false)
+const saisieManuelle = ref(false)
+const connexionNextcloud = ref<ConnexionNextcloudPublique | null>(null)
+const cheminNextcloud = ref('')
 
 const urlServeur = ref('')
 const utilisateur = ref('')
@@ -55,12 +60,16 @@ const cibleAffichee = computed(() => {
 })
 
 const pretNextcloud = computed(
-  () => stockageSecuriseDisponible.value !== null &&
-    !enCours.value &&
-    urlPropre.value.length > 0 &&
-    utilisateur.value.trim().length > 0 &&
-    motDePasse.value.length > 0 &&
-    nomCorpus.value.trim().length > 0,
+  () => saisieManuelle.value
+    ? stockageSecuriseDisponible.value !== null &&
+      !enCours.value &&
+      urlPropre.value.length > 0 &&
+      utilisateur.value.trim().length > 0 &&
+      motDePasse.value.length > 0 &&
+      nomCorpus.value.trim().length > 0
+    : !enCours.value &&
+      connexionNextcloud.value !== null &&
+      nomCorpus.value.trim().length > 0,
 )
 const baseMediaDemandee = computed(
   () => baseMediaUrl.value.trim().length > 0 ||
@@ -97,7 +106,14 @@ async function creer(): Promise<void> {
   }
   enCours.value = true
   try {
-    if (fournisseur.value === 'nextcloud') {
+    if (fournisseur.value === 'nextcloud' && !saisieManuelle.value) {
+      if (!connexionNextcloud.value) throw new Error('Connectez-vous d’abord à votre Nextcloud.')
+      await creerCorpusNextcloudDans(
+        connexionNextcloud.value.sessionId,
+        cheminNextcloud.value,
+        nomCorpus.value.trim(),
+      )
+    } else if (fournisseur.value === 'nextcloud') {
       await creerCorpusWebDAV({
         urlServeur: urlPropre.value,
         utilisateur: utilisateur.value.trim(),
@@ -168,6 +184,13 @@ async function creer(): Promise<void> {
         </div>
 
         <template v-if="fournisseur === 'nextcloud'">
+          <ConnexionNextcloud
+            v-if="!saisieManuelle"
+            mode="creer"
+            @update:connexion="connexionNextcloud = $event"
+            @update:chemin="cheminNextcloud = $event"
+          />
+          <template v-else>
           <p class="intro">
             Le corpus sera créé dans un nouveau dossier de votre serveur Nextcloud.
           </p>
@@ -197,6 +220,12 @@ async function creer(): Promise<void> {
           <p class="note-secret">
             Utilisez un mot de passe d'application Nextcloud, jamais votre mot de passe principal.
           </p>
+          </template>
+          <button class="lien-saisie" type="button" @click="saisieManuelle = !saisieManuelle">
+            {{ saisieManuelle
+              ? '← Se connecter par le navigateur'
+              : 'Saisie manuelle (adresse WebDAV et mot de passe d’application)' }}
+          </button>
         </template>
 
         <template v-else>
@@ -375,6 +404,16 @@ async function creer(): Promise<void> {
   margin-top: 0.35rem;
   color: #777;
   font-size: 0.72rem;
+}
+.lien-saisie {
+  align-self: flex-start;
+  border: 0;
+  background: transparent;
+  color: #1565c0;
+  cursor: pointer;
+  font-size: 0.76rem;
+  text-decoration: underline;
+  padding: 0;
 }
 .intro-gitlab {
   display: flex;
