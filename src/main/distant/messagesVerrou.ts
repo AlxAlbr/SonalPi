@@ -61,3 +61,13 @@ export function messageRefusDefinitions(tenuPar: ContenuVerrou | null, machineId
   }
   return `${debut} Actualisez le corpus, puis réessayez dans un instant.`
 }
+
+/** Message affiché quand une opération longue ne peut pas prendre l'un de ses verrous.
+ *  Pour le corpus, il dit qui le réserve ; pour un entretien, qui le modifie. */
+export function messageRefusOperation(cheminVerrou: string, tenuPar: ContenuVerrou | null, machineId?: string): string {
+  if (cheminVerrou === 'verrous/corpus.lock.json') return messageRefusDefinitions(tenuPar, machineId)
+  console.warn('[verrou entretien] refus d’acquisition, détenteur :', cheminVerrou, JSON.stringify(tenuPar))
+  return tenuPar
+    ? `Un entretien concerné est en cours de modification par ${tenuPar.userId}${tenuPar.machineId === machineId ? ' sur ce poste' : ''}. Réessayez quand il sera fermé.`
+    : 'Un entretien concerné est en cours de modification. Réessayez quand il sera fermé.'
+}

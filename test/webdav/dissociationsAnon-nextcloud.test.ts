@@ -140,7 +140,7 @@ for (const port of [8080, 8081]) {
         expect(r).toMatchObject({ statut: 'indetermine', annotations: 0 })
         b.panne.reponse = ''; b.panne.lectures = ''
         const acquis = await b.origin.getTexte('entretiens/e1.json')
-        await expect(b.creer().relireSuivi(r.operationId)).rejects.toThrow('verrou reste tenu')
+        await expect(b.creer().relireSuivi(r.operationId)).rejects.toThrow(/réservé|en cours de modification/)
         expect(await b.service.relireSuivi(r.operationId)).toMatchObject({ annotations: 4, statut: 'partiel' })
         expect(await b.reprendre(r.operationId)).toMatchObject({ statut: 'termine', annotations: 8 })
         expect(await b.origin.getTexte('entretiens/e1.json')).toBe(acquis)
@@ -181,7 +181,7 @@ for (const port of [8080, 8081]) {
         const relance = b.creer(), suivi = relance.lireSuivi()!, acquis = await b.origin.getTexte('entretiens/e1.json')
         expect(suivi).toMatchObject({ statut: 'indetermine', annotations: 0 })
         const bail = await b.origin.getTexteAvecEtag('verrous/corpus.lock.json')
-        await expect(relance.relireSuivi(suivi.operationId)).rejects.toThrow('verrou reste tenu')
+        await expect(relance.relireSuivi(suivi.operationId)).rejects.toThrow(/réservé|en cours de modification/)
         expect(await b.origin.getTexteAvecEtag('verrous/corpus.lock.json')).toEqual(bail)
         const utilisateur = await fetch(`${base}/ocs/v2.php/cloud/user?format=json`, {
           headers: { 'OCS-APIRequest': 'true', Authorization: `Basic ${Buffer.from(`${max.utilisateur}:${max.motDePasse}`).toString('base64')}` },

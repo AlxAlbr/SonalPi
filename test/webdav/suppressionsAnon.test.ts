@@ -348,7 +348,7 @@ for (const natif of [false, true]) describe(`suppression WebDAV : verrous ${nati
     b.pieges.avant = async (p, init) => { if (bloque && p === 'entretiens/e1.json' && init.method === 'GET') throw new Error('lecture indisponible') }
     const p = await b.service.preparer(demande), r = await b.service.appliquer(p.token, true), autre = b.creer()
     bloque = false
-    await expect(autre.relireSuivi(r.operationId)).rejects.toThrow('verrou reste tenu')
+    await expect(autre.relireSuivi(r.operationId)).rejects.toThrow(/réservé|en cours de modification/)
     expect(b.puts).toEqual(['corpus.crp', 'entretiens/e1.json'])
     await b.service.relireSuivi(r.operationId)
     b.pieges.apres = async () => {}

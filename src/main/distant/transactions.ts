@@ -31,7 +31,7 @@ import type { MiroirWebDAV } from './miroirWebDAV'
 import type { CorpusStore } from '../corpusStore'
 import * as corpusModel from '../../shared/corpus'
 import type { IdentiteSession } from './sessions'
-import { autoriserRepriseVerrousPerimes, ProviderPutConditionnel } from '../verrous/providerPutConditionnel'
+import { autoriserRepriseVerrousPerimes, operationDuVerrou, ProviderPutConditionnel } from '../verrous/providerPutConditionnel'
 import { ProviderFilesLock } from '../verrous/providerFilesLock'
 import type { ContenuVerrou, VerrouProvider } from '../verrous/types'
 import { appliquerRegleAnonEntretienAvecBilan } from '../../shared/entretien/anon'
@@ -169,12 +169,13 @@ export class TransactionsCorpus {
       })
     // Une réservation expirée des définitions, laissée par ce poste, est retirée à la demande suivante.
     autoriserRepriseVerrousPerimes(client.config.baseUrl,
-      (chemin) => chemin === CHEMIN_VERROU_CORPUS && this.repriseVerrouCorpusPerimeAutorisee())
+      (chemin, demandeur) => chemin === CHEMIN_VERROU_CORPUS && this.repriseVerrouCorpusPerimeAutorisee(operationDuVerrou(demandeur)))
     this.ajoutsVariante = new AjoutsVarianteAnonWebDAV({ client, dirLocal: miroir.dirLocal, identite,
       miroir: (contenu, etag) => { this.ecrireCorpusLocal(contenu); miroir.noterEtagPublie(CHEMIN_CORPUS, etag) },
     })
     const identiteRenommage = () => ({ ...this.identite(), sessionId: `rename-${randomUUID()}` })
     this.renommages = new RenommagesAnonWebDAV({
+      machineId: () => this.identite().machineId,
       client, store: getStore(), dirLocal: miroir.dirLocal,
       miroir: (chemin, contenu, etag) => {
         this.ecrireEntretienLocal(chemin, contenu)
@@ -193,6 +194,7 @@ export class TransactionsCorpus {
     })
     const identiteDissociation = () => ({ ...this.identite(), sessionId: `dissociation-${randomUUID()}` })
     this.dissociations = new DissociationsAnonWebDAV({
+      machineId: () => this.identite().machineId,
       client, dirLocal: miroir.dirLocal,
       miroir: (chemin, contenu, etag) => {
         this.ecrireEntretienLocal(chemin, contenu)
@@ -211,6 +213,7 @@ export class TransactionsCorpus {
     })
     const identiteSuppression = () => ({ ...this.identite(), sessionId: `suppression-anon-${randomUUID()}` })
     this.suppressions = new SuppressionsAnonWebDAV({
+      machineId: () => this.identite().machineId,
       client, dirLocal: miroir.dirLocal,
       miroir: (chemin, contenu, etag) => {
         this.ecrireEntretienLocal(chemin, contenu)
@@ -229,6 +232,7 @@ export class TransactionsCorpus {
     })
     const identiteRetrait = () => ({ ...this.identite(), sessionId: `retrait-variante-${randomUUID()}` })
     this.retraitsVariante = new RetraitsVarianteAnonWebDAV({
+      machineId: () => this.identite().machineId,
       utilisateur: () => this.identite().userId,
       client, dirLocal: miroir.dirLocal,
       verifierContexte: (etape) => this.verifierRetraitDisponible(etape),
@@ -338,14 +342,19 @@ export class TransactionsCorpus {
   }
   /** Vrai si aucune opération longue ne tourne et qu'aucune opération n'est à reprendre sur ce poste.
    *  Les modifications courtes ne comptent pas : une réservation expirée ne peut pas être la leur. */
-  private repriseVerrouCorpusPerimeAutorisee(): boolean {
+  private repriseVerrouCorpusPerimeAutorisee(operationDemandeuse: string | null = null): boolean {
+    // L'opération qui reprend ne se bloque pas elle-même : son propre suivi ne compte pas.
+    const autre = (operation: string, active: () => unknown) => operation !== operationDemandeuse && !!active()
     try {
-      return !this.correctionsLocuteurs.occupe && !this.renommageEnCours && !this.dissociationEnCours && !this.suppressionEnCours
-        && !this.retraitVarianteEnCours && !this.importCorrespondancesEnCours && !this.operationThemeEnCours
+      return !autre('locuteurs', () => this.correctionsLocuteurs.occupe || this.lireSuiviCorrectionLocuteurs())
+        && !autre('rename', () => this.renommageEnCours || this.lireSuiviRenommageAnon())
+        && !autre('dissociation', () => this.dissociationEnCours || this.lireSuiviDissociationAnon())
+        && !autre('suppression-anon', () => this.suppressionEnCours || this.lireSuiviSuppressionAnon())
+        && !autre('retrait-variante', () => this.retraitVarianteEnCours || this.lireSuiviRetraitVarianteAnon())
+        && !autre('import', () => this.importCorrespondancesEnCours || this.lireSuiviImportCorrespondances())
+        && !autre('theme', () => this.operationThemeEnCours || this.lireSuiviOperationTheme())
         && !this.gardePseudos.retientVerrou
-        && !this.lirePublicationEntretien() && !this.lireAjoutVariante() && !this.lireSuiviRenommageAnon()
-        && !this.lireSuiviDissociationAnon() && !this.lireSuiviSuppressionAnon() && !this.lireSuiviRetraitVarianteAnon()
-        && !this.lireSuiviCorrectionLocuteurs() && !this.lireSuiviImportCorrespondances() && !this.lireSuiviOperationTheme()
+        && !this.lirePublicationEntretien() && !this.lireAjoutVariante()
     } catch {
       return false
     }

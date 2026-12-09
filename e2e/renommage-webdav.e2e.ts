@@ -223,7 +223,7 @@ for (const port of [8080, 8081]) test.describe(`renommage WebDAV :${port}`, () =
       modal = await ouvrirDialogue(page, 'Nouvelle')
       await expect(modal).toContainText('Changement de pseudonyme à terminer')
       await modal.getByRole('button', { name: 'Préparer la reprise', exact: true }).click()
-      await expect(modal.getByRole('alert')).toContainText('Un verrou reste tenu', { timeout: 90_000 })
+      await expect(modal.getByRole('alert')).toContainText(/réservé|en cours de modification/, { timeout: 90_000 })
       expect(await app.evaluate(() => (globalThis as unknown as { sondeRenommage: Sonde }).sondeRenommage.publies)).toEqual([])
       await page.screenshot({ path: info.outputPath('renommage-webdav-indetermine.png') })
       // Le processus synthétique d’origine est mort : la libération extérieure ne vient pas de l’application.
