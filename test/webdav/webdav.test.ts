@@ -647,6 +647,38 @@ describe('Téléversement — putBinaire + garde anti-écrasement', () => {
     expect(Buffer.compare(Buffer.from(recu!), Buffer.from(octets))).toBe(0)
   })
 
+  it('un fichier local envoyé est aussitôt dans le miroir, et le tirage ne le retélécharge pas', async () => {
+    const serveur = new ServeurWebDAVMemoire()
+    serveur.poser('corpus.crp', corpusDistantValide(['e1']))
+    serveur.poser('entretiens/e1.json', entretienDistantValide({
+      meta: { valeursGen: {}, audioRef: null, audioDistant: { chemin: 'medias/voix.mp3' } },
+    }))
+    const { miroir, dir } = miroirSur(serveur)
+    const sourceLocale = join(mkdtempSync(join(tmpdir(), 'source-audio-')), 'voix.mp3')
+    const octets = new Uint8Array(randomBytes(200_000))
+    writeFileSync(sourceLocale, octets)
+
+    expect((await miroir.televerserFichier('medias/voix.mp3', sourceLocale, 'audio/mpeg')).ok).toBe(true)
+    expect(Buffer.compare(readFileSync(join(dir, 'medias/voix.mp3')), Buffer.from(octets))).toBe(0)
+
+    const tirage = await miroir.tirer()
+    expect(tirage.telecharges).not.toContain('medias/voix.mp3')
+    expect(tirage.inaccessibles).toEqual([])
+  })
+
+  it('un envoi refusé ne place rien dans le miroir', async () => {
+    const serveur = new ServeurWebDAVMemoire()
+    serveur.poser('corpus.crp', '{}')
+    serveur.creerDossierRelatif('medias')
+    serveur.poser('medias/voix.mp3', 'DU-COLLEGUE')
+    const { miroir, dir } = miroirSur(serveur)
+    const sourceLocale = join(mkdtempSync(join(tmpdir(), 'source-audio-')), 'voix.mp3')
+    writeFileSync(sourceLocale, 'MIEN')
+
+    expect(await miroir.televerserFichier('medias/voix.mp3', sourceLocale)).toMatchObject({ ok: false, raison: 'existe' })
+    expect(existsSync(join(dir, 'medias/voix.mp3'))).toBe(false)
+  })
+
   it('PROGRESSION : download signalé jusqu’à 100 %, fichier intact', async () => {
     const serveur = new ServeurWebDAVMemoire()
     const gros = new Uint8Array(randomBytes(300_000))

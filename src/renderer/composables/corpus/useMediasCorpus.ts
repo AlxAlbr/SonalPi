@@ -257,6 +257,8 @@ export function useMediasCorpus(deps: {
         const designation = await window.sonal.distant.designerAudio(id, cible)
         if (!designation.ok) throw new Error(`le fichier est sur le serveur, mais l’entretien n’a pas pu y être relié (${designation.raison ?? 'refus'})`)
       }
+      // La copie du serveur est déjà sur ce poste : les prochaines lectures la prennent.
+      await rafraichirAudios()
       infoGlobale.value = `L’audio « ${nom} » est envoyé sur le serveur : les autres membres le recevront à leur prochaine actualisation.`
     } catch (e) {
       afficherErreurGlobale(e, `L’audio « ${nom} » reste sur ce poste seulement`)
