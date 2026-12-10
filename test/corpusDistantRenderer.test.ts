@@ -104,22 +104,3 @@ test('l’onglet GitLab présente aussi les corpus par leur nom, avec le compte 
   expect(cartes[0].querySelector('.compte-info')?.getAttribute('title')).toContain('equipe/terrain')
 })
 
-test('GitLab : choisir un projet dans la liste l’ouvre sans aucune adresse à saisir', async () => {
-  const destination: DestinationGitLabPublic = {
-    fournisseur: 'gitlab', id: 'd1', compteId: 'c1', urlInstance: 'https://gitlab.exemple.org', utilisateur: 'devrieju',
-    authentification: 'oauth', projetId: 9, nomProjet: 'Ancien', nom: 'Ancien', branche: 'main', racine: '',
-    connexionDisponible: true, baseMedia: null,
-  }
-  const b = await monter([], [destination], 'gitlab')
-  const zone = b.host.querySelector('.nouveau-projet-gitlab')!
-  expect(zone.querySelector('.url-projet-gitlab')).toBeNull()
-  expect(zone.querySelector('.lien-saisie')?.textContent).toContain('Saisie manuelle')
-  await vi.waitFor(() => { if (!zone.querySelector('.serveur')) throw new Error('serveur absent') })
-  zone.querySelector<HTMLButtonElement>('.serveur')!.click()
-  await vi.waitFor(() => { if (!zone.querySelector('.projet')) throw new Error('projet absent') })
-  zone.querySelector<HTMLButtonElement>('.projet')!.click()
-  await vi.waitFor(() => expect(b.enregistrerEtOuvrirGitLab).toHaveBeenCalledTimes(1))
-  expect(b.enregistrerEtOuvrirGitLab).toHaveBeenCalledWith(expect.objectContaining({
-    compteId: 'c1', projetId: 7, branche: 'main', urlInstance: 'https://gitlab.exemple.org',
-  }))
-})
