@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { nettoyerMessage } from '../../../erreurs'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { utiliserSonal } from '../../../composables/sonal'
 import type { LigneRepertoireLocuteurs } from '../../../../shared/corpus/repertoireLocuteurs'
@@ -62,7 +63,7 @@ async function actualiser() {
     inventaire.value = resultat.inventaire; variables.value = resultat.variables; categories.value = resultat.categories
     charge.value = true; erreur.value = ''
   } catch (e) {
-    if (jeton === lectures && courant === contexte) erreur.value = e instanceof Error ? e.message : String(e)
+    if (jeton === lectures && courant === contexte) erreur.value = nettoyerMessage(e)
   } finally { if (jeton === lectures && courant === contexte) lecture.value = false }
 }
 function fermerConfirmation() {
@@ -86,7 +87,7 @@ async function preparer(titre: string, texte: string, commande: CommandeCorrecti
     if (courant !== contexte || jeton !== preparations) return
     dialogue.value?.showModal(); annuler.value?.focus()
   } catch (e) {
-    if (courant === contexte && jeton === preparations) erreur.value = e instanceof Error ? e.message : String(e)
+    if (courant === contexte && jeton === preparations) erreur.value = nettoyerMessage(e)
   } finally { if (courant === contexte && jeton === preparations) preparation.value = false }
 }
 async function confirmer() {
@@ -103,11 +104,11 @@ async function confirmer() {
     await actualiser()
     if (courant === contexte) { await nextTick(); if (courant === contexte && visible.value) titre.value?.focus() }
   } catch (e) {
-    if (courant === contexte) erreur.value = e instanceof Error ? e.message : String(e)
+    if (courant === contexte) erreur.value = nettoyerMessage(e)
   } finally { if (courant === contexte) enregistrement.value = false }
 }
 async function ouvrir(action: () => Promise<unknown>) {
-  try { await action() } catch (e) { erreur.value = e instanceof Error ? e.message : String(e) }
+  try { await action() } catch (e) { erreur.value = nettoyerMessage(e) }
 }
 watch([visible, dossierCourantDir, idDistantCourant], () => {
   contexte++; lectures++; preparations++

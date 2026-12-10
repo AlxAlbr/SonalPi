@@ -42,7 +42,32 @@ export function nettoyerMessage(raison: unknown): string {
         ? raison
         : JSON.stringify(raison)
   const m = /Error invoking remote method '[^']+':\s*(?:(?:Error|[A-Z][A-Za-z]*Error|(?:Erreur|Refus)[A-Z][A-Za-z]*):\s*)?([\s\S]+)$/.exec(brut)
-  return (m ? m[1] : brut)?.trim() || 'Erreur inattendue.'
+  const message = (m ? m[1] : brut)?.trim() || 'Erreur inattendue.'
+  return messageServeur(message) ?? message
+}
+
+const REESSAYER = 'Patientez quelques minutes, puis réessayez.'
+
+/** Réponses du serveur, par code HTTP, dites en langage courant. */
+const REPONSES_SERVEUR: Record<number, string> = {
+  401: 'Le serveur ne reconnaît pas votre compte. Vérifiez votre identifiant et votre mot de passe d’application.',
+  403: 'Le serveur refuse cette opération : vos droits sur ce corpus ne la permettent pas.',
+  404: 'Un fichier de ce corpus est introuvable sur le serveur. Actualisez le corpus, puis réessayez.',
+  409: 'Le corpus a été modifié entre-temps. Actualisez le corpus, puis réessayez.',
+  412: 'Le corpus a été modifié entre-temps. Actualisez le corpus, puis réessayez.',
+  413: 'Ce fichier est trop volumineux pour le serveur.',
+  423: `Le serveur bloque encore un fichier de ce corpus. ${REESSAYER}`,
+  507: 'L’espace de stockage du serveur est plein.',
+}
+
+/** Traduit une réponse brute du serveur (« PUT verrous/x.json → 423 ») ; null pour tout autre message. */
+function messageServeur(message: string): string | null {
+  const requete = /^(?:GET|HEAD|PUT|POST|PATCH|DELETE|PROPFIND|PROPPATCH|MKCOL|MOVE|COPY|LOCK|UNLOCK) \S.* (?:→ (\d{3})|a dépassé le délai de \d+ ms)$/.exec(message)
+  if (!requete) return null
+  if (!requete[1]) return `Le serveur met trop de temps à répondre. ${REESSAYER}`
+  const statut = Number(requete[1])
+  if (statut >= 500 && statut !== 507) return `Le serveur ne répond pas correctement pour le moment. ${REESSAYER}`
+  return REPONSES_SERVEUR[statut] ?? `Le serveur a refusé l’opération (code ${statut}).`
 }
 
 /** Vrai pour un refus formulé par l'application elle-même, par exemple « attendez la fin de… ».

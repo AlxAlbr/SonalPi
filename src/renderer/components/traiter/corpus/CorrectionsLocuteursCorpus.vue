@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { nettoyerMessage } from '../../../erreurs'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { utiliserSonal } from '../../../composables/sonal'
 import type { LigneRepertoireLocuteurs } from '../../../../shared/corpus/repertoireLocuteurs'
@@ -103,7 +104,7 @@ async function preparer(type: Exclude<ApercuCorrectionLocuteurs['type'], 'indivi
     dialogue.value?.showModal()
     annuler.value?.focus()
   } catch (e) {
-    if (jeton === generation) erreur.value = e instanceof Error ? e.message : String(e)
+    if (jeton === generation) erreur.value = nettoyerMessage(e)
   } finally {
     if (jeton === generation) preparation.value = false
   }
@@ -148,7 +149,7 @@ async function confirmer() {
   } catch (e) {
     if (jeton === generation) {
       if (directe) apercu.value = null
-      erreur.value = e instanceof Error ? e.message : String(e)
+      erreur.value = nettoyerMessage(e)
     }
   } finally {
     if (jeton === generation) enregistrement.value = false

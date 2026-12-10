@@ -30,7 +30,7 @@ import { MiroirWebDAV } from '../../src/main/distant/miroirWebDAV'
 import { CorpusStore } from '../../src/main/corpusStore'
 import { ProviderPutConditionnel } from '../../src/main/verrous/providerPutConditionnel'
 import { ProviderFilesLock } from '../../src/main/verrous/providerFilesLock'
-import type { VerrouProvider } from '../../src/main/verrous/types'
+import { estVerrouLibre, type VerrouProvider } from '../../src/main/verrous/types'
 import { TransactionsCorpus } from '../../src/main/distant/transactions'
 import type { IdentiteSession } from '../../src/main/distant/sessions'
 import { FORMAT_VERSION, type CorpusFichier } from '../../src/shared/format'
@@ -228,8 +228,9 @@ async function jouerScenarioDeuxPostes(base: string, verrouNatif: boolean): Prom
     const clientMaxLecture = new ClientWebDAV({ baseUrl: davMax, identifiants: MAX })
     await expect(clientMaxLecture.getTexte('entretiens/ent-deux-postes.json')).rejects.toMatchObject({ statut: 404 })
     expect(await clientMaxLecture.getTexte('corbeille/ent-deux-postes.json')).toContain('formatVersion')
-    const verrousRestants = (await clientMaxLecture.propfind('verrous')).map((v) => v.chemin)
-    expect(verrousRestants).not.toContain('corpus.lock.json')
+    // Une réservation rendue reste en place, réécrite libre.
+    const verrouCorpus = await clientMaxLecture.getTexte('verrous/corpus.lock.json').catch(() => null)
+    if (verrouCorpus !== null) expect(estVerrouLibre(verrouCorpus)).toBe(true)
     if (verrouNatif) {
       // Variante A : plus aucun cadenas natif sur le fichier (déplacé ou non).
       expect(await clientMaxLecture.etatVerrouNatif('entretiens/ent-deux-postes.json')).toBeNull()

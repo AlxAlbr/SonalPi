@@ -1,8 +1,10 @@
 /**
  *  Réservations par fichiers WebDAV : le serveur arbitre les demandes concurrentes.
- *  La création exige l'absence du fichier ; chaque renouvellement ou suppression vise une version précise.
+ *  Un fichier de réservation n'est jamais supprimé : le libérer, c'est le réécrire « libre ».
+ *  Seule sa toute première création exige l'absence du fichier ;
+ *  prendre une réservation libre, la renouveler ou la rendre vise ensuite une version précise.
  *  Après un refus, une relecture peut fournir une nouvelle version seulement avec la signature attendue.
- *  Aucune relecture ne justifie une écriture ou une suppression sans condition.
+ *  Aucune relecture ne justifie une écriture sans condition.
  */
 
 import { ClientWebDAV, ErreurHttp } from '../webdav/client'
@@ -12,7 +14,7 @@ import type {
   ResultatBattement,
   VerrouProvider,
 } from './types'
-import { estPerime, MARGE_DERIVE_S } from './types'
+import { contenuVerrouLibre, estPerime, estVerrouLibre, MARGE_DERIVE_S } from './types'
 
 /** Verrous posés par ce poste et dont la libération a échoué, par serveur et chemin.
  *  Partagé entre instances : chaque opération crée son propre fournisseur. */
@@ -66,8 +68,8 @@ export function autoriserRepriseVerrousPerimes(baseUrl: string, autorisation: Au
 }
 
 /** Verrous que ce poste a rendus ces deux dernières minutes, par serveur et chemin.
- *  Certains serveurs montrent encore quelques secondes un fichier qu'ils viennent de supprimer,
- *  parfois dans une version plus ancienne que la dernière : on les retient donc tous, pas seulement le dernier. */
+ *  Certains serveurs montrent encore quelques secondes une ancienne version d'un fichier qui vient de changer,
+ *  parfois plus ancienne que la précédente : on les retient donc tous, pas seulement le dernier. */
 const liberesRecemment = new Map<string, { sessionId: string; acquiredAt: string; quand: number; etag?: string; userId: string; machineId: string }[]>()
 const DUREE_VUE_PERIMEE_MS = 120_000
 
@@ -77,8 +79,9 @@ export const DELAIS_VERROU_RENDU_MS = [1000, 2000, 4000, 8000, 15000]
 /** Délais entre les tentatives de lecture ou de libération d’un verrou ; modifiables par les tests. */
 export const DELAIS_REESSAI_VERROU_MS = [300, 1000, 2500]
 
-/** Réessaie une opération après une panne passagère du serveur ou du réseau. */
-async function avecReessais<T>(operation: () => Promise<T>): Promise<T> {
+/** Réessaie une opération après une panne passagère du serveur ou du réseau.
+ *  À réserver aux lectures et aux écritures conditionnelles, qui peuvent être répétées sans risque. */
+export async function avecReessais<T>(operation: () => Promise<T>): Promise<T> {
   for (let i = 0; ; i++) {
     try {
       return await operation()
@@ -101,6 +104,12 @@ async function sauf423<T>(operation: () => Promise<T>): Promise<T> {
       await new Promise((r) => setTimeout(r, DELAIS_REESSAI_VERROU_MS[i]))
     }
   }
+}
+
+/** Rend une réservation en la réécrivant « libre », seulement si le serveur détient encore la version donnée.
+ *  Remplace la suppression conditionnelle : un refus 412 ou 404 a le même sens qu'avant. */
+export async function rendreVerrouLibre(client: ClientWebDAV, chemin: string, etag: string): Promise<void> {
+  await sauf423(() => client.putTexte(chemin, contenuVerrouLibre(), { ifMatch: etag }))
 }
 
 /** Fabrique le contenu d'un verrou pour notre session. */
@@ -131,7 +140,17 @@ export class ProviderPutConditionnel implements VerrouProvider {
 
   async acquerir(cheminVerrou: string, nouvelleTentative = false, absences = 0, attentesRendu = 0): Promise<ResultatAcquisition> {
     const contenu = contenuVerrou(this.identite(), this.ttlS)
+    const actuel = await this.lireBrut(cheminVerrou)
+    if (actuel && estVerrouLibre(actuel.brut)) {
+      // Réservation libre : on la reprend à la place de sa version actuelle.
+      const pris = actuel.etag ? await this.remplacerVersion(cheminVerrou, contenu, actuel.etag) : null
+      if (pris) return pris
+      // Un autre poste l'a prise juste avant nous, ou le serveur a montré une version périmée.
+      return this.apresRefus(cheminVerrou, contenu, nouvelleTentative, absences, attentesRendu)
+    }
+    if (actuel) return this.apresRefus(cheminVerrou, contenu, nouvelleTentative, absences, attentesRendu)
     try {
+      // Première réservation de ce chemin : le fichier est créé une fois pour toutes.
       const etag = await this.putTexteAvecEtagFiable(cheminVerrou, JSON.stringify(contenu, null, 2), {
         ifNoneMatch: '*',
       })
@@ -146,37 +165,41 @@ export class ProviderPutConditionnel implements VerrouProvider {
         dureeGarantieMs: (this.ttlS + MARGE_DERIVE_S) * 1000,
       }
     } catch (e) {
-      if (e instanceof ErreurHttp && e.statut === 412) {
-        // Certains serveurs gardent longtemps un verrou que ce poste vient de supprimer, et refusent de le recréer :
-        // on réécrit notre verrou à sa place, seulement si le serveur détient encore exactement la version rendue.
-        const rendu = await this.reprendreRendu(cheminVerrou, contenu)
-        if (rendu) return rendu
-        // Le refus est acquis ; un verrou que le serveur ne sait pas relire laisse seulement le détenteur inconnu.
-        let lisible = true
-        const tenuPar = await this.etat(cheminVerrou).catch(() => { lisible = false; return null })
-        // Juste après la suppression d'un verrou, certains serveurs refusent encore sa création
-        // alors que le fichier n'existe plus : on redemande après une courte pause.
-        if (lisible && !tenuPar && absences < DELAIS_REESSAI_VERROU_MS.length) {
-          console.warn('[verrou] création refusée alors que le verrou est absent, nouvelle demande :', cheminVerrou)
-          await new Promise((r) => setTimeout(r, DELAIS_REESSAI_VERROU_MS[absences]))
-          return this.acquerir(cheminVerrou, nouvelleTentative, absences + 1, attentesRendu)
-        }
-        if (!lisible) console.warn('[verrou] création refusée et verrou illisible :', cheminVerrou)
-        // Le serveur montre encore un verrou que ce poste vient de rendre : on patiente, sans rien supprimer.
-        if (this.rendRecemment(cheminVerrou, tenuPar) && attentesRendu < DELAIS_VERROU_RENDU_MS.length) {
-          console.warn('[verrou] le serveur montre encore un verrou déjà rendu par ce poste, nouvelle demande :', cheminVerrou)
-          await new Promise((r) => setTimeout(r, DELAIS_VERROU_RENDU_MS[attentesRendu]))
-          return this.acquerir(cheminVerrou, nouvelleTentative, absences, attentesRendu + 1)
-        }
-        if (!nouvelleTentative) {
-          const repris = await this.reprendreLiberationEnAttente(cheminVerrou, contenu, tenuPar)
-            ?? await this.reprendrePerimeDeCePoste(cheminVerrou, contenu, tenuPar)
-          if (repris) return repris
-        }
-        return { ok: false, tenuPar }
-      }
+      if (e instanceof ErreurHttp && e.statut === 412) return this.apresRefus(cheminVerrou, contenu, nouvelleTentative, absences, attentesRendu)
       throw e
     }
+  }
+
+  /** Suite d'une demande que le serveur n'a pas accordée du premier coup.
+   *  Une réservation libre est redemandée après une courte pause ; une réservation tenue est refusée,
+   *  sauf si elle vient de ce poste et n'est plus utilisée. */
+  private async apresRefus(cheminVerrou: string, contenu: ContenuVerrou, nouvelleTentative: boolean, absences: number, attentesRendu: number): Promise<ResultatAcquisition> {
+    // Certains serveurs montrent encore un verrou que ce poste vient de rendre :
+    // on réécrit notre verrou à sa place, seulement si le serveur détient encore exactement la version rendue.
+    const rendu = await this.reprendreRendu(cheminVerrou, contenu)
+    if (rendu) return rendu
+    // Le refus est acquis ; un verrou que le serveur ne sait pas relire laisse seulement le détenteur inconnu.
+    let lisible = true
+    const tenuPar = await this.etat(cheminVerrou).catch(() => { lisible = false; return null })
+    // Réservation libre ou absente à la relecture : on redemande après une courte pause.
+    if (lisible && !tenuPar && absences < DELAIS_REESSAI_VERROU_MS.length) {
+      console.warn('[verrou] réservation libre mais refusée, nouvelle demande :', cheminVerrou)
+      await new Promise((r) => setTimeout(r, DELAIS_REESSAI_VERROU_MS[absences]))
+      return this.acquerir(cheminVerrou, nouvelleTentative, absences + 1, attentesRendu)
+    }
+    if (!lisible) console.warn('[verrou] réservation refusée et illisible :', cheminVerrou)
+    // Le serveur montre encore un verrou que ce poste vient de rendre : on patiente, sans rien écrire.
+    if (this.rendRecemment(cheminVerrou, tenuPar) && attentesRendu < DELAIS_VERROU_RENDU_MS.length) {
+      console.warn('[verrou] le serveur montre encore un verrou déjà rendu par ce poste, nouvelle demande :', cheminVerrou)
+      await new Promise((r) => setTimeout(r, DELAIS_VERROU_RENDU_MS[attentesRendu]))
+      return this.acquerir(cheminVerrou, nouvelleTentative, absences, attentesRendu + 1)
+    }
+    if (!nouvelleTentative) {
+      const repris = await this.reprendreLiberationEnAttente(cheminVerrou, contenu, tenuPar)
+        ?? await this.reprendrePerimeDeCePoste(cheminVerrou, contenu, tenuPar)
+      if (repris) return repris
+    }
+    return { ok: false, tenuPar }
   }
 
   /** Prolonge notre verrou.
@@ -249,10 +272,10 @@ export class ProviderPutConditionnel implements VerrouProvider {
     if (!etag && !pose) return // jamais détenu / déjà libéré : idempotent
     try {
       // Après un battement raté, le verrou peut encore porter notre signature :
-      // on le retire dans ce cas seulement, au lieu de le laisser bloquer jusqu'à son expiration.
+      // on le rend dans ce cas seulement, au lieu de le laisser bloquer jusqu'à son expiration.
       const retire = etag
-        ? await avecReessais(() => this.supprimerNotreVerrou(cheminVerrou, etag, pose))
-        : await avecReessais(() => this.supprimerSiToujoursNotre(cheminVerrou, pose!))
+        ? await avecReessais(() => this.rendreNotreVerrou(cheminVerrou, etag, pose))
+        : await avecReessais(() => this.rendreSiToujoursNotre(cheminVerrou, pose!))
       const etagRendu = typeof retire === 'string' ? retire : undefined
       if (!retire && pose) {
         // Relu absent ou étranger alors que nous ne l'avons pas vu supprimé : la lecture peut être périmée.
@@ -290,17 +313,16 @@ export class ProviderPutConditionnel implements VerrouProvider {
       && tenuPar.sessionId === rendu.sessionId && tenuPar.acquiredAt === rendu.acquiredAt)
   }
 
-  /** Vrai si le verrou est supprimé, ou n'est plus le nôtre selon une relecture.
-   *  Après une suppression confirmée, rend la version supprimée. */
-  private async supprimerNotreVerrou(cheminVerrou: string, etag: string, pose?: { sessionId: string; acquiredAt: string }): Promise<string | boolean> {
+  /** Vrai si le verrou est rendu libre, absent, ou n'est plus le nôtre selon une relecture.
+   *  Après une libération confirmée, rend la version libre écrite. */
+  private async rendreNotreVerrou(cheminVerrou: string, etag: string, pose?: { sessionId: string; acquiredAt: string }): Promise<string | boolean> {
     try {
-      await this.client.supprimer(cheminVerrou, etag)
-      return etag
+      return await this.putTexteAvecEtagFiable(cheminVerrou, contenuVerrouLibre(), { ifMatch: etag })
     } catch (e) {
       if (!(e instanceof ErreurHttp && (e.statut === 412 || e.statut === 404))) throw e
       // Une version annoncée trop tôt peut être périmée.
       // Le nouvel essai lie notre signature à la version de la même réponse.
-      if (e.statut === 412 && pose) return await this.supprimerSiToujoursNotre(cheminVerrou, pose)
+      if (e.statut === 412 && pose) return await this.rendreSiToujoursNotre(cheminVerrou, pose)
       return true
     }
   }
@@ -384,19 +406,30 @@ export class ProviderPutConditionnel implements VerrouProvider {
     return `${this.client.config.baseUrl}|${cheminVerrou}`
   }
 
-  /** Supprime le verrou s'il porte encore notre signature ; rend alors la version supprimée. */
-  private async supprimerSiToujoursNotre(cheminVerrou: string, pose: { sessionId: string; acquiredAt: string; refreshedAt?: string }): Promise<string | false> {
+  /** Rend le verrou libre s'il porte encore notre signature ; renvoie alors la version libre écrite. */
+  private async rendreSiToujoursNotre(cheminVerrou: string, pose: { sessionId: string; acquiredAt: string; refreshedAt?: string }): Promise<string | false> {
     const version = await this.lireVersion(cheminVerrou)
     const actuel = version?.contenu
     if (!actuel || actuel.sessionId !== pose.sessionId || actuel.acquiredAt !== pose.acquiredAt
       || (pose.refreshedAt !== undefined && actuel.refreshedAt !== pose.refreshedAt)) return false
     if (!version.etag) throw new Error('Impossible de vérifier la réservation. Elle est conservée ; réessayez plus tard.')
     try {
-      await this.client.supprimer(cheminVerrou, version.etag)
+      return await this.putTexteAvecEtagFiable(cheminVerrou, contenuVerrouLibre(), { ifMatch: version.etag })
     } catch (e) {
       if (!(e instanceof ErreurHttp && e.statut === 404)) throw e
+      return version.etag
     }
-    return version.etag
+  }
+
+  /** Lit le fichier de réservation tel quel, avec sa version ; null s'il n'existe pas. */
+  private async lireBrut(chemin: string): Promise<{ brut: string; etag: string | null } | null> {
+    try {
+      const lu = await avecReessais(() => this.client.getTexteAvecEtag(chemin))
+      return { brut: lu.contenu, etag: lu.etag }
+    } catch (e) {
+      if (e instanceof ErreurHttp && e.statut === 404) return null
+      throw e
+    }
   }
 
   /** Lit ensemble la signature et la version, sans laisser une observation séparée viser un autre détenteur. */
@@ -411,21 +444,15 @@ export class ProviderPutConditionnel implements VerrouProvider {
   }
 
   /** Forçage d'un verrou PÉRIMÉ (l'appelant a vérifié `estPerime`, UI confirmée).
-   *  DELETE If-Match <etag observé> PUIS PUT If-None-Match:* — chaque étape
-   *  atomique ; si quelqu'un force en même temps, un seul gagne chaque étape. */
+   *  Notre verrou remplace la version observée, sous sa condition :
+   *  si quelqu'un force en même temps, un seul gagne. */
   async forcer(cheminVerrou: string): Promise<ResultatAcquisition> {
     const version = await this.lireVersion(cheminVerrou)
-    if (version?.contenu) {
-      // Course de forçage : l'étape DELETE peut perdre (404 = un autre forçeur
-      // a déjà supprimé ; 412 = le verrou a bougé entre observation et garde).
-      // Dans les deux cas on POURSUIT vers l'acquisition, seule arbitre finale.
-      if (version.etag) {
-        try {
-          await this.client.supprimer(cheminVerrou, version.etag)
-        } catch (e) {
-          if (!(e instanceof ErreurHttp && (e.statut === 404 || e.statut === 412))) throw e
-        }
-      }
+    if (version?.contenu && version.etag) {
+      // Course de forçage : le remplacement peut perdre (le verrou a bougé entre observation et garde).
+      // On POURSUIT alors vers l'acquisition, seule arbitre finale.
+      const repris = await this.remplacerVersion(cheminVerrou, contenuVerrou(this.identite(), this.ttlS), version.etag)
+      if (repris) return repris
     }
     return this.acquerir(cheminVerrou)
   }
@@ -460,10 +487,10 @@ export class ProviderPutConditionnel implements VerrouProvider {
   }
 }
 
-/** Décodage défensif d'un fichier verrou : un JSON partiellement conforme est
- *  traité comme « libre » — le nettoyage des orphelins périmés (>24 h) s'occupe
+/** Décodage défensif d'un fichier verrou : une réservation libre ou un JSON partiellement conforme
+ *  est traité comme « sans détenteur » — le nettoyage des orphelins périmés (>24 h) s'occupe
  *  des résidus, jamais la couche session. */
-function analyserContenu(brut: string): ContenuVerrou | null {
+export function analyserContenu(brut: string): ContenuVerrou | null {
   try {
     const v = JSON.parse(brut) as Partial<ContenuVerrou>
     if (

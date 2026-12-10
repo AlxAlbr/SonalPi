@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { ClientWebDAV } from '../webdav/client'
 import { ErreurHttp } from '../webdav/client'
+import { avecReessais, rendreVerrouLibre } from '../verrous/providerPutConditionnel'
 import type { EntretienFichier } from '../../shared/format'
 import type { ReservationCorrectionLocuteurs as Reservation, SessionCorrectionLocuteursWebDAV, CopieSessionLocuteursWebDAV, ContexteSessionLocuteursWebDAV } from './sessionCorrectionLocuteurs'
 import type { DetailsLocuteurs } from '../../shared/corpus/detailsLocuteurs'
@@ -310,7 +311,7 @@ export class CorrectionsLocuteursWebDAV {
   private async libererProtectionReconnue(j: JournalCorrectionLocuteursWebDAV): Promise<void> {
     if (!j.verrouCorpus) return
     if (j.envoi !== undefined) throw new Error('Vérifiez le résultat avant de libérer la protection de cette correction.')
-    try { await this.deps.client.supprimer(CHEMIN_VERROU_CORPUS, j.verrouCorpus.etag) }
+    try { await rendreVerrouLibre(this.deps.client, CHEMIN_VERROU_CORPUS, j.verrouCorpus.etag) }
     catch (e) { if (!(e instanceof ErreurHttp && [404, 412].includes(e.statut))) throw e }
     delete j.verrouCorpus; this.journal.ecrire(j)
     this.publicationIncertaine = false
@@ -347,8 +348,9 @@ export class CorrectionsLocuteursWebDAV {
     return j
   }
 
+  /** Lit un fichier et sa version ; une panne passagère du serveur est réessayée, une lecture ne modifiant rien. */
   private async lire(chemin: string): Promise<Lecture> {
-    const r = await this.deps.client.getTexteAvecEtag(chemin)
+    const r = await avecReessais(() => this.deps.client.getTexteAvecEtag(chemin))
     if (!r.etag || /^W\//i.test(r.etag)) throw new Error('La version de ce fichier ne permet pas une correction protégée.')
     return { contenu: r.contenu, etag: r.etag }
   }

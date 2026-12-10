@@ -10,6 +10,7 @@
  */
 
 import { ClientWebDAV, type DelaisWebDAV, type ImplementationFetch } from '../../src/main/webdav/client'
+import { estVerrouLibre } from '../../src/main/verrous/types'
 
 interface Entree {
   contenu?: string // absent = fichier binaire ou dossier ; voir `dossier`/`binaire`
@@ -58,6 +59,8 @@ interface VerrouNatif {
   timeout: number
 }
 
+let instancesServeur = 0
+
 export class ServeurWebDAVMemoire {
   /** Chemins ABSOLUS serveur (`/remote.php/dav/files/max/MonCorpus/corpus.crp`). */
   private readonly entrees = new Map<string, Entree>()
@@ -68,7 +71,9 @@ export class ServeurWebDAVMemoire {
   /** Branche compte du serveur émulé :
    *  préfixe minimal accepté par le fetch (le publieur peut y créer la chaîne menant à un NOUVEAU dossier corpus). */
   readonly racineCompte = '/remote.php'
-  readonly baseUrl = `https://serveur.test${this.racineDav}`
+  /** Chaque instance a sa propre adresse : la mémoire des réservations, propre à chaque serveur,
+   *  ne passe pas ainsi d'un test à l'autre. */
+  readonly baseUrl = `https://serveur-${++instancesServeur}.test${this.racineDav}`
   readonly identifiants = { utilisateur: 'max', motDePasse: 'app-pass-1234' }
   /** Comptes supplémentaires (simulation multi-utilisateurs : refus d'un tiers, imposition du verrou natif…) —
    *  clé = utilisateur. */
@@ -133,6 +138,12 @@ export class ServeurWebDAVMemoire {
 
   contenuDe(cheminRelatif: string): string | undefined {
     return this.entrees.get(this.absolu(cheminRelatif))?.contenu
+  }
+
+  /** Contenu d'une réservation tenue ; undefined si le fichier est absent ou rendu libre. */
+  reservationDe(cheminRelatif: string): string | undefined {
+    const contenu = this.contenuDe(cheminRelatif)
+    return contenu === undefined || estVerrouLibre(contenu) ? undefined : contenu
   }
 
   private absolu(cheminRelatif: string): string {

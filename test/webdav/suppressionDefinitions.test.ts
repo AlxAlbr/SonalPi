@@ -54,7 +54,7 @@ for (const natif of [false, true]) {
         await propre.liberer(b.chemin)
         expect((await b.tx.executerSuppressionDefinitions(() => supprimerDefinitionTest(b.store, type))).ok).toBe(true)
         expect(b.serveur.contenuDe('entretiens/e1.json')).toBe(source)
-        expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+        expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
       })
 
       test(`${type} : notre propre entretien ouvert n'empêche pas la suppression et n'est pas envoyé`, async () => {

@@ -5,6 +5,7 @@ import {
   effacerErreurGlobale,
   effacerErreurGlobaleSi,
   erreurGlobale,
+  nettoyerMessage,
 } from '../src/renderer/erreurs'
 
 describe('bannière globale du renderer', () => {
@@ -43,5 +44,18 @@ describe('bannière globale du renderer', () => {
     effacerErreurGlobaleSi(fermeture)
 
     expect(erreurGlobale.value).toBe('Une autre erreur est survenue.')
+  })
+
+  it('dit en langage courant une réponse brute du serveur', () => {
+    const ipc = (canal: string, detail: string) => new Error(`Error invoking remote method '${canal}': ErreurHttp: ${detail}`)
+    expect(nettoyerMessage(ipc('corpus:reprendreCorrectionLocuteurs', 'PUT verrous/corpus.lock.json → 423')))
+      .toBe('Le serveur bloque encore un fichier de ce corpus. Patientez quelques minutes, puis réessayez.')
+    expect(nettoyerMessage(ipc('corpus:corrigerLocuteurs', 'GET verrous/corpus.lock.json → 503')))
+      .toBe('Le serveur ne répond pas correctement pour le moment. Patientez quelques minutes, puis réessayez.')
+    expect(nettoyerMessage('PROPFIND entretiens → 403')).toBe('Le serveur refuse cette opération : vos droits sur ce corpus ne la permettent pas.')
+    expect(nettoyerMessage('GET corpus.crp a dépassé le délai de 30000 ms'))
+      .toBe('Le serveur met trop de temps à répondre. Patientez quelques minutes, puis réessayez.')
+    expect(nettoyerMessage('PUT corpus.crp → 418')).toBe('Le serveur a refusé l’opération (code 418).')
+    expect(nettoyerMessage('Le corpus a changé → actualisez.')).toBe('Le corpus a changé → actualisez.')
   })
 })

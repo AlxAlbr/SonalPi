@@ -131,8 +131,8 @@ describe('Refus des documents distants incompatibles', () => {
     expect([serveur.contenuDe('corpus.crp'), serveur.contenuDe('entretiens/e1.json')]).toEqual(avant)
     expect(existsSync(join(miroir.dirLocal, 'corpus.crp'))).toBe(false)
     expect(existsSync(join(miroir.dirLocal, 'entretiens/e1.json'))).toBe(false)
-    expect(serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
-    expect(serveur.contenuDe('verrous/entretiens/e1.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/entretiens/e1.lock.json')).toBeUndefined()
   })
 })
 
@@ -151,7 +151,7 @@ describe('Transaction générique', () => {
     expect(new CorpusStore(second.dirLocal).ouvrir().nom).toBe('Trans')
     expect((await second.tirer()).telecharges).toContain('corpus.crp')
     expect(new CorpusStore(second.dirLocal).ouvrir().nom).toBe('Projet commun')
-    expect(serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
   })
 
   it('un verrou détenu par un tiers refuse le nouveau nom sans modifier le corpus', async () => {
@@ -174,7 +174,7 @@ describe('Transaction générique', () => {
     // …le miroir local aussi (la mutation a écrit le fichier fraîchement lu).
     expect(store.ouvrir().codebook[r.id]).toBeDefined()
     // Le verrou corpus est LIBÉRÉ (un tiers peut prendre son tour).
-    expect(serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
     // Et la garde lecture seule est RESTAURÉE après la transaction.
     expect(store.lectureSeule).toBe(true)
   })
@@ -188,7 +188,7 @@ describe('Transaction générique', () => {
     ])
     const codebook = corpusServeur(serveur).codebook
     expect([a, b, c].map((r) => codebook[r.id].nom)).toEqual(['Premier', 'Deuxième', 'Troisième'])
-    expect(serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
   })
 
   it('refus de verrou : « définitions en cours de modification par olivier »', async () => {
@@ -230,7 +230,7 @@ describe('Transaction générique', () => {
     )
     // Rien n'a été écrasé côté serveur ; le verrou est reparti.
     expect(corpusServeur(serveur).nom).toBe('Trans')
-    expect(serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
   })
 
   it('hors ligne : échec réseau à la publication → message clair, verrou libéré, garde restaurée (politique α)', async () => {
@@ -247,7 +247,7 @@ describe('Transaction générique', () => {
     const txHorsLigne = new TransactionsCorpus(clientMort, miroir, () => store, IDENTITE_MAX)
     await expect(txHorsLigne.executer(() => store.poserNom('X'))).rejects.toThrow(/injoignable/)
     expect(store.ouvrir().nom).toBe('Trans')
-    expect(serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
     expect(store.lectureSeule).toBe(true)
   })
 
@@ -273,7 +273,7 @@ describe('Transaction générique', () => {
     await expect(txReponsePerdue.executer(() => store.poserNom('Confirmé'))).resolves.toBeDefined()
     expect(corpusServeur(serveur).nom).toBe('Confirmé')
     expect(store.ouvrir().nom).toBe('Confirmé')
-    expect(serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
   })
 
   it('restaure le miroir si la mutation locale lève avant publication', async () => {
@@ -412,7 +412,7 @@ describe('Commandes de cas distantes', () => {
     expect(corpusServeur(serveur).cas).toEqual({ c1: nouveaux[0], c2: nouveaux[1] })
     expect(corpusServeur(serveur).nom).toBe('Modification extérieure')
     expect(serveur.contenuDe('entretiens/e1.json')).toBe(sourceAvant)
-    expect(serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
   })
 
   it('publie et rejoue un cas manuel vide sans modifier les entretiens', async () => {
@@ -428,7 +428,7 @@ describe('Commandes de cas distantes', () => {
     expect(corpusServeur(serveur).cas).toEqual({ 'cas-vide': cas })
     expect(store.ouvrir().cas).toEqual({ 'cas-vide': cas })
     expect(serveur.contenuDe('entretiens/e1.json')).toBe(entretienAvant)
-    expect(serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
   })
 
   it('vérifie le repère serveur puis publie la commande corpus ciblée', async () => {
@@ -503,8 +503,8 @@ describe('Suppression d\u2019entretien — double verrou', () => {
     expect(serveur.contenuDe('entretiens/e1.json')).toBeUndefined()
     expect(serveur.contenuDe('corbeille/e1.json')).toBeDefined()
     // Les DEUX verrous sont libérés (ordre inverse : entretien puis corpus).
-    expect(serveur.contenuDe('verrous/e1.lock.json')).toBeUndefined()
-    expect(serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/e1.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
     // Localement, le store a retiré le membership (fichiers en corbeille du miroir).
     expect(store.ouvrir().membership.e1).toBeUndefined()
   })
@@ -515,7 +515,7 @@ describe('Suppression d\u2019entretien — double verrou', () => {
     await tx.supprimerEntretien('e1')
     expect(serveur.contenuDe('corbeille/e1.json')).toBeDefined()
     expect(serveur.verrouNatifDe('corbeille/e1.json')).toBeUndefined()
-    expect(serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
   })
 
   it('retire atomiquement les rattachements confirmés et conserve les recueils', async () => {
@@ -631,7 +631,7 @@ describe('Suppression d\u2019entretien — double verrou', () => {
     // Le membership n'a PAS bougé ; notre verrou corpus a été rendu ;
     // le verrou d'olivier est INTACT (on ne force jamais pour supprimer).
     expect(corpusServeur(serveur).membership.e1).toBeDefined()
-    expect(serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
     expect(await pOlivier.etat('verrous/e1.lock.json')).not.toBeNull()
   })
 
@@ -722,7 +722,7 @@ describe('Lot de valeurs — distant (verrou court par entretien)', () => {
       ) as { meta: { valeursGen: Record<string, string> } }
       expect(local.meta.valeursGen.var_ville).toBe('mod_lyon')
       // Le verrou court est LIBÉRÉ (un tiers peut prendre son tour).
-      expect(serveur.contenuDe(`verrous/${id}.lock.json`)).toBeUndefined()
+      expect(serveur.reservationDe(`verrous/${id}.lock.json`)).toBeUndefined()
     }
   })
 
@@ -758,7 +758,7 @@ describe('Lot de valeurs — distant (verrou court par entretien)', () => {
     }
     attendu(serveur.contenuDe('entretiens/e1.json')!)
     attendu(readFileSync(join(miroir.dirLocal, 'entretiens/e1.json'), 'utf8'))
-    expect(serveur.contenuDe('verrous/e1.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/e1.lock.json')).toBeUndefined()
   })
 
   it.each([false, true])('une cible disparue ne laisse aucun lot partiel, avec session=%s', async (session) => {
@@ -785,7 +785,7 @@ describe('Lot de valeurs — distant (verrou court par entretien)', () => {
     expect(readFileSync(fichier, 'utf8')).toBe(avantLocal)
     expect(serveur.contenuDe('entretiens/e1.json')).toBe(avantServeur)
     expect(sales).toEqual([])
-    expect(serveur.contenuDe('verrous/e1.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/e1.lock.json')).toBeUndefined()
 
     expect(await transactions.poserValeurLot([item])).toEqual({ succes: ['e1'], echecs: [] })
     const apres = JSON.parse(readFileSync(fichier, 'utf8')) as EntretienFichier
@@ -796,7 +796,7 @@ describe('Lot de valeurs — distant (verrou court par entretien)', () => {
       expect(sales).toEqual(['e1'])
       expect(serveur.contenuDe('entretiens/e1.json')).toBe(avantServeur)
     } else expect(JSON.parse(serveur.contenuDe('entretiens/e1.json')!).participations).toEqual(apres.participations)
-    expect(serveur.contenuDe('verrous/e1.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/e1.lock.json')).toBeUndefined()
   })
 
   it('un entretien tenu par autrui → échec NOMINATIF, l\u2019autre réussit quand même', async () => {
@@ -850,7 +850,7 @@ describe('Lot de valeurs — distant (verrou court par entretien)', () => {
     }
     expect(e1.meta.valeursGen.var_ville).toBeUndefined()
     expect(readFileSync(join(miroir.dirLocal, 'entretiens/e1.json'), 'utf8')).toBe(miroirAvant)
-    expect(serveur.contenuDe('verrous/e1.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/e1.lock.json')).toBeUndefined()
   })
 
   it('réponse perdue après un PUT de valeur : réconcilie serveur et miroir', async () => {
@@ -911,7 +911,7 @@ describe('Lot de valeurs — distant (verrou court par entretien)', () => {
       meta: { valeursGen: Record<string, string> }
     }
     expect(e1.meta.valeursGen.var_ville).toBeUndefined()
-    expect(serveur.contenuDe('verrous/e1.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/e1.lock.json')).toBeUndefined()
   })
 })
 
@@ -970,7 +970,7 @@ describe("Lot d'anonymisation en masse — distant (verrou court par entretien)"
     expect(resultat.echecs[0].raison).toContain('périmé')
     expect(serveur.contenuDe('entretiens/e2.json')).toBe(revision)
     expect(readFileSync(join(miroir.dirLocal, 'entretiens/e2.json'), 'utf8')).toBe(source)
-    expect(serveur.contenuDe('verrous/e2.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/e2.lock.json')).toBeUndefined()
   })
 
   it('relit la règle sous verrou corpus et refuse un aperçu basé sur son ancien pseudo', async () => {
@@ -987,8 +987,8 @@ describe("Lot d'anonymisation en masse — distant (verrou court par entretien)"
     expect(resultat.echecs[0].raison).toContain('périmé')
     expect(serveur.contenuDe('entretiens/e2.json')).toBe(source)
     expect(JSON.parse(readFileSync(join(miroir.dirLocal, 'corpus.crp'), 'utf8')).reglesAnon['reg-1'].pseudos).toEqual(['Autre variante'])
-    expect(serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
-    expect(serveur.contenuDe('verrous/e2.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/e2.lock.json')).toBeUndefined()
   })
 
   it('applique la définition distante fraîche et garde corpus puis entretien jusqu’à la publication', async () => {
@@ -1001,8 +1001,8 @@ describe("Lot d'anonymisation en masse — distant (verrou court par entretien)"
     clientMax.putTexte = async (chemin, contenu, options) => {
       ordre.push(chemin)
       if (chemin === 'entretiens/e2.json') {
-        expect(serveur.contenuDe('verrous/corpus.lock.json')).toBeDefined()
-        expect(serveur.contenuDe('verrous/e2.lock.json')).toBeDefined()
+        expect(serveur.reservationDe('verrous/corpus.lock.json')).toBeDefined()
+        expect(serveur.reservationDe('verrous/e2.lock.json')).toBeDefined()
       }
       return publier(chemin, contenu, options)
     }
@@ -1062,7 +1062,7 @@ describe("Lot d'anonymisation en masse — distant (verrou court par entretien)"
       readFileSync(join(miroir.dirLocal, 'entretiens/e2.json'), 'utf8'),
     ) as { annotations: unknown[] }
     expect(local.annotations).toHaveLength(2) // écriture THROUGH.
-    expect(serveur.contenuDe('verrous/e2.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/e2.lock.json')).toBeUndefined()
   })
 
   it("un entretien tenu par autrui → échec NOMINATIF, l'autre réussit", async () => {
@@ -1115,7 +1115,7 @@ describe("Lot d'anonymisation en masse — distant (verrou court par entretien)"
     // …mais RIEN n'est parti au serveur par le lot, aucun verrou parallèle.
     const e2 = JSON.parse(serveur.contenuDe('entretiens/e2.json')!) as { annotations: unknown[] }
     expect(e2.annotations).toHaveLength(0)
-    expect(serveur.contenuDe('verrous/e2.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/e2.lock.json')).toBeUndefined()
   })
 })
 
@@ -1144,8 +1144,8 @@ describe('Correction courte d’un entretien distant', () => {
     expect(data.meta.valeursGen.exterieur).toBe('conservé')
     expect(data.participations[0].pseudo).toBe('Pseudo choisi')
     expect(b.store.lectureSeule).toBe(true)
-    expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
-    expect(b.serveur.contenuDe('verrous/e1.lock.json')).toBeUndefined()
+    expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
+    expect(b.serveur.reservationDe('verrous/e1.lock.json')).toBeUndefined()
   })
 
   it('nomme depuis la session courante, sans conserver l’ancien créateur en deux transactions', async () => {
@@ -1175,7 +1175,7 @@ describe('Correction courte d’un entretien distant', () => {
       await expect(contexte.identifierParticipationAuNommage({ entretienId: 'e1', participationId: 'loc-1', nom: 'Marie locale' })).rejects.toThrow()
       expect(Object.values(corpusServeur(b.serveur).locuteurs)).toEqual([])
       expect(JSON.parse(b.serveur.contenuDe('entretiens/e1.json')!).participations[0].locuteurRef).toBeNull()
-      expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+      expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
     } finally { await contexte.fermer(); await olivier.liberer('verrous/e1.lock.json') }
   })
 
@@ -1187,7 +1187,7 @@ describe('Correction courte d’un entretien distant', () => {
 
     await expect(b.tx.executerEntretien('e1', () => changerPseudo(b))).rejects.toThrow(/olivier/)
 
-    expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+    expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
     expect(await olivier.etat('verrous/e1.lock.json')).not.toBeNull()
   })
 
@@ -1206,8 +1206,8 @@ describe('Correction courte d’un entretien distant', () => {
     const miroir = JSON.parse(readFileSync(join(b.miroir.dirLocal, 'entretiens/e1.json'), 'utf8')) as EntretienFichier
     expect(serveur.participations[0].pseudo).toBeUndefined()
     expect(miroir.participations[0].pseudo).toBeUndefined()
-    expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
-    expect(b.serveur.contenuDe('verrous/e1.lock.json')).toBeUndefined()
+    expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
+    expect(b.serveur.reservationDe('verrous/e1.lock.json')).toBeUndefined()
   })
 
   it('une session déjà tenue réutilise le store et diffère sa publication', async () => {
@@ -1227,7 +1227,7 @@ describe('Correction courte d’un entretien distant', () => {
     expect(serveur.participations[0].pseudo).toBeUndefined()
     expect(miroir.participations[0].pseudo).toBe('Pseudo choisi')
     expect(sales).toEqual(['e1'])
-    expect(b.serveur.contenuDe('verrous/e1.lock.json')).toBeUndefined()
+    expect(b.serveur.reservationDe('verrous/e1.lock.json')).toBeUndefined()
   })
 })
 
@@ -1306,7 +1306,7 @@ describe('Familles de cas — transactions fraîches', () => {
     expect(corpusServeur(serveur).famillesCas).toEqual({})
     expect(Object.values(corpusServeur(serveur).cas!).every((cas) => !cas.familleId)).toBe(true)
     expect(serveur.contenuDe('entretiens/e1.json')).toBe(sourceAvant)
-    expect(serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
   })
 
   it('refuse une modalité supprimée sur le serveur après l’aperçu, sans famille partielle', async () => {
@@ -1386,8 +1386,8 @@ describe('Familles de cas — transactions fraîches', () => {
     expect(corpusServeur(serveur).attributsCas?.[definition.id]).toMatchObject({
       lib: 'Taille du cas', priv: false,
     })
-    expect(serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
-    expect(serveur.contenuDe('verrous/entretiens/e1.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/entretiens/e1.lock.json')).toBeUndefined()
   })
 })
 
@@ -1410,7 +1410,7 @@ describe('Tri distant des entretiens', () => {
     await tx.executer(() => store.trierEntretiens('alpha'))
 
     expect(lecturesEntretiens).toBe(0)
-    expect(serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
   })
 
   it('longueur utilise les versions serveur sans remplacer les entretiens locaux', async () => {
@@ -1475,7 +1475,7 @@ describe('Tri distant des entretiens', () => {
 
     expect(publicationsCorpus).toBe(0)
     expect(serveur.contenuDe('corpus.crp')).toBe(avant)
-    expect(serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
   })
 })
 
@@ -1499,7 +1499,7 @@ describe('Tri distant — publication conditionnelle', () => {
 
     expect(corpusServeur(serveur).nom).toBe('Version concurrente')
     expect(store.ouvrir().nom).toBe('Version concurrente')
-    expect(serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
     expect(store.lectureSeule).toBe(true)
   })
 
@@ -1524,7 +1524,7 @@ describe('Tri distant — publication conditionnelle', () => {
     })
 
     expect(corpusServeur(serveur).ordreEntretiens).toEqual(['e1'])
-    expect(serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+    expect(serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
     expect(store.lectureSeule).toBe(true)
   })
 })

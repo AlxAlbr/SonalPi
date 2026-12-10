@@ -195,7 +195,7 @@ for (const natif of [false, true]) describe(`raccordement renommage WebDAV — $
     b.pieges.apres = async (chemin, init) => { if (chemin === 'entretiens/e3.json' && init?.method === 'PUT') { perdu = true; throw new Error('réponse perdue') } }
     b.pieges.avant = async (chemin, init) => { if (perdu && chemin === 'entretiens/e3.json' && init?.method === 'GET') throw new Error('relecture perdue') }
     await expect(b.contexte.publierEntretien('e3')).rejects.toThrow()
-    expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBeTruthy()
+    expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeTruthy()
     expect(b.contexte.transactions.lirePublicationEntretien()).toMatchObject({ chemin: 'entretiens/e3.json' })
     await expect(b.appliquer(a.token)).rejects.toThrow('publication d’entretien WebDAV reste indéterminée')
     expect(b.puts).toEqual(['entretiens/e3.json'])
@@ -246,7 +246,7 @@ for (const natif of [false, true]) describe(`raccordement renommage WebDAV — $
     b.pieges.avant = async () => {}
     await expect(b.contexte.actualiser()).rejects.toThrow('publication reste indéterminée')
     expect(b.puts).toEqual([])
-    expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBeTruthy()
+    expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeTruthy()
     // Le serveur mémoire simule enfin l’arrivée tardive du PUT, uniquement pour terminer la fixture.
     const j = b.contexte.transactions.lirePublicationEntretien()!
     b.serveur.poser(j.chemin, j.contenu)

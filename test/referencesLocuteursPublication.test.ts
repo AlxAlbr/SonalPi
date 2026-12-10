@@ -30,7 +30,7 @@ test.each(['association', 'distinction'] as const)('WebDAV : une %s retirée ne 
   let envois = 0
   await expect(garde.publier(JSON.stringify(f.cible), JSON.stringify(f.entretiens[0].data), async () => { envois++; return 'envoyé' }, 'entretiens/A.json')).rejects.toThrow('associations des locuteurs ont changé')
   expect(envois).toBe(0)
-  expect(serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+  expect(serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
 })
 
 test('les références valides restent publiables et ne modifient aucune identité', async () => {

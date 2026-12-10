@@ -1,5 +1,6 @@
 import { ref, toRaw } from 'vue'
 import { avecAttente } from '../attente'
+import { nettoyerMessage } from '../erreurs'
 import type { EntretienRef } from '../../shared/format'
 import type { Recueil } from '../../shared/corpus/recueils'
 import type { Cas, FamilleCas } from '../../shared/corpus/cas'
@@ -93,7 +94,7 @@ export function useCorpus(opts: { flush: () => Promise<void>; revision?: () => n
       if (revision !== opts.revision?.() || jeton !== lectureSuivi) return
       suiviLocuteurs.value = resultat; erreurSuiviLocuteurs.value = ''; suiviLocuteursCharge.value = true
     } catch (e) {
-      if (revision === opts.revision?.() && jeton === lectureSuivi) { erreurSuiviLocuteurs.value = e instanceof Error ? e.message : String(e); suiviLocuteursCharge.value = true }
+      if (revision === opts.revision?.() && jeton === lectureSuivi) { erreurSuiviLocuteurs.value = nettoyerMessage(e); suiviLocuteursCharge.value = true }
     }
   }
 

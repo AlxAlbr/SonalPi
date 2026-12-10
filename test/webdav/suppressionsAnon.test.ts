@@ -317,7 +317,7 @@ for (const natif of [false, true]) describe(`suppression WebDAV : verrous ${nati
     expect(b.serveur.contenuDe('entretiens/e1.json')).toBe(acquis)
     expect(b.service.lireSuivi()).toBeNull()
     expect(JSON.parse(b.miroirs.get('corpus.crp')!).suppressionAnon).toBeUndefined()
-    expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+    expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
     // La règle peut de nouveau être supprimée.
     const nouvelle = await b.service.preparer(demande)
     expect((await b.service.appliquer(nouvelle.token, true)).statut).toBe('termine')

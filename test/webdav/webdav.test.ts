@@ -424,8 +424,9 @@ describe('MiroirWebDAV — pull incrémental', () => {
     // Le serveur « supprime » e1.json : on reconstruit le banc sans lui.
     const serveurVide = new ServeurWebDAVMemoire()
     serveurVide.poser('corpus.crp', corpusDistantValide())
+    // Même destination qu'avant la suppression : seule son adresse est reprise.
     const miroir2 = new MiroirWebDAV(
-      new ClientWebDAV({ baseUrl: serveurVide.baseUrl, identifiants: serveurVide.identifiants }, serveurVide.fetch),
+      new ClientWebDAV({ baseUrl: serveur.baseUrl, identifiants: serveurVide.identifiants }, serveurVide.fetch),
       dir,
     )
     const tirage = await miroir2.tirer()

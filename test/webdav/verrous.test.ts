@@ -243,45 +243,29 @@ describe('Serveur aux lectures retardées', () => {
     } finally { DELAIS_VERROU_RENDU_MS.splice(0, DELAIS_VERROU_RENDU_MS.length, ...delais) }
   })
 
-  it('un serveur qui garde indéfiniment un verrou supprimé : ce poste réécrit le sien à sa place', async () => {
+  it('un verrou rendu n’est jamais supprimé : il est réécrit libre, puis repris sous condition', async () => {
     const serveur = new ServeurWebDAVMemoire()
-    const reel = serveur.client()
-    // Après un DELETE accepté, le serveur continue de montrer le fichier et refuse sa recréation ;
-    // seule une écriture conditionnée par la version supprimée est acceptée.
-    let fantome: { contenu: string; etag: string } | null = null
+    const methodes: string[] = []
     const transport: typeof serveur.fetch = async (url, init) => {
-      const methode = init?.method ?? 'GET', entetes = new Headers(init?.headers)
-      if (fantome) {
-        if (methode === 'GET') return new Response(fantome.contenu, { status: 200, headers: { ETag: `"${fantome.etag}-gzip"` } })
-        if (methode === 'PUT' && entetes.get('If-None-Match') === '*') return new Response(null, { status: 412 })
-        if (methode === 'PUT' && entetes.get('If-Match') === `"${fantome.etag}"`) {
-          fantome = null
-          return serveur.fetch(url, { ...init, headers: { Authorization: entetes.get('Authorization') ?? '' } })
-        }
-        if (methode === 'PUT') return new Response(null, { status: 412 })
-      }
-      if (methode === 'DELETE') {
-        const avant = await reel.getTexteAvecEtag(CHEMIN)
-        const r = await serveur.fetch(url, init)
-        if (r.ok) fantome = { contenu: avant.contenu, etag: avant.etag! }
-        return r
-      }
+      const entetes = new Headers(init?.headers)
+      methodes.push(`${init?.method ?? 'GET'} ${entetes.get('If-Match') ? 'If-Match' : entetes.get('If-None-Match') ? 'If-None-Match' : ''}`.trim())
       return serveur.fetch(url, init)
     }
     const client = new ClientWebDAV({ baseUrl: serveur.baseUrl, identifiants: serveur.identifiants }, transport)
     const identite = (sessionId: string) => () => ({ userId: 'max', machineId: 'portable-max', sessionId })
     const premier = new ProviderPutConditionnel(client, identite('garde-1')), second = new ProviderPutConditionnel(client, identite('garde-2'))
     expect((await premier.acquerir(CHEMIN)).ok).toBe(true)
-    expect((await premier.battre(CHEMIN)).ok).toBe(true)
     await premier.liberer(CHEMIN)
-    expect(fantome).not.toBeNull()
+    expect(serveur.contenuDe(CHEMIN)).toContain('"libre": true')
+    expect(serveur.reservationDe(CHEMIN)).toBeUndefined()
+    expect(await premier.etat(CHEMIN)).toBeNull()
     expect((await second.acquerir(CHEMIN)).ok).toBe(true)
-    expect(JSON.parse(await reel.getTexte(CHEMIN))).toMatchObject({ sessionId: 'garde-2' })
-    expect((await second.battre(CHEMIN)).ok).toBe(true)
-    // Un autre poste, lui, ne peut pas prendre la place du fantôme : il ne connaît pas la version rendue.
+    expect(JSON.parse(serveur.contenuDe(CHEMIN)!)).toMatchObject({ sessionId: 'garde-2' })
     await second.liberer(CHEMIN)
-    const autre = new ProviderPutConditionnel(client, IDENTITE_OLIVIER)
-    expect((await autre.acquerir(CHEMIN)).ok).toBe(false)
+    expect((await new ProviderPutConditionnel(client, IDENTITE_OLIVIER).acquerir(CHEMIN)).ok).toBe(true)
+    expect(methodes).not.toContain('DELETE')
+    // Seule la toute première réservation crée le fichier.
+    expect(methodes.filter((m) => m === 'PUT If-None-Match')).toHaveLength(1)
   })
 
   it('l’ETag d’une réponse compressée par Apache redevient celui du fichier', () => {

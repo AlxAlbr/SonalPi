@@ -52,12 +52,15 @@ function banc(options: { maintenant?: () => number } = {}) {
   const fetch: typeof serveur.fetch = async (entree, init) => {
     const requete = new Request(entree, init)
     const chemin = new URL(requete.url).pathname
+    // Rendre une réservation, c'est réécrire son fichier « libre ».
+    const rendu = requete.method === 'PUT' && chemin.includes('/verrous/')
+      && typeof init?.body === 'string' && init.body.includes('"libre": true')
     if (requete.method === 'GET' && chemin.endsWith(`/entretiens/${ID}.json`)) {
       panne.lectureCommencee?.()
       if (panne.attendreLecture) await panne.attendreLecture
       if (panne.lecture) return new Response('panne', { status: 503 })
     }
-    if (requete.method === 'PUT' && chemin.endsWith(`/verrous/${ID}.lock.json`) && panne.battement) {
+    if (requete.method === 'PUT' && chemin.endsWith(`/verrous/${ID}.lock.json`) && panne.battement && !rendu) {
       return new Response('panne', { status: 503 })
     }
     if (requete.method === 'PUT' && chemin.endsWith(`/entretiens/${ID}.json`)) {
@@ -69,11 +72,11 @@ function banc(options: { maintenant?: () => number } = {}) {
         throw new TypeError('réponse perdue')
       }
     }
-    if (requete.method === 'DELETE' && chemin.includes('/verrous/')) panne.avantSuppressionVerrou?.()
-    if (requete.method === 'DELETE' && chemin.includes('/verrous/') && panne.suppressionVerrouEnPanne) {
+    if (rendu) panne.avantSuppressionVerrou?.()
+    if (rendu && panne.suppressionVerrouEnPanne) {
       return new Response('panne', { status: 503 })
     }
-    if (requete.method === 'DELETE' && chemin.includes('/verrous/') && requete.headers.has('If-Match') && panne.suppressionConditionnelleRefusee) {
+    if (rendu && panne.suppressionConditionnelleRefusee) {
       return new Response('refus', { status: 412 })
     }
     if (requete.method === 'PUT' && chemin.includes('/verrous/') && requete.headers.has('If-None-Match') && panne.creationsVerrouRefusees > 0) {
@@ -83,7 +86,7 @@ function banc(options: { maintenant?: () => number } = {}) {
     if (requete.method === 'PUT' && chemin.includes('/verrous/') && requete.headers.has('If-Match') && panne.ecritureConditionnelleVerrouRefusee) {
       return new Response('refus', { status: 412 })
     }
-    if (requete.method === 'DELETE' && chemin.endsWith(`/verrous/${ID}.lock.json`)) {
+    if (rendu && chemin.endsWith(`/verrous/${ID}.lock.json`)) {
       if (panne.liberation) return new Response('panne', { status: 503 })
     }
     if (panne.verrouInstable && chemin.includes('/verrous/')) {
@@ -129,7 +132,7 @@ function banc(options: { maintenant?: () => number } = {}) {
     retrogrades,
     identite,
     fichierLocal: join(dirMiroir, 'entretiens', `${ID}.json`),
-    verrou: () => serveur.contenuDe(`verrous/${ID}.lock.json`),
+    verrou: () => serveur.reservationDe(`verrous/${ID}.lock.json`),
     etatVerrou: () => serveur.etagDe(`verrous/${ID}.lock.json`),
     panne,
   }
@@ -811,7 +814,7 @@ describe("Copies de divergence — l'API du dialogue de fusion (E3b)", () => {
       b.panne.lecture = false
 
       // La rétrogradation libère le verrou, puis la fermeture acquitte son état.
-      expect(b.serveur.etagDe(`verrous/${ID}.lock.json`)).toBeUndefined()
+      expect(b.serveur.reservationDe(`verrous/${ID}.lock.json`)).toBeUndefined()
       expect(b.sessions.etat(ID)).toEqual({ etat: 'degrade', raison: 'conflit' })
       expect(await b.sessions.fermer(ID)).toEqual({ fermee: true })
     }
@@ -1062,7 +1065,7 @@ describe('Verrou des définitions laissé par un crash', () => {
     const b = banc()
     b.serveur.poser(CHEMIN, verrouCorpus('poste-1', '2020-01-01T00:00:00.000Z'))
     expect(await b.sessions.libererVerrouCorpusPerime()).toBe(true)
-    expect(b.serveur.contenuDe(CHEMIN)).toBeUndefined()
+    expect(b.serveur.reservationDe(CHEMIN)).toBeUndefined()
   })
 
   it('encore frais : conservé, son détenteur peut être en train de travailler', async () => {
@@ -1079,7 +1082,7 @@ describe('Verrou des définitions laissé par un crash', () => {
       acquiredAt: new Date(Date.now() - 3_600_000).toISOString(), refreshedAt: new Date().toISOString(), ttl: 300,
     }))
     expect(await b.sessions.libererVerrouCorpusPerime()).toBe(true)
-    expect(b.serveur.contenuDe(CHEMIN)).toBeUndefined()
+    expect(b.serveur.reservationDe(CHEMIN)).toBeUndefined()
   })
 
   it('posé par un autre poste : conservé, même périmé', async () => {
@@ -1093,7 +1096,7 @@ describe('Verrou des définitions laissé par un crash', () => {
     const b = banc()
     b.serveur.poser(CHEMIN, '{ abîmé', 'Tue, 15 Sep 2026 10:00:00 GMT')
     expect(await b.sessions.libererVerrouCorpusPerime()).toBe(true)
-    expect(b.serveur.contenuDe(CHEMIN)).toBeUndefined()
+    expect(b.serveur.reservationDe(CHEMIN)).toBeUndefined()
   })
 
   it('illisible mais récent : conservé', async () => {
@@ -1171,7 +1174,7 @@ describe('Verrou des définitions laissé par un crash', () => {
     expect((await provider.battre(CHEMIN)).ok).toBe(false)
     b.serveur.poser(CHEMIN, notre)
     await provider.liberer(CHEMIN)
-    expect(b.serveur.contenuDe(CHEMIN)).toBeUndefined()
+    expect(b.serveur.reservationDe(CHEMIN)).toBeUndefined()
   })
 
   it('battement raté puis lecture encore périmée à la libération : retiré à la demande suivante', async () => {
@@ -1272,7 +1275,7 @@ describe('Verrou des définitions laissé par un crash', () => {
     expect((await provider.battre(CHEMIN)).ok).toBe(true)
     expect((await provider.battre(CHEMIN)).ok).toBe(true)
     await provider.liberer(CHEMIN)
-    expect(b.serveur.contenuDe(CHEMIN)).toBeUndefined()
+    expect(b.serveur.reservationDe(CHEMIN)).toBeUndefined()
     const suivant = new ProviderPutConditionnel(b.client, () => ({ userId: 'max', machineId: 'poste-1', sessionId: 'garde-f' }))
     expect((await suivant.acquerir(CHEMIN)).ok).toBe(true)
   })
@@ -1324,9 +1327,9 @@ describe('Verrou des définitions laissé par un crash', () => {
       autoriserRepriseVerrousPerimes(b.serveur.baseUrl, null)
     })
 
-    it('conservée si le serveur refuse la suppression conditionnelle', async () => {
+    it('conservée si le serveur refuse l’écriture conditionnelle', async () => {
       const b = banc()
-      b.panne.suppressionConditionnelleRefusee = true
+      b.panne.ecritureConditionnelleVerrouRefusee = true
       b.serveur.poser(CHEMIN, verrouCorpus('poste-1', '2020-01-01T00:00:00.000Z'))
       autoriser(b, true)
       expect((await garde(b, 'garde-k').acquerir(CHEMIN)).ok).toBe(false)

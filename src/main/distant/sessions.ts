@@ -23,9 +23,10 @@ import { ClientWebDAV, ErreurHttp, retirerGuillemets } from '../webdav/client'
 import {
   PERIODE_BATTEMENT_MS,
   PERIODE_PUBLICATION_MS,
+  estVerrouLibre,
   type ContenuVerrou,
 } from '../verrous/types'
-import { ProviderPutConditionnel, abandonneParCePoste } from '../verrous/providerPutConditionnel'
+import { ProviderPutConditionnel, abandonneParCePoste, analyserContenu, rendreVerrouLibre } from '../verrous/providerPutConditionnel'
 import { ecrireFichierDurable } from '../synchronisationDossier'
 import { ProviderFilesLock } from '../verrous/providerFilesLock'
 import type { GardePseudosWebDAV } from './gardePseudosWebDAV'
@@ -140,6 +141,8 @@ export class SessionsDEntretien {
   /** File par entretien : acquisition, battement, publication et fermeture ne
    *  se chevauchent jamais. */
   private readonly operations = new Map<string, Promise<void>>()
+  /** Dernier contenu lu de chaque fichier de réservation, par version, pour les badges. */
+  private readonly verrousPublicsLus = new Map<string, { etag: string; texte: string }>()
   private minuteur: ReturnType<typeof setInterval> | null = null
   private fermetureGlobale = false
   private termine = false
@@ -462,7 +465,7 @@ export class SessionsDEntretien {
       const chemin = this.cheminVerrouDe(id)
       try {
         const source = await this.client.getTexteAvecEtag(chemin), verrou = JSON.parse(source.contenu) as IdentiteSession
-        if (source.etag && verrou.userId === session.userId && verrou.machineId === session.machineId && verrou.sessionId === session.sessionId) await this.client.supprimer(chemin, source.etag)
+        if (source.etag && verrou.userId === session.userId && verrou.machineId === session.machineId && verrou.sessionId === session.sessionId) await rendreVerrouLibre(this.client, chemin, source.etag)
       } catch (e) { if (!(e instanceof ErreurHttp && [404, 412].includes(e.statut))) throw e }
     }
     // Un verrou natif ne permet pas de distinguer deux postes du même compte.
@@ -978,7 +981,9 @@ export class SessionsDEntretien {
       const liste = await this.client.propfind('verrous')
       for (const e of liste.filter((x) => !x.dossier && x.chemin.endsWith('.lock.json'))) {
         try {
-          const v = await this.lireVerrou(`verrous/${e.chemin}`)
+          const brut = await this.client.getTexte(`verrous/${e.chemin}`)
+          if (estVerrouLibre(brut)) continue
+          const v = analyserContenu(brut)
           if (!v) {
             console.warn('[verrou] illisible, ignoré dans la liste des sessions interrompues :', e.chemin)
             continue
@@ -1053,7 +1058,7 @@ export class SessionsDEntretien {
     return new ProviderPutConditionnel(this.client, this.identite).etat(chemin)
   }
 
-  /** Supprime le verrou des définitions laissé par un plantage de ce poste.
+  /** Rend libre le verrou des définitions laissé par un plantage de ce poste.
    *  Seulement s'il est périmé ou posé avant le lancement actuel : personne ne s'en sert alors plus.
    *  La suppression est conditionnée à la version lue, pour ne jamais effacer un verrou repris entre-temps.
    *  L'appelant vérifie au préalable qu'aucune opération locale n'est à reprendre.
@@ -1079,7 +1084,7 @@ export class SessionsDEntretien {
       || v.machineId !== this.identite().machineId || v.sessionId === this.identite().sessionId
       || !abandonneParCePoste(v as ContenuVerrou)) return false
     try {
-      await this.client.supprimer(chemin, lu.etag)
+      await rendreVerrouLibre(this.client, chemin, lu.etag)
     } catch (e) {
       if (e instanceof ErreurHttp && (e.statut === 404 || e.statut === 412)) return false
       throw e
@@ -1089,7 +1094,7 @@ export class SessionsDEntretien {
 
   /** Un verrou que le serveur ne sait plus relire (fichier abîmé par un plantage) ne dit pas qui le tient.
    *  Son âge suffit : un détenteur vivant le réécrit au moins chaque minute.
-   *  Il est donc supprimé s'il n'a pas changé depuis longtemps, toujours sous condition de la version observée. */
+   *  Il est donc rendu libre s'il n'a pas changé depuis longtemps, toujours sous condition de la version observée. */
   private async libererVerrouCorpusIllisible(chemin: string): Promise<boolean> {
     const entree = (await this.client.propfind(dossierDe(chemin))).find((e) => e.chemin === nomDe(chemin))
     console.info('[verrou corpus] illisible, observé :', JSON.stringify(entree ?? null))
@@ -1097,7 +1102,7 @@ export class SessionsDEntretien {
     const age = Date.now() - Date.parse(entree.dernierModifie)
     if (!(age > DELAI_VERROU_ILLISIBLE_MS)) return false
     try {
-      await this.client.supprimer(chemin, entree.etag)
+      await rendreVerrouLibre(this.client, chemin, entree.etag)
     } catch (e) {
       if (e instanceof ErreurHttp && (e.statut === 404 || e.statut === 412)) return false
       throw e
@@ -1161,7 +1166,7 @@ export class SessionsDEntretien {
   }
 
   /** Libération d'un verrou orphelin, selon la variante du chemin : UNLOCK
-   *  natif (A) ou DELETE conditionnel du fichier annexe (B). Purge ensuite le
+   *  natif (A) ou réécriture « libre » conditionnelle du fichier annexe (B). Purge ensuite le
    *  journal local si l'id y figure (variante A).
    */
   private async libererVerrouOrphelin(cheminVerrou: string): Promise<void> {
@@ -1184,7 +1189,7 @@ export class SessionsDEntretien {
         || typeof verrou.sessionId !== 'string' || verrou.sessionId === this.identite().sessionId) {
         throw new Error('La réservation ne peut plus être libérée par ce poste. Actualisez le corpus pour vérifier sa situation.')
       }
-      await this.client.supprimer(cheminVerrou, lu.etag)
+      await rendreVerrouLibre(this.client, cheminVerrou, lu.etag)
     } catch (e) {
       if (e instanceof ErreurHttp && e.statut === 412) {
         throw new Error('La réservation a changé ou le serveur refuse sa libération. Rien n’a été supprimé ; actualisez le corpus puis réessayez.')
@@ -1256,7 +1261,11 @@ export class SessionsDEntretien {
     const out: EntreeVerrouPublic[] = []
     for (const { chemin, etag } of chemins) {
       let contenu: EntreeVerrouPublic['contenu'] = null
-      const texte = await this.client.getTexte(chemin)
+      // Les fichiers de réservation restent en place une fois libres : une version déjà lue n'est pas relue.
+      const connu = etag ? this.verrousPublicsLus.get(chemin) : undefined
+      const texte = connu?.etag === etag ? connu!.texte : await this.client.getTexte(chemin)
+      if (etag) this.verrousPublicsLus.set(chemin, { etag, texte })
+      if (estVerrouLibre(texte)) continue
       try {
         const v = JSON.parse(texte) as Partial<ContenuVerrou>
         if (

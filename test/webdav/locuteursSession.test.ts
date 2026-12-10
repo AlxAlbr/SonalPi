@@ -55,7 +55,7 @@ for (const natif of [false, true]) {
     expect(apres).toEqual({ ...avant, lastModified: expect.any(String), participations: [{ ...avant.participations[0], nom: 'Alice modifiée' }] })
     expect(b.c.sessions.etat('A')).toMatchObject({ etat: 'a-nous', sale: false })
     if (natif) expect(b.serveur.verrouNatifDe('entretiens/A.json')).toBeDefined()
-    else expect(JSON.parse(b.serveur.contenuDe('verrous/A.lock.json')!).sessionId).toBe(b.identite.sessionId)
+    else expect(JSON.parse(b.serveur.reservationDe('verrous/A.lock.json')!).sessionId).toBe(b.identite.sessionId)
     expect(() => b.sauver(avant)).toThrow('Les noms ont changé')
     const suite = b.lire(); suite.notes![0].corps = 'Note après renommage'; b.sauver(suite)
     expect(await b.c.publierEntretien('A')).toEqual({ ok: true })

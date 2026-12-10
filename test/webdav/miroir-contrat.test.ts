@@ -57,7 +57,7 @@ describe('miroir distant — protection du travail local', () => {
     expect(b.requetes.every(({ methode }) => methode === 'GET' || methode === 'PROPFIND'))
       .toBe(true)
     expect(b.serveur.contenuDe(CHEMIN)).toBe(BASE)
-    expect(b.serveur.contenuDe('verrous/e1.lock.json')).toBeUndefined()
+    expect(b.serveur.reservationDe('verrous/e1.lock.json')).toBeUndefined()
     expect(readFileSync(b.fichier, 'utf8')).toBe(LOCAL)
   })
 

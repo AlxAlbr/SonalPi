@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { nettoyerMessage } from '../../../erreurs'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { utiliserSonal } from '../../../composables/sonal'
 import { useZoomEntretiens } from '../../../composables/useZoomEntretiens'
@@ -119,7 +120,7 @@ async function actualiser(depuisServeur = false) {
     erreur.value = ''
     return true
   } catch (e) {
-    if (jeton === generation) erreur.value = e instanceof Error ? e.message : String(e)
+    if (jeton === generation) erreur.value = nettoyerMessage(e)
   } finally {
     if (jeton === generation) occupe.value = false
   }
@@ -136,7 +137,7 @@ async function apresCorrection(participations: ReferenceParticipation[]) {
 async function ouvrirConflit(entretienId: string) {
   const tour = donnees.value.entretiens.find((e) => e.id === entretienId)?.tours[0]
   try { await ouvrirAuSegment(entretienId, tour?.pos ?? 1) }
-  catch (e) { erreur.value = e instanceof Error ? e.message : String(e) }
+  catch (e) { erreur.value = nettoyerMessage(e) }
 }
 function choisir(cle: string, event: Pick<MouseEvent | KeyboardEvent, 'shiftKey'>) {
   selection.value = selectionnerLocuteurs(selection.value, ordre.value, cle, {
@@ -192,7 +193,7 @@ function toursSelectionnes(entretien: EntretienLocuteursCorpus) {
 }
 async function ouvrir(entretienId: string, tour: Pick<TourLocuteurCorpus, 'pos'>) {
   try { await ouvrirAuSegment(entretienId, tour.pos) }
-  catch (e) { erreur.value = e instanceof Error ? e.message : String(e) }
+  catch (e) { erreur.value = nettoyerMessage(e) }
 }
 watch(() => donnees.value.locuteurs, (locuteurs) => {
   const presentes = new Set(locuteurs.map((l) => l.cle))

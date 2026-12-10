@@ -49,7 +49,7 @@ async function banc(natif = false) {
     requetes.push(req)
     const reponse = await intercepter(req) ?? await serveur.fetch(input, init)
     maximumVerrous = Math.max(maximumVerrous, ['e1', 'e2', 'e3'].filter((id) => natif
-      ? serveur.verrouNatifDe(`entretiens/${id}.json`) : serveur.contenuDe(`verrous/${id}.lock.json`)).length)
+      ? serveur.verrouNatifDe(`entretiens/${id}.json`) : serveur.reservationDe(`verrous/${id}.lock.json`)).length)
     return reponse
   })
   const miroir = new MiroirWebDAV(client, mkdtempSync(join(tmpdir(), 'sonal-lot-themes-')))
@@ -83,10 +83,10 @@ describe('publication des opérations de thèmes WebDAV', () => {
       expect(b.lire(id).annotations.find((a) => a.id === 'memo')).toEqual(entretien().annotations[3])
       expect(JSON.parse(readFileSync(join(b.miroir.dirLocal, `entretiens/${id}.json`), 'utf8'))).toEqual(b.lire(id))
       expect(b.serveur.verrouNatifDe(`entretiens/${id}.json`)).toBeUndefined()
-      expect(b.serveur.contenuDe(`verrous/${id}.lock.json`)).toBeUndefined()
+      expect(b.serveur.reservationDe(`verrous/${id}.lock.json`)).toBeUndefined()
     }
     expect(JSON.parse(b.serveur.contenuDe('corpus.crp')!).codebook.source).toBeDefined()
-    expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+    expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
     expect(b.puts()).toHaveLength(3)
     expect(b.journal().termine).toBe(true)
     expect(b.tx.lireSuiviOperationTheme()).toBeNull()
@@ -103,7 +103,7 @@ describe('publication des opérations de thèmes WebDAV', () => {
     expect(b.lire('e2')).toEqual(entretien())
     expect(b.lire('e3').annotations.filter((a) => a.code === 'source')).toHaveLength(0)
     expect(b.journal().publication).toBeUndefined()
-    expect(b.serveur.contenuDe('verrous/e2.lock.json')).toBeUndefined()
+    expect(b.serveur.reservationDe('verrous/e2.lock.json')).toBeUndefined()
   })
 
   test('division partielle puis reprise après redémarrage : destinations conservées, choix redemandés', async () => {

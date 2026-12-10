@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { ClientWebDAV } from '../src/main/webdav/client'
 import { ProviderFilesLock } from '../src/main/verrous/providerFilesLock'
-import { ProviderPutConditionnel } from '../src/main/verrous/providerPutConditionnel'
+import { DELAIS_REESSAI_VERROU_MS, ProviderPutConditionnel } from '../src/main/verrous/providerPutConditionnel'
 import { CorrectionsLocuteursWebDAV } from '../src/main/distant/correctionsLocuteursWebDAV'
 import { ServeurWebDAVMemoire } from './webdav/serveurWebdavMemoire'
 import { fixtureLocuteursDistants } from './fixtures/locuteursDistants'
@@ -58,7 +58,7 @@ test.each([false, true])('renommage natif=%s : seuls les entretiens modifiés so
   for (const e of b.fixture.entretiens) {
     const lu = JSON.parse(b.serveur.contenuDe(`entretiens/${e.id}.json`)!)
     expect(lu).toEqual(e.id === 'C' ? e.data : { ...e.data, lastModified: expect.any(String), participations: [{ ...e.data.participations[0], nom: 'Alice publiée' }] })
-    expect(b.serveur.contenuDe(`verrous/${e.id}.lock.json`)).toBeUndefined()
+    expect(b.serveur.reservationDe(`verrous/${e.id}.lock.json`)).toBeUndefined()
     expect(b.serveur.verrouNatifDe(`entretiens/${e.id}.json`)).toBeUndefined()
     if (e.id === 'C') expect(b.miroir.has(`entretiens/${e.id}.json`)).toBe(false)
     else expect(JSON.parse(b.miroir.get(`entretiens/${e.id}.json`)!)).toEqual(lu)
@@ -157,7 +157,7 @@ test.each([false, true])('réponse inconnue sans acceptation natif=%s : neutrali
   expect(b.service.lireSuivi()).toBeNull()
   expect((await b.serveur.fetch(retard!)).status).toBe(412)
   expect(JSON.parse(b.serveur.contenuDe('entretiens/A.json')!)).toEqual(original)
-  expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+  expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
 })
 
 test.each([false, true])('requête retardée avant finalisation natif=%s : neutralisation puis reprise, sans acceptation tardive', async (natif) => {
@@ -170,7 +170,7 @@ test.each([false, true])('requête retardée avant finalisation natif=%s : neutr
   })
   await expect(b.service.appliquer({ type: 'regrouperSelection', locuteurIds: ['a', 'b'], conserverId: 'a', nom: 'Réunis', uniformiserNoms: false, attendu: b.fixture.attendu() })).rejects.toThrow('vérifié')
   expect(retard).toBeDefined()
-  const j = b.journal(), verrou = b.serveur.contenuDe('verrous/corpus.lock.json')
+  const j = b.journal(), verrou = b.serveur.reservationDe('verrous/corpus.lock.json')
   expect(j.verrouCorpus.contenu).toBe(verrou)
   const autre = new ProviderPutConditionnel(b.client, () => ({ userId: 'max', machineId: 'autre-poste', sessionId: 'autre-session' }))
   expect((await autre.acquerir('verrous/corpus.lock.json')).ok).toBe(false)
@@ -181,7 +181,7 @@ test.each([false, true])('requête retardée avant finalisation natif=%s : neutr
   b.intercepter(async () => undefined)
   await repris.reprendre(j.operationId)
   expect(repris.lireSuivi()).toBeNull()
-  expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+  expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
   expect(JSON.parse(b.serveur.contenuDe('corpus.crp')!).locuteurs.b).toBeUndefined()
   expect(JSON.parse(b.serveur.contenuDe('entretiens/C.json')!).participations[0].locuteurRef).toBe('a')
 })
@@ -190,7 +190,7 @@ test('réponse de libération perdue : le résultat reconnu reste acquis sans r�
   const b = banc(); let perdu = false, liberationPerdue = false
   b.intercepter(async (r) => {
     if (!perdu && r.method === 'PUT' && b.cible(r, 'A')) { perdu = true; await b.serveur.fetch(r.clone()); throw new Error('Réponse perdue') }
-    if (!liberationPerdue && perdu && r.method === 'DELETE' && new URL(r.url).pathname.endsWith('/verrous/corpus.lock.json')) {
+    if (!liberationPerdue && perdu && r.method === 'PUT' && new URL(r.url).pathname.endsWith('/verrous/corpus.lock.json') && (await r.clone().text()).includes('"libre": true')) {
       liberationPerdue = true; await b.serveur.fetch(r.clone()); throw new Error('Libération inconnue')
     }
     return undefined
@@ -215,7 +215,7 @@ test('une protection remplacée ne peut être reprise, forcée ni supprimée pou
   b.serveur.poser('verrous/corpus.lock.json', autre)
   const avant = b.puts().length, suppressions = b.requetes.filter((r) => r.method === 'DELETE').length
   await expect(b.recreer().reconcilier(j.operationId)).rejects.toThrow('protection de cette correction a changé')
-  expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBe(autre)
+  expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBe(autre)
   expect(b.puts()).toHaveLength(avant); expect(b.requetes.filter((r) => r.method === 'DELETE')).toHaveLength(suppressions)
 })
 
@@ -230,7 +230,7 @@ test('ancien suivi sans preuve conservée : la vérification protège les défin
   await b.recreer().reconcilier(j.operationId)
   expect(b.journal().envoi).toBeUndefined()
   expect(b.journal().verrouCorpus).toBeUndefined()
-  expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+  expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
   expect(b.service.lireSuivi()?.etat).toBe('a-reprendre')
 })
 
@@ -428,4 +428,19 @@ test.each(['session', 'source absente', 'source invalide', 'ETag faible', 'suivi
   }
   await expect(b.recreer().appliquer(b.commande())).rejects.toThrow()
   expect(b.puts()).toEqual([])
+})
+
+test('une panne passagère du serveur pendant la lecture de la protection du corpus n’arrête pas la correction', async () => {
+  const delais = DELAIS_REESSAI_VERROU_MS.splice(0, DELAIS_REESSAI_VERROU_MS.length, 1, 1, 1)
+  try {
+    const b = banc(); let pannes = 0
+    b.intercepter(async (r) => {
+      if (r.method === 'GET' && new URL(r.url).pathname.endsWith('/verrous/corpus.lock.json') && pannes++ === 0) return new Response('indisponible', { status: 503 })
+      return undefined
+    })
+    expect(await b.service.appliquer(b.commande())).toBe('a')
+    expect(pannes).toBeGreaterThan(1)
+    expect(JSON.parse(b.serveur.contenuDe('corpus.crp')!).locuteurs.a.nom).toBe('Alice publiée')
+    expect(b.service.lireSuivi()).toBeNull()
+  } finally { DELAIS_REESSAI_VERROU_MS.splice(0, DELAIS_REESSAI_VERROU_MS.length, ...delais) }
 })

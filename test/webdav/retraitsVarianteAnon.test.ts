@@ -31,7 +31,8 @@ function banc(natif: boolean, maintenant = Date.now) {
     if (init.method === 'PUT' && (chemin === 'corpus.crp' || chemin.startsWith('entretiens/'))) tentatives.push(chemin)
     const reponse = await serveur.fetch(input, init)
     if (init.method === 'PUT' && reponse.ok && (chemin === 'corpus.crp' || chemin.startsWith('entretiens/'))) puts.push(chemin)
-    if ((init.method === 'LOCK' || init.method === 'PUT' && chemin.startsWith('verrous/')) && reponse.ok) acquisitions.push(chemin)
+    const rendu = typeof init.body === 'string' && init.body.includes('"libre": true')
+    if ((init.method === 'LOCK' || init.method === 'PUT' && chemin.startsWith('verrous/') && !rendu) && reponse.ok) acquisitions.push(chemin)
     await pieges.apres(chemin, init); return reponse
   }
   const client = new ClientWebDAV({ baseUrl: serveur.baseUrl, identifiants: serveur.identifiants }, fetch)
@@ -155,11 +156,11 @@ for (const natif of [false, true]) describe(`retrait WebDAV : ${natif ? 'natif' 
     }
     b.pieges.avant = async (p, i) => { if (inconnu && i.method === 'GET' && !p.startsWith('verrous/')) throw new Error('Lecture indisponible') }
     const p = await b.service.preparer(b.f.demande), r = await b.service.appliquer(p.token, true)
-    expect(r.statut).toBe('indetermine'); const publications = [...b.puts], bail = b.serveur.contenuDe('verrous/corpus.lock.json')
+    expect(r.statut).toBe('indetermine'); const publications = [...b.puts], bail = b.serveur.reservationDe('verrous/corpus.lock.json')
     b.pieges.avant = async () => {}; b.pieges.apres = async () => {}
     const neuf = b.creer(), reconnu = await neuf.relireSuivi(r.operationId)
     expect(reconnu.statut).toBe(phase === 'final' ? 'termine' : 'partiel'); expect(b.puts).toEqual(publications)
-    expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBe(bail)
+    expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBe(bail)
     if (phase !== 'final') {
       const a = await neuf.preparerReprise(r.operationId), refus = await neuf.appliquer(a.token, true)
       expect(refus.statut).toBe('partiel'); expect(b.puts).toEqual(publications)

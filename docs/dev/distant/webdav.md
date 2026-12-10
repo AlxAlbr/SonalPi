@@ -12,7 +12,7 @@ choisit pas une variante selon l’action de l’utilisateur.
 
 | Provider | Protection |
 |---|---|
-| `ProviderPutConditionnel` | Fichier `verrous/<id>.lock.json`, créé avec `If-None-Match: *`, puis modifié sous son ETag. Coordination entre clients qui respectent ce protocole. |
+| `ProviderPutConditionnel` | Fichier `verrous/<id>.lock.json`, créé une seule fois avec `If-None-Match: *`, puis toujours modifié sous son ETag. Il n'est jamais supprimé : le libérer, c'est le réécrire `{"libre": true}` ; le reprendre, c'est remplacer cette version libre sous `If-Match`. Certains Nextcloud continuent de servir un fichier supprimé et refusent de le recréer (412/423) : sans suppression, ce cas ne se présente plus. Une version de SonalPi antérieure à ce changement ne sait pas reprendre une réservation libre. Coordination entre clients qui respectent ce protocole. |
 | `ProviderFilesLock` | Verrou natif du fichier `entretiens/<id>.json` lorsque `files_lock` est disponible ; le serveur refuse les écritures étrangères sous verrou. |
 
 Le verrou réserve l’édition ; **l’ETag du fichier de données** protège sa

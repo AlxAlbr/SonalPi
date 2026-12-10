@@ -31,6 +31,7 @@ import { ClientWebDAV } from '../../src/main/webdav/client'
 import { MiroirWebDAV } from '../../src/main/distant/miroirWebDAV'
 import { CorpusStore } from '../../src/main/corpusStore'
 import { SessionsDEntretien, type IdentiteSession } from '../../src/main/distant/sessions'
+import { estVerrouLibre } from '../../src/main/verrous/types'
 import { TransactionsCorpus } from '../../src/main/distant/transactions'
 import {
   corpsIdentiques,
@@ -239,7 +240,8 @@ async function jouerScenarioDivergenceE3b(base: string, verrouNatif: boolean): P
     if (verrouNatif) {
       expect(await max.client.etatVerrouNatif(`entretiens/${ID}.json`)).toBeNull()
     } else {
-      await expect(max.client.getTexte(`verrous/${ID}.lock.json`)).rejects.toMatchObject({ statut: 404 })
+      // Une réservation rendue reste en place, réécrite libre.
+      expect(estVerrouLibre(await max.client.getTexte(`verrous/${ID}.lock.json`))).toBe(true)
     }
 
     /* ── Réconciliation POST-PULL ─────────────────────────────────────────*/

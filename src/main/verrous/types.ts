@@ -5,8 +5,8 @@
  *  types de transport).
  *
  *  Deux implémentations :
- *  - ProviderPutConditionnel : verrous/<id>.lock.json créé par
- *    PUT If-None-Match:* — marche sur tout serveur WebDAV correct ;
+ *  - ProviderPutConditionnel : fichier verrous/<id>.lock.json écrit sous condition de version,
+ *    jamais supprimé ; marche sur tout serveur WebDAV correct ;
  *  - ProviderFilesLock : LOCK/UNLOCK natifs Nextcloud.
  */
 
@@ -22,6 +22,23 @@ export interface ContenuVerrou {
   refreshedAt: string // ISO
   /** Durée de vie annoncée, en SECONDES (défaut : 300). */
   ttl: number
+}
+
+/** Contenu d'un fichier de réservation libre (variante PUT conditionnel).
+ *  Le fichier n'est jamais supprimé : le libérer, c'est le réécrire avec ce contenu,
+ *  car certains serveurs gèrent mal un fichier supprimé puis recréé aussitôt.
+ *  Une version précédente de SonalPi n'y voit aucun détenteur, mais ne sait pas la reprendre. */
+export function contenuVerrouLibre(maintenant = new Date()): string {
+  return JSON.stringify({ libre: true, libereLe: maintenant.toISOString() }, null, 2)
+}
+
+/** Vrai si le fichier de réservation dit explicitement « libre ». */
+export function estVerrouLibre(brut: string): boolean {
+  try {
+    return (JSON.parse(brut) as { libre?: unknown } | null)?.libre === true
+  } catch {
+    return false
+  }
 }
 
 export type ResultatAcquisition =
