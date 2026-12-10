@@ -112,6 +112,17 @@ export async function rendreVerrouLibre(client: ClientWebDAV, chemin: string, et
   await sauf423(() => client.putTexte(chemin, contenuVerrouLibre(), { ifMatch: etag }))
 }
 
+/** Supprime la réservation d'un élément qui n'existe plus, seulement si elle est libre et inchangée depuis sa lecture.
+ *  Un échec laisse un fichier libre en place, sans conséquence. */
+export async function supprimerVerrouLibre(client: ClientWebDAV, chemin: string): Promise<void> {
+  try {
+    const lu = await client.getTexteAvecEtag(chemin)
+    if (lu.etag && estVerrouLibre(lu.contenu)) await client.supprimer(chemin, lu.etag)
+  } catch (e) {
+    console.warn('[verrou] réservation libre laissée en place :', chemin, e)
+  }
+}
+
 /** Fabrique le contenu d'un verrou pour notre session. */
 export function contenuVerrou(
   identite: { userId: string; machineId: string; sessionId: string },

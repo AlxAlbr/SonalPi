@@ -503,7 +503,8 @@ describe('Suppression d\u2019entretien — double verrou', () => {
     expect(serveur.contenuDe('entretiens/e1.json')).toBeUndefined()
     expect(serveur.contenuDe('corbeille/e1.json')).toBeDefined()
     // Les DEUX verrous sont libérés (ordre inverse : entretien puis corpus).
-    expect(serveur.reservationDe('verrous/e1.lock.json')).toBeUndefined()
+    // Celui de l'entretien supprimé n'a plus d'usage : son fichier disparaît aussi.
+    expect(serveur.contenuDe('verrous/e1.lock.json')).toBeUndefined()
     expect(serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
     // Localement, le store a retiré le membership (fichiers en corbeille du miroir).
     expect(store.ouvrir().membership.e1).toBeUndefined()

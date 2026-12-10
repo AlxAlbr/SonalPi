@@ -31,7 +31,7 @@ import type { MiroirWebDAV } from './miroirWebDAV'
 import type { CorpusStore } from '../corpusStore'
 import * as corpusModel from '../../shared/corpus'
 import type { IdentiteSession } from './sessions'
-import { autoriserRepriseVerrousPerimes, operationDuVerrou, ProviderPutConditionnel } from '../verrous/providerPutConditionnel'
+import { autoriserRepriseVerrousPerimes, operationDuVerrou, ProviderPutConditionnel, supprimerVerrouLibre } from '../verrous/providerPutConditionnel'
 import { ProviderFilesLock } from '../verrous/providerFilesLock'
 import type { ContenuVerrou, VerrouProvider } from '../verrous/types'
 import { appliquerRegleAnonEntretienAvecBilan } from '../../shared/entretien/anon'
@@ -874,6 +874,7 @@ export class TransactionsCorpus {
       const plan = store.preparerSuppressionEntretien(id, impactAttendu)
       const contenuCorpus = JSON.stringify(plan.corpusApres, null, 2)
       let archive: string | null = null
+      let supprime = false
       try {
         let etagCorpusPublie = ''
         try {
@@ -900,9 +901,12 @@ export class TransactionsCorpus {
         }
         store.appliquerTransactionFichiers(plan)
         if (etagCorpusPublie) this.miroir.noterEtagPublie(CHEMIN_CORPUS, etagCorpusPublie)
+        supprime = true
         return plan.corpusApres
       } finally {
         await providerEntretien.liberer(this.cheminVerrouApresArchivage(cheminVerrou, archive)).catch(() => {})
+        // L'entretien a quitté le corpus : son fichier de réservation, désormais libre, n'a plus d'usage.
+        if (supprime && cheminVerrou.startsWith('verrous/')) await supprimerVerrouLibre(this.client, cheminVerrou)
       }
     } catch (e) {
       throw classifier(e)

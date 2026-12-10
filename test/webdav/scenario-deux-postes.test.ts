@@ -236,6 +236,8 @@ async function jouerScenarioDeuxPostes(base: string, verrouNatif: boolean): Prom
       expect(await clientMaxLecture.etatVerrouNatif('entretiens/ent-deux-postes.json')).toBeNull()
     } else {
       await expect(pTiers.etat('verrous/ent-deux-postes.lock.json')).resolves.toBeNull()
+      // L'entretien supprimé ne laisse pas de fichier de réservation.
+      await expect(clientMaxLecture.getTexte('verrous/ent-deux-postes.lock.json')).rejects.toMatchObject({ statut: 404 })
     }
   } finally {
     await nettoyer(base, original)
