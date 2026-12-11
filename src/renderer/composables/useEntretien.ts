@@ -775,7 +775,7 @@ export function useEntretien(deps: {
   }
 
   // --- Synchro audio (ancres temporelles) : scope dédié — le pont temps ↔ texte ---
-  const { majPlageLue, eteindre: eteindrePlageLue, allerAuTexte, tempsAuTexte, tempsDuBloc, defilerVersTemps, oublierProjection, suiviLecture } =
+  const { majPlageLue, eteindre: eteindrePlageLue, allerAuTexte, tempsAuTexte, tempsDuBloc, defilerVersTemps, oublierProjection, suiviLecture, enteteEditeur } =
     useSynchroAudio({ editor, ancres: entretien.ancres })
 
   // --- Horodatage d'un tour : lecture et modification des temps de ses ancres ---
@@ -1563,6 +1563,7 @@ export function useEntretien(deps: {
     majPlageLue,
     defilerVersTemps,
     suiviLecture,
+    enteteEditeur,
     audioSuitClicTexte,
     allerAuTexte,
     tempsDuBloc,
