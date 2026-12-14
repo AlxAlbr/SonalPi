@@ -5,6 +5,10 @@ export interface EtatMenuApplication {
   enregistrer: boolean
   sauvegarder: boolean
   renommer: boolean
+  /** Le corpus ouvert est local et peut être copié sur Nextcloud. */
+  convertirDistant: boolean
+  /** Le corpus ouvert est sur Nextcloud et peut être copié sur le poste. */
+  convertirLocal: boolean
   exporter: boolean
   exporterEntretien: boolean
   ongletsEntretien: boolean
@@ -19,6 +23,8 @@ export const MENU_ACCUEIL: EtatMenuApplication = {
   enregistrer: false,
   sauvegarder: false,
   renommer: false,
+  convertirDistant: false,
+  convertirLocal: false,
   exporter: false,
   exporterEntretien: false,
   ongletsEntretien: false,

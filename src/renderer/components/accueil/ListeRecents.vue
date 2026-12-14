@@ -5,7 +5,17 @@ withDefaults(defineProps<{ recents: EntreeRecent[]; libelle: string; occupe?: bo
 defineEmits<{
   (e: 'ouvrir', entree: EntreeRecent): void
   (e: 'retirer', entree: EntreeRecent): void
+  (e: 'convertir', entree: EntreeRecent): void
 }>()
+
+/** Seuls les corpus de travail locaux ou Nextcloud peuvent être convertis. */
+function convertible(r: EntreeRecent): boolean {
+  return r.type === 'local' ? !r.exemple : r.fournisseur !== 'gitlab'
+}
+
+function libelleConversion(r: EntreeRecent): string {
+  return r.type === 'local' ? 'Convertir en corpus distant (Nextcloud)…' : 'Convertir en corpus local…'
+}
 
 /** Où vit le corpus, dit en mots simples. */
 function lieu(r: EntreeRecent): string {
@@ -29,6 +39,16 @@ function lieu(r: EntreeRecent): string {
         </span>
       </button>
       <span class="recent-type">{{ lieu(r) }}</span>
+      <button
+        v-if="convertible(r)"
+        class="x conversion-recent"
+        :title="libelleConversion(r)"
+        :aria-label="`${libelleConversion(r)} ${r.nom}`"
+        :disabled="occupe"
+        @click="$emit('convertir', r)"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h13l-3-3M20 16H7l3 3" /></svg>
+      </button>
       <button
         class="x oubli-recent"
         title="Retirer de la liste (ne supprime rien)"
@@ -56,6 +76,8 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .recent-nom { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--teinte); font-size: .875rem; font-weight: 600; }
 .recent-dir { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #5a6b7d; font-size: .75rem; }
 .recent-type { flex: none; font-size: .75rem; font-weight: 500; padding: .2rem .5rem; border-radius: 6px; background: #f1f4f8; color: #44566a; }
+.conversion-recent { flex: none; display: flex; align-items: center; justify-content: center; width: 2.75rem; height: 2.75rem; margin: 0; border-radius: 8px; color: #5a6b7d; }
+.conversion-recent:hover { color: #175d9e; background: #e3eef9; }
 .oubli-recent { flex: none; display: flex; align-items: center; justify-content: center; width: 2.75rem; height: 2.75rem; margin: 0; border-radius: 8px; color: #5a6b7d; }
 .oubli-recent svg { width: 16px; height: 16px; }
 .oubli-recent:hover { color: #a82e36; background: #fff0f0; }

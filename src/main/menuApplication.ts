@@ -53,6 +53,16 @@ export function appliquerMenu(
         enabled: etat.renommer,
         click: () => envoyer('menu:action', 'renommer-corpus'),
       },
+      {
+        label: 'Convertir en corpus distant (Nextcloud)…',
+        enabled: etat.convertirDistant,
+        click: () => envoyer('menu:action', 'convertir-distant'),
+      },
+      {
+        label: 'Convertir en corpus local…',
+        enabled: etat.convertirLocal,
+        click: () => envoyer('menu:action', 'convertir-local'),
+      },
       { type: 'separator' },
       {
         label: 'Enregistrer',

@@ -9,6 +9,7 @@ import type { ResultatMigrationGitLab, SourceMigrationGitLab } from '../../../sh
 import type { ResultatOuvertureGitLab } from '../../../shared/gitlab'
 import type { DemandeConfigurationBaseMedia, DemandeCreationGitLab, DemandeOuvertureGitLab } from '../../../shared/gitlab'
 import type { DemandeCreationWebDAV } from '../../../shared/webdav'
+import type { BilanConversion, ResultatConversionLocale, ResultatConversionNextcloud } from '../../../shared/conversionCorpus'
 import type {
   CorpusFichier,
   EntreeRecent,
@@ -141,6 +142,7 @@ export function useCycleCorpus(deps: {
   const renommagePropose = ref(false)
   const authentificationProposee = ref<'webdav' | 'gitlab' | null>(null)
   const migrationGitLabProposee = ref<{ source?: SourceMigrationGitLab } | null>(null)
+  const conversionProposee = ref<'vers-distant' | 'vers-local' | null>(null)
   let terminerModale: (() => void) | null = null
   async function proposerModale(ouvrir: () => void): Promise<void> {
     await pendantChoixUtilisateur(() => new Promise<void>((resolve) => { terminerModale = resolve; ouvrir() }))
@@ -150,6 +152,7 @@ export function useCycleCorpus(deps: {
     renommagePropose.value = false
     authentificationProposee.value = null
     migrationGitLabProposee.value = null
+    conversionProposee.value = null
     terminerModale?.()
     terminerModale = null
   }
@@ -389,6 +392,47 @@ export function useCycleCorpus(deps: {
       // Le corpus rejoint les récents à l'ouverture : la liste de l'accueil doit le montrer au retour.
       await deps.profil.rafraichirRecents()
     })
+  }
+
+  /** Bilan court affiché une fois la copie ouverte. */
+  function annoncerConversion(bilan: BilanConversion, destination: string): void {
+    const audios = bilan.audios > 0 ? `, ${bilan.audios} audio(s)` : ''
+    const documents = bilan.documents > 0 ? `, ${bilan.documents} document(s) du projet` : ''
+    const manquants = bilan.audiosNonCopies.length > 0
+      ? ` L’audio n’a pas pu être copié pour : ${bilan.audiosNonCopies.map((titre) => `« ${titre} »`).join(', ')}. Vous pourrez l’associer depuis l’entretien.`
+      : ''
+    infoGlobale.value = `Le corpus a été copié ${destination} (${bilan.entretiens} entretien(s)${audios}${documents}). Le corpus d’origine reste inchangé dans vos corpus récents.${manquants}`
+  }
+
+  /** Copie le corpus local ouvert sur Nextcloud, puis ouvre la copie. */
+  async function convertirVersNextcloud(
+    sessionId: string,
+    cheminParent: string,
+    nomCorpus: string,
+  ): Promise<ResultatConversionNextcloud> {
+    await preparerBascule()
+    const resultat = await window.sonal.conversion.versNextcloud(sessionId, cheminParent, nomCorpus)
+    if (resultat.ok) {
+      await ouvrirCorpusWebDAV(resultat.compte.id)
+      annoncerConversion(resultat.bilan, 'sur Nextcloud')
+    }
+    return resultat
+  }
+
+  /** Copie le corpus Nextcloud ouvert sur le poste, puis ouvre la copie. */
+  async function convertirVersLocal(dossierParent: string, nomCorpus: string): Promise<ResultatConversionLocale> {
+    await preparerBascule()
+    const resultat = await window.sonal.conversion.versLocal(dossierParent, nomCorpus)
+    if (resultat.ok) {
+      await restaurerApresOuverture(async () => {
+        const corpus = await deps.profil.ouvrirDossier(resultat.dir)
+        deps.distant.quitter()
+        await appliquerCorpus(corpus, resultat.dir)
+        deps.vue.value = 'corpus'
+      })
+      annoncerConversion(resultat.bilan, 'sur ce poste')
+    }
+    return resultat
   }
 
   async function proposerPassageGitLab(source?: SourceMigrationGitLab): Promise<void> {
@@ -645,6 +689,12 @@ export function useCycleCorpus(deps: {
     creerNouveauCorpus: (...args: Parameters<typeof creerNouveauCorpus>) => effectuerOuverture(() => creerNouveauCorpus(...args)),
     ouvrirRecent: (entree: EntreeRecent) => effectuerOuverture(() => ouvrirRecent(entree)),
     ouvrirRenommage: () => effectuerOuverture(() => proposerModale(() => { renommagePropose.value = true })),
+    conversionProposee,
+    ouvrirConversion: (sens: 'vers-distant' | 'vers-local') =>
+      effectuerOuverture(() => proposerModale(() => { conversionProposee.value = sens })),
+    fermerConversion: fermerModales,
+    convertirVersNextcloud,
+    convertirVersLocal,
     ouvrirRepriseMigrationGitLab: () => proposerPassageGitLab(),
     renommerCorpus: async (nom: string) => {
       await window.sonal.corpus.renommer(nom)

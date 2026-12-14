@@ -171,6 +171,19 @@ import type {
   DestinationGitLabPublic,
 } from '../shared/gitlab'
 import { PublieurCorpus, ErreurDejaCorpus } from './distant/publication'
+import {
+  ErreurDossierExistant,
+  copierVersLocal,
+  copierVersNextcloud,
+  dossierDistantExiste,
+  lireSourceConversion,
+} from './conversionCorpus'
+import type {
+  ProgressionConversion,
+  RefusConversion,
+  ResultatConversionLocale,
+  ResultatConversionNextcloud,
+} from '../shared/conversionCorpus'
 import { EXT_AUDIO, EXT_MEDIA, extensionDe } from '../shared/media'
 import type { MemoireNavigationProjet, NavigationProjet } from '../shared/navigationProjet'
 import {
@@ -200,7 +213,7 @@ import type {
   ResultatMutationDocsCadre,
   SourceDocumentCadre,
 } from '../shared/docsCadre'
-import { estCheminDocsCadre } from '../shared/docsCadre'
+import { DOSSIER_DOCS_PROJET, estCheminDocsCadre } from '../shared/docsCadre'
 import { rendreReperesOrphelins } from '../shared/entretien/reperesPassages'
 import { enregistrerBaseMediaVerifiee, resoudreBaseMedia } from './medias/baseMedia'
 import { CapacitePlagesBase } from './medias/capacite'
@@ -2628,6 +2641,103 @@ function enregistrerIpcCorpus(): () => Promise<void> {
         motDePasse: session.motDePasse,
         nomCorpus,
       })
+    },
+  )
+
+  /* ── Conversion entre corpus local et corpus Nextcloud ─────────────────
+   *  Convertir crée une copie dans un nouveau dossier, sans toucher l'original.
+   *  Le renderer ouvre ensuite la copie par le parcours d'ouverture habituel.
+   * ─────────────────────────────────────────────────────────────────────── */
+  const signalerConversion = (message: string): void => {
+    for (const w of BrowserWindow.getAllWindows()) {
+      w.webContents.send('conversion:progression', { message } satisfies ProgressionConversion)
+    }
+  }
+  const refusConversion = (e: unknown): RefusConversion => {
+    if (e instanceof ErreurDossierExistant) return { ok: false, raison: 'dossier-existant', dossier: e.dossier }
+    if (e instanceof ErreurHttp) {
+      const notes: Record<number, string> = {
+        401: 'Le serveur refuse ce compte. Connectez-vous de nouveau.',
+        403: 'Votre compte n’a pas le droit d’écrire à cet emplacement.',
+        413: 'Le serveur refuse un fichier de cette taille.',
+        507: 'L’espace de stockage du serveur est plein.',
+      }
+      return { ok: false, raison: 'refus', note: `${notes[e.statut] ?? 'Le serveur n’a pas accepté la copie.'} Le corpus n’a pas été converti.` }
+    }
+    const code = (e as NodeJS.ErrnoException | null)?.code
+    if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') {
+      return { ok: false, raison: 'refus', note: 'Impossible d’écrire à cet emplacement. Choisissez un autre dossier.' }
+    }
+    if (code === 'ENOSPC') return { ok: false, raison: 'refus', note: 'Le disque est plein. Le corpus n’a pas été converti.' }
+    return { ok: false, raison: 'refus', note: e instanceof Error ? e.message : 'La conversion a échoué.' }
+  }
+
+  ipcMain.handle(
+    'conversion:versNextcloud',
+    async (_e, sessionId: string, cheminParent: string, nomCorpus: string): Promise<ResultatConversionNextcloud> => {
+      if (!contexteCharge || contextesDistants.actuel) {
+        return { ok: false, raison: 'refus', note: 'Ouvrez d’abord le corpus local à convertir.' }
+      }
+      let baseUrl: string | null = null
+      let identifiants = { utilisateur: '', motDePasse: '' }
+      let racineCreee = false
+      try {
+        const session = sessionsNextcloud.obtenir(sessionId)
+        identifiants = { utilisateur: session.utilisateur, motDePasse: session.motDePasse }
+        const parent = normaliserCheminNextcloud(cheminParent)
+        const dossier = nomDossierDepuisCorpus(nomCorpus)
+        const clientParent = new ClientWebDAV({ baseUrl: adresseDossier(session, parent), identifiants })
+        if (await dossierDistantExiste(clientParent, dossier)) {
+          return { ok: false, raison: 'dossier-existant', dossier }
+        }
+        const source = lireSourceConversion(store, dossierCourant)
+        baseUrl = adresseDossier(session, parent ? `${parent}/${dossier}` : dossier)
+        racineCreee = (await new PublieurCorpus({ baseUrl, identifiants }).preparerRacine()).feuilleCreee
+        const client = new ClientWebDAV({ baseUrl, identifiants })
+        if (!(await profilerServeur(client)).preconditions) {
+          throw new Error('Ce serveur ne protège pas les fichiers contre les écrasements entre collègues. Le corpus n’a pas été converti.')
+        }
+        const bilan = await copierVersNextcloud({
+          source,
+          dossierDocs: join(dossierCourant, DOSSIER_DOCS_PROJET),
+          client,
+          nom: nomCorpus,
+          signaler: signalerConversion,
+        })
+        const config = coffre.enregistrer({ urlServeur: baseUrl, ...identifiants })
+        return { ok: true, compte: sansSecret(config), bilan }
+      } catch (e) {
+        // Seul le dossier créé par cette conversion est retiré, avec ce qui a déjà été envoyé.
+        if (racineCreee && baseUrl) await publierNettoyage(baseUrl, identifiants)
+        return refusConversion(e)
+      }
+    },
+  )
+
+  ipcMain.handle(
+    'conversion:versLocal',
+    async (_e, dossierParent: string, nomCorpus: string): Promise<ResultatConversionLocale> => {
+      const contexte = contextesDistants.actuel
+      if (!estContexteNextcloud(contexte)) {
+        return { ok: false, raison: 'refus', note: 'Ouvrez d’abord le corpus Nextcloud à convertir.' }
+      }
+      try {
+        if (!existsSync(dossierParent)) throw new Error('L’emplacement choisi est introuvable.')
+        const dir = join(dossierParent, nomDossierDepuisCorpus(nomCorpus))
+        verifierCibleLocale(dir)
+        if (existsSync(dir)) return { ok: false, raison: 'dossier-existant', dossier: basename(dir) }
+        const source = lireSourceConversion(store, dossierCourant)
+        const bilan = await copierVersLocal({
+          source,
+          client: contexte.miroir.accesClient(),
+          dirCible: dir,
+          nom: nomCorpus,
+          signaler: signalerConversion,
+        })
+        return { ok: true, dir, bilan }
+      } catch (e) {
+        return refusConversion(e)
+      }
     },
   )
 

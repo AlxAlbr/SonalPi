@@ -570,6 +570,7 @@ export function creerSonal() {
     ouvertureEnCours, choisirFichier,
     migrationProposee, fermerMigration,
     renommagePropose, ouvrirRenommage, fermerRenommage, renommerCorpus,
+    conversionProposee, ouvrirConversion, fermerConversion, convertirVersNextcloud,
     authentificationProposee, ouvrirAuthentification, fermerAuthentification,
     migrationGitLabProposee, ouvrirRepriseMigrationGitLab, fermerMigrationGitLab,
     choisirDossier,
@@ -593,6 +594,11 @@ export function creerSonal() {
     fermerEntretien,
     reprendre,
   } = cycleCorpus
+  /** La copie part de la dernière version du serveur lorsque celui-ci répond. */
+  async function convertirVersLocal(dossierParent: string, nomCorpus: string) {
+    await actualiserDistant(true)
+    return cycleCorpus.convertirVersLocal(dossierParent, nomCorpus)
+  }
   const operationsInterrompues = useOperationsAterminer({ revision: revisionCorpus, distant: idDistantCourant })
   const demandeSuiviOperation = ref<'import' | 'renommage' | null>(null)
   watch(revisionCorpus, () => { demandeDissociationAnon.value = null; demandeEditionRegleAnon.value = null; demandeSuiviOperation.value = null })
@@ -1533,6 +1539,8 @@ export function creerSonal() {
         && (!idDistantCourant.value || (!lectureSeule.value && entretienEditable.value)),
       sauvegarder: corpusDisponible && idDistantCourant.value === null,
       renommer: corpusDisponible && !lectureSeule.value && !ouvertureEnCours.value,
+      convertirDistant: corpusDisponible && idDistantCourant.value === null && !ouvertureEnCours.value,
+      convertirLocal: corpusDisponible && fournisseurCourant.value === 'webdav' && !ouvertureEnCours.value,
       exporter: corpusDisponible && nombreEntretiens > 0,
       exporterEntretien: disponible && vue.value === 'entretien' && ent.ouvertId.value !== null,
       ongletsEntretien: disponible && vue.value === 'entretien',
@@ -1558,6 +1566,8 @@ export function creerSonal() {
       'choisir-onglets-entretien': etatMenu.value.ongletsEntretien,
       'sauvegarde-zip': etatMenu.value.sauvegarder,
       'renommer-corpus': etatMenu.value.renommer,
+      'convertir-distant': etatMenu.value.convertirDistant,
+      'convertir-local': etatMenu.value.convertirLocal,
       'nouveau-corpus': etatMenu.value.naviguer,
       'ouvrir-corpus': etatMenu.value.naviguer,
       'ouvrir-distant': etatMenu.value.naviguer,
@@ -1618,6 +1628,12 @@ export function creerSonal() {
         }
         case 'renommer-corpus':
           await ouvrirRenommage()
+          break
+        case 'convertir-distant':
+          await ouvrirConversion('vers-distant')
+          break
+        case 'convertir-local':
+          await ouvrirConversion('vers-local')
           break
         case 'trier-entretiens': {
           const modes: readonly ModeTriEntretiens[] = ['alpha', 'ajout', 'modif', 'longueur']
@@ -1868,6 +1884,7 @@ export function creerSonal() {
     ouvertureEnCours, choisirFichier,
     migrationProposee, fermerMigration,
     renommagePropose, ouvrirRenommage, fermerRenommage, renommerCorpus,
+    conversionProposee, ouvrirConversion, fermerConversion, convertirVersNextcloud, convertirVersLocal,
     authentificationProposee, ouvrirAuthentification, fermerAuthentification,
     migrationGitLabProposee, ouvrirRepriseMigrationGitLab, fermerMigrationGitLab,
     etatMigration, annulationMigrationDemandee, annulerMigration,

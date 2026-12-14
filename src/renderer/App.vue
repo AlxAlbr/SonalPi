@@ -24,6 +24,7 @@ import MigrationCorpus from './components/accueil/MigrationCorpus.vue'
 import MigrationGitLab from './components/accueil/MigrationGitLab.vue'
 import CorpusDistant from './components/accueil/CorpusDistant.vue'
 import RenommerCorpus from './components/app/RenommerCorpus.vue'
+import ConversionCorpus from './components/app/ConversionCorpus.vue'
 import { messageOperationGlobale } from './operationGlobaleCorpus'
 
 // App = COQUILLE. `fournirSonal` crée l'orchestration + les 3 scopes (profil,
@@ -51,6 +52,7 @@ const {
   premiereOuvertureCorpus,
   migrationProposee, fermerMigration,
   renommagePropose, fermerRenommage,
+  conversionProposee, fermerConversion,
   authentificationProposee, fermerAuthentification,
   migrationGitLabProposee, fermerMigrationGitLab,
 } = fournirSonal()
@@ -177,6 +179,7 @@ const {
       <MigrationCorpus v-if="migrationProposee" :initial="migrationProposee" @fermer="fermerMigration" />
       <MigrationGitLab v-if="migrationGitLabProposee" :initial="migrationGitLabProposee.source" @fermer="fermerMigrationGitLab" />
       <RenommerCorpus v-if="renommagePropose" @fermer="fermerRenommage" />
+      <ConversionCorpus v-if="conversionProposee" :sens="conversionProposee" @fermer="fermerConversion" />
       <CorpusDistant v-if="authentificationProposee" :fournisseur-initiale="authentificationProposee === 'gitlab' ? 'gitlab' : 'nextcloud'" @fermer="fermerAuthentification" />
     </div>
   </main>

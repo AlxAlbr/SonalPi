@@ -84,6 +84,29 @@ Tests mémoire : `test/webdav/session.test.ts`, `test/webdav/transactions.test.t
 `test/webdav/scenario-e3b-divergence.test.ts` et `e2e/multi-utilisateur.e2e.ts`.
 Préparer les bancs avant ces tests et respecter leur exécution séquentielle.
 
+## Conversion local ↔ Nextcloud
+
+`src/main/conversionCorpus.ts` copie le corpus ouvert dans un **nouveau** dossier,
+sans jamais modifier l'original ; le renderer ouvre ensuite la copie par le parcours
+habituel (`ouvrirCorpusWebDAV` ou ouverture d'un dossier local).
+
+- La source est lue une seule fois par `lireSourceConversion` : entretiens illisibles
+  ou opération de pseudonymisation inachevée refusent la conversion avant toute écriture.
+- Vers Nextcloud : refus si le dossier existe déjà dans le parent, création de la
+  racine (`PublieurCorpus.preparerRacine`), sonde des préconditions, puis envois en
+  `If-None-Match: *`, `corpus.crp` en dernier. Les audios vont dans `medias/` et sont
+  désignés par `audioDistant` ; le chemin local `audioRef` n'est pas publié.
+  En cas d'échec, le dossier créé par la conversion est supprimé.
+- Vers le poste : copie préparée dans un dossier voisin caché, puis renommée d'un coup.
+  Les audios absents du miroir sont téléchargés ; `audioRef` désigne la copie sous
+  `medias/`. Un audio impossible à récupérer est signalé dans le bilan, sans bloquer.
+- Les documents du projet (`DocsPrepaProjet/`) sont copiés avec leurs sous-dossiers.
+  Les dérivés locaux (formes d'onde, journal, `audio-locaux.json`) ne sont pas copiés.
+- Le marqueur de corpus exemple n'est pas repris. GitLab n'est pas concerné.
+
+Interface : `ConversionCorpus.vue`, ouverte par le menu Corpus ou par le bouton ⇄
+des récents de l'accueil. Tests : `test/conversionCorpus.test.ts`.
+
 ## Connexion par le navigateur
 
 La connexion à Nextcloud n'exige ni adresse WebDAV ni mot de passe saisi.

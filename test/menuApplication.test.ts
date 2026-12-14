@@ -25,7 +25,7 @@ import { MENU_ACCUEIL } from '../src/shared/menuApplication'
 
 const MENU_TRAVAIL = {
   travail: true, naviguer: true, enregistrer: true, sauvegarder: true, renommer: true,
-  exporter: true, exporterEntretien: true, ongletsEntretien: true, ajouter: true, trier: true, trierContenu: true,
+  convertirDistant: false, convertirLocal: false, exporter: true, exporterEntretien: true, ongletsEntretien: true, ajouter: true, trier: true, trierContenu: true,
 }
 
 function sousMenu(item: MenuItemConstructorOptions): MenuItemConstructorOptions[] {
@@ -182,6 +182,24 @@ describe('menu applicatif du corpus', () => {
     expect(itemCorpus('Renommer le corpus').enabled).toBe(false)
     appliquerMenu([], undefined, MENU_ACCUEIL)
     expect(itemCorpus('Renommer le corpus').enabled).toBe(false)
+  })
+
+  test('chaque conversion n’est active que pour le type du corpus ouvert', () => {
+    appliquerMenu([], undefined, { ...MENU_TRAVAIL, convertirDistant: true })
+    expect(itemCorpus('Convertir en corpus distant').enabled).toBe(true)
+    expect(itemCorpus('Convertir en corpus local').enabled).toBe(false)
+    ;(itemCorpus('Convertir en corpus distant').click as () => void)()
+    appliquerMenu([], undefined, { ...MENU_TRAVAIL, convertirLocal: true })
+    expect(itemCorpus('Convertir en corpus distant').enabled).toBe(false)
+    expect(itemCorpus('Convertir en corpus local').enabled).toBe(true)
+    ;(itemCorpus('Convertir en corpus local').click as () => void)()
+    expect(electron.send.mock.calls).toEqual([
+      ['menu:action', 'convertir-distant'],
+      ['menu:action', 'convertir-local'],
+    ])
+    appliquerMenu([], undefined, MENU_ACCUEIL)
+    expect(itemCorpus('Convertir en corpus distant').enabled).toBe(false)
+    expect(itemCorpus('Convertir en corpus local').enabled).toBe(false)
   })
 
   test('la copie de sauvegarde ZIP et l’export du corpus sont proposés', () => {

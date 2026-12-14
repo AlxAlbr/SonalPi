@@ -44,6 +44,7 @@ import type {
 } from '../shared/format'
 import type { ApiGitLab } from '../shared/gitlab'
 import type { ApiWebDAV } from '../shared/webdav'
+import type { ApiConversionCorpus, ProgressionConversion } from '../shared/conversionCorpus'
 import type { MemoireNavigationProjet, NavigationProjet } from '../shared/navigationProjet'
 import type {
   InventaireDossierDocsCadre,
@@ -553,6 +554,16 @@ contextBridge.exposeInMainWorld('sonal', {
     ouvrir: (id, motDePasse) => invoquer('webdav:ouvrir', id, motDePasse),
     oublier: (id) => invoquer('webdav:oublier', id),
   } satisfies ApiWebDAV,
+  conversion: {
+    versNextcloud: (sessionId, cheminParent, nomCorpus) =>
+      invoquer('conversion:versNextcloud', sessionId, cheminParent, nomCorpus),
+    versLocal: (dossierParent, nomCorpus) => invoquer('conversion:versLocal', dossierParent, nomCorpus),
+    surProgression: (cb: (progression: ProgressionConversion) => void): (() => void) => {
+      const ecouteur = (_e: Electron.IpcRendererEvent, progression: ProgressionConversion): void => cb(progression)
+      ipcRenderer.on('conversion:progression', ecouteur)
+      return () => ipcRenderer.removeListener('conversion:progression', ecouteur)
+    },
+  } satisfies ApiConversionCorpus,
   distant: {
     stockageSecuriseDisponible: () => invoquer('distant:stockageSecuriseDisponible'),
     tirer: () => invoquer('distant:tirer'),

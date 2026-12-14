@@ -86,6 +86,7 @@ import type {
 } from '../shared/distant'
 import type { ApiGitLab } from '../shared/gitlab'
 import type { ApiWebDAV } from '../shared/webdav'
+import type { ApiConversionCorpus } from '../shared/conversionCorpus'
 import type {
   InventaireDossierDocsCadre,
   ResultatLectureDocsCadre,
@@ -338,6 +339,7 @@ declare global {
       }
       gitlab: ApiGitLab
       webdav: ApiWebDAV
+      conversion: ApiConversionCorpus
       distant: ApiDistant
       media: {
         lireLargeurVideo: (dir: string) => Promise<number | null>

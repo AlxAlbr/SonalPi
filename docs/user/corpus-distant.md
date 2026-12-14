@@ -67,6 +67,27 @@ Pour un corpus local, le même bouton ne déplace pas non plus les fichiers.
 Renommer le dossier dans l'explorateur ou dans Nextcloud n'est pas équivalent :
 cela peut rendre les chemins de médias ou la connexion mémorisée invalides.
 
+## Convertir un corpus local en corpus distant, et inversement
+
+Dans le menu Corpus, « Convertir en corpus distant (Nextcloud)… » copie le corpus
+local ouvert dans un nouveau dossier de votre Nextcloud. « Convertir en corpus
+local… » fait l'inverse pour un corpus Nextcloud ouvert. Depuis l'accueil, le
+bouton ⇄ d'un corpus récent ouvre ce corpus puis propose la même conversion.
+
+- La copie reprend les entretiens, leurs audios et les documents du projet,
+  puis s'ouvre à la place du corpus d'origine.
+- Le corpus d'origine n'est ni modifié ni supprimé : il reste dans vos corpus
+  récents. Les deux corpus évoluent ensuite séparément.
+- Le nouveau corpus est créé dans un nouveau dossier portant son nom. Si un
+  dossier de ce nom existe déjà à l'emplacement choisi, rien n'est écrit :
+  donnez un autre nom au nouveau corpus ou choisissez un autre emplacement.
+- On peut reconvertir une copie (par exemple, revenir en local après un passage
+  sur Nextcloud) : la règle du dossier neuf s'applique de la même façon.
+- Un audio introuvable sur ce poste et sur le serveur n'empêche pas la copie ;
+  le bilan affiché nomme les entretiens concernés, à qui associer l'audio ensuite.
+- Après une conversion vers Nextcloud, pensez à partager le nouveau dossier
+  (voir ci-dessous). Les corpus GitLab ne se convertissent pas encore.
+
 ## ⚠️ L'étape indispensable : partager le dossier
 
 Le corpus créé est pour l'instant **visible de vous seul**. Pour que vos collègues
