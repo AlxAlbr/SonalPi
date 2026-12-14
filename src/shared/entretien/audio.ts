@@ -126,3 +126,21 @@ export function debutTour(locs: (number | null)[], k: number): number {
   while (i > 0 && locs[i - 1] === locs[k]) i--
   return i
 }
+
+/** Part de la zone visible du texte que la lecture peut parcourir avant un défilement. */
+export const LIMITE_BASSE_SUIVI = 0.75
+
+/**
+ *  Indique si le texte doit défiler pour suivre la lecture.
+ *  Il défile quand le locuteur change, quand le passage lu dépasse la limite basse,
+ *  ou quand il est caché au-dessus de la zone visible (retour en arrière).
+ */
+export function doitRecentrer(
+  passage: { haut: number; bas: number },
+  zone: { haut: number; bas: number },
+  locuteurChange: boolean,
+): boolean {
+  return locuteurChange
+    || passage.haut < zone.haut
+    || passage.bas > zone.haut + (zone.bas - zone.haut) * LIMITE_BASSE_SUIVI
+}

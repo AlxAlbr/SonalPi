@@ -58,6 +58,7 @@ const {
   modePipette,
   audio,
   suiviLecture,
+  enteteEditeur,
   verrouAutrui,
   statutSession,
   editionNomsSuspendue,
@@ -96,7 +97,6 @@ async function publierAMaDemande() {
 }
 
 type OngletLateral = 'notes' | 'donnees' | 'recherche' | 'journal'
-const enteteEditeur = ref<HTMLElement | null>(null)
 let animationNavigationTexte: number | null = null
 let defilementTranscript = 0
 let dernierDefilementTranscript = 0

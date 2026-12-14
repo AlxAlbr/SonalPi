@@ -1,4 +1,4 @@
-import { ref, watch } from 'vue'
+import { ref, shallowRef, watch } from 'vue'
 import type { Ref } from 'vue'
 import type { Editor } from '@tiptap/vue-3'
 import { lecturePluginKey } from '../editor/lecture'
@@ -7,6 +7,7 @@ import {
   plageCourante,
   tempsAuPoint,
   debutTour,
+  doitRecentrer,
   type Ancre,
   type AncreTexte,
 } from '../../shared/entretien/audio'
@@ -46,6 +47,33 @@ export function useSynchroAudio(deps: {
    *  le remap du plugin suit les éditions entre-temps). */
   let plageLue: { de: number; a: number } | null = null
   const suiviLecture = ref(true)
+  /** Bandeau fixe au-dessus du texte : il cache le haut de la page. */
+  const enteteEditeur = shallowRef<HTMLElement | null>(null)
+  /** Locuteur du dernier passage lu ; undefined tant que rien n'a été lu. */
+  let locuteurLu: number | null | undefined
+
+  /** Locuteur du premier texte de la plage, qui peut commencer à la toute fin du bloc précédent. */
+  function locuteurDePlage(plage: { de: number; a: number }): number | null {
+    let loc: number | null | undefined
+    deps.editor.value?.state.doc.nodesBetween(plage.de, plage.a, (node, pos) => {
+      if (node.type.name !== 'paragraph') return true
+      if (loc === undefined && pos + 1 + node.content.size > plage.de) loc = (node.attrs.loc ?? null) as number | null
+      return false
+    })
+    return loc ?? null
+  }
+
+  /** Suit la lecture sans faire bouger le texte à chaque passage. */
+  function suivrePlageLue(locuteurChange: boolean) {
+    const passages = deps.editor.value?.view.dom.querySelectorAll<HTMLElement>('.plage-lue')
+    if (!passages?.length) return
+    const passage = {
+      haut: passages[0].getBoundingClientRect().top,
+      bas: passages[passages.length - 1].getBoundingClientRect().bottom,
+    }
+    const zone = { haut: enteteEditeur.value?.getBoundingClientRect().bottom ?? 0, bas: window.innerHeight }
+    if (doitRecentrer(passage, zone, locuteurChange)) defilerVersPlageLue()
+  }
 
   function defilerVersPlageLue() {
     const ed = deps.editor.value
@@ -68,7 +96,7 @@ export function useSynchroAudio(deps: {
   })
 
   /** Cale le surlignage sur l'instant de lecture `t` (null = éteindre),
-   *  et fait défiler le texte vers la plage lue si le suivi est actif.
+   *  et fait défiler le texte si le suivi est actif et que la lecture l'exige.
    *  La plage = les 2 ancres du MODÈLE qui encadrent `t` (indices partagés avec la
    *  projection, ordre 1:1).
    */
@@ -80,7 +108,14 @@ export function useSynchroAudio(deps: {
     if (plage?.de === plageLue?.de && plage?.a === plageLue?.a) return
     plageLue = plage
     ed.view.dispatch(ed.state.tr.setMeta(lecturePluginKey, plage))
-    if (plage) defilerVersPlageLue()
+    if (!plage) {
+      locuteurLu = undefined
+      return
+    }
+    const locuteur = locuteurDePlage(plage)
+    const locuteurChange = locuteur !== locuteurLu
+    locuteurLu = locuteur
+    if (suiviLecture.value) suivrePlageLue(locuteurChange)
   }
 
   /** Éteint le surlignage SANS passer par la garde d'égalité de `majPlageLue` :
@@ -88,6 +123,7 @@ export function useSynchroAudio(deps: {
    *  la garde croirait à tort qu'il n'y a rien à redessiner. */
   function eteindre() {
     plageLue = null
+    locuteurLu = undefined
     const ed = deps.editor.value
     if (ed) ed.view.dispatch(ed.state.tr.setMeta(lecturePluginKey, null))
   }
@@ -153,5 +189,5 @@ export function useSynchroAudio(deps: {
     projection = null
   }
 
-  return { majPlageLue, eteindre, allerAuTexte, tempsAuTexte, tempsDuBloc, defilerVersTemps, oublierProjection, suiviLecture }
+  return { majPlageLue, eteindre, allerAuTexte, tempsAuTexte, tempsDuBloc, defilerVersTemps, oublierProjection, suiviLecture, enteteEditeur }
 }

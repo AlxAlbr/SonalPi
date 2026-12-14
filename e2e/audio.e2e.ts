@@ -218,6 +218,78 @@ test('import SRT+audio en un geste → copie dans le corpus, forme d’onde, lec
   await app.close()
 })
 
+test('lecture : le texte ne défile qu’au changement de locuteur ou près du bas de la zone visible', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sonal-suivi-'))
+  const srt = join(dir, 'suivi.srt')
+  const wav = join(dir, 'suivi.wav')
+  // Alice parle sans interruption, sauf une courte réponse de Bob au passage 20.
+  const passages = 60
+  const temps = (s: number) => `00:${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')},000`
+  writeFileSync(srt, Array.from({ length: passages }, (_, i) =>
+    `${i + 1}\n${temps(i)} --> ${temps(i + 1)}\n${i === 20 ? 'Bob' : 'Alice'}: Passage numéro ${i} ${'de cet entretien assez long pour occuper plusieurs lignes '.repeat(4)}.\n`).join('\n'))
+  ecrireWav(wav, passages)
+
+  const app = await lancer(dir)
+  const page = await app.firstWindow()
+  await entrerCorpus(page)
+  await app.evaluate(({ dialog }, args) => {
+    const fichiers = [args.srt, args.wav]
+    let i = 0
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [fichiers[Math.min(i++, fichiers.length - 1)]] })
+  }, { srt, wav })
+  await ajouterParModale(page, ['texte', 'audio'])
+  await expect(page.locator('.editeur')).toContainText('Passage numéro 59', { timeout: 10_000 })
+  await expect
+    .poll(() => page.evaluate(() => (document.querySelector('audio') as HTMLAudioElement).duration))
+    .toBeGreaterThan(passages - 1)
+
+  // Les défilements sont comptés et rendus immédiats, pour mesurer la position d'arrivée.
+  await page.evaluate(() => {
+    document.body.dataset.defilementsAudio = '0'
+    const original = HTMLElement.prototype.scrollIntoView
+    HTMLElement.prototype.scrollIntoView = function () {
+      if (this.closest('.editeur')) {
+        document.body.dataset.defilementsAudio = String(Number(document.body.dataset.defilementsAudio) + 1)
+      }
+      original.call(this, { block: 'center', behavior: 'instant' })
+    }
+  })
+  const lire = async (i: number) => {
+    await page.evaluate((t) => {
+      document.body.dataset.defilementsAudio = '0'
+      ;(document.querySelector('audio') as HTMLAudioElement).currentTime = t
+    }, i + 0.5)
+    await expect(page.locator('.editeur .plage-lue')).toContainText(`Passage numéro ${i} `)
+    return page.evaluate(() => {
+      const passage = document.querySelector('.editeur .plage-lue')!.getBoundingClientRect()
+      const haut = document.querySelector('.entete-editeur')!.getBoundingClientRect().bottom
+      return {
+        defilements: Number(document.body.dataset.defilementsAudio),
+        visible: passage.top >= haut,
+        hauteur: (passage.bottom - haut) / (window.innerHeight - haut),
+      }
+    })
+  }
+
+  const defiles: number[] = []
+  for (let i = 0; i < 40; i++) {
+    const { defilements, visible, hauteur } = await lire(i)
+    if (defilements) defiles.push(i)
+    expect(visible, `passage ${i} caché`).toBe(true)
+    expect(hauteur, `passage ${i} trop bas`).toBeLessThanOrEqual(0.75)
+  }
+  // Début de lecture, réponse de Bob, puis reprise d'Alice.
+  expect(defiles).toEqual(expect.arrayContaining([0, 20, 21]))
+  // Le texte reste immobile pour la plupart des passages, mais suit aussi un long tour.
+  expect(defiles.length).toBeLessThan(20)
+  expect(defiles.filter((i) => i > 0 && i < 20).length).toBeGreaterThan(0)
+
+  // Revenir à un passage sorti par le haut le ramène à l'écran.
+  expect((await lire(2)).defilements).toBe(1)
+
+  await app.close()
+})
+
 test('raccourcis audio : double-espace play/pause, double Alt et Alt Gr ±5 secondes sans modifier le texte', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'sonal-audio-'))
   const srt = join(dir, 'entretien-audio.srt')

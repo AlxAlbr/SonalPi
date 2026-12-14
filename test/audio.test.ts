@@ -4,6 +4,7 @@ import {
   plageCourante,
   tempsAuPoint,
   debutTour,
+  doitRecentrer,
   type Ancre,
   type AncreTexte,
 } from '../src/shared/entretien/audio'
@@ -186,6 +187,28 @@ describe('garde-fou perf (~30 000 ancres : dichotomie, pas de balayage)', () => 
     const { proxy, lus } = compteur(grandes)
     expect(tempsAuPoint(proxy, (N / 2) * 6 + 3)).toBeCloseTo((N / 2) * 0.35 + 0.175, 5)
     expect(lus()).toBeLessThan(4 * Math.ceil(Math.log2(N)) + 12)
+  })
+})
+
+describe('défilement pendant la lecture', () => {
+  // Zone visible de 100 à 900 : la limite basse est à 700.
+  const zone = { haut: 100, bas: 900 }
+
+  test('même locuteur, passage au-dessus de la limite : le texte ne bouge pas', () => {
+    expect(doitRecentrer({ haut: 100, bas: 140 }, zone, false)).toBe(false)
+    expect(doitRecentrer({ haut: 660, bas: 700 }, zone, false)).toBe(false)
+  })
+
+  test('passage au-delà de la limite basse : défile', () => {
+    expect(doitRecentrer({ haut: 670, bas: 710 }, zone, false)).toBe(true)
+  })
+
+  test('passage caché au-dessus, après un retour en arrière : défile', () => {
+    expect(doitRecentrer({ haut: 80, bas: 120 }, zone, false)).toBe(true)
+  })
+
+  test('changement de locuteur : défile où que soit le passage', () => {
+    expect(doitRecentrer({ haut: 300, bas: 340 }, zone, true)).toBe(true)
   })
 })
 
