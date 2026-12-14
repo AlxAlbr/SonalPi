@@ -69,10 +69,10 @@ cela peut rendre les chemins de médias ou la connexion mémorisée invalides.
 
 ## Convertir un corpus local en corpus distant, et inversement
 
-Dans le menu Corpus, « Convertir en corpus distant (Nextcloud)… » copie le corpus
-local ouvert dans un nouveau dossier de votre Nextcloud. « Convertir en corpus
-local… » fait l'inverse pour un corpus Nextcloud ouvert. Depuis l'accueil, le
-bouton ⇄ d'un corpus récent ouvre ce corpus puis propose la même conversion.
+Dans le menu Corpus, « Convertir en corpus distant… » copie le corpus local
+ouvert sur Nextcloud ou sur GitLab. « Convertir en corpus local… » fait l'inverse
+pour un corpus distant ouvert, Nextcloud ou GitLab. Depuis l'accueil, le bouton ⇄
+d'un corpus récent ouvre ce corpus puis propose la même conversion.
 
 - La copie reprend les entretiens, leurs audios et les documents du projet,
   puis s'ouvre à la place du corpus d'origine.
@@ -86,7 +86,19 @@ bouton ⇄ d'un corpus récent ouvre ce corpus puis propose la même conversion.
 - Un audio introuvable sur ce poste et sur le serveur n'empêche pas la copie ;
   le bilan affiché nomme les entretiens concernés, à qui associer l'audio ensuite.
 - Après une conversion vers Nextcloud, pensez à partager le nouveau dossier
-  (voir ci-dessous). Les corpus GitLab ne se convertissent pas encore.
+  (voir ci-dessous).
+
+Vers GitLab, quelques règles s'ajoutent :
+
+- Créez d'abord le projet dans GitLab. Il doit être vierge : seuls un README,
+  une licence ou un fichier `.gitignore` y sont admis. Un projet qui contient
+  autre chose est refusé, sans rien y écrire.
+- Les audios ne vont pas dans GitLab : choisissez le dossier Nextcloud qui les
+  recevra. Sonal y crée un sous-dossier au nom du corpus. Vos collègues devront
+  avoir accès à ce dossier pour écouter les audios.
+- Les documents du projet ne sont pas copiés : un corpus GitLab ne les gère pas
+  encore. Le bilan indique combien sont restés sur le poste.
+- Si la copie échoue en cours de route, Sonal retire ce qu'il a déjà envoyé.
 
 ## ⚠️ L'étape indispensable : partager le dossier
 

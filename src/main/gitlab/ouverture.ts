@@ -172,6 +172,12 @@ export class ServiceOuvertureGitLab {
     return this.ouvrirNouvelleDestination(demande)
   }
 
+  /** Ouvre un corpus que Sonal vient de copier dans un projet vierge.
+   *  Le dossier des médias où ses audios ont été copiés est déclaré avec la destination. */
+  async ouvrirCopie(demande: DemandeOuvertureGitLab, baseMedia?: BaseMediaVerifiee): Promise<OuvertureDistante> {
+    return this.ouvrirNouvelleDestination(demande, baseMedia)
+  }
+
   /** N'installe une migration qu'après vérification de tous les médias du dépôt. */
   async ouvrirMigration(demande: DemandeOuvertureGitLab, signal?: AbortSignal): Promise<OuvertureDistante> {
     return this.ouvrirNouvelleDestination(demande, undefined, true, signal)

@@ -8,13 +8,13 @@ defineEmits<{
   (e: 'convertir', entree: EntreeRecent): void
 }>()
 
-/** Seuls les corpus de travail locaux ou Nextcloud peuvent être convertis. */
+/** Les copies d'exemples ne se convertissent pas : seuls les corpus de travail sont proposés. */
 function convertible(r: EntreeRecent): boolean {
-  return r.type === 'local' ? !r.exemple : r.fournisseur !== 'gitlab'
+  return r.type !== 'local' || !r.exemple
 }
 
 function libelleConversion(r: EntreeRecent): string {
-  return r.type === 'local' ? 'Convertir en corpus distant (Nextcloud)…' : 'Convertir en corpus local…'
+  return r.type === 'local' ? 'Convertir en corpus distant…' : 'Convertir en corpus local…'
 }
 
 /** Où vit le corpus, dit en mots simples. */

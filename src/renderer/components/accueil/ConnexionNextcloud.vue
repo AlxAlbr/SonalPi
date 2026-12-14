@@ -11,10 +11,11 @@ import type {
  *  Connexion à Nextcloud par le navigateur, puis choix du dossier du corpus.
  *  Aucun mot de passe ni adresse WebDAV à saisir : le serveur autorise l'accès
  *  dans le navigateur, puis la personne parcourt ses dossiers.
- *  En ouverture, le composant ouvre lui-même le corpus ; en création, il
- *  signale la connexion et le dossier choisis à la fenêtre qui le contient.
+ *  En ouverture, le composant ouvre lui-même le corpus ; en création, ou pour
+ *  choisir le dossier des audios, il signale la connexion et le dossier choisis
+ *  à la fenêtre qui le contient.
  */
-const props = defineProps<{ mode: 'ouvrir' | 'creer' }>()
+const props = defineProps<{ mode: 'ouvrir' | 'creer' | 'medias' }>()
 const emit = defineEmits<{
   (e: 'fermer'): void
   (e: 'update:connexion', valeur: ConnexionNextcloudPublique | null): void
@@ -191,7 +192,7 @@ async function ouvrirCorpus(): Promise<void> {
     <!-- 1 — choix du serveur -->
     <template v-if="etape === 'serveurs'">
       <span class="q-lbl">
-        {{ props.mode === 'ouvrir' ? 'Où se trouve le corpus ?' : 'Où créer le corpus ?' }}
+        {{ props.mode === 'ouvrir' ? 'Où se trouve le corpus ?' : props.mode === 'medias' ? 'Où copier les audios ?' : 'Où créer le corpus ?' }}
       </span>
       <div v-if="serveurs.length > 0" class="liste-serveurs">
         <button
@@ -281,6 +282,10 @@ async function ouvrirCorpus(): Promise<void> {
         </div>
         <p v-else class="note">Ouvrez les dossiers jusqu’à celui du corpus.</p>
       </template>
+      <p v-else-if="contenu && props.mode === 'medias'" class="note">
+        Les audios seront copiés dans un dossier au nom du corpus, dans « {{ contenu.chemin || 'Mes fichiers' }} ».
+        Pour choisir un autre emplacement, ouvrez un dossier ci-dessous.
+      </p>
       <template v-else-if="contenu">
         <p class="note">
           Le corpus sera créé dans un nouveau dossier de « {{ contenu.chemin || 'Mes fichiers' }} ».

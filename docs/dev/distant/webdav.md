@@ -102,10 +102,14 @@ habituel (`ouvrirCorpusWebDAV` ou ouverture d'un dossier local).
   `medias/`. Un audio impossible à récupérer est signalé dans le bilan, sans bloquer.
 - Les documents du projet (`DocsPrepaProjet/`) sont copiés avec leurs sous-dossiers.
   Les dérivés locaux (formes d'onde, journal, `audio-locaux.json`) ne sont pas copiés.
-- Le marqueur de corpus exemple n'est pas repris. GitLab n'est pas concerné.
+- Le marqueur de corpus exemple n'est pas repris.
+- Depuis un corpus GitLab, `copierVersLocal` reçoit un `AccesCorpusDistant` :
+  les audios du dépôt passent par `TransfertGitLab`, ceux de la base média par WebDAV.
+  Un corpus GitLab n'a pas de documents du projet à copier.
+- Vers GitLab, voir `docs/dev/distant/gitlab.md` (conversion vers un projet vierge).
 
 Interface : `ConversionCorpus.vue`, ouverte par le menu Corpus ou par le bouton ⇄
-des récents de l'accueil. Tests : `test/conversionCorpus.test.ts`.
+des récents de l'accueil. Tests : `test/conversionCorpus.test.ts` et `test/conversionGitLab.test.ts`.
 
 ## Connexion par le navigateur
 

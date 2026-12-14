@@ -69,6 +69,9 @@ import {
 import { poserValeurLotLocal, appliquerRegleLotLocal } from './distant/transactions'
 import { preparerContexteNextcloud, ContexteCorpusDistant } from './distant/contexte'
 import { ContexteGitLab } from './gitlab/contexte'
+import { DepotCommitsGitLabClient } from './gitlab/bailGitLab'
+import { LecteurGitLab } from './gitlab/lecture'
+import { TransfertGitLab } from './gitlab/transfert'
 import { ServiceAuthentificationGitLab } from './gitlab/authentification'
 import { InstancesGitLab } from './gitlab/oauth/instances'
 import {
@@ -177,10 +180,22 @@ import {
   copierVersNextcloud,
   dossierDistantExiste,
   lireSourceConversion,
+  type AccesCorpusDistant,
 } from './conversionCorpus'
+import {
+  ErreurProjetNonVierge,
+  copierVersGitLab,
+  nettoyerConversionGitLab,
+  verifierProjetVierge,
+  type DossierMediasConversion,
+  type TraceConversionGitLab,
+} from './conversionGitLab'
 import type {
+  BilanConversion,
+  DossierMediasNextcloud,
   ProgressionConversion,
   RefusConversion,
+  ResultatConversionGitLab,
   ResultatConversionLocale,
   ResultatConversionNextcloud,
 } from '../shared/conversionCorpus'
@@ -215,7 +230,7 @@ import type {
 } from '../shared/docsCadre'
 import { DOSSIER_DOCS_PROJET, estCheminDocsCadre } from '../shared/docsCadre'
 import { rendreReperesOrphelins } from '../shared/entretien/reperesPassages'
-import { enregistrerBaseMediaVerifiee, resoudreBaseMedia } from './medias/baseMedia'
+import { enregistrerBaseMediaVerifiee, preparerBaseMediaVerifiee, resoudreBaseMedia, type BaseMediaVerifiee } from './medias/baseMedia'
 import { CapacitePlagesBase } from './medias/capacite'
 import {
   listerDossierMedia,
@@ -2655,6 +2670,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
   }
   const refusConversion = (e: unknown): RefusConversion => {
     if (e instanceof ErreurDossierExistant) return { ok: false, raison: 'dossier-existant', dossier: e.dossier }
+    if (e instanceof ErreurProjetNonVierge) return { ok: false, raison: 'projet-non-vierge', note: e.message }
     if (e instanceof ErreurHttp) {
       const notes: Record<number, string> = {
         401: 'Le serveur refuse ce compte. Connectez-vous de nouveau.',
@@ -2714,12 +2730,46 @@ function enregistrerIpcCorpus(): () => Promise<void> {
     },
   )
 
+  /** Accès aux audios et documents du corpus distant ouvert, pour une copie sur le poste. */
+  function accesCorpusDistant(contexte: ContexteDistantActif): AccesCorpusDistant {
+    if (estContexteNextcloud(contexte)) {
+      const client = contexte.miroir.accesClient()
+      return {
+        documents: client,
+        telechargerAudio: async (reference, destination) => {
+          if (reference.fournisseur === 'gitlab') throw new Error('Audio hors du corpus.')
+          await client.getBinaireFichier(reference.chemin, destination)
+        },
+      }
+    }
+    return {
+      telechargerAudio: async (reference, destination) => {
+        if (reference.fournisseur === 'gitlab') {
+          // Audio du dépôt absent de la copie de travail : lu à la version courante de la branche.
+          const config = coffre.listerDestinationsGitLab().find((d) => d.id === contexte.id)
+          if (!config) throw new Error('Destination GitLab inconnue.')
+          const client = await authentificationGitLab.client(config.compteId, config.projetId)
+          const transfert = new TransfertGitLab(
+            client,
+            async () => (await LecteurGitLab.depuisBranche(client, config.branche)).commit,
+            config.racine,
+          )
+          await transfert.telechargerFichier(reference.chemin, destination)
+          return
+        }
+        const base = resoudreBaseMedia(coffre, contexte.id)
+        if (!base.ok) throw new Error('Dossier des médias indisponible.')
+        await base.client.getBinaireFichier(reference.chemin, destination)
+      },
+    }
+  }
+
   ipcMain.handle(
     'conversion:versLocal',
     async (_e, dossierParent: string, nomCorpus: string): Promise<ResultatConversionLocale> => {
       const contexte = contextesDistants.actuel
-      if (!estContexteNextcloud(contexte)) {
-        return { ok: false, raison: 'refus', note: 'Ouvrez d’abord le corpus Nextcloud à convertir.' }
+      if (!contexte) {
+        return { ok: false, raison: 'refus', note: 'Ouvrez d’abord le corpus en ligne à convertir.' }
       }
       try {
         if (!existsSync(dossierParent)) throw new Error('L’emplacement choisi est introuvable.')
@@ -2729,7 +2779,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
         const source = lireSourceConversion(store, dossierCourant)
         const bilan = await copierVersLocal({
           source,
-          client: contexte.miroir.accesClient(),
+          acces: accesCorpusDistant(contexte),
           dirCible: dir,
           nom: nomCorpus,
           signaler: signalerConversion,
@@ -2737,6 +2787,75 @@ function enregistrerIpcCorpus(): () => Promise<void> {
         return { ok: true, dir, bilan }
       } catch (e) {
         return refusConversion(e)
+      }
+    },
+  )
+
+  ipcMain.handle(
+    'conversion:versGitLab',
+    async (
+      _e,
+      demande: DemandeOuvertureGitLab,
+      nomCorpus: string,
+      dossierMedias: DossierMediasNextcloud | null,
+    ): Promise<ResultatConversionGitLab> => {
+      if (!contexteCharge || contextesDistants.actuel) {
+        return { ok: false, raison: 'refus', note: 'Ouvrez d’abord le corpus local à convertir.' }
+      }
+      const trace: TraceConversionGitLab = { fichiers: [], medias: [] }
+      let depot: DepotCommitsGitLabClient | null = null
+      let clientMedias: ClientWebDAV | null = null
+      let bilan: BilanConversion
+      let baseMedia: BaseMediaVerifiee | undefined
+      try {
+        const nom = nomCorpus.trim()
+        if (!nom) throw new Error('Le nom du corpus est invalide.')
+        const compte = coffre.listerComptesGitLab().find((c) => c.id === demande.compteId)
+        if (!compte) throw new Error('Compte GitLab inconnu. Reconnectez-vous à GitLab.')
+        const client = await authentificationGitLab.client(compte.id, demande.projetId)
+        await verifierProjetVierge(client, demande.branche)
+        const source = lireSourceConversion(store, dossierCourant)
+        let medias: DossierMediasConversion | null = null
+        if (dossierMedias) {
+          const session = sessionsNextcloud.obtenir(dossierMedias.sessionId)
+          const preparation = await preparerBaseMediaVerifiee({
+            urlBase: adresseDossier(session, normaliserCheminNextcloud(dossierMedias.chemin)),
+            utilisateur: session.utilisateur,
+            motDePasse: session.motDePasse,
+          })
+          if (!preparation.ok) throw new Error('Le dossier Nextcloud des audios ne répond pas ou refuse ce compte.')
+          baseMedia = preparation.base
+          clientMedias = new ClientWebDAV({
+            baseUrl: baseMedia.urlBase,
+            identifiants: { utilisateur: baseMedia.utilisateur, motDePasse: baseMedia.motDePasse },
+          })
+          medias = { client: clientMedias, sousDossier: nomDossierDepuisCorpus(nom) }
+        }
+        depot = new DepotCommitsGitLabClient(client)
+        bilan = await copierVersGitLab({
+          source,
+          depot,
+          branche: demande.branche,
+          medias,
+          dossierDocs: join(dossierCourant, DOSSIER_DOCS_PROJET),
+          nom,
+          trace,
+          signaler: signalerConversion,
+        })
+      } catch (e) {
+        if (depot) await nettoyerConversionGitLab({ depot, branche: demande.branche, medias: clientMedias, trace })
+        return refusConversion(e)
+      }
+      try {
+        // Les audios n'étant pas dans le dépôt, le dossier Nextcloud est déclaré avec la destination.
+        const ouverture = await transitionner(() => ouvertureGitLab.ouvrirCopie(demande, bilan.audios > 0 ? baseMedia : undefined))
+        return { ok: true, ouverture, bilan }
+      } catch (e) {
+        return {
+          ok: false,
+          raison: 'refus',
+          note: `Le corpus a été copié sur GitLab, mais il n’a pas pu être ouvert : ${e instanceof Error ? e.message : 'erreur inconnue'}. Ouvrez-le depuis « Ouvrir un corpus distant ».`,
+        }
       }
     },
   )

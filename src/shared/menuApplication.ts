@@ -5,9 +5,9 @@ export interface EtatMenuApplication {
   enregistrer: boolean
   sauvegarder: boolean
   renommer: boolean
-  /** Le corpus ouvert est local et peut être copié sur Nextcloud. */
+  /** Le corpus ouvert est local et peut être copié sur Nextcloud ou GitLab. */
   convertirDistant: boolean
-  /** Le corpus ouvert est sur Nextcloud et peut être copié sur le poste. */
+  /** Le corpus ouvert est en ligne et peut être copié sur le poste. */
   convertirLocal: boolean
   exporter: boolean
   exporterEntretien: boolean

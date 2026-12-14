@@ -54,7 +54,7 @@ export function appliquerMenu(
         click: () => envoyer('menu:action', 'renommer-corpus'),
       },
       {
-        label: 'Convertir en corpus distant (Nextcloud)…',
+        label: 'Convertir en corpus distant…',
         enabled: etat.convertirDistant,
         click: () => envoyer('menu:action', 'convertir-distant'),
       },

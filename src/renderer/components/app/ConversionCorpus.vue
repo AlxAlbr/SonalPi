@@ -2,14 +2,23 @@
 // La connexion Nextcloud contient son propre formulaire : cette fenêtre n'en est pas un.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { utiliserSonal } from '../../composables/sonal'
+import { useProjetGitLab } from '../../composables/corpus/useProjetGitLab'
 import ConnexionNextcloud from '../accueil/ConnexionNextcloud.vue'
+import ChoixProjetGitLab from '../accueil/ChoixProjetGitLab.vue'
+import AideGitLab from '../accueil/AideGitLab.vue'
 import type { ConnexionNextcloudPublique } from '../../../shared/webdav'
 
-/** Copie du corpus ouvert vers Nextcloud ou vers ce poste.
+/** Copie du corpus ouvert vers Nextcloud, GitLab ou ce poste.
  *  L'original n'est pas modifié ; la copie est ouverte à sa place. */
 const props = defineProps<{ sens: 'vers-distant' | 'vers-local' }>()
 const emit = defineEmits<{ fermer: [] }>()
-const { dossierCourantNom, convertirVersNextcloud, convertirVersLocal } = utiliserSonal()
+const {
+  dossierCourantNom,
+  audiosCorpus,
+  convertirVersNextcloud,
+  convertirVersGitLab,
+  convertirVersLocal,
+} = utiliserSonal()
 
 const nom = ref(dossierCourantNom.value)
 const champNom = ref<HTMLInputElement | null>(null)
@@ -22,7 +31,26 @@ const erreur = ref<string | null>(null)
 const dossierExistant = ref<string | null>(null)
 
 const versDistant = computed(() => props.sens === 'vers-distant')
-const emplacementChoisi = computed(() => versDistant.value ? connexion.value !== null : dossierLocal.value !== null)
+const fournisseur = ref<'nextcloud' | 'gitlab'>('nextcloud')
+const versGitLab = computed(() => versDistant.value && fournisseur.value === 'gitlab')
+
+// GitLab : projet vierge, et dossier Nextcloud pour les audios s'il y en a.
+const projetGitLab = useProjetGitLab({ enCours, erreur })
+const aideGitLabOuverte = ref(false)
+const connexionMedias = ref<ConnexionNextcloudPublique | null>(null)
+const cheminMedias = ref('')
+const avecAudios = computed(() => Object.values(audiosCorpus.value).some((media) => media.audio))
+const projetGitLabPret = computed(() => {
+  const { urlProjet, chargement, connexionEnCours, authentification, compteCourant, jetonPersonnel } = projetGitLab
+  return urlProjet.value.trim().length > 0 && !chargement.value && !connexionEnCours.value &&
+    (authentification.value === 'oauth' || compteCourant.value?.connecte === true || jetonPersonnel.value.trim().length > 0)
+})
+
+const emplacementChoisi = computed(() => {
+  if (!versDistant.value) return dossierLocal.value !== null
+  if (versGitLab.value) return projetGitLabPret.value && (!avecAudios.value || connexionMedias.value !== null)
+  return connexion.value !== null
+})
 const pret = computed(() => !enCours.value && emplacementChoisi.value && nom.value.trim().length > 0)
 
 const arreterProgression = window.sonal.conversion.surProgression(({ message }) => {
@@ -44,14 +72,24 @@ async function choisirDossierLocal(): Promise<void> {
 
 async function convertir(): Promise<void> {
   if (!pret.value) return
-  enCours.value = true
-  progression.value = null
   erreur.value = null
   dossierExistant.value = null
+  // Connexion à GitLab et vérification du projet, comme à la création d'un corpus.
+  if (versGitLab.value && !(await projetGitLab.charger() && projetGitLab.demande.value)) return
+  enCours.value = true
+  progression.value = null
   try {
-    const resultat = versDistant.value
-      ? await convertirVersNextcloud(connexion.value!.sessionId, cheminNextcloud.value, nom.value.trim())
-      : await convertirVersLocal(dossierLocal.value!, nom.value.trim())
+    let resultat
+    if (versGitLab.value) {
+      const medias = connexionMedias.value
+        ? { sessionId: connexionMedias.value.sessionId, chemin: cheminMedias.value }
+        : null
+      resultat = await convertirVersGitLab(projetGitLab.demande.value!, nom.value.trim(), medias)
+    } else if (versDistant.value) {
+      resultat = await convertirVersNextcloud(connexion.value!.sessionId, cheminNextcloud.value, nom.value.trim())
+    } else {
+      resultat = await convertirVersLocal(dossierLocal.value!, nom.value.trim())
+    }
     if (resultat.ok) {
       emit('fermer')
       return
@@ -84,10 +122,40 @@ async function convertir(): Promise<void> {
         aria-labelledby="titre-conversion-corpus"
       >
         <h3 id="titre-conversion-corpus">
-          {{ versDistant ? 'Convertir en corpus distant (Nextcloud)' : 'Convertir en corpus local' }}
+          {{ versDistant ? 'Convertir en corpus distant' : 'Convertir en corpus local' }}
         </h3>
+
+        <div v-if="versDistant" class="onglets-fournisseur" role="tablist" aria-label="Destination">
+          <button
+            type="button"
+            role="tab"
+            :class="{ actif: fournisseur === 'nextcloud' }"
+            :aria-selected="fournisseur === 'nextcloud'"
+            :disabled="enCours"
+            @click="fournisseur = 'nextcloud'; erreur = null"
+          >
+            Nextcloud
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :class="{ actif: fournisseur === 'gitlab' }"
+            :aria-selected="fournisseur === 'gitlab'"
+            :disabled="enCours"
+            @click="fournisseur = 'gitlab'; erreur = null"
+          >
+            GitLab
+          </button>
+        </div>
+
         <p class="intro">
-          <template v-if="versDistant">
+          <template v-if="versGitLab">
+            Une copie de ce corpus sera publiée dans un projet GitLab vierge, avec ses entretiens.
+            Les audios seront copiés dans un dossier de votre Nextcloud. Les documents du projet
+            ne sont pas copiés : un corpus GitLab ne les gère pas encore.
+            Le corpus actuel reste tel quel sur ce poste.
+          </template>
+          <template v-else-if="versDistant">
             Une copie de ce corpus sera créée sur votre Nextcloud, avec ses entretiens, leurs audios
             et les documents du projet. Le corpus actuel reste tel quel sur ce poste.
           </template>
@@ -98,8 +166,26 @@ async function convertir(): Promise<void> {
           La copie s’ouvrira ensuite.
         </p>
 
+        <template v-if="versGitLab">
+          <div class="intro-gitlab">
+            <span class="intro">
+              Le projet doit déjà exister et ne contenir qu’un README, une licence ou un .gitignore.
+            </span>
+            <button class="lien" type="button" @click="aideGitLabOuverte = true">
+              Voir le guide de préparation GitLab
+            </button>
+          </div>
+          <ChoixProjetGitLab :projet="projetGitLab" :en-cours="enCours" />
+          <div v-if="avecAudios" class="bloc-medias">
+            <ConnexionNextcloud
+              mode="medias"
+              @update:connexion="connexionMedias = $event"
+              @update:chemin="cheminMedias = $event"
+            />
+          </div>
+        </template>
         <ConnexionNextcloud
-          v-if="versDistant"
+          v-else-if="versDistant"
           mode="creer"
           @update:connexion="connexion = $event"
           @update:chemin="cheminNextcloud = $event; dossierExistant = null"
@@ -122,7 +208,7 @@ async function convertir(): Promise<void> {
             @input="dossierExistant = null"
             @keyup.enter="convertir"
           />
-          <span class="aide">Un nouveau dossier portant ce nom sera créé à l’emplacement choisi.</span>
+          <span v-if="!versGitLab" class="aide">Un nouveau dossier portant ce nom sera créé à l’emplacement choisi.</span>
         </label>
 
         <p v-if="dossierExistant" class="msg" role="alert">
@@ -143,6 +229,7 @@ async function convertir(): Promise<void> {
       </div>
     </div>
   </Teleport>
+  <AideGitLab v-if="aideGitLabOuverte" @fermer="aideGitLabOuverte = false" />
 </template>
 
 <style scoped>
@@ -172,6 +259,12 @@ p { margin: 0; }
 .choisir-dossier { text-align: left; overflow-wrap: anywhere; cursor: pointer; }
 .msg { background: #fdecea; color: #b3261e; border: 1px solid #f3b4ad; border-radius: 6px; padding: 0.4rem 0.55rem; font-size: 0.8rem; }
 .progression { font-size: 0.8rem; color: #0277bd; }
+.onglets-fournisseur { display: flex; gap: 0.35rem; border-bottom: 1px solid #ddd; padding-bottom: 0.35rem; }
+.onglets-fournisseur button { border: 1px solid transparent; background: transparent; border-radius: 6px 6px 0 0; padding: 0.45rem 0.8rem; cursor: pointer; }
+.onglets-fournisseur button.actif { border-color: #ddd; border-bottom-color: white; background: #f5f9ff; color: #1565c0; font-weight: 600; }
+.intro-gitlab { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; }
+.lien { flex-shrink: 0; border: 0; background: transparent; color: #1565c0; font-size: 0.76rem; text-decoration: underline; cursor: pointer; padding: 0; }
+.bloc-medias { border-top: 1px solid #e3e8ee; padding-top: 0.6rem; }
 .actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
 .actions button { border: 1px solid #bdcde0; background: white; border-radius: 6px; padding: 0.45rem 0.8rem; cursor: pointer; }
 .actions .valider { background: #2368ae; color: white; }

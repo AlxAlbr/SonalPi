@@ -4,6 +4,7 @@ import { utiliserSonal } from '../../composables/sonal'
 import { useProjetGitLab } from '../../composables/corpus/useProjetGitLab'
 import AideGitLab from './AideGitLab.vue'
 import ConnexionNextcloud from './ConnexionNextcloud.vue'
+import ChoixProjetGitLab from './ChoixProjetGitLab.vue'
 import type { ConnexionNextcloudPublique } from '../../../shared/webdav'
 
 /** Assistant commun de création d'un corpus distant. */
@@ -27,21 +28,17 @@ const baseMediaUrl = ref('')
 const baseMediaUtilisateur = ref('')
 const baseMediaMotDePasse = ref('')
 
+const projetGitLab = useProjetGitLab({ enCours, erreur })
 const {
   urlProjet: urlProjetGitLab,
   demande: demandeGitLab,
   chargement: chargementGitLab,
-  clientId: clientIdGitLab,
   authentification: authentificationGitLab,
   jetonPersonnel: jetonPersonnelGitLab,
-  comptes: comptesGitLab,
-  compteChoisi: compteChoisiGitLab,
   compteCourant: compteCourantGitLab,
   connexionEnCours: connexionEnCoursGitLab,
-  detecter: detecterInstanceGitLab,
-  deconnecter: deconnecterGitLabOAuth,
   charger: preparerProjetGitLab,
-} = useProjetGitLab({ enCours, erreur })
+} = projetGitLab
 
 onMounted(async () => {
   stockageSecuriseDisponible.value =
@@ -238,66 +235,7 @@ async function creer(): Promise<void> {
               Première utilisation ? Voir le guide de préparation GitLab
             </button>
           </div>
-          <div class="question">
-            <span class="q-lbl">Adresse du projet GitLab</span>
-            <input
-              v-model="urlProjetGitLab"
-              class="champ url-projet-gitlab"
-              type="text"
-              placeholder="https://gitlab.exemple.org/mon-groupe/mon-corpus"
-              spellcheck="false"
-              :disabled="enCours || chargementGitLab || connexionEnCoursGitLab"
-              @change="detecterInstanceGitLab"
-            />
-            <span class="aide-champ">Copiez l’adresse de la page du projet.</span>
-          </div>
-          <div class="question">
-            <span class="q-lbl">Authentification</span>
-            <select v-model="authentificationGitLab" class="champ" :disabled="enCours || connexionEnCoursGitLab">
-              <option value="oauth">OAuth (recommandé)</option>
-              <option value="jeton-personnel">Jeton d’accès GitLab</option>
-            </select>
-          </div>
-          <div v-if="authentificationGitLab === 'oauth'" class="question">
-            <span class="q-lbl">Client ID OAuth</span>
-            <input
-              v-model="clientIdGitLab"
-              class="champ client-id-gitlab"
-              type="text"
-              placeholder="Fourni par votre institution ou créé avec le guide"
-              spellcheck="false"
-              :disabled="enCours || chargementGitLab || connexionEnCoursGitLab"
-            />
-            <span class="aide-champ">
-              Public et non secret. Laissez vide si Sonal connaît déjà cette instance.
-            </span>
-          </div>
-          <div v-else class="question">
-            <span class="q-lbl">Jeton d’accès GitLab</span>
-            <input
-              v-model="jetonPersonnelGitLab"
-              class="champ"
-              type="password"
-              placeholder="glpat-…"
-              autocomplete="off"
-              :disabled="enCours || chargementGitLab || connexionEnCoursGitLab"
-            />
-            <span class="aide-champ">Le jeton doit disposer du scope <code>api</code>.</span>
-          </div>
-          <div v-if="comptesGitLab.length > 1" class="question">
-            <span class="q-lbl">Compte GitLab</span>
-            <select v-model="compteChoisiGitLab" class="champ" :disabled="enCours">
-              <option v-for="compte in comptesGitLab" :key="compte.id" :value="compte.id">
-                {{ compte.utilisateur }}{{ compte.connecte ? '' : ' — à reconnecter' }}
-              </option>
-            </select>
-          </div>
-          <div v-if="compteCourantGitLab?.connecte" class="connexion-compacte">
-            <span>Connecté avec {{ compteCourantGitLab.utilisateur }}.</span>
-            <button class="mini deconnecter-gitlab" type="button" @click="deconnecterGitLabOAuth">
-              Se déconnecter
-            </button>
-          </div>
+          <ChoixProjetGitLab :projet="projetGitLab" :en-cours="enCours" />
         </template>
 
         <div class="question">
@@ -449,25 +387,6 @@ async function creer(): Promise<void> {
 }
 .options-gitlab .base-media-form .question {
   margin-top: 0;
-}
-.connexion-compacte {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.6rem;
-  padding: 0.45rem 0.6rem;
-  border: 1px solid #bfe3c2;
-  border-radius: 6px;
-  background: #edf7ee;
-  color: #2e7d32;
-  font-size: 0.78rem;
-}
-.mini {
-  border: 1px solid #ccc;
-  border-radius: 5px;
-  background: #fff;
-  padding: 0.25rem 0.6rem;
-  font-size: 0.75rem;
 }
 .onglets-fournisseur {
   display: flex;

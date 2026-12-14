@@ -18,6 +18,7 @@ import {
   copierVersNextcloud,
   dossierDistantExiste,
   lireSourceConversion,
+  type AccesCorpusDistant,
 } from '../src/main/conversionCorpus'
 import type { CorpusFichier, EntretienFichier } from '../src/shared/format'
 import { ServeurWebDAVMemoire } from './webdav/serveurWebdavMemoire'
@@ -58,6 +59,14 @@ async function racineVide(serveur: ServeurWebDAVMemoire): Promise<void> {
   await new PublieurCorpus({ baseUrl: serveur.baseUrl, identifiants: serveur.identifiants }, serveur.fetch).preparerRacine()
 }
 
+/** Accès au corpus Nextcloud : documents et audios viennent du même dossier. */
+function acces(client: ClientWebDAV): AccesCorpusDistant {
+  return {
+    documents: client,
+    telechargerAudio: (reference, destination) => client.getBinaireFichier(reference.chemin, destination),
+  }
+}
+
 function lireJson<T>(serveur: ServeurWebDAVMemoire, chemin: string): T {
   return JSON.parse(serveur.contenuDe(chemin)!) as T
 }
@@ -76,7 +85,7 @@ describe('du poste vers Nextcloud', () => {
       nom: 'Enquête partagée',
     })
 
-    expect(bilan).toEqual({ entretiens: 2, audios: 1, audiosNonCopies: [], documents: 2 })
+    expect(bilan).toEqual({ entretiens: 2, audios: 1, audiosNonCopies: [], documents: 2, documentsNonCopies: 0 })
     const corpus = lireJson<CorpusFichier>(serveur, 'corpus.crp')
     expect(corpus.nom).toBe('Enquête partagée')
     expect(Object.keys(corpus.membership).sort()).toEqual([avecAudio, sansAudio].sort())
@@ -166,12 +175,12 @@ describe('de Nextcloud vers le poste', () => {
 
     const bilan = await copierVersLocal({
       source: lireSourceConversion(store, miroir),
-      client: serveur.client(),
+      acces: acces(serveur.client()),
       dirCible,
       nom: 'Enquête locale',
     })
 
-    expect(bilan).toEqual({ entretiens: 2, audios: 1, audiosNonCopies: [], documents: 2 })
+    expect(bilan).toEqual({ entretiens: 2, audios: 1, audiosNonCopies: [], documents: 2, documentsNonCopies: 0 })
     const corpus = JSON.parse(readFileSync(join(dirCible, 'corpus.crp'), 'utf8')) as CorpusFichier
     expect(corpus.nom).toBe('Enquête locale')
     const entretien = JSON.parse(readFileSync(join(dirCible, 'entretiens', `${avecAudio}.json`), 'utf8')) as EntretienFichier
@@ -192,7 +201,7 @@ describe('de Nextcloud vers le poste', () => {
 
     await expect(copierVersLocal({
       source: lireSourceConversion(store, miroir),
-      client: serveur.client(),
+      acces: acces(serveur.client()),
       dirCible,
       nom: 'Existant',
     })).rejects.toBeInstanceOf(ErreurDossierExistant)
@@ -209,7 +218,7 @@ describe('de Nextcloud vers le poste', () => {
     }
     const client = new ClientWebDAV({ baseUrl: serveur.baseUrl, identifiants: serveur.identifiants }, fetchEnPanne)
 
-    await expect(copierVersLocal({ source: lireSourceConversion(store, miroir), client, dirCible, nom: 'Copie' })).rejects.toThrow()
+    await expect(copierVersLocal({ source: lireSourceConversion(store, miroir), acces: acces(client), dirCible, nom: 'Copie' })).rejects.toThrow()
     expect(existsSync(dirCible)).toBe(false)
     expect(readdirSync(parent)).toEqual([])
   })
@@ -217,7 +226,7 @@ describe('de Nextcloud vers le poste', () => {
   test('une double conversion redonne le même contenu', async () => {
     const { serveur, miroir, store, avecAudio } = await corpusDistant()
     const dirCible = join(dossier(), 'Retour')
-    await copierVersLocal({ source: lireSourceConversion(store, miroir), client: serveur.client(), dirCible, nom: 'Retour' })
+    await copierVersLocal({ source: lireSourceConversion(store, miroir), acces: acces(serveur.client()), dirCible, nom: 'Retour' })
     const copie = new CorpusStore(dirCible)
     const second = new ServeurWebDAVMemoire()
     await racineVide(second)

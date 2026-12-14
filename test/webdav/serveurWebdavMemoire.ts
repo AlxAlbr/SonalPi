@@ -262,7 +262,7 @@ export class ServeurWebDAVMemoire {
       }
       case 'DELETE': {
         const e = this.entrees.get(chemin)
-        if (!e || e.contenu === undefined) return this.erreur(404)
+        if (!e || (e.contenu === undefined && e.binaire === undefined)) return this.erreur(404)
         const refusVerrou = this.verifierVerrouNatif(requete, chemin)
         if (refusVerrou) return refusVerrou
         const refus = this.verifierIfMatch(requete, e.etag)

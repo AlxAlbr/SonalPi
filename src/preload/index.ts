@@ -557,6 +557,8 @@ contextBridge.exposeInMainWorld('sonal', {
   conversion: {
     versNextcloud: (sessionId, cheminParent, nomCorpus) =>
       invoquer('conversion:versNextcloud', sessionId, cheminParent, nomCorpus),
+    versGitLab: (demande, nomCorpus, dossierMedias) =>
+      invoquer('conversion:versGitLab', demande, nomCorpus, dossierMedias),
     versLocal: (dossierParent, nomCorpus) => invoquer('conversion:versLocal', dossierParent, nomCorpus),
     surProgression: (cb: (progression: ProgressionConversion) => void): (() => void) => {
       const ecouteur = (_e: Electron.IpcRendererEvent, progression: ProgressionConversion): void => cb(progression)

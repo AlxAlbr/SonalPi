@@ -9,7 +9,13 @@ import type { ResultatMigrationGitLab, SourceMigrationGitLab } from '../../../sh
 import type { ResultatOuvertureGitLab } from '../../../shared/gitlab'
 import type { DemandeConfigurationBaseMedia, DemandeCreationGitLab, DemandeOuvertureGitLab } from '../../../shared/gitlab'
 import type { DemandeCreationWebDAV } from '../../../shared/webdav'
-import type { BilanConversion, ResultatConversionLocale, ResultatConversionNextcloud } from '../../../shared/conversionCorpus'
+import type {
+  BilanConversion,
+  DossierMediasNextcloud,
+  ResultatConversionGitLab,
+  ResultatConversionLocale,
+  ResultatConversionNextcloud,
+} from '../../../shared/conversionCorpus'
 import type {
   CorpusFichier,
   EntreeRecent,
@@ -401,7 +407,10 @@ export function useCycleCorpus(deps: {
     const manquants = bilan.audiosNonCopies.length > 0
       ? ` L’audio n’a pas pu être copié pour : ${bilan.audiosNonCopies.map((titre) => `« ${titre} »`).join(', ')}. Vous pourrez l’associer depuis l’entretien.`
       : ''
-    infoGlobale.value = `Le corpus a été copié ${destination} (${bilan.entretiens} entretien(s)${audios}${documents}). Le corpus d’origine reste inchangé dans vos corpus récents.${manquants}`
+    const sansDocuments = bilan.documentsNonCopies > 0
+      ? ` Les documents du projet (${bilan.documentsNonCopies}) ne sont pas copiés : un corpus GitLab ne les gère pas encore.`
+      : ''
+    infoGlobale.value = `Le corpus a été copié ${destination} (${bilan.entretiens} entretien(s)${audios}${documents}). Le corpus d’origine reste inchangé dans vos corpus récents.${manquants}${sansDocuments}`
   }
 
   /** Copie le corpus local ouvert sur Nextcloud, puis ouvre la copie. */
@@ -419,7 +428,23 @@ export function useCycleCorpus(deps: {
     return resultat
   }
 
-  /** Copie le corpus Nextcloud ouvert sur le poste, puis ouvre la copie. */
+  /** Copie le corpus local ouvert dans un projet GitLab vierge ; la copie est ouverte par le même appel. */
+  async function convertirVersGitLab(
+    demande: DemandeOuvertureGitLab,
+    nomCorpus: string,
+    dossierMedias: DossierMediasNextcloud | null,
+  ): Promise<ResultatConversionGitLab> {
+    await preparerBascule()
+    const resultat = await window.sonal.conversion.versGitLab(demande, nomCorpus, dossierMedias)
+    if (resultat.ok) {
+      await appliquerOuvertureDistante(resultat.ouverture)
+      await deps.profil.rafraichirRecents()
+      annoncerConversion(resultat.bilan, 'sur GitLab')
+    }
+    return resultat
+  }
+
+  /** Copie le corpus en ligne ouvert sur le poste, puis ouvre la copie. */
   async function convertirVersLocal(dossierParent: string, nomCorpus: string): Promise<ResultatConversionLocale> {
     await preparerBascule()
     const resultat = await window.sonal.conversion.versLocal(dossierParent, nomCorpus)
@@ -694,6 +719,7 @@ export function useCycleCorpus(deps: {
       effectuerOuverture(() => proposerModale(() => { conversionProposee.value = sens })),
     fermerConversion: fermerModales,
     convertirVersNextcloud,
+    convertirVersGitLab,
     convertirVersLocal,
     ouvrirRepriseMigrationGitLab: () => proposerPassageGitLab(),
     renommerCorpus: async (nom: string) => {

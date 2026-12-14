@@ -28,7 +28,7 @@ import { DOSSIER_DOCS_PROJET, estListable, estNomSain } from '../shared/docsCadr
 import { estMedia } from '../shared/media'
 import { validerCorpusV2 } from '../shared/ouvertureFichier'
 import { validerEntretienNatif } from '../shared/natif/validation'
-import { referenceMediaDistant, type CorpusFichier, type EntretienFichier } from '../shared/format'
+import { referenceMediaDistant, type CorpusFichier, type EntretienFichier, type ReferenceMediaDistant } from '../shared/format'
 import type { BilanConversion } from '../shared/conversionCorpus'
 
 /** Dossier des audios dans un corpus distant, comme pour un audio importé. */
@@ -92,13 +92,13 @@ function estFichier(chemin: string): boolean {
 }
 
 /** Nom de fichier utilisable dans un chemin de média partagé. */
-function nomMedia(source: string): string {
+export function nomMedia(source: string): string {
   const nom = basename(source).replace(/[\\/:*?"<>|#%\u0000-\u001f\u007f]/g, '_').trim()
   return nom.startsWith('.') ? `_${nom}` : nom
 }
 
 /** Attribue des noms distincts, sans tenir compte de la casse. */
-class NomsLibres {
+export class NomsLibres {
   private readonly pris = new Set<string>()
 
   reserver(nom: string): string {
@@ -113,13 +113,17 @@ class NomsLibres {
   }
 }
 
+export function bilanVide(): BilanConversion {
+  return { entretiens: 0, audios: 0, audiosNonCopies: [], documents: 0, documentsNonCopies: 0 }
+}
+
 /** Titre d'un entretien pour le bilan. */
-function titre(source: SourceConversion, id: string): string {
+export function titre(source: SourceConversion, id: string): string {
   return source.corpus.membership[id]?.titre ?? id
 }
 
 /** Un entretien fait-il référence à un audio, sur ce poste ou sur le serveur ? */
-function aUnAudio(entretien: EntretienFichier): boolean {
+export function aUnAudio(entretien: EntretienFichier): boolean {
   return !!entretien.meta.audioRef || !!entretien.meta.audioDistant
 }
 
@@ -137,7 +141,7 @@ export async function copierVersNextcloud(p: {
   signaler?: (message: string) => void
 }): Promise<BilanConversion> {
   const { source, client } = p
-  const bilan: BilanConversion = { entretiens: 0, audios: 0, audiosNonCopies: [], documents: 0 }
+  const bilan = bilanVide()
   for (const dossier of ['entretiens', 'verrous', 'presence', 'corbeille', DOSSIER_DOCS_PROJET]) {
     await client.mkcol(dossier)
   }
@@ -208,6 +212,21 @@ function estDossierReel(chemin: string): boolean {
   }
 }
 
+/** Nombre de documents d'un dossier local et de ses sous-dossiers, comptés comme à l'envoi. */
+export function compterDocuments(local: string): number {
+  if (!estDossierReel(local)) return 0
+  let total = 0
+  for (const entree of readdirSync(local, { withFileTypes: true })) {
+    if (entree.isSymbolicLink()) continue
+    if (entree.isDirectory() && estNomSain(entree.name) && !entree.name.startsWith('.')) {
+      total += compterDocuments(join(local, entree.name))
+    } else if (entree.isFile() && estListable(entree.name)) {
+      total += 1
+    }
+  }
+  return total
+}
+
 /** Envoie un dossier de documents et ses sous-dossiers ; renvoie le nombre de fichiers. */
 async function envoyerDocuments(client: ClientWebDAV, local: string, distant: string): Promise<number> {
   let total = 0
@@ -225,23 +244,30 @@ async function envoyerDocuments(client: ClientWebDAV, local: string, distant: st
   return total
 }
 
-/* ── De Nextcloud vers le poste ──────────────────────────────────────────── */
+/* ── D'un corpus distant vers le poste ───────────────────────────────────── */
 
-/** Copie un corpus dans un nouveau dossier du poste.
+/** Accès au corpus d'origine sur le serveur, pour ce qui n'est pas déjà sur le poste. */
+export interface AccesCorpusDistant {
+  /** Télécharge l'audio désigné par un entretien ; échoue s'il est inaccessible. */
+  telechargerAudio?: (reference: ReferenceMediaDistant, destination: string) => Promise<void>
+  /** Dossier Nextcloud du corpus, dont on copie les documents du projet. */
+  documents?: ClientWebDAV
+}
+
+/** Copie un corpus distant dans un nouveau dossier du poste.
  *  La copie est préparée à côté de la destination, puis renommée d'un coup :
  *  en cas d'échec, aucun dossier incomplet ne reste à l'emplacement choisi. */
 export async function copierVersLocal(p: {
   source: SourceConversion
-  /** Accès au corpus sur le serveur, pour les audios absents du poste et les documents. */
-  client: ClientWebDAV | null
+  acces: AccesCorpusDistant
   dirCible: string
   nom: string
   signaler?: (message: string) => void
 }): Promise<BilanConversion> {
-  const { source, client, dirCible } = p
+  const { source, acces, dirCible } = p
   if (existsSync(dirCible)) throw new ErreurDossierExistant(basename(dirCible))
   const temporaire = join(dirname(dirCible), `.${basename(dirCible)}.copie-${randomUUID().slice(0, 8)}`)
-  const bilan: BilanConversion = { entretiens: 0, audios: 0, audiosNonCopies: [], documents: 0 }
+  const bilan = bilanVide()
   try {
     mkdirSync(join(temporaire, 'entretiens'), { recursive: true })
 
@@ -251,19 +277,18 @@ export async function copierVersLocal(p: {
     let rang = 0
     for (const { id, entretien } of source.entretiens) {
       const copie = structuredClone(entretien)
-      // Seuls les audios du dossier du corpus Nextcloud peuvent être téléchargés.
-      const designation = copie.meta.audioDistant?.fournisseur === 'gitlab' ? null : copie.meta.audioDistant?.chemin ?? null
+      const designation = copie.meta.audioDistant
       // La référence au serveur n'a pas de sens dans un corpus local.
       delete copie.meta.audioDistant
       const audio = source.audios[id]
-      const cle = audio ?? (designation ? `distant:${designation}` : null)
+      const cle = audio ?? (designation ? `${designation.fournisseur ?? ''}:${designation.chemin}` : null)
       if (cle) {
         rang += 1
         p.signaler?.(`Copie des audios : ${rang} sur ${avecAudio.length}…`)
         let nom = copies.get(cle)
         if (!nom) {
-          const candidat = noms.reserver(nomMedia(audio ?? designation!))
-          if (await copierAudio(audio, designation, client, join(temporaire, DOSSIER_MEDIAS, candidat))) {
+          const candidat = noms.reserver(nomMedia(audio ?? designation!.chemin))
+          if (await copierAudio(audio, designation, acces, join(temporaire, DOSSIER_MEDIAS, candidat))) {
             nom = candidat
             copies.set(cle, nom)
             bilan.audios += 1
@@ -279,9 +304,9 @@ export async function copierVersLocal(p: {
       bilan.entretiens += 1
     }
 
-    if (client) {
+    if (acces.documents) {
       p.signaler?.('Copie des documents du projet…')
-      bilan.documents = await recevoirDocuments(client, DOSSIER_DOCS_PROJET, join(temporaire, DOSSIER_DOCS_PROJET))
+      bilan.documents = await recevoirDocuments(acces.documents, DOSSIER_DOCS_PROJET, join(temporaire, DOSSIER_DOCS_PROJET))
     }
 
     const corpus = preparerCorpusCopie(source.corpus, p.nom)
@@ -301,14 +326,14 @@ export async function copierVersLocal(p: {
  *  Un échec n'interrompt pas la conversion : l'audio pourra être associé plus tard. */
 async function copierAudio(
   local: string | undefined,
-  distant: string | null,
-  client: ClientWebDAV | null,
+  designation: ReferenceMediaDistant | undefined,
+  acces: AccesCorpusDistant,
   destination: string,
 ): Promise<boolean> {
   try {
     mkdirSync(dirname(destination), { recursive: true })
     if (local) await copyFile(local, destination)
-    else if (distant && client) await client.getBinaireFichier(distant, destination)
+    else if (designation && acces.telechargerAudio) await acces.telechargerAudio(designation, destination)
     else return false
     return true
   } catch {
