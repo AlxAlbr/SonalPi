@@ -482,3 +482,26 @@ test('actualiser retire les locuteurs disparus sans confondre les filtres et les
   b.dossier.value = '/autre'; await nextTick(); await nextTick()
   expect(b.host.querySelector('.tags-recherche')).toBeNull()
 })
+
+test('une synchronisation ne ferme pas la fenêtre de renommage et conserve la saisie', async () => {
+  const b = await monter()
+  vi.mocked(injection.contexte.lireDetailsLocuteurs as () => Promise<unknown>).mockResolvedValue({ variables: [], categories: [], inventaire: {
+    locuteurs: [{ id: 'p2', nom: 'Bob' }],
+    participations: [{ entretienId: 'B', entretienTitre: 'Entretien B', participationId: 'b', nom: 'Bob', locuteurRef: 'p2', valeursLoc: {} }],
+    notes: [], indisponibles: [],
+  } })
+  liste(b.host)[1].querySelector('input')!.click(); await nextTick()
+  bouton(b.host, 'Renommer…').click()
+  await vi.waitFor(() => expect(b.host.querySelector('dialog')?.open).toBe(true))
+  const champ = b.host.querySelector<HTMLInputElement>('dialog input[type=text]')!
+  champ.value = 'Robert'; champ.dispatchEvent(new Event('input', { bubbles: true })); await nextTick()
+
+  const lectures = b.lire.mock.calls.length
+  b.dernierTirage.value = '2026-12-11T10:00:00.000Z'
+  await vi.waitFor(() => expect(b.lire.mock.calls.length).toBe(lectures + 1))
+  for (let i = 0; i < 5; i++) await nextTick()
+
+  expect(b.host.querySelector('dialog')?.open).toBe(true)
+  expect(b.host.querySelector<HTMLInputElement>('dialog input[type=text]')!.value).toBe('Robert')
+  expect(bouton(b.host, 'Renommer dans tous les entretiens').disabled).toBe(false)
+})

@@ -1060,7 +1060,7 @@ export class SessionsDEntretien {
 
   /** Rend libre le verrou des définitions laissé par un plantage de ce poste.
    *  Seulement s'il est périmé ou posé avant le lancement actuel : personne ne s'en sert alors plus.
-   *  La suppression est conditionnée à la version lue, pour ne jamais effacer un verrou repris entre-temps.
+   *  La réécriture est conditionnée à la version lue, pour ne jamais libérer un verrou repris entre-temps.
    *  L'appelant vérifie au préalable qu'aucune opération locale n'est à reprendre.
    */
   async libererVerrouCorpusPerime(): Promise<boolean> {

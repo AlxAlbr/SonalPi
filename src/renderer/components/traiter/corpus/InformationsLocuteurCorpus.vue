@@ -89,7 +89,8 @@ watch(ouvert, (rubrique, _, nettoyer) => {
     window.removeEventListener('resize', dehors)
   })
 })
-watch(() => props.locuteur, () => fermer())
+// Une liste relue met la bulle à jour sans la fermer.
+watch(() => props.locuteur.cle, () => fermer())
 watch(() => props.actif, (actif) => { if (!actif) fermer() })
 onBeforeUnmount(() => fermer())
 </script>

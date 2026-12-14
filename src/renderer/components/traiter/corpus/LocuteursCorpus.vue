@@ -241,7 +241,7 @@ onBeforeUnmount(() => { generation++; observateur?.disconnect() })
       <div v-if="charge" ref="panneau" v-hauteur-disponible class="vue-locuteurs" :class="'densite-' + densite" :style="{ '--largeur-locuteurs': largeur + 'px' }">
         <aside class="repertoire-locuteurs" aria-label="Liste des locuteurs">
           <div class="actions-selection" role="group" aria-label="Actions des locuteurs">
-            <CorrectionsLocuteursCorpus v-if="visible" :key="dossierCourantDir ?? ''" :selection="selectionnes" :indisponible="occupe || !!erreur || !!donnees.indisponibles.length"
+            <CorrectionsLocuteursCorpus v-if="visible" :key="dossierCourantDir ?? ''" :selection="selectionnes" :indisponible="!!erreur || !!donnees.indisponibles.length" :actualisation="occupe"
               @termine="apresCorrection" @ouvrir="ouvrirConflit" />
             <button v-if="selectionnes.length" type="button" title="Statistiques" :aria-expanded="statistiques" @click="statistiques = !statistiques"><IconeActionLocuteur action="statistiques" /><span class="sr-only">Statistiques</span></button>
             <button type="button" title="Raccourcis clavier" aria-label="Raccourcis clavier de la sélection" :aria-expanded="raccourcisOuverts" @click="raccourcisOuverts = !raccourcisOuverts"><IconeActionLocuteur action="clavier" /></button>

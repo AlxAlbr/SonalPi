@@ -345,18 +345,6 @@ test('dissociation au-delà de deux entretiens : les cases cochées se séparent
   expect(b.host.querySelector('.bilan-reunion')?.textContent).toContain('« Mme Alice » de l’entretien « Entretien B masqué » n’est plus associé à « Alice ».')
 })
 
-test('un aperçu devenu périmé bloque les nouvelles tentatives jusqu’à sa fermeture', async () => {
-  const corriger = vi.fn().mockRejectedValue(new Error('Les données ont changé'))
-  const b = await monter({ corriger })
-  bouton(b.host, 'Renommer…').click(); await attendre()
-  bouton(b.host, 'Renommer dans tous les entretiens').click(); await attendre()
-  expect(b.host.querySelector('dialog [role=alert]')?.textContent).toContain('ont changé')
-  expect(bouton(b.host, 'Renommer dans tous les entretiens').disabled).toBe(true)
-  b.host.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true })); await attendre()
-  expect(corriger).toHaveBeenCalledOnce()
-  expect(b.termine).not.toHaveBeenCalled()
-})
-
 test('une nouvelle sélection invalide une ancienne réponse de préparation', async () => {
   let terminer!: (v: InventaireIdentitesLocuteurs) => void
   const b = await monter({ lire: vi.fn(() => new Promise((resolve) => { terminer = resolve })) })
@@ -420,4 +408,142 @@ test('une réponse de correction après démontage ne sélectionne pas les locut
   b.app.unmount(); apps.splice(apps.indexOf(b.app), 1)
   terminer(); await attendre()
   expect(b.termine).not.toHaveBeenCalled()
+})
+
+/** Une autre personne modifie le corpus : la prochaine lecture et la liste montrent le nouvel état. */
+async function modifierAilleurs(b: Awaited<ReturnType<typeof monter>>, modifier: (i: InventaireIdentitesLocuteurs) => void, nombre = 1, listeRelue = true) {
+  const inventaire = inventaireCorrections(); modifier(inventaire)
+  b.lire.mockImplementation(async () => structuredClone(inventaire))
+  if (listeRelue) b.selection.value = lignesCorrections(inventaire).slice(0, nombre)
+  await attendre(); await attendre()
+  return inventaire
+}
+const saisie = (host: HTMLElement) => host.querySelector<HTMLInputElement>('dialog input[type=text]')?.value
+async function ouvrirRenommage(nom: string) {
+  const b = await monter()
+  bouton(b.host, 'Renommer…').click(); await attendre()
+  remplir(b.host, nom); await attendre()
+  return b
+}
+async function valider(b: Awaited<ReturnType<typeof monter>>, texte = 'Renommer dans tous les entretiens') {
+  bouton(b.host, texte).click(); await attendre(); await attendre()
+}
+
+test('une liste relue à l’identique garde la fenêtre ouverte et la saisie', async () => {
+  const b = await ouvrirRenommage('Nom en cours')
+  b.selection.value = lignesCorrections(inventaireCorrections()).slice(0, 1); await attendre()
+  expect(saisie(b.host)).toBe('Nom en cours')
+})
+
+test('un changement extérieur met à jour la fenêtre ouverte sans effacer la saisie', async () => {
+  const b = await ouvrirRenommage('Nom en cours')
+  await modifierAilleurs(b, (i) => { i.participations[0].entretienTitre = 'Entretien retitré' })
+  expect(saisie(b.host)).toBe('Nom en cours')
+  expect(b.host.querySelector('dialog')?.textContent).toContain('Entretien retitré')
+})
+
+test.each([true, false])('un autre nom donné pendant la saisie demande confirmation (liste déjà relue : %s)', async (listeRelue) => {
+  const b = await ouvrirRenommage('Mon nom')
+  const inventaire = await modifierAilleurs(b, (i) => { i.locuteurs[0].nom = 'Nom du collègue' }, 1, listeRelue)
+  await valider(b)
+  expect(b.corriger).not.toHaveBeenCalled()
+  expect(b.host.querySelector('dialog [role=alert]')?.textContent).toContain('ce locuteur a été renommé « Nom du collègue ». Voulez-vous remplacer ce nom par « Mon nom » ?')
+  expect(saisie(b.host)).toBe('Mon nom')
+  expect(document.activeElement).toBe(bouton(b.host, 'Garder « Nom du collègue »'))
+  await valider(b, 'Remplacer par « Mon nom »')
+  expect(b.corriger).toHaveBeenCalledExactlyOnceWith({ type: 'renommerGlobal', locuteurId: 'p1', nom: 'Mon nom', attendu: JSON.stringify(inventaire) })
+  expect(b.host.querySelector('dialog')).toBeNull()
+})
+
+test('garder le nom donné par l’autre personne ferme la fenêtre sans rien enregistrer', async () => {
+  const b = await ouvrirRenommage('Mon nom')
+  await modifierAilleurs(b, (i) => { i.locuteurs[0].nom = 'Nom du collègue' })
+  await valider(b)
+  bouton(b.host, 'Garder « Nom du collègue »').click(); await attendre()
+  expect(b.host.querySelector('dialog')).toBeNull()
+  expect(b.corriger).not.toHaveBeenCalled()
+})
+
+test('un second changement pendant la confirmation redemande l’accord', async () => {
+  const b = await ouvrirRenommage('Mon nom')
+  await modifierAilleurs(b, (i) => { i.locuteurs[0].nom = 'Premier' })
+  await valider(b)
+  await modifierAilleurs(b, (i) => { i.locuteurs[0].nom = 'Second' }, 1, false)
+  await valider(b, 'Remplacer par « Mon nom »')
+  expect(b.corriger).not.toHaveBeenCalled()
+  expect(bouton(b.host, 'Garder « Second »')).toBeTruthy()
+})
+
+test.each([
+  ['le même nom', (i: InventaireIdentitesLocuteurs) => { i.locuteurs[0].nom = 'Mon nom' }],
+  ['un autre locuteur', (i: InventaireIdentitesLocuteurs) => { i.locuteurs[1].nom = 'Robert' }],
+])('aucune question quand l’autre personne a changé %s', async (_cas, modifier) => {
+  const b = await ouvrirRenommage('Mon nom')
+  const inventaire = await modifierAilleurs(b, modifier)
+  await valider(b)
+  expect(b.corriger).toHaveBeenCalledExactlyOnceWith({ type: 'renommerGlobal', locuteurId: 'p1', nom: 'Mon nom', attendu: JSON.stringify(inventaire) })
+})
+
+test('une réunion dont les locuteurs ont changé est à valider une seconde fois', async () => {
+  const b = await monter({ nombre: 2 })
+  bouton(b.host, 'C’est le même locuteur…').click(); await attendre()
+  remplir(b.host, 'Nom commun'); await attendre()
+  const inventaire = await modifierAilleurs(b, (i) => { i.locuteurs[0].nom = 'Alicia' }, 2)
+  await valider(b, 'Valider')
+  expect(b.corriger).not.toHaveBeenCalled()
+  expect(b.host.querySelector('dialog [role=alert]')?.textContent).toContain('modifiés pendant votre saisie')
+  expect(saisie(b.host)).toBe('Nom commun')
+  await valider(b, 'Valider')
+  expect(b.corriger).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'regrouperSelection', nom: 'Nom commun', attendu: JSON.stringify(inventaire) }))
+})
+
+test('un locuteur supprimé ailleurs est expliqué à l’enregistrement, sans fermer la fenêtre', async () => {
+  const b = await ouvrirRenommage('Mon nom')
+  await modifierAilleurs(b, (i) => { i.locuteurs.shift(); i.participations.splice(0, 2) }, 0)
+  expect(saisie(b.host)).toBe('Mon nom')
+  await valider(b)
+  expect(b.host.querySelector('dialog [role=alert]')?.textContent).toContain('ont changé')
+  expect(b.corriger).not.toHaveBeenCalled()
+})
+
+test('une indisponibilité passagère bloque l’enregistrement sans perdre la saisie', async () => {
+  const b = await ouvrirRenommage('Mon nom')
+  b.indisponible.value = true; await attendre()
+  expect(saisie(b.host)).toBe('Mon nom')
+  expect(bouton(b.host, 'Renommer dans tous les entretiens').disabled).toBe(true)
+  expect(b.host.querySelector('dialog [role=alert]')?.textContent).toContain('entretiens indisponibles')
+  b.indisponible.value = false; await attendre()
+  expect(bouton(b.host, 'Renommer dans tous les entretiens').disabled).toBe(false)
+})
+
+test('une relecture pendant la préparation ne l’annule pas', async () => {
+  let terminer!: (v: InventaireIdentitesLocuteurs) => void
+  const b = await monter({ lire: vi.fn(() => new Promise((resolve) => { terminer = resolve })) })
+  bouton(b.host, 'Renommer…').click(); await attendre()
+  b.selection.value = lignesCorrections(inventaireCorrections()).slice(0, 1); await attendre()
+  terminer(inventaireCorrections()); await attendre()
+  expect(b.host.querySelector('dialog')?.open).toBe(true)
+})
+
+test('après un refus, la saisie est conservée et peut être renvoyée sans fermer la fenêtre', async () => {
+  const corriger = vi.fn().mockRejectedValueOnce(new Error('Un entretien est en cours de modification par Max.')).mockResolvedValue('p1')
+  const b = await monter({ corriger })
+  bouton(b.host, 'Renommer…').click(); await attendre()
+  remplir(b.host, 'Nom conservé'); await attendre()
+  bouton(b.host, 'Renommer dans tous les entretiens').click(); await attendre()
+  expect(b.host.querySelector('dialog [role=alert]')?.textContent).toContain('en cours de modification par Max. Votre saisie est conservée, vous pouvez réessayer.')
+  expect(b.host.querySelector<HTMLInputElement>('input[type=text]')?.value).toBe('Nom conservé')
+  expect(bouton(b.host, 'Renommer dans tous les entretiens').disabled).toBe(false)
+  bouton(b.host, 'Renommer dans tous les entretiens').click(); await attendre()
+  expect(corriger).toHaveBeenCalledTimes(2)
+  expect(corriger.mock.calls[1][0]).toMatchObject({ nom: 'Nom conservé' })
+  expect(b.host.querySelector('dialog')).toBeNull()
+})
+
+test('une erreur d’enregistrement reste affichée après une relecture identique', async () => {
+  const b = await monter({ corriger: vi.fn().mockRejectedValue(new Error('Les données ont changé')) })
+  bouton(b.host, 'Renommer…').click(); await attendre()
+  bouton(b.host, 'Renommer dans tous les entretiens').click(); await attendre()
+  b.selection.value = lignesCorrections(inventaireCorrections()).slice(0, 1); await attendre()
+  expect(b.host.querySelector('dialog [role=alert]')?.textContent).toContain('ont changé')
 })

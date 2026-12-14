@@ -51,6 +51,15 @@ test.each([false, true])('aperçu natif=%s : sources serveur complètes, aucun v
   expect(b.miroir.size).toBe(0)
 })
 
+test('aperçu puis renommage quand les entretiens ne sont pas rangés par identifiant dans le corpus', async () => {
+  const b = banc(), corpus = structuredClone(b.fixture.corpus)
+  corpus.membership = { C: corpus.membership.C, A: corpus.membership.A, B: corpus.membership.B }
+  b.serveur.poser('corpus.crp', JSON.stringify(corpus))
+  const attendu = JSON.stringify((await b.service.lireDetails()).inventaire)
+  await b.service.appliquer({ type: 'renommerGlobal', locuteurId: 'a', nom: 'Alice publiée', attendu })
+  expect(JSON.parse(b.serveur.contenuDe('corpus.crp')!).locuteurs.a.nom).toBe('Alice publiée')
+})
+
 test.each([false, true])('renommage natif=%s : seuls les entretiens modifiés sont protégés, données conservées et miroir confirmé', async (natif) => {
   const b = banc(natif)
   expect(await b.service.appliquer(b.commande())).toBe('a')

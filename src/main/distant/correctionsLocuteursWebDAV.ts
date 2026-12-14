@@ -359,7 +359,7 @@ export class CorrectionsLocuteursWebDAV {
     this.deps.verifierContexte(this.contexteSession)
     const lecture = premiere ?? await this.lire('corpus.crp'), corpus: unknown = JSON.parse(lecture.contenu)
     validerCorpusNatif(corpus); exigerAbsenceDissociationWebDAV(corpus)
-    const ids = this.entretienUnique === undefined ? Object.keys(corpus.membership).sort() : [this.entretienUnique]
+    const ids = this.entretienUnique === undefined ? Object.keys(corpus.membership) : [this.entretienUnique]
     if (ids.some((id) => !Object.hasOwn(corpus.membership, id))) throw new Error('Cet entretien ne fait plus partie du corpus.')
     if (ids.length > MAX_ENTRETIENS_CORRECTION_WEBDAV || !ids.every(idSourceLocuteursValide)) throw new Error(`Cette correction est limitée à ${MAX_ENTRETIENS_CORRECTION_WEBDAV} entretiens valides.`)
     const sources = new Map<string, Lecture>()

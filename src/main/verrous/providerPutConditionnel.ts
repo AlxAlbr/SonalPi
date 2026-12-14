@@ -109,7 +109,7 @@ async function sauf423<T>(operation: () => Promise<T>): Promise<T> {
 /** Rend une réservation en la réécrivant « libre », seulement si le serveur détient encore la version donnée.
  *  Remplace la suppression conditionnelle : un refus 412 ou 404 a le même sens qu'avant. */
 export async function rendreVerrouLibre(client: ClientWebDAV, chemin: string, etag: string): Promise<void> {
-  await sauf423(() => client.putTexte(chemin, contenuVerrouLibre(), { ifMatch: etag }))
+  await sauf423(() => client.putTexte(chemin, contenuVerrouLibre(), { ifMatch: etag, memeVersionAcceptee: true }))
 }
 
 /** Supprime la réservation d'un élément qui n'existe plus, seulement si elle est libre et inchangée depuis sa lecture.
@@ -214,6 +214,8 @@ export class ProviderPutConditionnel implements VerrouProvider {
   }
 
   /** Prolonge notre verrou.
+   *  Une version au numéro inchangé est acceptée ici et à la libération : seule la prise d'un verrou
+   *  doit se distinguer, pour départager deux demandes simultanées.
    *  L'écriture conditionnée par notre version prouve à elle seule qu'il est encore à nous :
    *  aucune relecture préalable, car certains serveurs montrent quelques secondes une version périmée. */
   async battre(cheminVerrou: string): Promise<ResultatBattement> {
@@ -223,7 +225,7 @@ export class ProviderPutConditionnel implements VerrouProvider {
     const rafraichi: ContenuVerrou = { ...notre, refreshedAt: new Date().toISOString() }
     try {
       const etag = await this.putTexteAvecEtagFiable(cheminVerrou, JSON.stringify(rafraichi, null, 2), {
-        ifMatch: etagDetenu,
+        ifMatch: etagDetenu, memeVersionAcceptee: true,
       })
       // La garde avance avec le battement : la libération suivante portera la version écrite.
       this.etags.set(cheminVerrou, etag)
@@ -270,7 +272,7 @@ export class ProviderPutConditionnel implements VerrouProvider {
     if (!version?.etag || !estNotre(version.contenu)) return null
     const rafraichi = JSON.stringify({ ...version.contenu, refreshedAt: new Date().toISOString() }, null, 2)
     try {
-      return await this.putTexteAvecEtagFiable(cheminVerrou, rafraichi, { ifMatch: version.etag })
+      return await this.putTexteAvecEtagFiable(cheminVerrou, rafraichi, { ifMatch: version.etag, memeVersionAcceptee: true })
     } catch (e) {
       if (e instanceof ErreurHttp && e.statut === 412) return null
       throw e
@@ -328,7 +330,7 @@ export class ProviderPutConditionnel implements VerrouProvider {
    *  Après une libération confirmée, rend la version libre écrite. */
   private async rendreNotreVerrou(cheminVerrou: string, etag: string, pose?: { sessionId: string; acquiredAt: string }): Promise<string | boolean> {
     try {
-      return await this.putTexteAvecEtagFiable(cheminVerrou, contenuVerrouLibre(), { ifMatch: etag })
+      return await this.putTexteAvecEtagFiable(cheminVerrou, contenuVerrouLibre(), { ifMatch: etag, memeVersionAcceptee: true })
     } catch (e) {
       if (!(e instanceof ErreurHttp && (e.statut === 412 || e.statut === 404))) throw e
       // Une version annoncée trop tôt peut être périmée.
@@ -425,7 +427,7 @@ export class ProviderPutConditionnel implements VerrouProvider {
       || (pose.refreshedAt !== undefined && actuel.refreshedAt !== pose.refreshedAt)) return false
     if (!version.etag) throw new Error('Impossible de vérifier la réservation. Elle est conservée ; réessayez plus tard.')
     try {
-      return await this.putTexteAvecEtagFiable(cheminVerrou, contenuVerrouLibre(), { ifMatch: version.etag })
+      return await this.putTexteAvecEtagFiable(cheminVerrou, contenuVerrouLibre(), { ifMatch: version.etag, memeVersionAcceptee: true })
     } catch (e) {
       if (!(e instanceof ErreurHttp && e.statut === 404)) throw e
       return version.etag

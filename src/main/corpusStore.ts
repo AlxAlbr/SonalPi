@@ -1401,7 +1401,7 @@ export class CorpusStore {
       throw new Error('Correction impossible : certains entretiens sont illisibles.')
     }
     if (JSON.stringify(inventaire) !== commande.attendu) {
-      throw new Error('Les locuteurs ou les entretiens ont changé. Actualisez puis vérifiez à nouveau la correction.')
+      throw new Error('Les locuteurs ou les entretiens ont changé entre-temps. Rien n’a été modifié.')
     }
     const corpusAvant = JSON.parse(readFileSync(this.corpusFile, 'utf8')) as CorpusFichier
     const corpus = structuredClone(this.ouvrir())

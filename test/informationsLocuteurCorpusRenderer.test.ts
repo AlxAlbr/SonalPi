@@ -183,7 +183,7 @@ test('les absences et anciennes définitions sont explicites, sans inventer un r
   expect(bulle()?.textContent).toContain('Informations indisponibles pour cette source.')
 })
 
-test('la bulle se ferme hors de la ligne, au changement de données ou de vue, et au défilement extérieur', async () => {
+test('la bulle se met à jour avec les données, et se ferme hors de la ligne, au changement de vue ou au défilement extérieur', async () => {
   const b = await monter()
   await cliquer(b.host, '.sources-locuteur')
   bulle()!.dispatchEvent(new Event('scroll')); await nextTick()
@@ -191,9 +191,9 @@ test('la bulle se ferme hors de la ligne, au changement de données ou de vue, e
   document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })); await nextTick()
   expect(bulle()).toBeNull()
   await cliquer(b.host, '.sources-locuteur')
-  b.courant.value = ligne(); await nextTick(); await nextTick()
-  expect(bulle()).toBeNull()
-  await cliquer(b.host, '.sources-locuteur')
+  const relue = ligne(); relue.participations[0].entretienTitre = 'Source retitrée'
+  b.courant.value = relue; await nextTick(); await nextTick()
+  expect(bulle()?.textContent).toContain('Source retitrée')
   b.actif.value = false; await nextTick(); await nextTick()
   expect(bulle()).toBeNull()
   b.actif.value = true; await nextTick()

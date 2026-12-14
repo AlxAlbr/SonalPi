@@ -136,7 +136,13 @@ export interface OptionsPut {
   ifMatch?: string // garde de publication : publier SEUL si la version serveur est celle-ci
   ifNoneMatch?: '*' // test-and-set : ne créer que si la ressource N'EXISTE pas
   contentType?: string
+  /** Accepte que la nouvelle version porte le même numéro que la précédente.
+   *  À réserver aux écritures dont personne n'a besoin de distinguer le résultat. */
+  memeVersionAcceptee?: boolean
 }
+
+/** Attente avant de réécrire un fichier dont le numéro de version n'a pas changé ; modifiable par les tests. */
+export const DELAI_VERSION_DISTINCTE = { ms: 1100, essais: 3 }
 
 export type ImplementationFetch = typeof fetch
 
@@ -485,8 +491,38 @@ export class ClientWebDAV {
   /** PUT avec préconditions optionnelles.
    *  Renvoie l'ETag de la nouvelle version si le serveur en expose un
    *  (Nextcloud le fait sur les PUT), sinon null — l'appelant doit alors
-   *  re-PROPFIND. */
+   *  re-PROPFIND.
+   *  Après une écriture sur une version précise, le numéro rendu est différent de cette version. */
   async putTexte(chemin: string, contenu: string, options: OptionsPut = {}): Promise<string | null> {
+    const etag = await this.envoyerTexte(chemin, contenu, options)
+    if (!etag || !options.ifMatch || options.memeVersionAcceptee || etag !== retirerGuillemets(options.ifMatch)) return etag
+    return this.distinguerVersion(chemin, contenu, options, etag)
+  }
+
+  /** Certains serveurs donnent le même numéro à deux versions écrites dans la même seconde.
+   *  Un autre poste ne verrait pas la seconde, et pourrait l'écraser sans alerte.
+   *  On réécrit donc le même contenu à la seconde suivante.
+   *  Si un autre poste a écrit entre-temps, le refus 412 le signale comme d'habitude. */
+  private async distinguerVersion(chemin: string, contenu: string, options: OptionsPut, etag: string): Promise<string> {
+    for (let i = 0; i < DELAI_VERSION_DISTINCTE.essais; i++) {
+      await new Promise((r) => setTimeout(r, DELAI_VERSION_DISTINCTE.ms))
+      try {
+        return await this.envoyerTexte(chemin, contenu, options) ?? etag
+      } catch (e) {
+        if (e instanceof ErreurHttp && e.statut === 412) {
+          // Le numéro a pu changer sans autre écriture : seul un contenu différent est un conflit.
+          const relu = await this.getTexteAvecEtag(chemin).catch(() => null)
+          if (relu?.contenu === contenu) return relu.etag ?? etag
+          throw e
+        }
+        // Panne passagère : la première écriture est acquise, seule sa réécriture est à retenter.
+      }
+    }
+    console.warn('[webdav] fichier enregistré, mais son numéro de version n’a pas changé :', chemin)
+    return etag
+  }
+
+  private async envoyerTexte(chemin: string, contenu: string, options: OptionsPut): Promise<string | null> {
     const entetes: Record<string, string> = {}
     if (options.ifMatch) entetes['If-Match'] = `"${retirerGuillemets(options.ifMatch)}"`
     if (options.ifNoneMatch === '*') entetes['If-None-Match'] = '*'

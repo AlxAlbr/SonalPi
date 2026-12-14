@@ -6,10 +6,12 @@ import type { LigneRepertoireLocuteurs } from '../../../../shared/corpus/reperto
 import type { ReferenceParticipation } from '../../../../shared/locuteurs'
 import type { CommandeCorrectionLocuteurs } from '../../../../shared/corpus/contratsLocuteurs'
 import { cleParticipationCorrection, preparerApercuCorrectionLocuteurs, type ApercuCorrectionLocuteurs } from '../../../../shared/corpus/apercusCorrectionsLocuteurs'
+import { nomAfficheLocuteur } from '../../../../shared/corpus/nomsLocuteurs'
 import BandeauRetourCorpus from './BandeauRetourCorpus.vue'
 import IconeActionLocuteur from './IconeActionLocuteur.vue'
 
-const props = defineProps<{ selection: LigneRepertoireLocuteurs[]; indisponible: boolean }>()
+/** `actualisation` : la liste est en cours de relecture, aucune nouvelle correction ne démarre. */
+const props = defineProps<{ selection: LigneRepertoireLocuteurs[]; indisponible: boolean; actualisation?: boolean }>()
 const emit = defineEmits<{ termine: [participations: ReferenceParticipation[]]; ouvrir: [entretienId: string] }>()
 const { lireDetailsLocuteurs, corrigerLocuteurs, lectureSeule, gesteDisponible, idDistantCourant,
   suiviLocuteurs, erreurSuiviLocuteurs, suiviLocuteursCharge } = utiliserSonal()
@@ -28,6 +30,12 @@ const preparation = ref(false)
 const enregistrement = ref(false)
 const erreur = ref('')
 const message = ref('')
+// Modifications faites par une autre personne pendant la saisie.
+const nomsConcurrents = ref<string[]>([])
+const verificationDemandee = ref(false)
+const garderNom = ref<HTMLButtonElement | null>(null)
+/** Dernier état que l'utilisateur a vu et accepté avant d'enregistrer. */
+let reference: ApercuCorrectionLocuteurs | null = null
 let generation = 0
 let retour: HTMLElement | null = null
 let selectionInitiale: ReferenceParticipation[] = []
@@ -46,7 +54,8 @@ const reunionSansRenommage = computed(() => {
 })
 // Avec deux entretiens, il n'y a rien à choisir : chacun redevient un locuteur distinct.
 const dissociationDirecte = computed(() => apercu.value?.type === 'dissocierSelection' && apercu.value.participations.length === 2)
-const actionDirecte = computed(() => (reunionSansRenommage.value && !reunionImpossible.value) || dissociationDirecte.value)
+// Fixé à l'ouverture : une mise à jour de l'aperçu ne doit pas faire disparaître la fenêtre.
+const actionDirecte = ref(false)
 function enumerer(elements: string[]) {
   return new Intl.ListFormat('fr', { style: 'long', type: 'conjunction' }).format(elements)
 }
@@ -57,8 +66,11 @@ const participantsReunion = computed(() => apercu.value ? decrireParticipants(ap
 const nombreEntretiens = computed(() => new Set(apercu.value?.participations.map((p) => p.entretienId)).size)
 const selectionDissociee = computed(() => apercu.value?.participations.filter((p) => dissocies.value.includes(cleParticipationCorrection(p))) ?? [])
 const tousDissocies = computed(() => !!apercu.value && dissocies.value.length === apercu.value.participations.length)
+const raisonBlocage = computed(() => !bloque.value ? '' : props.indisponible
+  ? 'Actualisez la liste et rétablissez l’accès aux entretiens indisponibles avant toute correction.'
+  : 'Les corrections ne sont pas disponibles dans ce corpus ou dans son état actuel.')
 const validationPossible = computed(() => {
-  if (bloque.value || occupe.value || erreur.value || !apercu.value || apercu.value.conflits.length) return false
+  if (bloque.value || occupe.value || !apercu.value || apercu.value.conflits.length) return false
   if (apercu.value.type === 'dissocierSelection') return dissocies.value.length > 0 && !tousDissocies.value
   return !!nom.value.trim()
 })
@@ -68,7 +80,50 @@ function fermer() {
   preparation.value = false
   dialogue.value?.close()
   apercu.value = null
+  oublierConcurrence()
   retour?.focus()
+}
+function oublierConcurrence() { nomsConcurrents.value = []; verificationDemandee.value = false }
+/** Remplace le contenu affiché par un état plus récent, sans toucher au nom saisi ni aux cases encore valables. */
+function mettreAJourApercu(details: Awaited<ReturnType<typeof lireDetailsLocuteurs>>) {
+  const courant = apercu.value!
+  const selection = courant.locuteurs.map(({ id, nom }) => {
+    const participations = details.inventaire.participations.filter((p) => p.locuteurRef === id)
+    const locuteur = details.inventaire.locuteurs.find((l) => l.id === id)
+    return { cle: id, locuteurId: id, nom: locuteur ? nomAfficheLocuteur(locuteur.nom, participations) : nom, participations, mots: 0, interventions: 0 }
+  })
+  const frais = preparerApercuCorrectionLocuteurs(courant.type, selection, details.inventaire, details.variables)
+  apercu.value = frais
+  const presentes = new Set(frais.participations.map(cleParticipationCorrection))
+  dissocies.value = dissocies.value.filter((cle) => presentes.has(cle))
+  return frais
+}
+/** Vrai si une autre personne a fait un changement que l'utilisateur doit examiner avant d'enregistrer. */
+function concurrenceASignaler(frais: ApercuCorrectionLocuteurs) {
+  const connu = reference!
+  if (frais.type !== 'renommerGlobal') {
+    const contenu = (a: ApercuCorrectionLocuteurs) => JSON.stringify([a.locuteurs.map((l) => [l.id, l.nom]),
+      a.participations.map((p) => [cleParticipationCorrection(p), p.nom]).sort()])
+    verificationDemandee.value = contenu(frais) !== contenu(connu)
+    reference = frais
+    return verificationDemandee.value
+  }
+  // Un nom identique à celui saisi n'est pas un désaccord.
+  const anciens = new Map(connu.participations.map((p) => [cleParticipationCorrection(p), p.nom]))
+  const changes = [
+    ...(frais.locuteurs[0].nom !== connu.locuteurs[0].nom ? [frais.locuteurs[0].nom] : []),
+    ...frais.participations.filter((p) => {
+      const ancien = anciens.get(cleParticipationCorrection(p))
+      return ancien !== undefined && ancien !== p.nom
+    }).map((p) => p.nom),
+  ]
+  nomsConcurrents.value = [...new Set(changes.map((n) => n.trim()))].filter((n) => n && n !== nom.value.trim())
+  return nomsConcurrents.value.length > 0
+}
+async function remplacerNomConcurrent() {
+  reference = apercu.value
+  nomsConcurrents.value = []
+  await confirmer()
 }
 async function fermerBilan(retablirFocus = true) {
   dialogueBilan.value?.close()
@@ -80,7 +135,7 @@ async function fermerBilan(retablirFocus = true) {
   }
 }
 async function preparer(type: Exclude<ApercuCorrectionLocuteurs['type'], 'individualiserSelection'>) {
-  if (bloque.value || occupe.value || sansAssociation.value || bilan.value) return
+  if (bloque.value || props.actualisation || occupe.value || sansAssociation.value || bilan.value) return
   const jeton = ++generation
   retour = document.activeElement as HTMLElement | null
   const selection = props.selection.map((l) => ({ ...l, participations: l.participations.map((p) => ({ ...p })) }))
@@ -94,6 +149,9 @@ async function preparer(type: Exclude<ApercuCorrectionLocuteurs['type'], 'indivi
     nom.value = apercu.value.locuteurs[0]?.nom ?? ''
     remplacerNoms.value = !reunionSansRenommage.value
     dissocies.value = dissociationDirecte.value ? [cleParticipationCorrection(apercu.value.participations[1])] : []
+    actionDirecte.value = (reunionSansRenommage.value && !reunionImpossible.value) || dissociationDirecte.value
+    reference = apercu.value
+    oublierConcurrence()
     if (actionDirecte.value) {
       preparation.value = false
       await confirmer()
@@ -109,10 +167,29 @@ async function preparer(type: Exclude<ApercuCorrectionLocuteurs['type'], 'indivi
     if (jeton === generation) preparation.value = false
   }
 }
+/** Relit l'état du corpus partagé ; faux si l'utilisateur doit d'abord examiner un changement. */
+async function relireAvantEnregistrement() {
+  const jeton = generation
+  enregistrement.value = true
+  erreur.value = ''; oublierConcurrence()
+  let pret = false
+  try {
+    const details = await lireDetailsLocuteurs(true)
+    if (jeton !== generation || !apercu.value) return false
+    pret = !concurrenceASignaler(mettreAJourApercu(details))
+  } catch (e) {
+    if (jeton === generation) erreur.value = nettoyerMessage(e)
+  } finally {
+    if (jeton === generation) enregistrement.value = false
+  }
+  if (nomsConcurrents.value.length) { await nextTick(); garderNom.value?.focus() }
+  return pret && validationPossible.value
+}
 async function confirmer() {
   if (!validationPossible.value || !apercu.value) return
-  const courant = apercu.value
   const directe = actionDirecte.value
+  if (!directe && !await relireAvantEnregistrement()) return
+  const courant = apercu.value
   const avecBilan = courant.type !== 'renommerGlobal'
   const dissociees = selectionDissociee.value
   const commun = { attendu: courant.attendu, locuteurId: courant.locuteurs[0]?.id ?? '' }
@@ -155,8 +232,27 @@ async function confirmer() {
     if (jeton === generation) enregistrement.value = false
   }
 }
-watch(() => props.selection, () => { fermer(); erreur.value = '' })
-watch([bloque, enregistrement], ([valeur, enCours]) => { if (valeur && !enCours) fermer() })
+/** Ce que la fenêtre montre de la sélection : locuteurs, noms et entretiens. */
+const contenuSelection = computed(() => JSON.stringify(props.selection.map((l) => [l.locuteurId, l.nom,
+  l.participations.map((p) => [cleParticipationCorrection(p), p.nom, p.entretienTitre])])))
+const fenetreOuverte = () => !!apercu.value && !actionDirecte.value
+// Une fenêtre ouverte n'est jamais fermée par la synchronisation : son contenu est mis à jour autour de la saisie.
+watch(contenuSelection, async () => {
+  if (!fenetreOuverte()) { fermer(); erreur.value = ''; return }
+  const jeton = generation
+  try {
+    const details = await lireDetailsLocuteurs()
+    if (jeton !== generation || enregistrement.value || !apercu.value) return
+    mettreAJourApercu(details)
+    erreur.value = ''
+  } catch { /* L'état est relu et expliqué au moment d'enregistrer. */ }
+})
+watch([bloque, enregistrement], ([valeur, enCours]) => { if (valeur && !enCours && !fenetreOuverte()) fermer() })
+// Une correction interrompue se poursuit depuis son suivi, pas depuis cette fenêtre.
+watch([suiviLocuteurs, erreurSuiviLocuteurs, enregistrement], () => {
+  if ((suiviLocuteurs.value || erreurSuiviLocuteurs.value) && !enregistrement.value) fermer()
+})
+watch(nom, () => { nomsConcurrents.value = [] })
 watch(idDistantCourant, () => {
   generation++; preparation.value = false; enregistrement.value = false
   dialogue.value?.close(); apercu.value = null
@@ -169,9 +265,9 @@ onBeforeUnmount(() => { generation++; dialogue.value?.close(); dialogueBilan.val
 <template>
   <div class="corrections-locuteurs">
     <div v-if="selection.length" class="actions-correction" aria-label="Corriger la sélection">
-      <button v-if="selection.length === 1" ref="actionPrincipale" type="button" title="Renommer…" :disabled="bloque || occupe || sansAssociation" @click="preparer('renommerGlobal')"><IconeActionLocuteur action="renommer" /><span class="sr-only">Renommer…</span></button>
-      <button v-if="selection.length > 1" ref="actionPrincipale" type="button" title="C’est le même locuteur…" :disabled="bloque || occupe || sansAssociation" @click="preparer('regrouperSelection')"><IconeActionLocuteur action="reunir" /><span class="sr-only">C’est le même locuteur…</span></button>
-      <button v-if="selection.length === 1 && selection[0].participations.length > 1" type="button" title="Dissocier…" :disabled="bloque || occupe || sansAssociation" @click="preparer('dissocierSelection')"><IconeActionLocuteur action="dissocier" /><span class="sr-only">Dissocier…</span></button>
+      <button v-if="selection.length === 1" ref="actionPrincipale" type="button" title="Renommer…" :disabled="bloque || actualisation || occupe || sansAssociation" @click="preparer('renommerGlobal')"><IconeActionLocuteur action="renommer" /><span class="sr-only">Renommer…</span></button>
+      <button v-if="selection.length > 1" ref="actionPrincipale" type="button" title="C’est le même locuteur…" :disabled="bloque || actualisation || occupe || sansAssociation" @click="preparer('regrouperSelection')"><IconeActionLocuteur action="reunir" /><span class="sr-only">C’est le même locuteur…</span></button>
+      <button v-if="selection.length === 1 && selection[0].participations.length > 1" type="button" title="Dissocier…" :disabled="bloque || actualisation || occupe || sansAssociation" @click="preparer('dissocierSelection')"><IconeActionLocuteur action="dissocier" /><span class="sr-only">Dissocier…</span></button>
       <button v-if="sansAssociation && selection.length === 1 && selection[0].participations[0]" type="button" @click="emit('ouvrir', selection[0].participations[0].entretienId)">Ouvrir l’entretien</button>
       <p v-if="lectureSeule || !gesteDisponible('correctionsLocuteurs')">Les corrections ne sont pas disponibles dans ce corpus ou dans son état actuel.</p>
       <p v-else-if="indisponible">Actualisez la liste et rétablissez l’accès aux entretiens indisponibles avant toute correction.</p>
@@ -221,10 +317,17 @@ onBeforeUnmount(() => { generation++; dialogue.value?.close(); dialogueBilan.val
           <label class="remplacer-noms"><span>Souhaitez-vous remplacer les noms actuels par ce nom commun dans les entretiens ?</span><input v-model="remplacerNoms" type="checkbox" /></label>
         </fieldset>
         <p v-if="apercu.type === 'renommerGlobal'">Les paroles, notes, pseudonymes, rôles, couleurs et données restent inchangés.</p>
-        <p v-if="erreur" role="alert">{{ erreur }} Fermez cet aperçu et actualisez la liste avant de réessayer.</p>
-        <div class="actions-dialogue">
+        <p v-if="erreur" role="alert">{{ erreur }} Votre saisie est conservée, vous pouvez réessayer.</p>
+        <p v-else-if="raisonBlocage && !enregistrement" role="alert">{{ raisonBlocage }}</p>
+        <p v-else-if="verificationDemandee" role="alert">Ces locuteurs ont été modifiés pendant votre saisie. Vérifiez les informations ci-dessus, puis validez à nouveau.</p>
+        <p v-else-if="nomsConcurrents.length" role="alert">Pendant votre saisie, ce locuteur a été renommé {{ enumerer(nomsConcurrents.map((n) => `« ${n} »`)) }}. Voulez-vous remplacer ce nom par « {{ nom.trim() }} » ?</p>
+        <div v-if="nomsConcurrents.length" class="actions-dialogue">
+          <button ref="garderNom" type="button" @click="fermer">{{ nomsConcurrents.length === 1 ? `Garder « ${nomsConcurrents[0]} »` : 'Garder ces noms' }}</button>
+          <button type="button" :disabled="!validationPossible" @click="remplacerNomConcurrent">Remplacer par « {{ nom.trim() }} »</button>
+        </div>
+        <div v-else class="actions-dialogue">
           <button ref="annuler" type="button" :disabled="enregistrement" @click="fermer">Annuler</button>
-          <button type="submit" :disabled="!validationPossible || !!erreur">{{ enregistrement ? 'Enregistrement…' : apercu.type === 'renommerGlobal' ? 'Renommer dans tous les entretiens' : 'Valider' }}</button>
+          <button type="submit" :disabled="!validationPossible">{{ enregistrement ? 'Enregistrement…' : apercu.type === 'renommerGlobal' ? 'Renommer dans tous les entretiens' : 'Valider' }}</button>
         </div>
       </form>
     </dialog>

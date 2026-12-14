@@ -43,6 +43,8 @@ export interface VariantesServeur {
   headRefuse: boolean
   /** Un ETag différent à chaque lecture : le média semble remplacé. */
   etagInstable: boolean
+  /** Deux versions écrites dans la même seconde portent le même ETag. */
+  etagParSeconde: boolean
   /** Répond 416 à une plage dans les bornes. */
   plageHorsBornes: boolean
   /** Coupe la réponse au milieu du corps. */
@@ -111,6 +113,7 @@ export class ServeurWebDAVMemoire {
     corpsTropLong: false,
     headRefuse: false,
     etagInstable: false,
+    etagParSeconde: false,
     plageHorsBornes: false,
     coupureMilieu: false,
     delaiMs: 0,
@@ -156,6 +159,7 @@ export class ServeurWebDAVMemoire {
 
   private prochainEtag(): string {
     this.compteurEtag += 1
+    if (this.variantes.etagParSeconde) return `etag-s${Math.floor(Date.now() / 1000)}`
     return `etag-${String(this.compteurEtag).padStart(4, '0')}`
   }
 
