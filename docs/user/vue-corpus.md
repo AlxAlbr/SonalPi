@@ -99,8 +99,8 @@ apprendre avant de créer ou d’ouvrir un corpus d’exercice. Consulter les ca
   des fichiers ne valide pas la dernière étape. Les pseudonymes configurés sont
   appliqués, mais les informations restantes doivent être vérifiées avant tout partage.
 
-Chaque parcours utilise sa propre démo. Lors de leur première préparation, l’emplacement
-proposé peut être modifié. **Préparer et suivre** part d’un corpus vierge ; **Importer et
+Chaque parcours utilise sa propre démo, téléchargée sous forme d’archive à décompresser
+où vous le souhaitez. **Préparer et suivre** part d’un corpus vierge ; **Importer et
 traiter** utilise un autre corpus vierge avec la variable et les fichiers nécessaires à
 ses exercices. **Analyser et interpréter** utilise une copie distincte des quatre
 entretiens déjà annotés ; aucun import ni codage préalable n’est demandé.
@@ -118,16 +118,16 @@ Pendant le parcours, vous pouvez **Mettre le guide en pause** ou **Revenir aux p
 Lorsqu’une étape demande un fichier, le guide propose d’ouvrir directement le dossier
 approprié : transcriptions, fichiers audio ou guide d’entretien. La pause conserve votre
 travail et laisse les outils ordinaires disponibles. Une simple ouverture du corpus ou du
-catalogue ne relance pas le guide. **Recommencer cette démo** supprime le travail réalisé
-dans cette seule démo et remet son parcours au départ, après confirmation. Les autres
-corpus et les autres parcours ne sont pas modifiés. Pour l’analyse et l’organisation, le corpus annoté
-est restauré dans son état de départ ; il ne devient pas vide. Un bilan rappelle l’emplacement de la
-démo remise à zéro. Cliquez sur **Commencer la première étape** lorsque vous êtes prêt,
-ou revenez aux parcours sans lancer le guide. **Retrouver mon dossier…** apparaît
+catalogue ne relance pas le guide. **Recommencer avec un nouveau téléchargement…** propose
+de télécharger à nouveau l’archive de la démo ; une fois ouverte, elle repart de la première
+étape. L’ancienne démo reste sur votre ordinateur avec sa progression. Les autres corpus et
+les autres parcours ne sont pas modifiés. **Retrouver mon dossier…** apparaît
 seulement lorsque le dossier connu manque.
 
 L’autre entrée de l’accueil, **Explorer les corpus exemples**, propose **Entretiens déjà
-importés** et **Corpus annoté**. Elle crée votre copie modifiable, sans guide. Le corpus
+importés** et **Corpus annoté**. Chaque exemple se télécharge sous forme d’archive : décompressez-la,
+puis ouvrez son fichier `corpus.crp` depuis cette fenêtre ou avec **Ouvrir un corpus local**.
+Il devient votre copie modifiable, sans guide. Le corpus
 annoté s’ouvre initialement sur Synthèse dans **Analyser et interpréter**, sans calcul
 automatique. Ces explorations libres se retrouvent aussi dans les Récents. **Reprendre
 mon corpus** conserve vos modifications et ne réimporte pas les entretiens supprimés

@@ -80,7 +80,7 @@ test('le parcours organise un cas, compose un recueil et exporte quatre entretie
   } finally { await app.close(); rmSync(racine, { recursive: true, force: true }) }
 })
 
-test('reprise sans réinstallation et remise à zéro de la seule démo d’organisation', async () => {
+test('reprise sans réinstallation de la démo d’organisation', async () => {
   const racine = mkdtempSync(join(tmpdir(), 'sonal-reprise-organisation-'))
   const dir = join(racine, 'organisation'), profil = join(racine, 'profil')
   let app = await lancer(profil)
@@ -115,15 +115,5 @@ test('reprise sans réinstallation et remise à zéro de la seule démo d’orga
       expect.objectContaining({ items: expect.arrayContaining([expect.objectContaining({ libelle: 'Travail à conserver' })]) }),
     ]))
     expect(lireCorpus(dir).demo.id).toBe(id)
-    await page.getByTestId('resume-parcours-global').getByRole('button', { name: 'Voir les étapes ou changer de parcours' }).click()
-    page.once('dialog', (d) => d.accept())
-    await catalogue.getByRole('button', { name: 'Recommencer cette démo' }).click()
-    const bilan = page.getByRole('dialog', { name: 'La démo a été remise à zéro' })
-    await expect(bilan).toContainText('restauré dans son état de départ')
-    expect(lireCorpus(dir).demo.id).toBe(id)
-    expect(lireCorpus(dir).demo.parcours.organisation.validees).toEqual([])
-    expect(Object.keys(lireCorpus(dir).recueils ?? {})).toHaveLength(0)
-    expect(Object.keys(lireCorpus(dir).membership)).toHaveLength(4)
-    await expect(page.getByTestId('consigne-pas-a-pas')).toHaveCount(0)
   } finally { await app.close(); rmSync(racine, { recursive: true, force: true }) }
 })

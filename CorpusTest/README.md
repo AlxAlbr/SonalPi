@@ -1,35 +1,27 @@
-# Corpus exemples fournis
+# Sources des corpus exemples
 
-- `CorpusSynth/` : sources actuelles de la démo, avec quatre transcriptions dans
-  `srt/`, leurs audios dans `audio/` et le guide d'entretien dans `docs/`.
-  Ce dossier n'est pas un corpus Sonal enregistré : la démo importe ces sources.
-- `CorpusSynthAnnot/` : corpus SonalPi2 enregistré pour découvrir l'espace
+Ce dossier n’est plus livré avec l’application. Il sert à construire les archives
+ZIP que l’utilisateur télécharge depuis l’accueil :
+
+```sh
+npm run exemples:construire   # résultat dans out/exemples/
+```
+
+- `CorpusSynth/` : quatre transcriptions dans `srt/`, leurs audios dans `audio/`
+  et le guide d’entretien dans `docs/`. Ce dossier n’est pas un corpus Sonal :
+  les paquets de parcours le recopient tel quel, et l’exemple « Entretiens déjà
+  importés » importe ses SRT.
+- `CorpusSynthAnnot/` : corpus SonalPi2 au format natif 2, pour découvrir l’espace
   **Analyser et interpréter**, avec les quatre entretiens annotés, 30 thèmes,
   trois variables et les notes issues des fichiers `.sonal`.
-  Son fichier principal est `corpus.crp`, au format natif 2 ; les entretiens sont dans `entretiens/`
-  et les formes d'onde dans `png/`.
+  Les entretiens sont dans `entretiens/` et les formes d’onde dans `png/`.
   Ses neuf participations conservent leurs ids et index et possèdent neuf identités
   corpus distinctes, sans rapprochement des noms égaux.
-  Seule la version SonalPi2 est conservée ; les fichiers SonalPi1 ont été retirés.
 
-**Explorer les corpus exemples** propose les entretiens déjà importés et le corpus
-annoté. L'application crée une nouvelle copie de travail ; elle ne modifie pas ces
-modèles fournis. La reprise conserve les modifications sans réinstaller le contenu.
-Une copie incompatible n’est pas convertie : créer une nouvelle copie
-et conserver l’originale si elle contient du travail. Une modification en cours bloque
-la remise à zéro ; rouvrir d’abord le corpus pour la terminer.
-Le parcours **Analyser et interpréter** prépare sa propre copie de `CorpusSynthAnnot`,
-distincte de l’exploration libre, pour apprendre Tri et synthèse, Lexico et Analyses croisées.
-**Organiser et exporter** prépare une autre copie indépendante de ce même modèle,
-pour découvrir les cas, composer un recueil et exporter les entretiens.
+Chaque archive contient un corpus marqué comme exemple, ses audios dans `audio/`
+référencés relativement au corpus, et, pour les parcours de préparation et de
+traitement, les fichiers d’exercice. Le détail est décrit dans
+[docs/dev/accueil/exemples.md](../docs/dev/accueil/exemples.md).
 
-Les sources communes proviennent du seul contenu de `CorpusSynth/`, sans niveau
-de sous-dossier supplémentaire. Elles sont installées séparément des travaux ;
-les anciens emplacements déjà mémorisés restent utilisables. Une restauration ajoute
-seulement les fichiers manquants.
-
-Les audios ne sont jamais dupliqués dans les corpus. À l'installation d'une copie
-annotée, `src/main/exemples.ts` remplace les références absolues du poste de conversion
-par les chemins des sources installées sur le poste utilisateur. Ne pas ouvrir ni
-modifier directement le modèle fourni pour travailler : passer par les exemples
-ou faire une copie et réassigner les audios si nécessaire.
+Ne pas ouvrir ni modifier directement `CorpusSynthAnnot/` pour travailler :
+construire les archives, puis ouvrir une archive décompressée.

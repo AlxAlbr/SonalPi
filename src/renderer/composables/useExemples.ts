@@ -1,8 +1,7 @@
 import { computed, onScopeDispose, ref, type Ref } from 'vue'
-import { importerFichier } from '../formatSonal/sas'
 import { nettoyerMessage } from '../erreurs'
 import type { ParcoursId } from '../../shared/format'
-import { EXEMPLES, EXEMPLES_PAR_PARCOURS, type EtatExemples, type ExempleId, type InstallationExemple, type ResumeTravailExemple } from '../../shared/exemples'
+import type { EtatExemples, ExempleId, PaquetExempleId, ResumeTravailExemple } from '../../shared/exemples'
 import { lireProgressionsDemo } from './parcours/marqueur'
 import { etatPresentationParcours } from './parcours/presentation'
 import type { useGuide } from './parcours/useGuide'
@@ -13,18 +12,18 @@ interface DemandeLancement {
   etapeId: string
   explicite: boolean
 }
-export interface DemandeInstallation {
-  exemple: ExempleId
-  usage: 'apprentissage' | 'libre'
+/** Corpus exemple à télécharger puis à ouvrir depuis la fenêtre dédiée. */
+export interface DemandeTelechargement {
+  paquet: PaquetExempleId
   lancement?: DemandeLancement
-  emplacement: string
+  /** Un corpus existe déjà pour cet usage : le nouveau prendra sa place dans la liste. */
+  remplacement?: boolean
 }
 
-/** Relie le catalogue aux commandes de création et d'ouverture, jamais à une réimportation. */
+/** Relie le catalogue aux corpus exemples téléchargés et à leur ouverture. */
 export function useExemples(deps: {
   guide: ReturnType<typeof useGuide>
   vue: Ref<VueApplication>
-  creer: (dir: string, nom: string, exemple?: InstallationExemple) => Promise<void>
   ouvrir: (dir: string) => Promise<void>
   afficherSynthese: () => void
 }) {
@@ -32,8 +31,7 @@ export function useExemples(deps: {
   const parcoursChoisi = ref<ParcoursId>('preparation')
   const catalogueParcoursOuvert = ref(false)
   const explorationExemples = ref(false)
-  const demandeInstallation = ref<DemandeInstallation | null>(null)
-  const demoReinitialisee = ref<{ titre: string; emplacement: string; exemple: ExempleId } | null>(null)
+  const demandeTelechargement = ref<DemandeTelechargement | null>(null)
   const erreurExemples = ref<string | null>(null)
   const operationExemple = ref(false)
   const repereAnalyse = ref(false)
@@ -57,7 +55,6 @@ export function useExemples(deps: {
     etatExemples.value = await window.sonal.exemples.etat()
   }
   async function ouvrirCatalogueParcours(id?: ParcoursId): Promise<void> {
-    demoReinitialisee.value = null
     erreurExemples.value = null
     if (id) parcoursChoisi.value = id
     explorationExemples.value = false
@@ -65,7 +62,6 @@ export function useExemples(deps: {
     try { await rafraichirExemples() } catch (e) { erreurExemples.value = nettoyerMessage(e) }
   }
   async function ouvrirExemples(): Promise<void> {
-    demoReinitialisee.value = null
     erreurExemples.value = null
     catalogueParcoursOuvert.value = false
     explorationExemples.value = true
@@ -79,13 +75,6 @@ export function useExemples(deps: {
     if (operationExemple.value) return
     catalogueParcoursOuvert.value = false
     explorationExemples.value = false
-    demoReinitialisee.value = null
-  }
-  function emplacementDisponible(base: string): string {
-    let proposition = base
-    let n = 2
-    while (etatExemples.value?.travaux.some((t) => t.dir === proposition)) proposition = `${base}_${n++}`
-    return proposition
   }
   function activerLancement(lancement: DemandeLancement): void {
     const definition = deps.guide.catalogueParcours.find((p) => p.id === lancement.parcoursId)!
@@ -106,7 +95,6 @@ export function useExemples(deps: {
     await deps.ouvrir(travail.dir)
     explorationExemples.value = false
     catalogueParcoursOuvert.value = false
-    demoReinitialisee.value = null
     if (lancement) activerLancement(lancement)
     else if (travail.exemple === 'synth-annote') repereAnalyse.value = true
   }
@@ -124,8 +112,7 @@ export function useExemples(deps: {
       try { await reprendreTravail(travail, lancement) } catch (e) { erreurExemples.value = nettoyerMessage(e) }
       finally { operationExemple.value = false }
     } else {
-      demandeInstallation.value = { exemple: EXEMPLES_PAR_PARCOURS[lancement.parcoursId], usage: 'apprentissage', lancement,
-        emplacement: emplacementDisponible(etatExemples.value.emplacementsApprentissage[lancement.parcoursId]) }
+      demandeTelechargement.value = { paquet: lancement.parcoursId, lancement }
     }
   }
   async function explorerExemple(exemple: ExempleId, nouveau = false): Promise<void> {
@@ -137,62 +124,42 @@ export function useExemples(deps: {
       try { await reprendreTravail(travail) } catch (e) { erreurExemples.value = nettoyerMessage(e) }
       finally { operationExemple.value = false }
     } else {
-      demandeInstallation.value = { exemple, usage: 'libre',
-        emplacement: emplacementDisponible(`${etatExemples.value.emplacementExemples}/${exemple === 'synth' ? 'Entretiens_transcrits' : 'Corpus_annote'}`) }
+      demandeTelechargement.value = { paquet: exemple, remplacement: !!travail }
     }
   }
-  async function installerExemple(dir: string): Promise<void> {
-    const demande = demandeInstallation.value
+  /** Repartir d'un nouveau téléchargement : la démo actuelle reste sur l'ordinateur. */
+  function recommencerDemo(): void {
+    if (operationExemple.value || !travailApprentissage.value) return
+    erreurExemples.value = null
+    const parcoursId = parcoursChoisi.value
+    demandeTelechargement.value = {
+      paquet: parcoursId,
+      lancement: { parcoursId, etapeId: definitionChoisie.value.etapes[0].id, explicite: false },
+      remplacement: true,
+    }
+  }
+  async function telechargerExemple(): Promise<void> {
+    const demande = demandeTelechargement.value
+    if (demande) await window.sonal.exemples.telecharger(demande.paquet)
+  }
+  /** Fait choisir le corpus décompressé, vérifie qu'il correspond, puis l'ouvre. */
+  async function ouvrirExempleTelecharge(): Promise<void> {
+    const demande = demandeTelechargement.value
     if (!demande || operationExemple.value) return
     operationExemple.value = true
     try {
-      const installation: InstallationExemple = {
-        exemple: demande.exemple,
-        usage: demande.usage,
-        ...(demande.lancement ? { parcoursApprentissage: demande.lancement.parcoursId } : {}),
-      }
-      if (demande.exemple === 'synth' && demande.usage === 'libre') {
-        installation.entretiens = (await window.sonal.exemples.textesSources()).map(({ cle, contenu }) => {
-          const resultat = importerFichier(`${cle}.srt`, contenu, (html) => new DOMParser().parseFromString(html, 'text/html'))
-          return { cle, payload: resultat.payload, codebook: resultat.codebook, variables: resultat.variables }
-        })
-      }
-      const nom = demande.usage === 'apprentissage'
-        ? deps.guide.catalogueParcours.find((parcours) => parcours.id === demande.lancement?.parcoursId)?.titre ?? 'Démo'
-        : EXEMPLES.find((e) => e.id === demande.exemple)!.titre
-      await deps.creer(dir, nom, installation)
+      const dir = await window.sonal.exemples.choisirTelecharge(demande.paquet)
+      if (!dir) return
       await rafraichirExemples()
-      demandeInstallation.value = null
-      explorationExemples.value = false
-      catalogueParcoursOuvert.value = false
-      if (demande.lancement) activerLancement(demande.lancement)
-      else if (demande.exemple === 'synth-annote') { deps.afficherSynthese(); repereAnalyse.value = true }
-      else deps.vue.value = 'corpus'
+      const travail = etatExemples.value?.travaux.find((t) => t.dir === dir)
+      if (!travail) throw new Error('Ce corpus exemple n’a pas pu être reconnu.')
+      await reprendreTravail(travail, demande.lancement)
+      demandeTelechargement.value = null
+      if (!demande.lancement) {
+        if (travail.exemple === 'synth-annote') deps.afficherSynthese()
+        else deps.vue.value = 'corpus'
+      }
     } finally { operationExemple.value = false }
-  }
-  async function recommencerDemo(): Promise<void> {
-    const travail = travailApprentissage.value
-    if (operationExemple.value || !travail || travail.etat !== 'pret') return
-    if (!window.confirm('Recommencer cette démo ? Tout le travail réalisé dans cette démo et sa progression seront supprimés. Vos autres corpus ne seront pas modifiés.')) return
-    operationExemple.value = true
-    erreurExemples.value = null
-    try {
-      const parcoursId = parcoursChoisi.value
-      const nom = definitionChoisie.value.titre
-      await deps.creer(travail.dir, nom, {
-        exemple: EXEMPLES_PAR_PARCOURS[parcoursId],
-        usage: 'apprentissage',
-        parcoursApprentissage: parcoursId,
-        recommencer: true,
-      })
-      await rafraichirExemples()
-      catalogueParcoursOuvert.value = true
-      demoReinitialisee.value = { titre: nom, emplacement: travail.dir, exemple: travail.exemple }
-    } catch (e) {
-      erreurExemples.value = nettoyerMessage(e)
-    } finally {
-      operationExemple.value = false
-    }
   }
   async function choisirTravail(dir: string): Promise<void> {
     try { await window.sonal.exemples.selectionner(dir); await rafraichirExemples() }
@@ -206,19 +173,16 @@ export function useExemples(deps: {
       await rafraichirExemples()
     } catch (e) { erreurExemples.value = nettoyerMessage(e) }
   }
-  async function restaurerSources(): Promise<void> {
-    try { await window.sonal.exemples.restaurerSources(); await rafraichirExemples() }
-    catch (e) { erreurExemples.value = nettoyerMessage(e) }
-  }
   const retirerEcoute = window.sonal.exemples.surRattachement(async (dir) => {
     await window.sonal.exemples.selectionner(dir)
-    await ouvrirCatalogueParcours()
+    const parcours = (await window.sonal.exemples.etat()).travaux.find((t) => t.dir === dir)?.parcoursApprentissage
+    await ouvrirCatalogueParcours(parcours)
   })
   onScopeDispose(retirerEcoute)
-  return { etatExemples, parcoursChoisi, catalogueParcoursOuvert, explorationExemples, demandeInstallation,
-    erreurExemples, operationExemple, repereAnalyse, demoReinitialisee,
+  return { etatExemples, parcoursChoisi, catalogueParcoursOuvert, explorationExemples, demandeTelechargement,
+    erreurExemples, operationExemple, repereAnalyse,
     definitionChoisie, travailApprentissage, progressionChoisie, presentationChoisie,
     ouvrirCatalogueParcours, ouvrirExemples, choisirParcours, fermerDecouverte, lancerParcours,
-    recommencerDemo, explorerExemple, installerExemple, choisirTravail,
-    retrouverTravail, restaurerSources }
+    recommencerDemo, explorerExemple, telechargerExemple, ouvrirExempleTelecharge, choisirTravail,
+    retrouverTravail }
 }

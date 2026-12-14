@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { CorpusFichier, EntretienFichier } from '../src/shared/format'
 import { lancer, attendreAccueil, selectionner, retourCorpus, entrerCorpus, entrerEntretien, ouvrirExportEntretien } from './util'
-import { choisirDossierExemple, configurerSourcesExemples } from './exemples-util'
+import { ouvrirExempleTelecharge } from './exemples-util'
 
 const passage = 'ça devait être en 2012'
 const auteur = 'Karine D.'
@@ -57,14 +57,7 @@ test('manuel : créer, retrouver, modifier, exporter, supprimer et rétablir un 
     const fenetre = await app.browserWindow(page)
     await fenetre.evaluate((w) => w.setContentSize(1280, 900))
     await attendreAccueil(page)
-    await configurerSourcesExemples(app, join(racine, 'sources'))
-    await choisirDossierExemple(app, dossier)
-    await page.locator('.carte-demo.exemples').click()
-    await page.locator('.exemple').filter({
-      has: page.getByRole('heading', { name: 'Entretiens déjà importés', exact: true }),
-    }).getByRole('button', { name: 'Ouvrir ma copie', exact: true }).click()
-    await page.locator('.installation-exemple').getByRole('button', { name: 'Modifier…', exact: true }).click()
-    await page.locator('.installation-exemple').getByRole('button', { name: 'Ouvrir ma copie', exact: true }).click()
+    await ouvrirExempleTelecharge(app, page, dossier, 'Entretiens déjà importés')
     const corpus = JSON.parse(readFileSync(join(dossier, 'corpus.crp'), 'utf8')) as CorpusFichier
     const id = Object.entries(corpus.membership).find(([, ref]) => ref.titre === '1Coordinatrice')![0]
     const fichier = join(dossier, 'entretiens', `${id}.json`)

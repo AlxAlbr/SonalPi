@@ -1486,7 +1486,6 @@ export function creerSonal() {
   })
   const exemples = useExemples({
     guide, vue,
-    creer: creerNouveauCorpus,
     ouvrir: (dir) => ouvrirRecent({ type: 'local', dir, nom: '' }),
     afficherSynthese: () => { void entrerAnalyse('synthese') },
   })
@@ -1495,7 +1494,6 @@ export function creerSonal() {
     exemples.catalogueParcoursOuvert.value = false
     exemples.explorationExemples.value = false
     exemples.repereAnalyse.value = false
-    exemples.demoReinitialisee.value = null
     await guide.raccrocherModeCorpus(marqueur, dir)
   }
   /** Signal consommé par AjoutEntretien.vue (la modale vit dans la vue Corpus). */

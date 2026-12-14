@@ -27,7 +27,6 @@ import type {
 import { paramsAnonDefaut } from '../../../shared/format'
 import { squeletteCorpus } from '../../../shared/corpus/squelette'
 import type { VueApplication } from '../espaces'
-import type { InstallationExemple } from '../../../shared/exemples'
 import { normaliserTraitementsLexico } from '../../../shared/lexico/traitements'
 import type { TableauBord } from '../../../shared/corpus/tableaubord'
 import {
@@ -330,9 +329,9 @@ export function useCycleCorpus(deps: {
     })
   }
 
-  async function creerNouveauCorpus(dir: string, nom: string, exemple?: InstallationExemple): Promise<void> {
+  async function creerNouveauCorpus(dir: string, nom: string): Promise<void> {
     await preparerBascule()
-    const resultat = await window.sonal.corpus.creerNouveau(dir, nom, exemple)
+    const resultat = await window.sonal.corpus.creerNouveau(dir, nom)
     deps.profil.dossierCourantNom.value = resultat.nom
     await deps.profil.rafraichirRecents()
     await restaurerApresOuverture(async () => {

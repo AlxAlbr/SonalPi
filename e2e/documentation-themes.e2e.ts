@@ -7,7 +7,7 @@ import {
   lancer, attendreAccueil, selectionner, retourCorpus, ouvrir,
   ouvrirEditionThemes, fermerEditionThemes, coderTheme,
 } from './util'
-import { choisirDossierExemple, configurerSourcesExemples } from './exemples-util'
+import { ouvrirExempleTelecharge } from './exemples-util'
 
 const ligne = (page: Page, nom: string) => page.locator(`.liste-thm li[data-nom="${nom}"]`)
 
@@ -27,14 +27,7 @@ test('manuel : décrire, organiser et désactiver les thèmes sans modifier les 
     const fenetre = await app.browserWindow(page)
     await fenetre.evaluate((w) => w.setContentSize(1280, 900))
     await attendreAccueil(page)
-    await configurerSourcesExemples(app, join(racine, 'sources'))
-    await choisirDossierExemple(app, dossier)
-    await page.locator('.carte-demo.exemples').click()
-    await page.locator('.exemple').filter({
-      has: page.getByRole('heading', { name: 'Entretiens déjà importés', exact: true }),
-    }).getByRole('button', { name: 'Ouvrir ma copie', exact: true }).click()
-    await page.locator('.installation-exemple').getByRole('button', { name: 'Modifier…', exact: true }).click()
-    await page.locator('.installation-exemple').getByRole('button', { name: 'Ouvrir ma copie', exact: true }).click()
+    await ouvrirExempleTelecharge(app, page, dossier, 'Entretiens déjà importés')
     await expect(page.locator('.carte-ent')).toHaveCount(4)
     await page.locator('.carte-ent').filter({ hasText: '1Coordinatrice' }).locator('.crayon').click()
     await page.locator('[data-onglet="themes"]').click()

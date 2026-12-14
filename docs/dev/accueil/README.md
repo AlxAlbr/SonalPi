@@ -15,9 +15,8 @@ comprendre la séparation main / preload / renderer, voir
 - **Afficher l’accueil n’est pas fermer le corpus.** Un corpus peut rester chargé
   alors que l’accueil est visible. Le retour à l’accueil ferme cependant
   l’entretien ouvert, avec ses sauvegardes et contrôles de session.
-- **Ouvrir n’est pas installer.** Reprendre un exemple conserve le travail réalisé ;
-  seules une installation ou une remise à zéro explicites utilisent son contenu
-  de départ.
+- **Ouvrir n’est pas réinstaller.** Reprendre un exemple conserve le travail réalisé ;
+  seul un nouveau téléchargement repart du contenu de départ.
 - **Un récent est un raccourci, pas une sauvegarde.** Le retirer ne supprime
   aucune donnée. Les travaux d’apprentissage ont leur propre registre et ne
   figurent pas dans les Récents.

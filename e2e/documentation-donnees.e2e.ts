@@ -7,7 +7,7 @@ import {
   lancer, attendreAccueil, entrerCorpus, retourCorpus, entrerDonnees,
   ouvrirEditionVariables, fermerEditionVariables,
 } from './util'
-import { choisirDossierExemple, configurerSourcesExemples } from './exemples-util'
+import { ouvrirExempleTelecharge } from './exemples-util'
 
 const variable = (page: Page, nom: string) => page.locator('.liste-var > li')
   .filter({ has: page.getByTitle(nom, { exact: true }) })
@@ -43,14 +43,7 @@ test('manuel : saisir les deux portées, retrouver les mêmes valeurs et protég
     const fenetre = await app.browserWindow(page)
     await fenetre.evaluate((w) => w.setContentSize(1280, 900))
     await attendreAccueil(page)
-    await configurerSourcesExemples(app, join(racine, 'sources'))
-    await choisirDossierExemple(app, dossier)
-    await page.locator('.carte-demo.exemples').click()
-    await page.locator('.exemple').filter({
-      has: page.getByRole('heading', { name: 'Entretiens déjà importés', exact: true }),
-    }).getByRole('button', { name: 'Ouvrir ma copie', exact: true }).click()
-    await page.locator('.installation-exemple').getByRole('button', { name: 'Modifier…', exact: true }).click()
-    await page.locator('.installation-exemple').getByRole('button', { name: 'Ouvrir ma copie', exact: true }).click()
+    await ouvrirExempleTelecharge(app, page, dossier, 'Entretiens déjà importés')
     await expect(page.locator('.carte-ent')).toHaveCount(4)
     const lireCorpus = () => JSON.parse(readFileSync(join(dossier, 'corpus.crp'), 'utf8')) as CorpusFichier
     const id = Object.entries(lireCorpus().membership).find(([, ref]) => ref.titre === '1Coordinatrice')![0]

@@ -7,7 +7,7 @@ import { lireProgressionsDemo } from '../../composables/parcours/marqueur'
 const {
   catalogueParcours, parcoursChoisi, choisirParcours, definitionChoisie, progressionChoisie,
   presentationChoisie, travailApprentissage, etatExemples,
-  lancerParcours, recommencerDemo, retrouverTravail, restaurerSources,
+  lancerParcours, recommencerDemo, retrouverTravail,
   operationExemple, etapeActive,
 } = utiliserSonal()
 const descriptionsCartes: Record<ParcoursId, string> = {
@@ -67,11 +67,8 @@ function resumeProgression(id: ParcoursId): string {
         <p v-else-if="travailApprentissage?.etat === 'illisible'" class="information" role="status">Cette démo ne peut pas être lue.</p>
         <template v-else>
           <button class="principal" :disabled="operationExemple || !etatExemples" @click="lancerParcours()">{{ libelle }}</button>
-          <button v-if="travailApprentissage" class="recommencer" :disabled="operationExemple" @click="recommencerDemo">Recommencer cette démo</button>
+          <button v-if="travailApprentissage" class="recommencer" :disabled="operationExemple" @click="recommencerDemo">Recommencer avec un nouveau téléchargement…</button>
         </template>
-        <p v-if="etatExemples && !etatExemples.sourcesPresentes" class="information">Des fichiers d’exercice manquent.
-          <button :disabled="operationExemple" @click="restaurerSources">Restaurer les fichiers d’exercice</button>
-        </p>
       </template>
       <p v-else>{{ definitionChoisie.indisponibilite?.() }}</p>
     </div>

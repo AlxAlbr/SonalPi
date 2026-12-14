@@ -4,18 +4,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { CorpusFichier, EntretienFichier } from '../src/shared/format'
 import { lancer, attendreAccueil, selectionner, retourCorpus } from './util'
-import { choisirDossierExemple, configurerSourcesExemples } from './exemples-util'
+import { ouvrirExempleTelecharge } from './exemples-util'
 
 async function ouvrirCopieExemple(page: Page, dossier: string, app: Awaited<ReturnType<typeof lancer>>) {
   await attendreAccueil(page)
-  await configurerSourcesExemples(app, join(dossier, '..', 'sources'))
-  await choisirDossierExemple(app, dossier)
-  await page.locator('.carte-demo.exemples').click()
-  await page.locator('.exemple').filter({
-    has: page.getByRole('heading', { name: 'Entretiens déjà importés', exact: true }),
-  }).getByRole('button', { name: 'Ouvrir ma copie', exact: true }).click()
-  await page.locator('.installation-exemple').getByRole('button', { name: 'Modifier…', exact: true }).click()
-  await page.locator('.installation-exemple').getByRole('button', { name: 'Ouvrir ma copie', exact: true }).click()
+  await ouvrirExempleTelecharge(app, page, dossier, 'Entretiens déjà importés')
 }
 
 async function clicDroit(page: Page, cible: ReturnType<Page['locator']>) {

@@ -95,12 +95,12 @@ test('pas-à-pas : charger, noter, lier le srt, renommer, coder, saisir une vari
     shell.openPath = async (chemin) => { process.env.SONAL_TEST_OUVERT = chemin; return '' }
   })
   await page.getByRole('button', { name: 'Ouvrir le dossier des transcriptions' }).click()
-  await expect.poll(() => app.evaluate(() => process.env.SONAL_TEST_OUVERT)).toBe(join(dirSources, 'srt'))
+  await expect.poll(() => app.evaluate(() => process.env.SONAL_TEST_OUVERT)).toBe(join(dirCorpus, 'srt'))
   await spotlightSur(page, '[data-tour="zone-texte"]')
   await page.locator('.zone-texte').click()
   await expect(page.locator('.zone-texte .zone-fichier')).toBeVisible()
   await page.getByRole('button', { name: 'Ouvrir le dossier des fichiers audio' }).click()
-  await expect.poll(() => app.evaluate(() => process.env.SONAL_TEST_OUVERT)).toBe(join(dirSources, 'audio'))
+  await expect.poll(() => app.evaluate(() => process.env.SONAL_TEST_OUVERT)).toBe(join(dirCorpus, 'audio'))
   await spotlightSur(page, '[data-tour="zone-audio"]')
   await page.locator('.zone-audio').click()
   await expect(page.locator('.zone-audio .zone-fichier')).toBeVisible()
@@ -342,7 +342,7 @@ test('pas-à-pas : charger, noter, lier le srt, renommer, coder, saisir une vari
   await page.locator('.carte-parcours').filter({ hasText: 'Préparer et suivre' }).click()
   await expect(page.locator('.progression-pp')).toHaveText('0 étape sur 4')
   await page.getByRole('button', { name: 'Commencer le parcours', exact: true }).click()
-  await expect(page.locator('.installation-exemple')).toContainText('Préparer la démo « Préparer et suivre »')
+  await expect(page.locator('.telechargement-exemple')).toContainText('Obtenir la démo « Préparer et suivre »')
 
   await app.close()
 })

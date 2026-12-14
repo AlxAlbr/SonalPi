@@ -102,7 +102,7 @@ leur installation ne convertit pas les copies de travail existantes.
 Un corpus incompatible doit être recréé depuis ses sources, ou remplacé par une
 nouvelle copie d’exemple. Conserver l’original s’il contient un travail à récupérer ;
 changer son seul numéro ne le rend pas compatible.
-Un journal actif bloque une remise à zéro d’exemple, sans être supprimé.
+Un journal actif empêche la préparation d’un exemple téléchargé, sans être supprimé.
 
 Une évolution nécessitant une transformation structurelle du format demande une
 politique de compatibilité explicite et un changement de version. Un champ optionnel additif,

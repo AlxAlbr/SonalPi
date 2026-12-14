@@ -18,7 +18,6 @@ Linux validé sous WSL ne constitue pas une validation Windows ou macOS.
 |---|---|
 | `files: ["out/**"]` | Embarquer le code compilé ; electron-builder ajoute les dépendances de production nécessaires. |
 | `asarUnpack: ["**/pdf.worker*.mjs"]` | Rendre le worker PDF accessible hors de `app.asar`, sinon l’aperçu peut rester noir. |
-| `extraResources` pour `CorpusTest` | Fournir les sources et le modèle annoté des [corpus exemples](../accueil/exemples.md). |
 | `extraResources` pour `ressources/docsCadreExemples` | Fournir les [documents exemples](../preparer/docs-cadre.md) hors asar. |
 
 Les ressources sont lues depuis `resources/` en mode empaqueté ; ne pas utiliser
@@ -90,20 +89,10 @@ distant. Pour les règles de push et le rôle de GitHub, voir [remotes](git-remo
 
 Après `npm run pack:dir`, contrôler :
 
-- `resources/CorpusTest/CorpusSynth/` avec `srt/`, `audio/` et `docs/` ;
-- `resources/CorpusTest/CorpusSynthAnnot/` avec `corpus.crp`, `entretiens/` et `png/` ;
 - `resources/docsCadreExemples/` ;
 - le worker PDF dans `resources/app.asar.unpacked/out/renderer/assets/`.
 
-Les exemples peuvent être testés dans le paquet Linux sans Docker :
-
-```sh
-EXEMPLES_E2E_EXECUTABLE="$PWD/dist/linux-unpacked/sonalpi2" \
-  npx playwright test e2e/exemples-paquet.e2e.ts --project=local --workers=1
-```
-
-Cette recette vérifie l’installation des deux exemples et leurs références audio,
-avec un sélecteur de dossier simulé. Compléter sur la plateforme cible par un
-contrôle manuel : installer, choisir un vrai dossier, ouvrir les documents du
-projet et vérifier l’aperçu PDF. Sous WSLg, la recette simulée ne valide pas le
-sélecteur natif Windows.
+Les corpus exemples ne sont plus livrés dans le paquet : ils se téléchargent
+(voir [corpus exemples](../accueil/exemples.md)). Compléter sur la plateforme cible
+par un contrôle manuel : télécharger et décompresser une archive d’exemple, l’ouvrir,
+écouter un audio, ouvrir les documents du projet et vérifier l’aperçu PDF.

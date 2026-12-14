@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { attendreAccueil, lancer, spotlightSur, ouvrirFormulaireNoteDansPanneau } from './util'
-import { choisirDossierExemple, preparerApprentissage } from './exemples-util'
+import { choisirDossierExemple, decompresserExemple, preparerApprentissage } from './exemples-util'
 
 async function ouvrirCatalogueParcours(page: import('@playwright/test').Page): Promise<void> {
   if (await page.locator('.voile-catalogue-parcours').isVisible()) return
@@ -91,11 +91,11 @@ test('Préparer et suivre utilise un corpus vierge distinct de celui du Traiteme
 
     await ouvrirCatalogueParcours(page)
     await page.locator('.carte-parcours').filter({ hasText: 'Importer et traiter' }).click()
+    decompresserExemple('traitement', corpusTraitement)
     await choisirDossierExemple(app, corpusTraitement)
     await page.getByRole('button', { name: 'Commencer le parcours', exact: true }).click()
-    await expect(page.locator('.installation-exemple')).toBeVisible()
-    await page.locator('.installation-exemple').getByRole('button', { name: 'Modifier…', exact: true }).click()
-    await page.locator('.installation-exemple').getByRole('button', { name: 'Préparer et commencer', exact: true }).click()
+    await expect(page.locator('.telechargement-exemple')).toBeVisible()
+    await page.locator('.telechargement-exemple').getByRole('button', { name: 'Ouvrir le corpus téléchargé…', exact: true }).click()
     await app.evaluate(({ dialog }, fichiers) => {
       let index = 0
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [index++ === 0 ? fichiers.srt : fichiers.audio] })

@@ -43,6 +43,17 @@ export interface MarqueurDemo {
   dernierParcoursId?: ParcoursId
 }
 
+/** Marqueur écrit dans le `corpus.crp` d'un corpus exemple téléchargeable.
+ *  Il ne change jamais : l'application le lit à la première ouverture,
+ *  puis pose son propre marqueur `demo` pour suivre la copie de l'utilisateur.
+ *  Exemple : `"exemple": { "version": 1, "contenu": "synth-annote", "parcours": "analyse" }`. */
+export interface MarqueurExemple {
+  version: 1
+  contenu: import('./exemples').ExempleId
+  /** Parcours pas à pas auquel ce corpus est destiné ; absent pour une exploration libre. */
+  parcours?: ParcoursId
+}
+
 // ══════════════════════════════════════════════════════════════════════════
 // Corpus — dossier et `corpus.crp` (définitions + membership).
 // ══════════════════════════════════════════════════════════════════════════
@@ -93,6 +104,9 @@ export interface CorpusFichier {
   /** Origine, usage et progression d'un corpus exemple.
    *  Champ additif optionnel, absent pour un corpus ordinaire. */
   demo?: MarqueurDemo
+  /** Présent dans un corpus exemple téléchargé, pour qu'il soit reconnu à l'ouverture.
+   *  Champ additif optionnel. */
+  exemple?: MarqueurExemple
   /** Rôles & permissions : userId Nextcloud → rôle 'propriétaire' | 'editeur' | 'lecteur', champ RÉSERVÉ mais qui voyage déjà pour éviter une migration.
    *  Champ ADDITIF optionnel. */
   roles?: Record<string, string>

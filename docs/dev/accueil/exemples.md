@@ -1,147 +1,118 @@
 # Corpus exemples — repères développeur
 
-Les exemples sont des **corpus de travail modifiables**, créés à partir de contenus
-fournis avec l’application. Le modèle fourni sert à l’installation, jamais à
-réparer automatiquement un travail existant. Renommer ou supprimer un entretien
-dans un exemple doit rester effectif à la prochaine ouverture.
+Les exemples sont des **corpus de travail modifiables** que l’utilisateur télécharge
+sous forme d’archive ZIP, décompresse où il veut, puis ouvre. L’application ne livre
+plus aucun corpus exemple : elle reconnaît le corpus ouvert et le suit sur place.
+Renommer ou supprimer un entretien dans un exemple reste effectif à la prochaine ouverture.
 
-## Contenu fourni et usage sont deux choix distincts
+## Six archives, une par usage
 
-`src/shared/exemples.ts` distingue deux contenus :
+`src/shared/exemples.ts` décrit les paquets téléchargeables (`PaquetExempleId`) :
 
-- `synth` : quatre entretiens transcrits, sans codage thématique initial ;
-- `synth-annote` : le même terrain, annoté, avec ses thèmes et ses variables.
+| Paquet | Archive | Contenu |
+|---|---|---|
+| `preparation` | `Sonal-parcours-preparer-et-suivre.zip` | Corpus vierge, avec `srt/`, `audio/` et `docs/`. |
+| `traitement` | `Sonal-parcours-importer-et-traiter.zip` | Corpus vide avec la variable « Ville », avec `srt/`, `audio/` et `docs/`. |
+| `analyse` | `Sonal-parcours-analyser-et-interpreter.zip` | Corpus annoté et `audio/`. |
+| `organisation` | `Sonal-parcours-organiser-et-exporter.zip` | Corpus annoté et `audio/`. |
+| `synth` | `Sonal-exemple-entretiens-importes.zip` | Quatre entretiens importés depuis les SRT et `audio/`. |
+| `synth-annote` | `Sonal-exemple-corpus-annote.zip` | Corpus annoté et `audio/`. |
 
-Leur usage détermine le point de départ réellement installé :
+`ADRESSE_EXEMPLES` donne l’adresse de publication ; le bouton **Télécharger…** ouvre
+`ADRESSE_EXEMPLES + nom de l’archive` dans le navigateur. Chaque parcours a sa propre
+archive, si bien qu’un corpus ouvert par le bouton standard sait seul à quel usage il sert.
 
-| Usage | Point de départ |
-|---|---|
-| Apprentissage — Préparer et suivre | Corpus vierge, sans variable ajoutée ; les fichiers d’exercice sont disponibles séparément. |
-| Apprentissage — Importer et traiter | Autre corpus vide, avec la variable de saisie libre « Ville » au niveau locuteur. |
-| Apprentissage — Analyser et interpréter | Copie propre à ce parcours de `CorpusSynthAnnot`, avec ses quatre entretiens annotés. |
-| Apprentissage — Organiser et exporter | Autre copie de `CorpusSynthAnnot`, indépendante du parcours d’analyse. |
-| Exploration libre — `synth` | Quatre entretiens importés depuis les SRT fournis, avec leurs références audio. |
-| Exploration libre — `synth-annote` | Copie du corpus annoté, sans guide actif. |
+Les audios sont référencés **relativement au corpus** (`audio/1Coordinatrice.mp3`).
+`CorpusStore` résout ces chemins depuis le dossier du corpus et refuse ceux qui en sortent.
+Le dossier décompressé peut donc être déplacé sans perdre ses enregistrements.
 
-`EXEMPLES_PAR_PARCOURS` fixe le contenu associé à chacun des quatre parcours.
-Chaque parcours possède son corpus d’apprentissage : terminer l’un n’altère pas
-le point de départ des autres. La création n’est pas une étape pédagogique.
+## Construire et publier les archives
 
-## Identité du corpus et mémoire du poste
+```sh
+npm run exemples:construire   # produit out/exemples/*.zip
+```
 
-Le champ additif `corpus.crp.demo` contient l’identité et les acquis :
+`scripts/exemples/paquets.ts` construit chaque paquet à partir de `CorpusTest/`
+(sources `CorpusSynth/` et modèle `CorpusSynthAnnot/`, validé par
+`scripts/exemples/modeleExempleNatif.ts`). Les archives sont ensuite à publier à
+l’adresse `ADRESSE_EXEMPLES`. Les tests et les recettes e2e utilisent le même module
+pour simuler une archive décompressée.
+
+## Deux marqueurs : l’origine et la copie
+
+Le `corpus.crp` d’une archive porte un marqueur **figé**, posé à la construction :
+
+```json
+"exemple": { "version": 1, "contenu": "synth-annote", "parcours": "analyse" }
+```
+
+`parcours` est absent pour une exploration libre. `paquetDuMarqueur()` vérifie que
+contenu et parcours sont cohérents (`EXEMPLES_PAR_PARCOURS`). Un marqueur inconnu
+ou d’une autre version est ignoré : le corpus s’ouvre alors comme un corpus ordinaire.
+
+À la **première ouverture**, `ExemplesLocaux.adopter()` ajoute le marqueur de copie
+`corpus.crp.demo`, propre à ce dossier :
 
 ```text
-id, exemple, usage, racineSources,
+id (nouveau), exemple, usage, racineSources ('.'),
 parcours, parcoursApprentissage?, dernierParcoursId?
 ```
 
-L’identité est créée à l’installation. Elle ne se déduit ni du nom du dossier,
-ni des titres d’entretiens. `identiteExemple()` vérifie le marqueur ;
-`ExemplesLocaux.reconnaitre()` vérifie aussi le corpus qui le porte.
-Le code ne convertit pas les anciens marqueurs ou les anciennes mémoires de démo.
+Le marqueur `exemple` est conservé. Deux décompressions de la même archive reçoivent
+donc deux identités distinctes. Une archive décompressée par-dessus un exemple déjà
+suivi remplace son entrée dans le registre. Un journal de transaction actif empêche
+l’adoption. Un dossier en lecture seule produit un message invitant à décompresser
+l’archive d’abord.
 
-Le `settings.json.exemples` du profil mémorise les emplacements des travaux,
-un accès d’apprentissage par parcours et la dernière exploration choisie pour
-chaque contenu. Ce registre n’est pas limité comme les Récents. Les progressions
-sont relues dans les corpus, pas déduites de l’existence d’un raccourci.
+`identiteExemple()` vérifie le marqueur `demo` ; `ExemplesLocaux.reconnaitre()` vérifie
+aussi le corpus qui le porte. Les corpus installés par les anciennes versions, dont le
+`racineSources` est absolu, restent reconnus tels quels.
 
-Un travail enregistré peut être `pret`, `absent` ou `illisible`. Les deux derniers
-états conservent son accès et ne déclenchent aucune réinstallation. Retrouver un
-dossier déplacé vérifie son identité ; un autre corpus ne remplace pas
-silencieusement l’accès existant. Une copie portant le même identifiant est
-refusée si l’original enregistré est toujours reconnu à son ancien emplacement.
+## Les trois entrées
 
-## Installer : préparer, fermer, puis publier
+- **Fenêtre des exemples ou catalogue des parcours** : `TelechargementExemple.vue`
+  propose **Télécharger…**, puis **Ouvrir le corpus téléchargé…**. Le main
+  (`exemples:choisirTelecharge`) refuse un corpus qui n’est pas un exemple, ou qui
+  correspond à un autre paquet, sans le modifier. Le corpus accepté est adopté,
+  sélectionné, puis ouvert par le cycle ordinaire ; un parcours lance ensuite son étape.
+- **Ouvrir un corpus local** (`ouverture:preparer`, `corpus:choisirDossier`) : le
+  corpus est adopté avant toute autre décision. Une démo de parcours est rattachée
+  et le catalogue s’ouvre sur son parcours, sans bascule ni guide ; une exploration
+  libre s’ouvre normalement et rejoint la liste des copies d’exemples.
+- **Reprendre** : `useExemples.reprendreTravail()` vérifie l’accès enregistré puis
+  ouvre le corpus. Aucun contenu n’est réappliqué.
 
-```text
-useExemples → InstallationExemple.vue → cycle de création du corpus
-  → ExemplesLocaux.preparerInstallation() : construire hors de la cible
-  → fermer le contexte courant
-  → publier, enregistrer et ouvrir le corpus complet
-```
+## Mémoire du poste
 
-La destination doit être **vide ou absente**. Un dossier contenant des fichiers
-n’est pas disponible au seul motif que son `membership` est vide ou qu’il n’a
-pas de `corpus.crp`. Les sources, les exemples fournis et les travaux enregistrés
-sont protégés contre les recouvrements, y compris par imbrication ou lien symbolique.
-Les propositions de dossiers utilisent des noms sans accents et des underscores ;
-un suffixe `_2`, puis `_3`, évite les emplacements déjà enregistrés. Cela ne
-remplace pas la vérification de la destination réelle par le main.
+Le `settings.json.exemples` du profil mémorise les travaux, un accès d’apprentissage
+par parcours et la dernière exploration choisie pour chaque contenu. Les progressions
+sont relues dans les corpus. Un travail peut être `pret`, `absent` ou `illisible` ;
+les deux derniers états conservent son accès. **Retrouver mon dossier…** vérifie
+l’identité d’un dossier déplacé ; une copie manuelle ne remplace pas un original
+toujours présent.
 
-La préparation construit le corpus dans un dossier temporaire :
+## Recommencer
 
-- pour l’exploration transcrite, le renderer convertit les quatre SRT par le sas
-  d’import habituel, puis le main utilise `CorpusStore.importerEntretien()` ;
-- pour le corpus annoté, le main copie les données fournies et réassigne leurs
-  références audio aux fichiers du poste, sans modifier les originaux ;
-- le marqueur d’identité est posé avant toute inscription possible aux Récents.
+Il n’y a plus de remise à zéro sur place. **Recommencer avec un nouveau téléchargement…**
+ouvre la même fenêtre de téléchargement : la nouvelle démo prend la place de l’ancienne
+dans le registre, et l’ancienne reste sur le disque avec sa progression.
 
-La publication attend la fermeture réussie du contexte courant. Elle revérifie
-la destination, installe les sources manquantes, puis copie le corpus préparé.
-Si la fermeture est refusée, ni le nouveau corpus ni ses sources ne sont publiés.
-Les écritures de fichiers restent dans le main ; le catalogue n’en réalise aucune.
+## Fichiers d’exercice
 
-## Reprendre ou retrouver n’est pas réinstaller
-
-`useExemples.reprendreTravail()` vérifie l’accès enregistré, sélectionne le travail
-puis utilise le cycle d’ouverture ordinaire. Aucun entretien n’est réimporté,
-aucun codage fourni n’est réappliqué et aucun acquis n’est effacé.
-Lancer une étape après ouverture est une autre action, décrite dans
-[parcours guidés](parcours.md).
-
-Si **Ouvrir un corpus local** reçoit un corpus d’apprentissage reconnu, le main le
-rattache au registre et notifie le renderer, qui ouvre le catalogue, sans basculer
-vers ce corpus, sans l’inscrire aux Récents et sans lancer de guide. **Retrouver mon dossier…** permet
-le rattachement d’un travail dont l’emplacement enregistré manque.
-
-## Sources communes et restauration
-
-Les sources viennent de `CorpusTest/CorpusSynth/` : quatre SRT, quatre MP3 et le
-guide d’entretien. Ce sous-dossier est installé directement sous `srt/`, `audio/`
-et `docs/` à l’emplacement de sources enregistré dans le profil.
-Les audios sont référencés, jamais recopiés dans chaque corpus d’exercice.
-Le corpus annoté fourni vient de `CorpusTest/CorpusSynthAnnot/`.
-
-L’installation prépare les sources manquantes. En revanche, une reprise ne les
-restaure pas automatiquement : les textes et annotations du corpus restent
-consultables sans elles. La commande explicite de restauration ajoute uniquement
-les fichiers manquants, sans remplacer un guide modifié ou un autre fichier présent.
-Les étapes demandant des fichiers ouvrent le sous-dossier utile.
-
-## Recommencer une démo
-
-C’est la seule reprise qui remplace volontairement le contenu. Après confirmation,
-`recommencerDemo()` prépare un corpus neuf pour le parcours, ferme le contexte
-courant puis remplace le dossier de cette démo. Le main revérifie son identité,
-garde une sauvegarde temporaire et restaure l’ancien dossier si le remplacement
-échoue.
-
-L’identifiant et l’emplacement restent stables ; contenu et progression repartent
-du point de départ. Les autres corpus ne sont pas modifiés. Après réussite,
-le dialogue affiche un bilan et attend **Commencer la première étape** : fermer
-ce bilan ou revenir au catalogue ne lance pas de guide.
+Les étapes qui demandent des fichiers ouvrent un sous-dossier (`srt/`, `audio/`, `docs/`)
+de `racineSources`, résolu depuis le dossier du corpus ouvert (`exemples:voirSources`).
 
 ## Où intervenir et vérifier
 
 | Besoin | Fichier |
 |---|---|
-| Contenus, usages, contrats et identité | `src/shared/exemples.ts` |
-| Registre, reconnaissance, installation et restauration | `src/main/exemples.ts` |
-| Publication après fermeture du contexte | `src/main/transitionContexte.ts` |
-| Choix, reprise, remise à zéro et préparation des SRT | `src/renderer/composables/useExemples.ts` |
-| Fenêtre de découverte, bilan de remise à zéro et catalogue | `src/renderer/components/accueil/DecouverteExemples.vue`, `CatalogueParcours.vue` |
-| Choix d’emplacement et lancement de l’installation | `src/renderer/components/accueil/InstallationExemple.vue` |
+| Paquets, marqueur d’origine, identité | `src/shared/exemples.ts`, `src/shared/format.ts` |
+| Registre, adoption, vérification du paquet attendu | `src/main/exemples.ts` |
+| Branchement sur l’ouverture et téléchargement | `src/main/index.ts` (`ouverture:preparer`, `exemples:*`) |
+| Choix, reprise, ouverture d’un téléchargement | `src/renderer/composables/useExemples.ts` |
+| Fenêtres | `DecouverteExemples.vue`, `CatalogueParcours.vue`, `TelechargementExemple.vue` |
+| Construction des archives | `scripts/exemples/paquets.ts`, `scripts/exemples/construire.ts` |
 
-L’accueil sépare visuellement les copies libres récentes des corpus personnels.
-Le catalogue conserve la liste des travaux enregistrés, même après retrait d’un
-raccourci récent. Les démos guidées restent accessibles par Parcours pas à pas.
-Le classement des récents repose sur le marqueur relu côté main, pas sur le nom.
-Recette de disposition et de reprise : `e2e/accueil-disposition.e2e.ts`.
-
-Tests de référence : `test/exemples.test.ts` (identité, destinations, installation,
-reprise et remise à zéro), `test/transitionContexte.test.ts` (fermeture avant
-publication), `e2e/demo.e2e.ts` (parcours d’interface) et
-`e2e/sources-demo.e2e.ts` (sources et restauration sans écrasement).
-`e2e/exemples-paquet.e2e.ts` vérifie les exemples et références audio dans un paquet
-installé ; voir [empaquetage](../outillage/empaquetage-ci.md).
+Tests de référence : `test/exemples.test.ts` (marqueur, paquets, adoption, registre,
+audios relatifs), `e2e/demo.e2e.ts` (téléchargement, ouverture standard, refus d’un
+autre paquet) et les recettes `e2e/*-pas-a-pas.e2e.ts`.

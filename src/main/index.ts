@@ -38,7 +38,7 @@ import { validerCommandeNotes, type CommandeNotes } from '../shared/corpus/notes
 import { validerLotValeur } from '../shared/corpus/valeursVariables'
 import { encoderWindows1252, type EncodageTexte } from '../shared/export/encodageWindows1252'
 import { ExemplesLocaux } from './exemples'
-import type { DossierFichiersExercice, ExempleId, MemoireExemples, InstallationExemple } from '../shared/exemples'
+import { adressePaquet, estPaquetExemple, type DossierFichiersExercice, type ExempleId, type MemoireExemples } from '../shared/exemples'
 import { preferencesRenderer, securiserNavigation } from './securiteFenetre'
 import { ClientWebDAV, ErreurHttp, verifierTransportWebDAV } from './webdav/client'
 import { profilerServeur, sonderFilesLock } from './webdav/sondes'
@@ -401,8 +401,6 @@ function ecrireSettings(s: Settings): void {
   writeFileSync(fichierSettings(), JSON.stringify(s, null, 2), 'utf8')
 }
 const exemplesLocaux = new ExemplesLocaux({
-  ressources: join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'CorpusTest'),
-  documents: app.getPath('documents'),
   lire: () => lireSettings().exemples,
   ecrire: (exemples) => {
     const s = lireSettings()
@@ -589,6 +587,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
   const dossierDefaut = join(app.getPath('userData'), 'corpus')
   let store = new CorpusStore(dossierDefaut)
   let dossierCourant = dossierDefaut
+  dossierCourantExemples = () => dossierCourant
   let contexteCharge = false
   const racineMiroirs = join(app.getPath('userData'), 'miroirs')
   function verifierCibleLocale(dir: string): void {
@@ -775,7 +774,6 @@ function enregistrerIpcCorpus(): () => Promise<void> {
   }
 
   const transitionsLocales = creerTransitionsLocales({
-    exemples: exemplesLocaux,
     verifierCible: verifierCibleLocale,
     fermerContexteActuel,
     finaliser: finaliserBasculeLocale,
@@ -791,7 +789,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
     return choix.canceled ? null : choix.filePaths[0] ?? null
   })
   ipcMain.handle('ouverture:preparer', (e, source: string): CibleOuvertureFichier => {
-    const lecture = lireFichierCorpus(source)
+    let lecture = lireFichierCorpus(source)
     const idMiroir = compteDuMiroir(source, racineMiroirs)
     if (idMiroir !== null) {
       const gitlab = coffre.listerDestinationsGitLab().some((c) => c.id === idMiroir)
@@ -801,6 +799,8 @@ function enregistrerIpcCorpus(): () => Promise<void> {
       return { type: 'distant', id: idMiroir, fournisseur: gitlab ? 'gitlab' : 'webdav' }
     }
     if (lecture.classification.type === 'v1') return { type: 'migration', chemin: lecture.chemin }
+    // Un corpus exemple téléchargé est reconnu dès sa première ouverture.
+    if (exemplesLocaux.adopter(dirname(lecture.chemin))) lecture = lireFichierCorpus(source)
     if (exemplesLocaux.estApprentissage(dirname(lecture.chemin))) {
       e.sender.send('exemples:rattache', dirname(lecture.chemin))
       majMenu()
@@ -953,6 +953,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
     const r = await montrerOuvrir(e, { properties: ['openDirectory', 'createDirectory'] })
     if (r.canceled || r.filePaths.length === 0) return null
     const dir = r.filePaths[0]
+    if (compteDuMiroir(dir, racineMiroirs) === null) exemplesLocaux.adopter(dir)
     if (exemplesLocaux.estApprentissage(dir)) {
       e.sender.send('exemples:rattache', dir)
       majMenu()
@@ -965,10 +966,9 @@ function enregistrerIpcCorpus(): () => Promise<void> {
   ipcMain.handle('corpus:verifierNouveau', (_e, dir: string) => ({
     dejaCorpus: existsSync(join(dir, 'corpus.crp')),
   }))
-  /** Crée ou ouvre un corpus ordinaire avec le nom saisi.
-   *  Pour un exemple, exige une nouvelle destination et installe le point de départ. */
-  ipcMain.handle('corpus:creerNouveau', (_e, dir: string, nom: string, exemple?: InstallationExemple) =>
-    transitionner(() => transitionsLocales.creerNouveau(dir, nom, exemple)),
+  /** Crée ou ouvre un corpus ordinaire avec le nom saisi. */
+  ipcMain.handle('corpus:creerNouveau', (_e, dir: string, nom: string) =>
+    transitionner(() => transitionsLocales.creerNouveau(dir, nom)),
   )
   // Session id aléatoire PAR LANCEMENT (portée du bloc corpus entier).
   const SESSION_ID = `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
@@ -3650,7 +3650,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
   }
 }
 
-/** Ressources « Documents exemples » des Docs cadre (même principe que CorpusTest).
+/** Ressources « Documents exemples » des Docs cadre.
  *  Dev : ressources/ à la racine du projet ; prod : copié en ressources empaquetées. */
 function cheminExemplesDocsCadre(): string {
   return app.isPackaged
@@ -3658,24 +3658,49 @@ function cheminExemplesDocsCadre(): string {
     : join(app.getAppPath(), 'ressources', 'docsCadreExemples')
 }
 
+/** Dossier du corpus ouvert, renseigné par les commandes de corpus. */
+let dossierCourantExemples: (() => string) | null = null
+
 function enregistrerIpcExemples(): void {
   ipcMain.handle('exemples:etat', () => exemplesLocaux.etat())
-  ipcMain.handle('exemples:textesSources', () => exemplesLocaux.textesSources())
   ipcMain.handle('exemples:selectionner', (_e, dir: string) => exemplesLocaux.selectionner(dir))
   ipcMain.handle('exemples:rattacher', (_e, dir: string, ancienDir?: string) => exemplesLocaux.rattacher(dir, ancienDir))
-  ipcMain.handle('exemples:restaurerSources', () => exemplesLocaux.restaurerSources())
+  /** Ouvre dans le navigateur la page de téléchargement d'un corpus exemple. */
+  ipcMain.handle('exemples:telecharger', async (_e, paquet: unknown) => {
+    if (!estPaquetExemple(paquet)) throw new Error('Corpus exemple inconnu.')
+    await shell.openExternal(adressePaquet(paquet))
+  })
+  /** Fait choisir le corpus.crp d'une archive décompressée et vérifie qu'il correspond à l'exemple attendu. */
+  ipcMain.handle('exemples:choisirTelecharge', async (e, paquet: unknown): Promise<string | null> => {
+    if (!estPaquetExemple(paquet)) throw new Error('Corpus exemple inconnu.')
+    const choix = await montrerOuvrir(e, {
+      title: 'Ouvrir le corpus exemple téléchargé',
+      properties: ['openFile'],
+      filters: [{ name: 'Corpus Sonal (.crp)', extensions: ['crp'] }],
+    })
+    const fichier = choix.canceled ? null : choix.filePaths[0]
+    if (!fichier) return null
+    const dir = dirname(fichier)
+    if (compteDuMiroir(fichier, join(app.getPath('userData'), 'miroirs')) !== null) {
+      throw new Error('Ce fichier appartient à un corpus en ligne. Choisissez le corpus exemple décompressé sur votre ordinateur.')
+    }
+    const travail = exemplesLocaux.choisirTelecharge(dir, paquet)
+    majMenu()
+    return travail.dir
+  })
   ipcMain.handle('exemples:voirSources', async (_e, dossier?: DossierFichiersExercice) => {
     const sousDossiers: Record<DossierFichiersExercice, string> = {
       audio: 'audio',
       transcriptions: 'srt',
       documents: 'docs',
     }
-    const sources = exemplesLocaux.etat().sources
+    const sources = dossierCourantExemples ? exemplesLocaux.dossierSources(dossierCourantExemples()) : null
+    if (!sources) throw new Error('Nous ne retrouvons pas les fichiers d’exercice de ce corpus.')
     const cible = dossier && Object.hasOwn(sousDossiers, dossier)
       ? join(sources, sousDossiers[dossier])
       : sources
     const erreur = await shell.openPath(cible)
-    if (erreur) throw new Error('Nous ne retrouvons pas les fichiers d’exercice. Revenez aux parcours pour les restaurer.')
+    if (erreur) throw new Error('Nous ne retrouvons pas les fichiers d’exercice. Ils se trouvent normalement à côté du fichier corpus.crp de l’archive téléchargée.')
     return ''
   })
 }

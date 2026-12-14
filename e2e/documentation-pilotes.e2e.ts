@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { lancer, attendreAccueil, fermerAiguillage, selectionner, ouvrirPreparation } from './util'
-import { choisirDossierExemple, configurerSourcesExemples } from './exemples-util'
+import { choisirDossierExemple, ouvrirExempleTelecharge } from './exemples-util'
 
 /** Les captures du manuel ne sont renouvelées que sur demande explicite. */
 async function illustrer(page: Page, nom: string, hauteur?: number): Promise<void> {
@@ -89,15 +89,7 @@ test('manuel : créer un thème et coder un passage sur sa copie du corpus exemp
     const fenetre = await app.browserWindow(page)
     await fenetre.evaluate((w) => w.setContentSize(1280, 900))
     await attendreAccueil(page)
-    await configurerSourcesExemples(app, join(racine, 'sources'))
-    await choisirDossierExemple(app, join(racine, 'exemple'))
-    await page.locator('.carte-demo.exemples').click()
-    await page.locator('.exemple').filter({
-      has: page.getByRole('heading', { name: 'Entretiens déjà importés', exact: true }),
-    }).getByRole('button', { name: 'Ouvrir ma copie', exact: true }).click()
-    await expect(page.locator('.installation-exemple')).toBeVisible()
-    await page.locator('.installation-exemple').getByRole('button', { name: 'Modifier…', exact: true }).click()
-    await page.locator('.installation-exemple').getByRole('button', { name: 'Ouvrir ma copie', exact: true }).click()
+    await ouvrirExempleTelecharge(app, page, join(racine, 'exemple'), 'Entretiens déjà importés')
     await expect(page.locator('.carte-ent')).toHaveCount(4)
     const carte = page.locator('.carte-ent').filter({ hasText: '1Coordinatrice' })
     await carte.locator('.crayon').click()

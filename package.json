@@ -25,6 +25,7 @@
     "test:migration:gitlab:e2e": "npm run build && playwright test e2e/migration-gitlab.e2e.ts --project=local --workers=1",
     "test:gitlab:e2e:packaged": "npm run pack:dir && GITLAB_E2E_PACKAGED=1 playwright test e2e/gitlab-consultation.e2e.ts --project=local --workers=1",
     "test:gitlab:long": "GITLAB_BAIL_CAMPAIGN=1 node scripts/vitest.mjs run test/gitlab/contrat-gitlab.test.ts -t 'campagne longue' --silent=false",
+    "exemples:construire": "jiti scripts/exemples/construire.ts",
     "typecheck": "vue-tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.node.json",
     "nc:up": "docker compose -f docker/compose.yml up -d",
     "nc:provision": "bash docker/provisionner.sh",
@@ -124,10 +125,6 @@
       {
         "from": "ressources/docsCadreExemples",
         "to": "docsCadreExemples"
-      },
-      {
-        "from": "CorpusTest",
-        "to": "CorpusTest"
       }
     ]
   }

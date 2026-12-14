@@ -132,4 +132,4 @@ bilan, puis tester première réussite, reprise et pause. Les tests de référen
 - `test/parcoursAnalyse.test.ts`, `test/parcoursOrganisation.test.ts` : validations métier ;
 - `e2e/preparation-pas-a-pas.e2e.ts`, `e2e/pas-a-pas.e2e.ts`,
   `e2e/analyse-pas-a-pas.e2e.ts` et `e2e/organisation-pas-a-pas.e2e.ts` : gestes réels ;
-- `e2e/demo.e2e.ts` : ouverture du catalogue, reprise et bilan de remise à zéro.
+- `e2e/demo.e2e.ts` : ouverture du catalogue, téléchargement, ouverture standard et reprise.

@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { attendreAccueil, lancer } from './util'
-import { preparerApprentissage } from './exemples-util'
+import { choisirDossierExemple, decompresserExemple, preparerApprentissage } from './exemples-util'
 
 const catalogue = (page: Page) => page.getByRole('dialog', { name: 'Choisir un parcours pas à pas' })
 const lireCorpus = (dir: string) => JSON.parse(readFileSync(join(dir, 'corpus.crp'), 'utf8'))
@@ -95,7 +95,7 @@ test('une étape choisie directement conserve sa progression après fermeture et
     await expect(page.getByTestId('consigne-pas-a-pas')).toHaveCount(0)
     await catalogue(page).getByRole('button', { name: /Revenir aux passages pour interpréter/ }).click()
     await expect(page.getByTestId('consigne-pas-a-pas')).toBeVisible()
-    await expect(page.locator('.installation-exemple')).toHaveCount(0)
+    await expect(page.locator('.telechargement-exemple')).toHaveCount(0)
     expect(lireCorpus(dir).demo.id).toBe(id)
     expect(lireCorpus(dir).demo.parcours.analyse.validees).toEqual(['croiser-themes'])
     await page.getByRole('button', { name: 'Mettre le guide en pause', exact: true }).click()
@@ -104,9 +104,9 @@ test('une étape choisie directement conserve sa progression après fermeture et
   } finally { await app.close(); rmSync(racine, { recursive: true, force: true }) }
 })
 
-test('recommencer l’analyse restaure le corpus annoté et présente son emplacement sans lancer le guide', async () => {
+test('recommencer l’analyse ouvre un nouveau téléchargement et conserve l’ancienne démo', async () => {
   const racine = mkdtempSync(join(tmpdir(), 'sonal-reset-analyse-'))
-  const dir = join(racine, 'analyse')
+  const dir = join(racine, 'analyse'), nouveau = join(racine, 'analyse-2')
   const app = await lancer(join(racine, 'profil'))
   try {
     const page = await app.firstWindow()
@@ -115,17 +115,15 @@ test('recommencer l’analyse restaure le corpus annoté et présente son emplac
     const id = lireCorpus(dir).demo.id
     await syntheseUtilite(page)
     await voirParcours(page)
-    page.once('dialog', (d) => d.accept())
-    await catalogue(page).getByRole('button', { name: 'Recommencer cette démo' }).click()
-    const bilan = page.getByRole('dialog', { name: 'La démo a été remise à zéro' })
-    await expect(bilan).toContainText('corpus annoté')
-    await expect(bilan).toContainText('restauré dans son état de départ')
-    await expect(bilan).toContainText(dir)
-    await expect(page.getByTestId('consigne-pas-a-pas')).toHaveCount(0)
-    expect(lireCorpus(dir).demo.id).toBe(id)
-    expect(lireCorpus(dir).demo.parcours.analyse.validees).toEqual([])
-    expect(Object.keys(lireCorpus(dir).membership)).toHaveLength(4)
-    await bilan.getByRole('button', { name: 'Commencer la première étape' }).click()
+    await catalogue(page).getByRole('button', { name: 'Recommencer avec un nouveau téléchargement…' }).click()
+    const telechargement = page.locator('.telechargement-exemple')
+    await expect(telechargement).toContainText('Votre démo actuelle et sa progression restent sur votre ordinateur')
+    decompresserExemple('analyse', nouveau)
+    await choisirDossierExemple(app, nouveau)
+    await telechargement.getByRole('button', { name: 'Ouvrir le corpus téléchargé…', exact: true }).click()
     await expect(page.getByTestId('consigne-pas-a-pas')).toContainText('Rassembler les passages')
+    expect(lireCorpus(nouveau).demo.id).not.toBe(id)
+    expect(lireCorpus(nouveau).demo.parcours.analyse.validees).toEqual([])
+    await expect.poll(() => lireCorpus(dir).demo.parcours.analyse.validees).toEqual(['rassembler-passages'])
   } finally { await app.close(); rmSync(racine, { recursive: true, force: true }) }
 })

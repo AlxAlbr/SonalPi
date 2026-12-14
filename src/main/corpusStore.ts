@@ -9,7 +9,7 @@ import {
   statSync,
   unlinkSync,
 } from 'node:fs'
-import { join, extname, basename, normalize, isAbsolute, resolve, sep, parse } from 'node:path'
+import { join, extname, basename, normalize, isAbsolute, relative, resolve, sep, parse } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 import * as corpusModel from '../shared/corpus'
@@ -2332,7 +2332,7 @@ export class CorpusStore {
    *  Jamais de garde par préfixe de dossier :
    *  n'importe quel chemin du disque serait alors serviable au renderer. */
   cheminMediaAbs(p: string): string | null {
-    const cible = normalize(p)
+    const cible = normalize(isAbsolute(p) ? p : resolve(this.dir, p))
     const locaux = this.lireAudiosLocaux()
     const resolus = this.audiosResolus()
     for (const [id, ref] of this.refsAudio()) {
@@ -2386,11 +2386,22 @@ export class CorpusStore {
       const f = this.entretienFile(id)
       if (!existsSync(f)) continue
       const data = JSON.parse(readFileSync(f, 'utf8')) as EntretienFichier
-      const ref = data.meta?.audioRef
-      if (typeof ref === 'string' && ref && isAbsolute(ref)) out.set(id, ref)
+      const ref = typeof data.meta?.audioRef === 'string' ? this.resoudreRefAudio(data.meta.audioRef) : null
+      if (ref) out.set(id, ref)
     }
     this.cacheRefsAudio = out
     return out
+  }
+
+  /** Chemin absolu d'un `audioRef`.
+   *  Un chemin relatif désigne un fichier livré dans le dossier du corpus,
+   *  comme les audios des corpus exemples, et ne peut pas en sortir. */
+  private resoudreRefAudio(ref: string): string | null {
+    if (!ref) return null
+    if (isAbsolute(ref)) return ref
+    const absolu = resolve(this.dir, ref)
+    const rel = relative(this.dir, absolu)
+    return rel && !isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`) ? absolu : null
   }
 
   /** Désignations distantes (id → meta.audioDistant).
