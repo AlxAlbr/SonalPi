@@ -653,8 +653,14 @@ function ouvrirDocumentationPseudo() {
                 class="cpt-incl"
                 :title="tooltipIncluses(l.cle)"
               >+{{ l.nbIncluse }}</span>
-              <!-- Emplacement réservé : exposant « +N incluse(s) » (chevauchements de règles). -->
-              <button v-if="!lectureSeuleContenu && reperageAnon?.cle !== l.cle" class="x-anon" title="Supprimer cette ligne" :disabled="operationGlobaleEnCours" @click="supprimerLigneAnon(l.entite)">✕</button>
+              <!-- Une règle simplement proposée n’a rien à supprimer dans cet entretien. -->
+              <button
+                v-if="!lectureSeuleContenu && reperageAnon?.cle !== l.cle && (!l.regle || l.nb + l.nbIncluse > 0)"
+                class="x-anon"
+                title="Supprimer cette ligne"
+                :disabled="operationGlobaleEnCours"
+                @click="supprimerLigneAnon(l.entite)"
+              >✕</button>
             </div>
           </div>
         </td>

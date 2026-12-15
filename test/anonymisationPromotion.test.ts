@@ -40,7 +40,7 @@ function banc(
   const sauvegarder = vi.fn()
   const locuteurs = ref<ParticipationLocuteur[]>([])
   anon = useAnonymisationEntretien({
-    entretien, locuteurs, ouvertId: ref('e1'), ongletDroite: ref('anon'), lireEditeur: () => ed,
+    entretien, locuteurs, ouvertId: ref('e1'), lireEditeur: () => ed,
     reglesAnon: () => regles, prioriteAnon: () => 'corpus', demanderDissociationCorpus,
     rafraichirReglesCorpus: vi.fn(async () => {}),
     rafraichirProjections: () => anon.rafraichirLignesAnon(),
@@ -49,12 +49,61 @@ function banc(
   return { ed, entretien, locuteurs, anon, creer, ajouterPseudo, sauvegarder }
 }
 
+describe('règles du corpus à traiter dans un autre entretien', () => {
+  test('le curseur partage la règle sans appliquer le pseudo dans le deuxième entretien', async () => {
+    const regles: RegleAnon[] = []
+    const premier = banc('Karine.', regles)
+    premier.anon.validerAnon('Karine', 'Claire')
+    await premier.anon.changerPorteeAnon('Karine', 'corpus')
+    const b = banc('Karine et KARINE, pas Karineau.', regles)
+    b.anon.rafraichirLignesAnon()
+    b.anon.rafraichirCompteursAAAnonymiser()
+    b.anon.rafraichirLignesAnon()
+    expect(b.anon.lignesAnon.value).toMatchObject([
+      { entite: 'Karine', etat: 'corpus', regle: 'r-nouvelle', pseudo: 'Claire', nb: 0, occurrenceIds: [] },
+    ])
+    expect(b.anon.hitsAAnonymiserParCle.value.karine).toEqual([{ from: 1, to: 7 }, { from: 11, to: 17 }])
+    expect(b.entretien.annotations).toEqual([])
+    expect(b.anon.definitionsAnonLocales.value).toEqual([])
+    expect(b.sauvegarder).not.toHaveBeenCalled()
+  })
+
+  test('un alias libre suffit, mais pas un nom absent ou couvert par une autre entité', () => {
+    const b = banc('Rue de Lyon et Lyons.', [
+      { id: 'r', entite: ['Lyon', 'Lyons'], pseudos: ['Ville'] },
+      { id: 'absente', entite: ['Paris'], pseudos: ['Capitale'] },
+    ])
+    b.entretien.annotations.push({ id: 'rue', type: 'anon', from: 1, to: 12, auteur: 'test', pseudo: 'Adresse' })
+    b.anon.rafraichirLignesAnon()
+    b.anon.rafraichirCompteursAAAnonymiser()
+    expect(b.anon.lignesAnon.value.map((l) => l.entite)).toEqual(['Rue de Lyon', 'Lyon/Lyons'])
+    expect(b.anon.hitsAAnonymiserParCle.value['lyon/lyons']).toEqual([{ from: 16, to: 21 }])
+    b.ed.commands.setContent('<p>Rue de Lyon.</p>')
+    b.anon.rafraichirCompteursAAAnonymiser()
+    expect(b.anon.lignesAnon.value.map((l) => l.entite)).toEqual(['Rue de Lyon'])
+  })
+
+  test('les choix locaux priment, même si la règle a gagné un alias depuis son détachement', () => {
+    const b = banc('Karine et Karina à Lyon.', [
+      { id: 'r', entite: ['Karine', 'Karina'], pseudos: ['Claire'] },
+      { id: 'ville', entite: ['Lyon'], pseudos: ['Ville'] },
+    ])
+    b.anon.charger([{ entite: 'Lyon' }], {}, [
+      { entite: ['Karine'], pseudos: ['Lucie'], etat: 'declaration', remplaceRegle: 'r' },
+    ])
+    b.anon.rafraichirLignesAnon()
+    b.anon.rafraichirCompteursAAAnonymiser()
+    expect(b.anon.lignesAnon.value.map((l) => l.etat)).toEqual(['brouillon', 'entretien'])
+    expect(Object.keys(b.anon.hitsAAnonymiserParCle.value)).toEqual(['lyon', 'karine'])
+  })
+})
+
 describe('affichage et applications réussies', () => {
   test('la bascule tient compte des pseudos des locuteurs et des annotations', () => {
     const entretien = reactive<Entretien>({ annotations: [], ancres: [], reperesPassages: [] })
     const locuteurs = ref<ParticipationLocuteur[]>([{ index: 0, nom: 'Karine' }])
     const anon = useAnonymisationEntretien({
-      entretien, locuteurs, ouvertId: ref('e1'), ongletDroite: ref('anon'), lireEditeur: () => null,
+      entretien, locuteurs, ouvertId: ref('e1'), lireEditeur: () => null,
       reglesAnon: () => [], prioriteAnon: () => 'entretien',
       rafraichirProjections: vi.fn(), rafraichirDecorations: vi.fn(), planifierSauvegarde: vi.fn(),
     })

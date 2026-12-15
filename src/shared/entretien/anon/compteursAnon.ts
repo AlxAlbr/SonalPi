@@ -38,22 +38,20 @@ export interface HitIncluse extends HitAAAnonymiser {
  *  - couvert par une annotation de la MÊME ligne (anonymisée ou exception) →
  *    déjà traité (ni l'un ni l'autre).
  */
-function classerMatches(
-  corpsTexte: unknown,
+export function classerMatches(
+  plat: TextePlat,
   alias: string[],
   annotations: Annotation[],
   clesDeLigne: string[],
   texteDe: (from: number, to: number) => string,
 ): { aAnonymiser: HitAAAnonymiser[]; incluses: HitIncluse[] } {
-  const plat: TextePlat = aplatir(corpsTexte)
   const ensemble = new Set(clesDeLigne.map((k) => k.toLowerCase()))
-  const vivantes = annotations.filter((a) => a.type === 'anon' && !estOrpheline(a))
   const aAnonymiser: HitAAAnonymiser[] = []
   const incluses: HitIncluse[] = []
   for (const m of matchesAliases(plat.texte, alias)) {
     const pm = plageVersPM(plat, m.from, m.to)
     if (!pm) continue
-    const decision = classerPlage(vivantes, pm, ensemble, texteDe)
+    const decision = classerPlage(annotations, pm, ensemble, texteDe)
     if (decision.etat === 'non') aAnonymiser.push(pm)
     if (decision.etat === 'incl' && decision.annotation) {
       incluses.push({ ...pm, par: texteDe(decision.annotation.from, decision.annotation.to) })
@@ -80,7 +78,7 @@ export function hitsAAAnonymiser(
   clesDeLigne: string[],
   texteDe: (from: number, to: number) => string,
 ): HitAAAnonymiser[] {
-  return classerMatches(corpsTexte, alias, annotations, clesDeLigne, texteDe).aAnonymiser
+  return classerMatches(aplatir(corpsTexte), alias, annotations, clesDeLigne, texteDe).aAnonymiser
 }
 
 /** Liste les incluses de la ligne : matches recouverts par une entité plus large.
@@ -92,7 +90,7 @@ export function hitsIncluses(
   clesDeLigne: string[],
   texteDe: (from: number, to: number) => string,
 ): HitIncluse[] {
-  return classerMatches(corpsTexte, alias, annotations, clesDeLigne, texteDe).incluses
+  return classerMatches(aplatir(corpsTexte), alias, annotations, clesDeLigne, texteDe).incluses
 }
 
 /**

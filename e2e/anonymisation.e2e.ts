@@ -9,6 +9,7 @@ import {
   ajouterParModale,
   ouvrir,
   ouvrirSurCorpus,
+  ouvrirEntretienParTitre,
   retourCorpus,
   selectionner,
   ouvrirExportEntretien,
@@ -626,6 +627,39 @@ test('règle du corpus : ajouter puis retirer un alias depuis la fenêtre de mod
     await expect(retrait).toBeHidden()
     await expect(page.locator('.pseudo-message')).toContainText('Alias « Lyons » retiré')
     expect((await page.evaluate(() => window.sonal.corpus.reglesAnon()))[0].entite).toEqual(['Lyon'])
+  } finally { await app.close() }
+})
+
+test('le curseur Corpus propose les passages à anonymiser dans le deuxième entretien', async () => {
+  const { app, page } = await ouvrirSurCorpus('sonal-anon-proposition-')
+  try {
+    const fixture = fixtureRenommageAnon()
+    fixture.corpus.reglesAnon = {}
+    for (const source of fixture.sources) source.data.annotations = []
+    const [, id] = await importerFixtureNative(page, fixture)
+    await ouvrirEntretienParTitre(page, 'Entretien e1')
+    await page.locator('[data-onglet="anon"]').click()
+    const saisie = page.locator('.ligne-anon.saisie-anon').first()
+    await saisie.locator('.nom-saisie').fill('Karine')
+    await saisie.locator('.pseudo-anon').fill('Claire')
+    await saisie.locator('.ok-anon').click()
+    const ligne = page.locator('.ligne-anon[data-cle-anon="karine"]')
+    await ligne.locator('.portee-cran.corpus').click()
+    await expect(ligne).toHaveClass(/etat-corpus/)
+    await retourCorpus(page)
+
+    await ouvrirEntretienParTitre(page, 'Entretien e2')
+    await page.locator('[data-onglet="anon"]').click()
+    await expect(ligne).toHaveClass(/etat-corpus/)
+    await expect(ligne.locator('.pseudo-anon')).toHaveValue('Claire')
+    await expect(ligne.locator('.x-anon')).toHaveCount(0)
+    await expect(ligne.locator('.cpt-aanon')).toHaveText('6')
+    await ligne.locator('.cpt-aanon').click()
+    await expect(ligne.locator('.rep-pos')).toHaveText('1/6')
+    await expect(page.locator('.editeur .anon-pseudo')).toHaveCount(0)
+    await retourCorpus(page)
+    const relu = await page.evaluate((id) => window.sonal.corpus.lireEntretien(id), id)
+    expect(relu).toMatchObject({ ok: true, data: { annotations: [] } })
   } finally { await app.close() }
 })
 
