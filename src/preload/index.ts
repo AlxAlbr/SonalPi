@@ -92,6 +92,7 @@ import type { DossierFichiersExercice, EtatExemples, InstallationExemple, Travai
 import type { ApiMigrationGitLab, ProgressionMigrationGitLab } from '../shared/corpus/migrationGitLab'
 import { CORPUS_SUPPRIME } from '../shared/format'
 import type { OperationAterminer } from '../shared/corpus/operationsAterminer'
+import type { ApiTranscription, FinTranscription, ProgressionInstallation, ProgressionTranscription } from '../shared/transcription'
 import { doitRelireSuivi } from './operationsAvecSuivi'
 
 // Invocation IPC avec garde « corpus courant supprimé » :
@@ -683,6 +684,31 @@ contextBridge.exposeInMainWorld('sonal', {
     /** Ajoute (ou remplace, par nom insensible à la casse) un modèle IMPORTÉ. */
     ajouter: (modele: ModeleEAV): Promise<ModeleEAV[]> => invoquer('modeles:ajouter', modele),
   },
+  transcription: {
+    etat: () => invoquer('transcription:etat'),
+    localiser: () => invoquer('transcription:localiser'),
+    ouvrirPageInstallation: () => invoquer('transcription:ouvrirPageInstallation'),
+    versions: () => invoquer('transcription:versions'),
+    installer: (id) => invoquer('transcription:installer', id),
+    annulerInstallation: () => invoquer('transcription:annulerInstallation'),
+    surInstallation: (cb) => {
+      const ecouteur = (_e: Electron.IpcRendererEvent, p: ProgressionInstallation | null): void => cb(p)
+      ipcRenderer.on('transcription:installation', ecouteur)
+      return () => ipcRenderer.removeListener('transcription:installation', ecouteur)
+    },
+    lancer: (entretienId, cheminAudio) => invoquer('transcription:lancer', entretienId, cheminAudio),
+    annuler: (entretienId) => invoquer('transcription:annuler', entretienId),
+    surProgression: (cb) => {
+      const ecouteur = (_e: Electron.IpcRendererEvent, p: ProgressionTranscription): void => cb(p)
+      ipcRenderer.on('transcription:progression', ecouteur)
+      return () => ipcRenderer.removeListener('transcription:progression', ecouteur)
+    },
+    surFin: (cb) => {
+      const ecouteur = (_e: Electron.IpcRendererEvent, f: FinTranscription): void => cb(f)
+      ipcRenderer.on('transcription:fin', ecouteur)
+      return () => ipcRenderer.removeListener('transcription:fin', ecouteur)
+    },
+  } satisfies ApiTranscription,
   fichier: {
     extraireTexteEntretien: (nom: string, octets: Uint8Array): Promise<string> =>
       invoquer('fichier:extraireTexteEntretien', nom, octets),

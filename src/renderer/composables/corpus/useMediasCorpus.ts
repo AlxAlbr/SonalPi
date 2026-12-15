@@ -325,33 +325,43 @@ export function useMediasCorpus(deps: {
 
   async function importerSrtDans(id: string): Promise<void> {
     await choisirSrtAvantMutation(deps.choisirSrt, async (fichier) => {
-      let importe: ResultatImport
-      try {
-        importe = importerFichier(fichier.nom, fichier.contenu, (html) =>
-          new DOMParser().parseFromString(html, 'text/html'),
-        )
-      } catch (erreur) {
-        srtMessage.value = erreur instanceof Error ? erreur.message : String(erreur)
-        return
-      }
-      srtMessage.value = null
-      const ouvert = deps.entretien.ouvertId.value === id
-      if (ouvert) await deps.entretien.sauver()
-      try {
-        await window.sonal.corpus.remplacerTranscription(id, {
-          corpsTexte: importe.payload.corpsTexte,
-          annotations: importe.payload.annotations,
-          ancres: importe.payload.ancres,
-          participations: importe.payload.participations,
-        })
-        deps.perimerScanAnon()
-      } catch (erreur) {
-        srtMessage.value = erreur instanceof Error ? erreur.message : String(erreur)
-        return
-      }
-      if (ouvert) await deps.entretien.reouvrir(id, true)
-      await deps.selection.rafraichirMetaSelection()
+      srtMessage.value = await appliquerSrt(id, fichier)
     })
+  }
+
+  /** Remplace le texte d'un entretien par un SRT ; renvoie le message d'erreur, ou null. */
+  async function appliquerSrt(id: string, fichier: { nom: string; contenu: string }): Promise<string | null> {
+    let importe: ResultatImport
+    try {
+      importe = importerFichier(fichier.nom, fichier.contenu, (html) =>
+        new DOMParser().parseFromString(html, 'text/html'),
+      )
+    } catch (erreur) {
+      return erreur instanceof Error ? erreur.message : String(erreur)
+    }
+    const ouvert = deps.entretien.ouvertId.value === id
+    if (ouvert) await deps.entretien.sauver()
+    try {
+      await window.sonal.corpus.remplacerTranscription(id, {
+        corpsTexte: importe.payload.corpsTexte,
+        annotations: importe.payload.annotations,
+        ancres: importe.payload.ancres,
+        participations: importe.payload.participations,
+      })
+      deps.perimerScanAnon()
+    } catch (erreur) {
+      return erreur instanceof Error ? erreur.message : String(erreur)
+    }
+    if (ouvert) await deps.entretien.reouvrir(id, true)
+    await deps.selection.rafraichirMetaSelection()
+    return null
+  }
+
+  /** Vrai si l'entretien contient déjà du texte, enregistrements en cours compris. */
+  async function texteEntretienPresent(id: string): Promise<boolean> {
+    if (deps.entretien.ouvertId.value === id) await deps.entretien.sauver()
+    const lecture = await window.sonal.corpus.lireEntretien(id)
+    return lecture.ok && texteDuCorps(lecture.data.corpsTexte).trim() !== ''
   }
 
   async function reassignerAudioEntretienOuvert(): Promise<void> {
@@ -494,6 +504,8 @@ export function useMediasCorpus(deps: {
     effacerAudioSelection,
     demanderSrt,
     confirmerSrt,
+    appliquerSrt,
+    texteEntretienPresent,
     reassignerAudioEntretienOuvert,
     associerAudioEntretienOuvert,
     rapatrierAudioMaintenant,

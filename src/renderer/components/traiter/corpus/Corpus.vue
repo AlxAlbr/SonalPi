@@ -96,7 +96,37 @@ const {
   renommagePossible,
   suppressionPossible,
   presencesSur,
+  // Transcription automatique lancée à l'ajout d'un entretien.
+  suivisTranscription,
+  arreterTranscription,
+  confirmerTranscription,
+  oublierTranscription,
 } = utiliserSonal()
+
+/** Texte d'avancement d'une transcription automatique en cours. */
+function avancementTranscription(id: string): string {
+  const suivi = suivisTranscription.value[id]
+  const p = suivi?.etat === 'en-cours' ? suivi.progression : null
+  if (!p) return 'Transcription automatique : démarrage…'
+  const pourcentage = p.fraction !== null && p.fraction < 1 ? ` — ${Math.round(p.fraction * 100)} %` : ''
+  return `Transcription automatique : ${p.libelle} (étape ${p.etape} sur ${p.etapes})${pourcentage}`
+}
+
+function messageEchecTranscription(id: string): string {
+  const suivi = suivisTranscription.value[id]
+  return suivi?.etat === 'echec' ? suivi.message : ''
+}
+
+// Un clic sur « Arrêter » n'est pas répété pendant que Transcrimoi s'interrompt.
+const arretsDemandes = ref(new Set<string>())
+function arreter(id: string) {
+  arretsDemandes.value = new Set(arretsDemandes.value).add(id)
+  arreterTranscription(id)
+}
+watch(suivisTranscription, (suivis) => {
+  const restants = [...arretsDemandes.value].filter((id) => suivis[id]?.etat === 'en-cours')
+  if (restants.length !== arretsDemandes.value.size) arretsDemandes.value = new Set(restants)
+})
 
 // Le bandeau des médias introuvables peut être fermé ;
 // il revient si la liste des fichiers manquants change.
@@ -800,6 +830,36 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
                     ></span>
                   </CadreOndeCorpus>
               </li>
+              <!-- Transcription automatique en cours ou à valider, juste sous la carte. -->
+              <li
+                v-if="suivisTranscription[e.id]"
+                class="suivi-transcription"
+                :class="'suivi-' + suivisTranscription[e.id].etat"
+                role="status"
+                :aria-label="`Transcription automatique de ${e.titre}`"
+              >
+                <template v-if="suivisTranscription[e.id].etat === 'en-cours'">
+                  <span class="suivi-texte">{{ avancementTranscription(e.id) }}</span>
+                  <button class="mini" :disabled="arretsDemandes.has(e.id)" @click="arreter(e.id)">
+                    {{ arretsDemandes.has(e.id) ? 'Arrêt…' : 'Arrêter' }}
+                  </button>
+                </template>
+                <template v-else-if="suivisTranscription[e.id].etat === 'a-confirmer'">
+                  <span class="suivi-texte">
+                    La transcription automatique est prête, mais l'entretien contient déjà du texte : elle le remplacera.
+                  </span>
+                  <button class="mini danger" @click="confirmerTranscription(e.id)">Remplacer le texte</button>
+                  <button class="mini" @click="oublierTranscription(e.id)">Abandonner la transcription</button>
+                </template>
+                <template v-else>
+                  <span class="suivi-texte">La transcription automatique n'a pas abouti.</span>
+                  <details class="suivi-details">
+                    <summary>Détails</summary>
+                    {{ messageEchecTranscription(e.id) }}
+                  </details>
+                  <button class="mini" @click="oublierTranscription(e.id)">Fermer</button>
+                </template>
+              </li>
               <!-- Transcript déplié sous la carte : texte simple, occurrences surlignées. -->
               <li v-if="transcript?.id === e.id" class="transcript-ent" :aria-label="`Transcript de ${e.titre}`">
                 <div class="transcript-tete">
@@ -1298,6 +1358,39 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
   border-radius: 8px;
   background: #e2ecff;
   color: #1d4fa1;
+}
+/* Bandeau de transcription automatique, sous la carte de l'entretien. */
+.suivi-transcription {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0.3rem 0.6rem;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  cursor: default;
+}
+.suivi-transcription.suivi-en-cours {
+  background: #eef3fb;
+  color: #2b4a75;
+}
+.suivi-transcription.suivi-a-confirmer {
+  background: #fff8e1;
+  color: #6d4c00;
+}
+.suivi-transcription.suivi-echec {
+  background: #fdecea;
+  color: #b3261e;
+}
+.suivi-texte {
+  flex: 1;
+  min-width: 12rem;
+}
+.suivi-details {
+  flex-basis: 100%;
+  order: 2;
+  white-space: pre-line;
 }
 /* Marqueur de RECHERCHE sur le « mur » d'ondes : barre JAUNE vif, tour ROUGE
    gras, qui dépasse un peu du cadre, bien visible. Centrée sur la position %

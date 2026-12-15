@@ -353,6 +353,7 @@ declare global {
         zoomEntretiens: () => Promise<number | null>
         memoriserZoomEntretiens: (zoom: number) => Promise<void>
       }
+      transcription: import('../shared/transcription').ApiTranscription
       fichier: {
         extraireTexteEntretien: (nom: string, octets: Uint8Array) => Promise<string>
         cheminDe: (f: File) => string

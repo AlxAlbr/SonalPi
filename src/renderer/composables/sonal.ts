@@ -18,6 +18,7 @@ import { afficherErreurGlobale, infoGlobale } from '../erreurs'
 import { useCorpus } from './useCorpus'
 import { useSelectionCorpus } from './corpus/useSelectionCorpus'
 import { useMediasCorpus } from './corpus/useMediasCorpus'
+import { useTranscriptionAuto } from './corpus/useTranscriptionAuto'
 import { useDistantCorpus, verifierTriContenu } from './corpus/useDistantCorpus'
 import { useCycleCorpus } from './corpus/useCycleCorpus'
 import { useOperationsCorpus } from './corpus/useOperationsCorpus'
@@ -394,6 +395,10 @@ export function creerSonal() {
     fermerDesignationAudio,
     confirmerDesignationAudio,
   } = mediasCorpus
+  const transcriptionAuto = useTranscriptionAuto({
+    appliquerSrt: mediasCorpus.appliquerSrt,
+    texteEntretienPresent: mediasCorpus.texteEntretienPresent,
+  })
 
   // Quitter l'écran entretien met la lecture en PAUSE : le lecteur n'est visible
   // que là, pas de lecture fantôme sans commandes à l'écran. Consulter un autre
@@ -1701,6 +1706,7 @@ export function creerSonal() {
     ...lexicoCorpus,
     ...syntheseCorpus,
     ...analysesCroisees,
+    ...transcriptionAuto,
     audio, // scope audio (objet nommé : les vues déstructurent ses refs)
     audiosCorpus,
     audiosManquants,

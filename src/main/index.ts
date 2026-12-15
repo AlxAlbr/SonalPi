@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, powerMonitor, protocol, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, net, powerMonitor, protocol, shell } from 'electron'
 import type {
   IpcMainInvokeEvent,
   OpenDialogOptions,
@@ -30,6 +30,7 @@ import { MigrationV1, proposerDestinationMigration } from './migrationV1'
 import { inspecterSourcesMigration } from './sourcesMigrationV1'
 import type { DemandePreparationMigration, DemandeVerificationMigration } from '../shared/migrationV1'
 import type { CibleOuvertureFichier } from '../shared/ouvertureFichier'
+import type { ProgressionInstallation } from '../shared/transcription'
 import { NOM_FICHIER_CORPUS } from '../shared/fichiersCorpus'
 import { validerCommandeCorrectionLocuteurs, validerReferenceLocuteurOuvert, validerRenommageParticipation, type CommandeRenommageLocuteur, type DemandeRenommageParticipation, type DemandeIdentificationLocuteur, type DemandeRapprochementNommage } from '../shared/corpus/contratsLocuteurs'
 import type { ReferenceParticipation } from '../shared/locuteurs'
@@ -241,7 +242,10 @@ import { RelaisMediaDistant } from './medias/lectureDistante'
 import { ErreurLectureMedia, informationMedia } from './webdav/lectureMedia'
 import { appliquerMenu } from './menuApplication'
 import { MENU_ACCUEIL, type EtatMenuApplication } from '../shared/menuApplication'
-import { ouvrirDocumentation, ouvrirKitPedagogique } from './documentation'
+import { ouvrirDocumentation, ouvrirKitPedagogique, ouvrirPageTranscrimoi } from './documentation'
+import { InstallationTranscrimoi } from './transcription/installation'
+import { ServiceTranscription } from './transcription/service'
+import { VERSIONS_TRANSCRIMOI, lireVersions } from './transcription/versions'
 import { extraireTexteEntretien, lireFichierEntretien } from './importEntretien'
 import { EXT_TEXTE_ENTRETIEN } from '../shared/importEntretien'
 
@@ -311,6 +315,8 @@ interface Settings {
   modelesUtilisateur?: ModeleEAV[]
   /** Zoom de la liste des entretiens du corpus, de 0 (très compact) à 2 (aéré). */
   zoomEntretiens?: number
+  /** Exécutable de Transcrimoi indiqué par l'utilisateur pour la transcription automatique. */
+  transcrimoi?: string
 }
 function fichierSettings(): string {
   return join(app.getPath('userData'), 'settings.json')
@@ -384,6 +390,7 @@ function lireSettings(): Settings {
       signataire: typeof s.signataire === 'string' ? s.signataire : undefined,
       modelesUtilisateur: estListeModeles(s.modelesUtilisateur) ? s.modelesUtilisateur : undefined,
       zoomEntretiens: estZoomEntretiens(s.zoomEntretiens) ? s.zoomEntretiens : undefined,
+      transcrimoi: typeof s.transcrimoi === 'string' && s.transcrimoi !== '' ? s.transcrimoi : undefined,
     }
   } catch {
     return { recents: [] }
@@ -3696,15 +3703,80 @@ function enregistrerIpcMigration(): void {
   })
 }
 
+const transcriptions = new ServiceTranscription({
+  lireChemin: () => lireSettings().transcrimoi,
+  memoriserChemin: (chemin) => {
+    const s = lireSettings()
+    s.transcrimoi = chemin
+    ecrireSettings(s)
+  },
+  dossierTravail: join(app.getPath('userData'), 'transcriptions'),
+})
+
+// En développement, une liste de versions à essayer peut remplacer celle de l'application.
+const versionsAEssayer = app.isPackaged ? undefined : process.env.SONALPI_VERSIONS_TRANSCRIMOI
+const installationTranscrimoi = new InstallationTranscrimoi({
+  dossier: join(app.getPath('userData'), 'transcrimoi'),
+  versions: versionsAEssayer ? lireVersions(versionsAEssayer) : VERSIONS_TRANSCRIMOI,
+  // Passe par le réseau de Chromium, qui respecte le proxy du poste.
+  telecharger: (url, options) => net.fetch(url, options),
+})
+
+// Transcription automatique par Transcrimoi, installé à part sur le poste.
+function enregistrerIpcTranscription(): void {
+  ipcMain.handle('transcription:etat', () => transcriptions.etat())
+  ipcMain.handle('transcription:localiser', async (e) => {
+    const r = await montrerOuvrir(e, {
+      title: 'Où se trouve Transcrimoi ?',
+      properties: ['openFile'],
+      filters: process.platform === 'win32' ? [{ name: 'Transcrimoi', extensions: ['exe'] }] : [],
+    })
+    if (r.canceled || r.filePaths.length === 0) return null
+    return transcriptions.adopter(r.filePaths[0])
+  })
+  ipcMain.handle('transcription:ouvrirPageInstallation', () => ouvrirPageTranscrimoi())
+  ipcMain.handle('transcription:versions', () => installationTranscrimoi.proposees(lireSettings().transcrimoi))
+  ipcMain.handle('transcription:installer', async (e, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('Version de Transcrimoi invalide.')
+    const envoyer = (p: ProgressionInstallation | null): void => {
+      if (!e.sender.isDestroyed()) e.sender.send('transcription:installation', p)
+    }
+    const executable = await installationTranscrimoi.installer(id, envoyer).finally(() => envoyer(null))
+    return executable ? transcriptions.adopter(executable) : null
+  })
+  ipcMain.handle('transcription:annulerInstallation', () => installationTranscrimoi.annuler())
+  // L'avancement et l'issue ne sont envoyés qu'à la fenêtre qui a lancé la transcription.
+  ipcMain.handle('transcription:lancer', (e, entretienId: unknown, cheminAudio: unknown) => {
+    if (typeof entretienId !== 'string' || entretienId === '' || typeof cheminAudio !== 'string' || cheminAudio === '') {
+      throw new Error('Demande de transcription invalide.')
+    }
+    const envoyer = (canal: string, donnee: unknown): void => {
+      if (!e.sender.isDestroyed()) e.sender.send(canal, donnee)
+    }
+    return transcriptions.lancer(entretienId, cheminAudio, {
+      progression: (p) => envoyer('transcription:progression', p),
+      fin: (f) => envoyer('transcription:fin', f),
+    })
+  })
+  ipcMain.handle('transcription:annuler', (_e, entretienId: unknown) => {
+    if (typeof entretienId === 'string') transcriptions.annuler(entretienId)
+  })
+}
+
 let nettoyerAvantQuit: (() => Promise<void>) | null = null
 let fermetureAutorisee = false
 let fermetureEnCours = false
 
 app.whenReady().then(() => {
   if (!instancePrincipale) return
-  nettoyerAvantQuit = enregistrerIpcCorpus()
+  const nettoyerCorpus = enregistrerIpcCorpus()
+  nettoyerAvantQuit = async () => {
+    await Promise.all([transcriptions.toutAnnuler(), installationTranscrimoi.suspendre()])
+    await nettoyerCorpus()
+  }
   enregistrerIpcExemples()
   enregistrerIpcMigration()
+  enregistrerIpcTranscription()
   majMenu()
   createWindow()
   app.on('activate', () => {
