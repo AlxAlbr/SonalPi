@@ -62,11 +62,10 @@ function ariaTri(colonne: TriAnon) {
           <button v-if="dissociationDisponible !== undefined" class="dissocier" :disabled="!dissociationDisponible || lectureSeule" :aria-label="`Dissocier globalement ${ligne.regle.entite.join(' / ')}`" :title="lectureSeule ? 'Corpus en lecture seule' : dissociationDisponible ? 'Dissocier du corpus en conservant les pseudonymes dans chaque entretien' : 'La dissociation n’est pas disponible pour ce corpus'" @click="emit('dissocier', ligne.regle.id)"><span aria-hidden="true">📄</span></button>
           <button v-if="suppressionDisponible !== undefined" class="supprimer-partout" :disabled="!suppressionDisponible || lectureSeule" :aria-label="`Supprimer partout ${ligne.regle.entite.join(' / ')}`" :title="lectureSeule ? 'Corpus en lecture seule' : suppressionDisponible ? 'Supprimer partout cette règle et les choix qui en dépendent' : 'La suppression partout n’est pas disponible pour ce corpus'" @click="emit('supprimerPartout', ligne.regle.id)"><span aria-hidden="true">✖</span></button>
           <select v-if="categories.length" class="cat-select" :value="ligne.regle.categorie ?? ''" :disabled="lectureSeule" :aria-label="`Catégorie de ${ligne.regle.entite.join(' / ')}`" @change="emit('categoriser', ligne.regle.id, ($event.target as HTMLSelectElement).value)">
-            <option value="">—</option>
+            <option value="">Cat.</option>
             <option v-if="ligne.regle.categorie && !categories.includes(ligne.regle.categorie)" :value="ligne.regle.categorie">{{ ligne.regle.categorie }}</option>
             <option v-for="categorie in categories" :key="categorie" :value="categorie">{{ categorie }}</option>
           </select>
-          <span v-else-if="ligne.regle.categorie" class="categorie">{{ ligne.regle.categorie }}</span>
         </td>
       </tr>
       <tr v-if="!lignes.length"><td colspan="4">Aucune règle ne correspond aux filtres.</td></tr>
@@ -103,6 +102,6 @@ tbody tr:has(.cell-entite) { cursor: pointer; }
 .supprimer-partout, .dissocier { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; margin: .1rem; padding: 0; font-size: .75rem; vertical-align: middle; cursor: pointer; }
 .supprimer-partout { color: #b00020; }
 .supprimer-partout:disabled, .dissocier:disabled { cursor: default; opacity: .5; }
-.cat-select, .categorie { display: block; max-width: 100%; margin: .25rem auto 0; border: 1px solid #bbb; border-radius: 999px; padding: .1rem .3rem; font-size: .72rem; background: white; }
+.cat-select { display: block; max-width: 100%; margin: .25rem auto 0; border: 1px solid #bbb; border-radius: 999px; padding: .1rem .3rem; font-size: .72rem; background: white; }
 .collision { color: #855000; }
 </style>

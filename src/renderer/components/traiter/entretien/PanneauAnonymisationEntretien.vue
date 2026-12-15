@@ -4,6 +4,7 @@ import { utiliserSonal } from '../../../composables/sonal'
 import { operationGlobaleEnCours } from '../../../operationGlobaleCorpus'
 import EditionPseudosAnon from '../corpus/EditionPseudosAnon.vue'
 import type { RegleAnon } from '../../../../shared/format'
+import { filtreRechercheAnon } from '../../../../shared/corpus/presentationAnon'
 import type { ResultatAjoutVarianteAnon } from '../../../../shared/corpus/variantesAnon'
 
 const props = defineProps<{
@@ -46,6 +47,7 @@ const {
   accepterSuggestionLiaison,
   refuserSuggestionLiaison,
   entiteExisteDeja,
+  ouvertId,
   editor,
   lectureSeule,
   gesteDisponible,
@@ -54,6 +56,17 @@ const {
   demanderEditionRegleCorpus,
   apresAjoutRegleCorpus,
 } = utiliserSonal()
+
+const rechercheAnon = ref('')
+watch(ouvertId, () => { rechercheAnon.value = '' })
+const lignesAffichees = computed(() => {
+  const categories = thematiquesActives.value
+  const correspond = filtreRechercheAnon(categories.length ? rechercheAnon.value : '', categories)
+  return lignesAnon.value.flatMap((l) => {
+    const categorie = categories.length ? categorieDeLigne(l.entite) : ''
+    return correspond([l.entite, l.pseudo], categorie) ? [{ ...l, categorie }] : []
+  })
+})
 
 // Règle du corpus ouverte depuis la case « Mot » d'une ligne 🌐 : même fenêtre que dans l'écran Corpus.
 // Les ajouts se font sur place ; renommer ou retirer ouvre le bilan dans l'écran Corpus.
@@ -354,7 +367,8 @@ function surEntreePseudoLigne(
   } else (document.activeElement as HTMLElement | null)?.blur()
 }
 function scrollerVersLigne(entite: string) {
-  const cle = entite.trim().toLowerCase()
+  rechercheAnon.value = ''
+  const cle = entiteExisteDeja(entite) ?? entite.trim().toLowerCase()
   nextTick(() => {
     const el = document.querySelector(`[data-cle-anon="${CSS.escape(cle)}"]`)
     el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
@@ -512,6 +526,8 @@ function ouvrirDocumentationPseudo() {
       <span class="selection-option-etat" aria-hidden="true">{{ ajoutSelectionActif ? 'Activé' : 'Désactivé' }}</span>
     </span>
   </label>
+  <input v-if="thematiquesActives.length" v-model="rechercheAnon" type="search" class="recherche-anon"
+    aria-label="Filtrer les pseudonymes" placeholder="Mot, pseudo ou catégorie…" />
   <p v-if="hintAnon" class="gabarit-indication hint-codage">{{ hintAnon }}</p>
 
   <table class="tableau-anon">
@@ -524,7 +540,7 @@ function ouvrirDocumentationPseudo() {
     </thead>
     <tbody>
       <tr
-        v-for="l in lignesAnon"
+        v-for="l in lignesAffichees"
         :key="l.cle"
         :data-cle-anon="l.cle"
         class="ligne-anon"
@@ -586,12 +602,14 @@ function ouvrirDocumentationPseudo() {
             <select
               v-if="thematiquesActives.length"
               class="cat-select"
-              :value="categorieDeLigne(l.entite)"
-              title="Thématique de l'entité"
+              :value="l.categorie"
+              :aria-label="`Catégorie de ${l.entite}`"
+              title="Catégorie de l’entité"
               :disabled="lectureSeuleContenu || (l.etat === 'corpus' && lectureSeule)"
               @change="categoriserLigne(l.entite, ($event.target as HTMLSelectElement).value)"
             >
-              <option value="">—</option>
+              <option value="">Cat.</option>
+              <option v-if="l.categorie && !thematiquesActives.includes(l.categorie)" :value="l.categorie">{{ l.categorie }}</option>
               <option v-for="t in thematiquesActives" :key="t" :value="t">{{ t }}</option>
             </select>
             <div class="occ-action">
@@ -904,6 +922,8 @@ function ouvrirDocumentationPseudo() {
   align-items: center; /* centré dans la colonne État·Occ. */
   gap: 0.15rem;
 }
+.recherche-anon { box-sizing: border-box; width: 100%; padding: .3rem; }
+.cat-select { max-width: 100%; font-size: .75rem; border: 1px solid #bbb; border-radius: 999px; padding: .1rem .3rem; }
 .ligne-anon .occ-action {
   /* Empilement VERTICAL : en multi-pseudo ou avec exceptions, chaque compteur
    * (ou chip de variante) passe à la ligne pour tenir dans la colonne étroite. */

@@ -84,7 +84,9 @@ export function useAnonymisationCorpus() {
   }
 
   async function majParamsAnon(params: ParamsAnon) {
-    paramsAnon.value = await window.sonal.corpus.paramsAnonEcrire(params)
+    const contexte = generation
+    const resultat = await window.sonal.corpus.paramsAnonEcrire(params)
+    if (contexte === generation) paramsAnon.value = resultat
   }
 
   return {

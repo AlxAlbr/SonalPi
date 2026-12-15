@@ -32,17 +32,27 @@ export function collisionsPseudos(regles: RegleAnon[]): Set<string> {
   return new Set([...usages.values()].filter((ids) => ids.size > 1).flatMap((ids) => [...ids]))
 }
 
+/** Un nom de catégorie actif et complet filtre par catégorie.
+ *  Sinon, la recherche porte sur les entités et leurs pseudonymes. */
+export function filtreRechercheAnon(recherche: string, categories: string[]) {
+  const terme = recherche.trim().toLocaleLowerCase('fr')
+  const parCategorie = terme && categories.some((c) => c.toLocaleLowerCase('fr') === terme)
+  return (valeurs: string[], categorie?: string) => parCategorie
+    ? categorie?.toLocaleLowerCase('fr') === terme
+    : !terme || valeurs.some((v) => v.toLocaleLowerCase('fr').includes(terme))
+}
+
 export function presenterReglesAnon(
   regles: RegleAnon[], scan: ScanRegle[],
-  options: { recherche: string; filtre: FiltreEtatAnon; tri: TriAnon; descendant: boolean; frais: boolean; categorie?: string },
+  options: { recherche: string; filtre: FiltreEtatAnon; tri: TriAnon; descendant: boolean; frais: boolean; categorie?: string; categories?: string[] },
 ): LignePresentationAnon[] {
   const scans = new Map(scan.map((s) => [s.regle.id, s]))
   const collisions = collisionsPseudos(regles)
-  const q = options.recherche.trim().toLocaleLowerCase('fr')
+  const correspond = filtreRechercheAnon(options.recherche, options.categories ?? [])
   const collation = new Intl.Collator('fr', { sensitivity: 'base', numeric: true })
   return regles.map((regle) => ({ regle, scan: scans.get(regle.id) })).filter(({ regle, scan }) => {
     if (options.categorie && regle.categorie !== options.categorie) return false
-    if (q && ![...regle.entite, ...regle.pseudos, regle.categorie ?? ''].some((valeur) => valeur.toLocaleLowerCase('fr').includes(q))) return false
+    if (!correspond([...regle.entite, ...regle.pseudos], regle.categorie)) return false
     const etat = etatRegleAnon(scan?.total, options.frais)
     switch (options.filtre) {
       case 'a-traiter': return (scan?.total.non ?? 0) > 0

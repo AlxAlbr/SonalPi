@@ -34,6 +34,18 @@ describe('présentation du tableau de pseudonymisation', () => {
     expect(presenterReglesAnon(regles, scans, { ...options, tri: 'pseudo', descendant: true }).map((l) => l.regle.id)).toEqual(croissant.reverse())
   })
 
+  test('seul le nom complet d’une catégorie active remplace la recherche de texte', () => {
+    const regles = [
+      { id: 'ville', entite: ['Lyon'], pseudos: ['Ville'], categorie: 'LOC' },
+      { id: 'texte', entite: ['Local'], pseudos: ['Salle'] },
+    ]
+    const chercher = (recherche: string, categories = ['LOC']) =>
+      presenterReglesAnon(regles, [], { ...options, recherche, categories }).map((l) => l.regle.id)
+    expect(chercher(' loc ')).toEqual(['ville'])
+    expect(chercher('lo')).toEqual(['texte'])
+    expect(chercher('LOC', [])).toEqual(['texte'])
+  })
+
   test('signale le pseudo partagé sans considérer deux variantes comme un conflit', () => {
     const { regles, entretiens } = fixturePseudonymisation()
     expect(collisionsPseudos(regles)).toEqual(new Set(['ville', 'collision']))

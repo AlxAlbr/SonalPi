@@ -666,13 +666,19 @@ export function useAnonymisationEntretien(deps: {
     await changerPorteeAnon(ligne.entite, cible)
   }
 
-  /** Renvoie la catégorie de la règle corpus liée à une ligne. */
+  /** Une ligne liée au corpus affiche la catégorie de la règle partagée. */
+  const categoriesParCle = computed(() => {
+    const categories = new Map(definitionsAnonLocales.value.map((d) => [cleEntite(d.entite.join('/')), d.categorie]))
+    const parRegle = new Map(deps.reglesAnon().map((r) => [r.id, r.categorie]))
+    for (const ligne of lignesAnon.value) {
+      if (ligne.regle) categories.set(ligne.cle, parRegle.get(ligne.regle))
+    }
+    return categories
+  })
   function categorieDeLigne(entite: string): string {
-    const ligne = lignesAnon.value.find((l) => l.cle === cleEntite(entite))
-    if (!ligne?.regle) return definitionsAnonLocales.value.find((d) => cleEntite(d.entite.join('/')) === cleEntite(entite))?.categorie ?? ''
-    return deps.reglesAnon().find((r) => r.id === ligne.regle)?.categorie ?? ''
+    return categoriesParCle.value.get(cleEntite(entite)) ?? ''
   }
-  /** Assigne ou retire la catégorie d'une ligne corpus. */
+  /** Assigne ou retire la catégorie dans l’entretien ou dans le corpus selon la portée. */
   async function categoriserLigne(entite: string, categorie: string) {
     const ligne = lignesAnon.value.find((l) => l.cle === cleEntite(entite))
     if (!ligne) return
@@ -753,7 +759,7 @@ export function useAnonymisationEntretien(deps: {
       existante.pseudos.length === pseudosCible.length &&
       pseudosCible.every((p) => existante.pseudos.some((q) => q.toLowerCase() === p.toLowerCase()))
     if (!existante || memesPseudos) {
-      const res = await window.sonal.corpus.regleAnonCreer(ligne.entite, pseudosCible)
+      const res = await window.sonal.corpus.regleAnonCreer(ligne.entite, pseudosCible, categorieDeLigne(ligne.entite) || undefined)
       // Course multi-user : la transaction peut révéler une règle posée par
       // un collègue depuis notre dernier pull (données locales périmées).
       // Même traitement que « existante » ci-dessus : pseudos identiques →

@@ -22,7 +22,7 @@ import type { BilanSuppressionAnon, SuiviSuppressionAnon } from '../../../../sha
 import { suspendreTirageAutomatique } from '../../../tirageAutomatique'
 import { nettoyerMessage } from '../../../erreurs'
 import type { BilanDissociationAnon, SuiviDissociationAnon } from '../../../../shared/corpus/dissociationAnon'
-import type { RegleAnon } from '../../../../shared/format'
+import { THEMATIQUES_DEFAUT, MOTS_LIAISON_DEFAUT, type RegleAnon } from '../../../../shared/format'
 import type { BilanRenommageAnon } from '../../../../shared/corpus/renommageAnon'
 import type { DefinitionAnon } from '../../../../shared/corpus/definitionsAnon'
 import { presenterReglesAnon, collisionsPseudos, type FiltreEtatAnon, type TriAnon } from '../../../../shared/corpus/presentationAnon'
@@ -205,48 +205,44 @@ function entToutTraite(anon: number, exc: number, incl: number, non: number): bo
 // Paramètres de pseudonymisation propres au corpus.
 const parametresOuverts = ref(false)
 const legendeOuverte = ref(false)
-const prioriteLocale = ref<'corpus' | 'entretien'>(paramsAnon.value.prioriteValidation)
-const motsLiaisonActif = ref(paramsAnon.value.motsLiaison?.actif ?? true)
-const motsLiaisonListe = ref((paramsAnon.value.motsLiaison?.liste ?? []).join(', '))
-const thematiquesActif = ref(paramsAnon.value.thematiques?.actif ?? false)
-const thematiquesListeTexte = ref((paramsAnon.value.thematiques?.liste ?? []).join(', '))
-watch(
-  () => paramsAnon.value,
-  (p) => {
-    prioriteLocale.value = p.prioriteValidation
-    motsLiaisonActif.value = p.motsLiaison?.actif ?? true
-    motsLiaisonListe.value = (p.motsLiaison?.liste ?? []).join(', ')
-    thematiquesActif.value = p.thematiques?.actif ?? false
-    thematiquesListeTexte.value = (p.thematiques?.liste ?? []).join(', ')
-  },
-  { deep: true },
-)
-watch(prioriteLocale, async (v) => {
-  if (v !== paramsAnon.value.prioriteValidation) {
-    await majParamsAnon({ ...paramsAnon.value, prioriteValidation: v })
-  }
-})
-/** Commit les mots de liaison : liste scindée sur espaces/virgules/points-virgules. */
-async function committerMotsLiaison() {
-  const liste = motsLiaisonListe.value
-    .split(/[\s,;]+/)
-    .map((m) => m.trim())
-    .filter(Boolean)
-  await majParamsAnon({
-    ...paramsAnon.value,
-    motsLiaison: { actif: motsLiaisonActif.value, liste },
-  })
+const prioriteLocale = ref<'corpus' | 'entretien'>('corpus')
+const motsLiaisonActif = ref(true)
+const motsLiaisonListe = ref('')
+const thematiquesActif = ref(false)
+const thematiquesListeTexte = ref('')
+const enregistrementParametres = ref(false)
+const erreurParametres = ref('')
+function afficherParametres() {
+  const p = paramsAnon.value
+  prioriteLocale.value = p.prioriteValidation
+  motsLiaisonActif.value = p.motsLiaison?.actif ?? true
+  motsLiaisonListe.value = (p.motsLiaison?.liste ?? MOTS_LIAISON_DEFAUT).join(', ')
+  thematiquesActif.value = p.thematiques?.actif ?? false
+  thematiquesListeTexte.value = (p.thematiques?.liste ?? THEMATIQUES_DEFAUT).join(', ')
 }
-/** Commit les thématiques (même découpage). */
-async function committerThematiques() {
-  const liste = thematiquesListeTexte.value
-    .split(/[\s,;]+/)
-    .map((m) => m.trim())
-    .filter(Boolean)
-  await majParamsAnon({
-    ...paramsAnon.value,
-    thematiques: { actif: thematiquesActif.value, liste },
-  })
+watch(paramsAnon, afficherParametres, { immediate: true })
+
+/** Transmettre des valeurs simples à Electron, sans les objets réactifs de Vue. */
+async function enregistrerParametres() {
+  if (lectureSeule.value || enregistrementParametres.value) return
+  enregistrementParametres.value = true
+  erreurParametres.value = ''
+  // Ne pas redécouper les listes importées quand on change un autre réglage.
+  const liste = (texte: string, actuelle?: string[]) => actuelle && actuelle.join(', ') === texte
+    ? [...actuelle]
+    : [...new Set(texte.split(/[\s,;]+/).filter(Boolean))]
+  try {
+    await majParamsAnon({
+      prioriteValidation: prioriteLocale.value,
+      motsLiaison: { actif: motsLiaisonActif.value, liste: liste(motsLiaisonListe.value, paramsAnon.value.motsLiaison?.liste) },
+      thematiques: { actif: thematiquesActif.value, liste: liste(thematiquesListeTexte.value, paramsAnon.value.thematiques?.liste) },
+    })
+  } catch {
+    afficherParametres()
+    erreurParametres.value = 'Les paramètres n’ont pas pu être enregistrés. Réessayez.'
+  } finally {
+    enregistrementParametres.value = false
+  }
 }
 /** Thématiques actives (vide si réglage désactivé). */
 const thematiquesListe = computed(() =>
@@ -586,13 +582,16 @@ async function creerDefinition(definition: DefinitionAnon) {
 const filtreRegle = ref('')
 const filtreEtat = ref<FiltreEtatAnon>('toutes')
 const filtreCategorie = ref('')
+watch(thematiquesListe, (liste) => {
+  if (!liste.includes(filtreCategorie.value)) filtreCategorie.value = ''
+})
 const tri = ref<TriAnon>('entite')
 const descendant = ref(false)
 const scanFrais = computed(() => scanAnonCharge.value && !scanAnonPerime.value && !scanAnonErreur.value)
 const collisions = computed(() => collisionsPseudos(reglesAnon.value))
 const scanFiltre = computed(() => presenterReglesAnon(reglesAnon.value, scanAnon.value, {
   recherche: filtreRegle.value, filtre: filtreEtat.value, tri: tri.value,
-  descendant: descendant.value, frais: scanFrais.value, categorie: filtreCategorie.value,
+  descendant: descendant.value, frais: scanFrais.value, categorie: filtreCategorie.value, categories: thematiquesListe.value,
 }))
 function trier(colonne: TriAnon) {
   descendant.value = tri.value === colonne ? !descendant.value : false
@@ -921,7 +920,9 @@ onUnmounted(() => {
           <p v-if="messagePseudo && !scanPourRegle" class="pseudo-message" role="status">{{ messagePseudo }}</p>
 
           <!-- Paramètres partagés par la pseudonymisation des entretiens. -->
-          <div v-if="parametresOuverts" id="parametres-pseudonymisation" class="pseudo-params">
+          <fieldset v-if="parametresOuverts" id="parametres-pseudonymisation" class="pseudo-params"
+            :disabled="lectureSeule || enregistrementParametres" @change="enregistrerParametres">
+            <p v-if="erreurParametres" class="pseudo-erreur" role="alert">{{ erreurParametres }}</p>
             <b>Priorité de validation</b>
             <div class="pseudo-params-bloc">
               <label><input v-model="prioriteLocale" type="radio" value="corpus" /> Corpus — Entrée crée la règle partagée, Maj+Entrée reste sur l'entretien</label>
@@ -932,36 +933,37 @@ onUnmounted(() => {
             </div>
             <b class="pseudo-params-titre">Mots de liaison et articles</b>
             <div class="pseudo-params-bloc">
-              <label><input v-model="motsLiaisonActif" type="checkbox" @change="committerMotsLiaison" /> Activer la détection (« à Lyon » → proposer « Lyon »)</label>
+              <label><input v-model="motsLiaisonActif" type="checkbox" /> Activer la détection (« à Lyon » → proposer « Lyon »)</label>
               <template v-if="motsLiaisonActif">
                 <input
                   v-model="motsLiaisonListe"
                   type="text"
                   class="pseudo-params-liste"
                   placeholder="à, de, du, au, chez…"
-                  @change="committerMotsLiaison"
+                  aria-label="Mots de liaison et articles"
                 />
-                <p class="pseudo-params-hint">Mots séparés par des espaces ou des virgules. La proposition à la validation arrive avec le livrable dédié.</p>
+                <p class="pseudo-params-hint">Mots séparés par des espaces ou des virgules.</p>
               </template>
             </div>
             <b class="pseudo-params-titre">Thématiques d'entités</b>
             <div class="pseudo-params-bloc">
-              <label><input v-model="thematiquesActif" type="checkbox" @change="committerThematiques" /> Activer les catégories (PER, LOC…)</label>
+              <label><input v-model="thematiquesActif" type="checkbox" /> Activer les catégories (PER, LOC…)</label>
               <template v-if="thematiquesActif">
                 <input
                   v-model="thematiquesListeTexte"
                   type="text"
                   class="pseudo-params-liste"
                   placeholder="PER, LOC, ORG, DAT"
-                  @change="committerThematiques"
+                  aria-label="Catégories d’entités"
                 />
-                <p class="pseudo-params-hint">
-                  Catégories séparées par des espaces ou des virgules. Dans la recherche,
-                  saisir exactement un nom de catégorie filtre le tableau dessus.
+                <p v-if="!thematiquesListeTexte.trim()" class="pseudo-params-hint">Ajoutez au moins une catégorie pour afficher le sélecteur.</p>
+                <p v-else class="pseudo-params-hint">
+                  Séparez les catégories par des espaces ou des virgules. Dans l’entretien ou le corpus,
+                  choisissez une catégorie sur chaque ligne. Tapez son nom dans la recherche pour filtrer les lignes.
                 </p>
               </template>
             </div>
-          </div>
+          </fieldset>
           <div v-if="!reglesAnon.length" class="pseudo-filtres">
             <select aria-label="Filtre d’état" disabled><option>Toutes les règles</option></select>
             <button class="ajouter-regle" :disabled="!creationDisponible || creationEnCours" @click="ouvrirCreation">Ajouter une règle</button>
