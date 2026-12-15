@@ -1,0 +1,260 @@
+import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
+import { coderTheme, ouvrirEntretienParTitre, ouvrirSurCorpus, selectionner } from './util'
+
+/**
+ *  Entretien horodaté à deux tours : temps d'un passage confié à un autre locuteur,
+ *  place des cartes de commentaire, volet de droite, bande et passages déjà traités.
+ */
+const PHRASES = ['Première phrase du tour.', ' Deuxième phrase dite par quelqu’un d’autre.', ' Troisième phrase du tour.']
+const REMPLISSAGE = ' Une phrase assez longue pour remplir plusieurs lignes du tour de parole.'.repeat(14)
+
+async function ouvrirHorodate(prefixe: string): Promise<{ app: ElectronApplication; page: Page }> {
+  const { app, page } = await ouvrirSurCorpus(prefixe)
+  const fenetre = await app.browserWindow(page)
+  await fenetre.evaluate((w) => w.setContentSize(1900, 950))
+  await page.evaluate(async ({ phrases, remplissage }) => {
+    const api = window.sonal.corpus
+    const { id } = await api.creerEntretienVide('Entretien horodaté')
+    const lecture = await api.lireEntretien(id)
+    if (!lecture.ok) throw new Error('Lecture impossible')
+    const { formatVersion: _v, lastModified: _d, ...payload } = lecture.data
+    payload.participations = [
+      { id: 'a', index: 1, nom: 'Alice', locuteurRef: null, valeursLoc: {} },
+      { id: 'b', index: 2, nom: 'Bruno', locuteurRef: null, valeursLoc: {} },
+    ]
+    const tour1 = phrases.join('')
+    const tour2 = `Début du second tour.${remplissage} Passage repère ici.${remplissage}`
+    const paragraphe = (loc: number, text: string) => ({ type: 'paragraph', attrs: { loc }, content: [{ type: 'text', text }] })
+    payload.corpsTexte = { type: 'doc', content: [paragraphe(1, tour1), paragraphe(2, tour2)] }
+    // Une borne de phrase toutes les dix secondes, puis le second tour jusqu'à deux minutes.
+    let pos = 1
+    payload.ancres = [{ pos, t: 0 }]
+    phrases.forEach((p, i) => payload.ancres.push({ pos: (pos += p.length), t: (i + 1) * 10 }))
+    payload.ancres.push({ pos: pos + 2, t: 30 }, { pos: pos + 2 + tour2.length, t: 120 })
+    await api.ecrireEntretien(id, payload)
+  }, { phrases: PHRASES, remplissage: REMPLISSAGE })
+  await ouvrirEntretienParTitre(page, 'Entretien horodaté')
+  return { app, page }
+}
+
+async function commenter(page: Page, texte: string) {
+  await page.locator('.colonne-gauche [data-onglet="commentaires"]').click()
+  await page.locator('.panneau.commentaires').getByRole('button', { name: '+ Commentaire', exact: true }).click()
+  await page.locator('[data-test="commentaire-auteur"]').fill('Enquêtrice')
+  await page.locator('[data-test="commentaire-texte"]').fill(texte)
+  await page.locator('[data-test="commentaire-valider"]').click()
+}
+
+test('un passage confié à un autre locuteur garde ses temps, comme les tours voisins', async () => {
+  const { app, page } = await ouvrirHorodate('sonal-temps-tours-')
+  try {
+    await page.locator('.colonne-gauche [data-onglet="locuteurs"]').click()
+    await selectionner(page, PHRASES[1].trim())
+    await expect(page.locator('.attribuer .boutons-loc')).toBeVisible()
+    await page.locator('.boutons-loc .attr', { hasText: 'Bruno' }).click()
+
+    const barre = page.locator('.barre-tour')
+    const temps = async () => [
+      await barre.getByLabel('Début du tour').inputValue(),
+      await barre.getByLabel('Fin du tour').inputValue(),
+    ]
+    await expect(barre.locator('.rang')).toContainText('/ 4')
+    while (!(await barre.locator('.rang').textContent())!.startsWith('1 ')) {
+      await barre.getByRole('button', { name: 'Tour précédent' }).click()
+    }
+    const releves: string[][] = []
+    for (let i = 0; i < 4; i++) {
+      releves.push(await temps())
+      if (i < 3) await barre.getByRole('button', { name: 'Tour suivant' }).click()
+      if (i < 3) await expect(barre.locator('.rang')).toContainText(`${i + 2} / 4`)
+    }
+    expect(releves).toEqual([
+      ['0:00.0', '0:10.0'], ['0:10.0', '0:20.0'], ['0:20.0', '0:30.0'], ['0:30.0', '2:00.0'],
+    ])
+
+    // Les bornes déduites se corrigent comme les autres.
+    await barre.getByRole('button', { name: 'Tour précédent' }).click()
+    await barre.getByRole('button', { name: 'Tour précédent' }).click()
+    await barre.getByLabel('Début du tour').fill('0:11.0')
+    await barre.getByLabel('Début du tour').press('Enter')
+    await expect(barre.getByLabel('Début du tour')).toHaveValue('0:11.0')
+    await barre.getByRole('button', { name: 'Tour précédent' }).click()
+    await expect(barre.getByLabel('Fin du tour')).toHaveValue('0:10.0')
+  } finally {
+    await app.close()
+  }
+})
+
+test('la carte d’un commentaire est à hauteur du passage et ne réduit que les lignes voisines', async () => {
+  const { app, page } = await ouvrirHorodate('sonal-carte-passage-')
+  try {
+    await selectionner(page, 'Passage repère ici')
+    await commenter(page, 'À reprendre')
+    const carte = page.locator('.carte-commentaire')
+    await expect(carte).toHaveCount(1)
+    const mesures = await page.evaluate(() => {
+      const passage = document.querySelector('.editeur .annot')!.getBoundingClientRect()
+      const carte = document.querySelector('.carte-commentaire')!.getBoundingClientRect()
+      const tour = document.querySelector('.carte-commentaire')!.closest('p')!
+      const cadre = tour.getBoundingClientRect()
+      const plage = document.createRange()
+      plage.selectNodeContents(tour)
+      // Bord droit du texte sur les lignes situées au-dessus et au-dessous de la carte.
+      const lignes = [...plage.getClientRects()].filter((r) => r.width > 0)
+      const droite = (rects: DOMRect[]) => Math.max(...rects.map((r) => r.right))
+      return {
+        ecart: carte.top - passage.top,
+        hauteurLigne: parseFloat(getComputedStyle(tour).lineHeight),
+        avantCarte: carte.top - cadre.top,
+        retraitApres: cadre.right - droite(lignes.filter((r) => r.top > carte.bottom + 10)),
+        largeurCarte: carte.width,
+      }
+    })
+    expect(mesures.ecart).toBeGreaterThanOrEqual(-10)
+    expect(mesures.ecart).toBeLessThanOrEqual(mesures.hauteurLigne * 1.5)
+    expect(mesures.avantCarte).toBeGreaterThan(mesures.hauteurLigne * 2)
+    expect(mesures.retraitApres).toBeLessThan(mesures.largeurCarte)
+  } finally {
+    await app.close()
+  }
+})
+
+test('un commentaire sur plusieurs tours n’affiche qu’une carte', async () => {
+  const { app, page } = await ouvrirHorodate('sonal-carte-unique-')
+  try {
+    await page.evaluate(() => {
+      const textes = [...document.querySelectorAll('.editeur p')].map((p) => {
+        const marcheur = document.createTreeWalker(p, NodeFilter.SHOW_TEXT)
+        let dernier: Node | null = null
+        for (let n = marcheur.nextNode(); n; n = marcheur.nextNode()) dernier = n
+        return dernier!
+      })
+      document.querySelector<HTMLElement>('.editeur')!.focus()
+      const plage = document.createRange()
+      plage.setStart(textes[0], 25)
+      plage.setEnd(textes[1], 20)
+      const selection = window.getSelection()!
+      selection.removeAllRanges()
+      selection.addRange(plage)
+    })
+    await commenter(page, 'Sur deux tours')
+    await expect(page.locator('.carte-commentaire')).toHaveCount(1)
+    await expect(page.locator('.editeur p').first().locator('.carte-commentaire')).toHaveCount(1)
+  } finally {
+    await app.close()
+  }
+})
+
+test('l’écran occupe toute la fenêtre, avec le texte au centre et sa taille réglable à droite', async () => {
+  const { app, page } = await ouvrirHorodate('sonal-affichage-texte-')
+  try {
+    const { gauche, droite, bord, fenetre } = await page.evaluate(() => {
+      const texte = document.querySelector('.colonne-droite .cadre')!.getBoundingClientRect()
+      return {
+        gauche: texte.left,
+        droite: document.documentElement.clientWidth - texte.right,
+        bord: document.documentElement.clientWidth - document.querySelector('.volet-notes')!.getBoundingClientRect().right,
+        fenetre: document.documentElement.clientWidth,
+      }
+    })
+    expect(fenetre).toBeGreaterThan(1650)
+    expect(bord).toBeLessThan(20)
+    expect(Math.abs(gauche - droite)).toBeLessThan(40)
+
+    const reglages = page.getByRole('region', { name: 'Affichage du texte' })
+    const taille = () => page.locator('.editeur').evaluate((e) => parseFloat(getComputedStyle(e).fontSize))
+    const normale = await taille()
+    await reglages.getByRole('button', { name: 'Agrandir le texte' }).click()
+    await reglages.getByRole('button', { name: 'Agrandir le texte' }).click()
+    expect(await taille()).toBeCloseTo(normale * 1.2, 1)
+    await reglages.getByRole('button', { name: 'Aéré' }).click()
+    expect(await page.locator('.editeur').evaluate((e) =>
+      parseFloat(getComputedStyle(e).lineHeight) / parseFloat(getComputedStyle(e).fontSize))).toBeCloseTo(2.4, 1)
+    if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/affichage.png` })
+    await reglages.getByRole('button', { name: 'Revenir à l’affichage normal' }).click()
+    expect(await taille()).toBeCloseTo(normale, 1)
+  } finally {
+    await app.close()
+  }
+})
+
+test('sans audio, un clic sur la bande mène au texte correspondant', async () => {
+  const { app, page } = await ouvrirHorodate('sonal-bande-sans-audio-')
+  try {
+    const fenetre = await app.browserWindow(page)
+    await fenetre.evaluate((w) => w.setContentSize(1200, 520))
+    const passage = page.locator('.editeur .reperage-hit')
+    const bande = page.locator('.sans-audio .bande')
+    const largeur = (await bande.boundingBox())!.width
+    await bande.click({ position: { x: largeur - 4, y: 15 } })
+    await expect(passage.first()).toBeInViewport({ timeout: 5000 })
+    expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+    await expect(page.locator('.barre-tour .rang')).toContainText('2 / 2')
+    // Le repère s'efface seul ; le début de la bande ramène au premier tour.
+    await expect(passage).toHaveCount(0)
+    await bande.click({ position: { x: 2, y: 15 } })
+    await expect(passage.first()).toContainText('Première phrase du tour.')
+    await expect(passage.first()).toBeInViewport({ timeout: 5000 })
+    await expect(page.locator('.barre-tour .rang')).toContainText('1 / 2')
+  } finally {
+    await app.close()
+  }
+})
+
+/** Place le curseur, ou fait un clic droit, au milieu d'un texte. */
+async function cliquerSur(page: Page, texte: string, button: 'left' | 'right') {
+  const point = await page.evaluate((t) => {
+    const marcheur = document.createTreeWalker(document.querySelector('.editeur')!, NodeFilter.SHOW_TEXT)
+    for (let n = marcheur.nextNode(); n; n = marcheur.nextNode()) {
+      const i = n.textContent!.indexOf(t)
+      if (i < 0) continue
+      const plage = document.createRange()
+      plage.setStart(n, i)
+      plage.setEnd(n, i + t.length)
+      const r = plage.getBoundingClientRect()
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+    }
+    throw new Error(`texte « ${t} » introuvable`)
+  }, texte)
+  await page.mouse.click(point.x, point.y, { button })
+}
+
+test('sans sélection, un nouveau traitement porte sur tout le passage déjà traité', async () => {
+  const { app, page } = await ouvrirHorodate('sonal-passage-traite-')
+  try {
+    const textes = () => page.evaluate(() => {
+      const parId = new Map<string, string>()
+      for (const el of document.querySelectorAll('.editeur .annot')) {
+        for (const id of (el.getAttribute('data-annot-ids') ?? '').split(' ')) parId.set(id, (parId.get(id) ?? '') + el.textContent)
+      }
+      return [...parId.values()]
+    })
+
+    // Coder des mots prend aussi la ponctuation qui suit.
+    await selectionner(page, 'Passage repère ici')
+    await coderTheme(page, 'Famille')
+    await expect.poll(() => textes()).toEqual(['Passage repère ici.'])
+
+    // Curseur dans le passage : le second thème couvre le passage entier, pas le mot.
+    await cliquerSur(page, 'repère', 'left')
+    await coderTheme(page, 'Travail')
+    await expect.poll(() => textes()).toEqual(['Passage repère ici.', 'Passage repère ici.'])
+
+    // Clic droit sans sélection : le commentaire aussi, et les cas et recueils sont proposés.
+    await cliquerSur(page, 'ici', 'right')
+    await expect(page.getByRole('menuitem', { name: /Associer à un cas/ })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: /Ajouter au recueil/ })).toBeVisible()
+    await page.getByRole('menuitem', { name: /Commenter ce passage/ }).click()
+    await page.locator('[data-test="commentaire-auteur"]').fill('Enquêtrice')
+    await page.locator('[data-test="commentaire-texte"]').fill('Sur tout le passage')
+    await page.locator('[data-test="commentaire-valider"]').click()
+    await expect.poll(() => textes()).toEqual(Array(3).fill('Passage repère ici.'))
+
+    // Ailleurs dans le texte, un simple curseur ne code toujours rien.
+    await cliquerSur(page, 'Deuxième phrase', 'left')
+    await coderTheme(page, 'Lieu')
+    await expect.poll(() => textes()).toHaveLength(3)
+  } finally {
+    await app.close()
+  }
+})

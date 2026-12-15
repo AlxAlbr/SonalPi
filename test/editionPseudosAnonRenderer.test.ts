@@ -133,7 +133,7 @@ test('retirer une variante ouvre son bilan sans rien publier', async () => {
 test.each(['gitlab', 'webdav'])('capacité de retrait refusée avant toute intention : %s', async () => {
   const b = await monter(['Claire', 'Rebecca'], false)
   b.host.querySelector<HTMLButtonElement>('button[aria-label="Retirer la variante Rebecca"]')!.click(); await rendu()
-  expect(b.host.querySelector('[role=alert]')!.textContent).toContain('corpus distant')
+  expect(b.host.querySelector('[role=alert]')!.textContent).toContain('Le retrait d’une variante n’est pas disponible pour ce corpus.')
   expect(b.retirer).not.toHaveBeenCalled(); expect(b.ajouter).not.toHaveBeenCalled(); expect(b.renommer).not.toHaveBeenCalled()
 })
 test('ajout d’alias : demande dédiée, puis résultat signalé comme alias', async () => {

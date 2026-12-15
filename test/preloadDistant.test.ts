@@ -73,6 +73,14 @@ describe('pont IPC des corpus distants', () => {
     { canal: 'corpus:detailsOperationTheme', appeler: () => api.corpus.detailsOperationTheme('op-1', 'e1'), arguments: ['op-1', 'e1'] },
     { canal: 'corpus:executerOperationTheme', appeler: () => api.corpus.executerOperationTheme('op-1', demandeTheme, optionsThemes), arguments: ['op-1', demandeTheme, optionsThemes] },
     { canal: 'webdav:lister', appeler: () => api.webdav.lister(), arguments: [] },
+    { canal: 'webdav:serveursConnus', appeler: () => api.webdav.serveursConnus(), arguments: [] },
+    { canal: 'webdav:detecterServeur', appeler: () => api.webdav.detecterServeur('nuage.example.org'), arguments: ['nuage.example.org'] },
+    { canal: 'webdav:demarrerConnexion', appeler: () => api.webdav.demarrerConnexion('https://nuage.example.org', true), arguments: ['https://nuage.example.org', true] },
+    { canal: 'webdav:attendreConnexion', appeler: () => api.webdav.attendreConnexion('tentative-1'), arguments: ['tentative-1'] },
+    { canal: 'webdav:annulerConnexion', appeler: () => api.webdav.annulerConnexion('tentative-1'), arguments: ['tentative-1'] },
+    { canal: 'webdav:parcourir', appeler: () => api.webdav.parcourir('session-1', 'Projets'), arguments: ['session-1', 'Projets'] },
+    { canal: 'webdav:choisirCorpus', appeler: () => api.webdav.choisirCorpus('session-1', 'Projets/Corpus'), arguments: ['session-1', 'Projets/Corpus'] },
+    { canal: 'webdav:creerCorpusDans', appeler: () => api.webdav.creerCorpusDans('session-1', 'Projets', 'Mon corpus'), arguments: ['session-1', 'Projets', 'Mon corpus'] },
     { canal: 'corpus:lireSuiviOperationTheme', appeler: () => api.corpus.lireSuiviOperationTheme(), arguments: [] },
     { canal: 'corpus:preparerRepriseOperationTheme', appeler: () => api.corpus.preparerRepriseOperationTheme('op-1'), arguments: ['op-1'] },
     { canal: 'corpus:reconcilierOperationTheme', appeler: () => api.corpus.reconcilierOperationTheme('op-1'), arguments: ['op-1'] },
@@ -126,6 +134,64 @@ describe('pont IPC des corpus distants', () => {
     expect(api.gitlab).not.toHaveProperty('listerBranches')
     expect(api.gitlab).not.toHaveProperty('lireUtilisateur')
     expect(api.gitlab).not.toHaveProperty('chargerProjet')
+  })
+
+  it('actualise le suivi après une opération ciblée, y compris si elle échoue', async () => {
+    const recevoir = vi.fn(), arreter = api.corpus.surFinOperation(recevoir)
+    try {
+      await api.corpus.executerOperationTheme('operation', demandeTheme, optionsThemes)
+      expect(recevoir).toHaveBeenCalledTimes(1)
+      electron.ipcRenderer.invoke.mockRejectedValueOnce(new Error('Modification interrompue'))
+      await expect(api.corpus.executerOperationTheme('operation', demandeTheme, optionsThemes)).rejects.toThrow('Modification interrompue')
+      expect(recevoir).toHaveBeenCalledTimes(2)
+      await api.corpus.reconcilierOperationTheme('operation')
+      expect(recevoir).toHaveBeenCalledTimes(3)
+      arreter()
+      await api.corpus.abandonnerOperationTheme('operation')
+      expect(recevoir).toHaveBeenCalledTimes(3)
+    } finally { arreter() }
+  })
+
+  it('les consultations et actualisations sans suivi ne déclenchent plus de bilan', async () => {
+    const recevoir = vi.fn(), arreter = api.corpus.surFinOperation(recevoir)
+    try {
+      electron.ipcRenderer.invoke.mockResolvedValueOnce([])
+      await api.corpus.operationsAterminer()
+      await api.corpus.ouvrir()
+      await api.corpus.lireEntretien('entretien')
+      await api.corpus.ouvrirEntretienPourEdition('entretien')
+      await api.corpus.scanAnon()
+      await api.corpus.matrice()
+      await api.corpus.suiviCorrectionLocuteurs()
+      await api.corpus.analyserOperationTheme(demandeTheme)
+      await api.corpus.etatSession('entretien')
+      for (let i = 0; i < 10; i++) await api.distant.tirer()
+      electron.ipcRenderer.invoke.mockRejectedValueOnce(new Error('Lecture impossible'))
+      await expect(api.corpus.lireEntretien('entretien')).rejects.toThrow('Lecture impossible')
+      expect(recevoir).not.toHaveBeenCalled()
+    } finally { arreter() }
+  })
+
+  it('une actualisation relit le bilan si un suivi est connu, puis cesse après sa résolution', async () => {
+    const recevoir = vi.fn(), arreter = api.corpus.surFinOperation(recevoir)
+    try {
+      electron.ipcRenderer.invoke.mockResolvedValueOnce([{ type: 'publication', titre: 'Enregistrement', destination: 'actualiser' }])
+      await api.corpus.operationsAterminer()
+      expect(recevoir).not.toHaveBeenCalled()
+      await api.distant.tirer()
+      expect(recevoir).toHaveBeenCalledTimes(1)
+      electron.ipcRenderer.invoke.mockResolvedValueOnce([])
+      await api.corpus.operationsAterminer()
+      await api.distant.tirer()
+      expect(recevoir).toHaveBeenCalledTimes(1)
+      electron.ipcRenderer.invoke.mockRejectedValueOnce(new Error('Actualisation interrompue'))
+      await expect(api.distant.tirer()).rejects.toThrow('Actualisation interrompue')
+      expect(recevoir).toHaveBeenCalledTimes(2)
+    } finally {
+      arreter()
+      electron.ipcRenderer.invoke.mockResolvedValueOnce([])
+      await api.corpus.operationsAterminer()
+    }
   })
 
   it('relaie les erreurs du main sans second appel', async () => {

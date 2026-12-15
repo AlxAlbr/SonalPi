@@ -6,6 +6,7 @@ import Corpus from './components/traiter/corpus/Corpus.vue'
 import Entretien from './components/traiter/entretien/Entretien.vue'
 import RepriseCrash from './components/distant/RepriseCrash.vue'
 import AttenteGlobale from './components/app/AttenteGlobale.vue'
+import OperationsAterminer from './components/app/OperationsAterminer.vue'
 import DivergenceCopie from './components/distant/DivergenceCopie.vue'
 import DesignationAudioDistante from './components/distant/DesignationAudioDistante.vue'
 import DialogueAjoutRecueil from './components/organiser/recueils/DialogueAjoutRecueil.vue'
@@ -13,6 +14,7 @@ import DialogueAjoutCas from './components/organiser/cas/DialogueAjoutCas.vue'
 import PreparerSuivre from './components/preparer/PreparerSuivre.vue'
 import AnalyserInterpreter from './components/analyser/AnalyserInterpreter.vue'
 import OrganiserExporter from './components/organiser/OrganiserExporter.vue'
+import PreparationTranscription from './components/traiter/partages/PreparationTranscription.vue'
 import ModaleExportEntretien from './components/traiter/entretien/ModaleExportEntretien.vue'
 import BarreOutils from './components/app/BarreOutils.vue'
 import GuidagePasAPas from './components/app/GuidagePasAPas.vue'
@@ -23,6 +25,7 @@ import MigrationCorpus from './components/accueil/MigrationCorpus.vue'
 import MigrationGitLab from './components/accueil/MigrationGitLab.vue'
 import CorpusDistant from './components/accueil/CorpusDistant.vue'
 import RenommerCorpus from './components/app/RenommerCorpus.vue'
+import ConversionCorpus from './components/app/ConversionCorpus.vue'
 import { messageOperationGlobale } from './operationGlobaleCorpus'
 
 // App = COQUILLE. `fournirSonal` crée l'orchestration + les 3 scopes (profil,
@@ -50,6 +53,7 @@ const {
   premiereOuvertureCorpus,
   migrationProposee, fermerMigration,
   renommagePropose, fermerRenommage,
+  conversionProposee, fermerConversion,
   authentificationProposee, fermerAuthentification,
   migrationGitLabProposee, fermerMigrationGitLab,
 } = fournirSonal()
@@ -104,6 +108,8 @@ const {
       <div class="contexte-app">
         <ResumeParcoursPasAPas v-if="pasAPas && vue !== 'accueil'" />
 
+        <OperationsAterminer v-if="vue !== 'accueil'" />
+
         <div v-if="refusFormat" class="banniere refus">{{ refusFormat }}</div>
 
         <div v-if="messageOperationGlobale" class="banniere attente" role="status">
@@ -114,7 +120,7 @@ const {
         <!-- Bannière globale : rejets IPC non catchés (verrou refusé,
              hors ligne, divergence détectée). Fermable ; toute nouvelle erreur
              remplace la précédente. -->
-        <div v-if="erreurGlobale" class="banniere refus">
+        <div v-if="erreurGlobale" class="banniere refus" role="alert">
           <span>{{ erreurGlobale }}</span>
           <button class="fermer" title="Fermer" @click="effacerErreurGlobale">×</button>
         </div>
@@ -171,9 +177,12 @@ const {
            « Préparer et suivre », il ne s'affiche qu'une fois par corpus et par poste. -->
       <AiguillagePremiereOuverture v-if="premiereOuvertureCorpus" />
       <ModaleExportEntretien />
+      <!-- Installation de Transcrimoi, demandée depuis une fiche ou un entretien sans texte. -->
+      <PreparationTranscription />
       <MigrationCorpus v-if="migrationProposee" :initial="migrationProposee" @fermer="fermerMigration" />
       <MigrationGitLab v-if="migrationGitLabProposee" :initial="migrationGitLabProposee.source" @fermer="fermerMigrationGitLab" />
       <RenommerCorpus v-if="renommagePropose" @fermer="fermerRenommage" />
+      <ConversionCorpus v-if="conversionProposee" :sens="conversionProposee" @fermer="fermerConversion" />
       <CorpusDistant v-if="authentificationProposee" :fournisseur-initiale="authentificationProposee === 'gitlab' ? 'gitlab' : 'nextcloud'" @fermer="fermerAuthentification" />
     </div>
   </main>
@@ -215,11 +224,9 @@ const {
 .app.sans-espaces > .barre-outils {
   display: none;
 }
-/* Sur l'entretien, la zone de travail occupe toute la largeur d'un écran de portable ;
- * sur un très grand écran, elle reste centrée pour que les lignes de texte restent lisibles. */
+/* Sur l'entretien, la zone de travail occupe toute la largeur de la fenêtre. */
 .app.sans-espaces .contenu-app {
-  max-width: 1600px;
-  margin-inline: auto;
+  max-width: none;
   padding-right: 0.75rem;
   width: 100%;
   box-sizing: border-box;

@@ -12,6 +12,7 @@ import type { EtatMenuApplication } from '../shared/menuApplication'
 import type { VueLocuteursCorpus } from '../shared/corpus/repertoireLocuteurs'
 import type { DetailsLocuteurs } from '../shared/corpus/detailsLocuteurs'
 import type { SuiviCorrectionLocuteurs } from '../shared/corpus/suiviCorrectionsLocuteurs'
+import type { OperationAterminer } from '../shared/corpus/operationsAterminer'
 
 declare module '*.vue' {
   import type { DefineComponent } from 'vue'
@@ -54,6 +55,7 @@ import type {
   ParamsAnon,
 } from '../shared/format'
 import type { ScanRegle } from '../shared/corpus/scanAnon'
+import type { BilanImportThemes, ThemeEchange } from '../shared/corpus/echangeThemes'
 import type {
   ApercuOperationTheme,
   DemandeOperationTheme,
@@ -84,6 +86,7 @@ import type {
 } from '../shared/distant'
 import type { ApiGitLab } from '../shared/gitlab'
 import type { ApiWebDAV } from '../shared/webdav'
+import type { ApiConversionCorpus } from '../shared/conversionCorpus'
 import type {
   InventaireDossierDocsCadre,
   ResultatLectureDocsCadre,
@@ -123,6 +126,8 @@ declare global {
         ouvrirDansNextcloud: (dossier: string) => Promise<void>
       }
       corpus: {
+        operationsAterminer: () => Promise<OperationAterminer[]>
+        surFinOperation: (cb: () => void) => () => void
         surSuppressionCourant: (cb: (r: OuvertureCorpus | null) => void) => () => void
         ouvrir: () => Promise<CorpusFichier>
         renommer: (nom: string) => Promise<CorpusFichier>
@@ -142,6 +147,9 @@ declare global {
         etatSession: (id: string) => Promise<EtatSessionPublic>
         revaliderSession: (id: string) => Promise<EtatSessionPublic>
         publierEntretien: (id: string) => Promise<{ ok: boolean; raison?: string }>
+        versionServeurConflit: (id: string) => Promise<EntretienFichier | null>
+        garderMaVersion: (id: string) => Promise<{ ok: boolean; raison?: string }>
+        prendreVersionServeur: (id: string) => Promise<EntretienFichier>
         ecrireEntretien: (id: string, p: PayloadEntretien) => Promise<string>
         preserverEntretienDegrade: (id: string, p: PayloadEntretien) => Promise<boolean>
         remplacerTranscription: (id: string, t: TranscriptionEntretien) => Promise<string | null>
@@ -165,6 +173,7 @@ declare global {
           parent?: string | null,
         ) => Promise<{ id: string; corpus: CorpusFichier }>
         modifierCategorie: (id: string, patch: PatchCategorie) => Promise<CorpusFichier>
+        importerThemes: (themes: ThemeEchange[]) => Promise<BilanImportThemes & { corpus: CorpusFichier }>
         deplacerCategorie: (id: string, sens: -1 | 1) => Promise<CorpusFichier>
         migrerCategorie: (id: string, nouveauParent: string | null) => Promise<CorpusFichier>
         supprimerCategorie: (id: string, exceptId?: string, avecCodages?: boolean) => Promise<ResultatSuppressionCategorie>
@@ -213,6 +222,7 @@ declare global {
         identifierParticipationAuNommage: (demande: DemandeIdentificationLocuteur) => Promise<EntretienFichier>
         rapprocherLocuteurDepuisEntretien: (demande: DemandeRapprochementNommage) => Promise<EntretienFichier>
         inventaireLocuteursDepuisEntretien: (reference: ReferenceParticipation) => Promise<InventaireIdentitesLocuteurs>
+        propositionsLocuteursDepuisEntretien: () => Promise<InventaireIdentitesLocuteurs>
         apercuRenommageLocuteurDepuisEntretien: (reference: ReferenceParticipation) => Promise<InventaireIdentitesLocuteurs>
         renommerLocuteurDepuisEntretien: (reference: ReferenceParticipation, commande: CommandeRenommageLocuteur) => Promise<EntretienFichier>
         renommerParticipationDepuisEntretien: (demande: DemandeRenommageParticipation) => Promise<EntretienFichier>
@@ -243,6 +253,7 @@ declare global {
         supprimerRegleAnonPartout: (token: string, confirmee: boolean) => Promise<BilanSuppressionAnon | BilanSuppressionDistant>
         suiviSuppressionAnon: () => Promise<SuiviSuppressionAnon | null>
         relireSuiviSuppressionAnon: (operationId: string) => Promise<BilanSuppressionDistant>
+        abandonnerSuppressionAnon: (operationId: string) => Promise<void>
         apercuRepriseSuppressionAnon: (operationId: string) => Promise<ApercuSuppressionAnon>
         apercuDissociationAnon: (demande: DemandeDissociationAnon) => Promise<ApercuDissociationAnon>
         dissocierRegleAnon: (token: string, confirmee: boolean) => Promise<BilanDissociationAnon | BilanDissociationDistant>
@@ -296,7 +307,7 @@ declare global {
         choisirAudio: (defaultPath?: string) => Promise<string | null>
         choisirDossier: (kind?: 'sources' | 'corpus' | 'projet', proposition?: string) => Promise<string | null>
         choisirExport: (nomSuggere: string, contenu: string, encodage?: 'utf8' | 'windows-1252') => Promise<string | null>
-        choisirJson: (defaultPath?: string) => Promise<{ nom: string; contenu: string } | null>
+        choisirJson: (defaultPath?: string, libelle?: string) => Promise<{ nom: string; contenu: string } | null>
       }
       /** Exports d'entretien dont le BUFFER est construit côté main (DOCX, PDF). */
       export: {
@@ -311,7 +322,7 @@ declare global {
         /** Session d'écriture d'un LOT : dossier choisi une fois, puis
          *  écritures atomiques limitées à ce dossier. */
         corpus: {
-          choisirDossier: (nomSuggere: string) => Promise<string | null>
+          choisirDossier: (nomSuggere: string, nouveauProjet?: boolean) => Promise<string | null>
           lister: () => Promise<string[]>
           ecrireTexte: (nom: string, contenu: string) => Promise<ResultatEcritureCorpus>
           ecrireDocx: (demande: DemandeExportDocxCorpus, nom: string) => Promise<ResultatEcritureCorpus>
@@ -328,6 +339,7 @@ declare global {
       }
       gitlab: ApiGitLab
       webdav: ApiWebDAV
+      conversion: ApiConversionCorpus
       distant: ApiDistant
       media: {
         lireLargeurVideo: (dir: string) => Promise<number | null>
@@ -341,6 +353,7 @@ declare global {
         zoomEntretiens: () => Promise<number | null>
         memoriserZoomEntretiens: (zoom: number) => Promise<void>
       }
+      transcription: import('../shared/transcription').ApiTranscription
       fichier: {
         extraireTexteEntretien: (nom: string, octets: Uint8Array) => Promise<string>
         cheminDe: (f: File) => string

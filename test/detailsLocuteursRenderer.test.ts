@@ -27,18 +27,18 @@ async function monter(options: { inventaire?: InventaireIdentitesLocuteurs; lire
   const inv = options.inventaire ?? fixture(), lire = vi.fn(options.lire ?? (async () => structuredClone(inv)))
   const corriger = vi.fn(options.corriger ?? (async () => 'vide'))
   const dossier = ref('/corpus'), vue = ref('corpus'), actif = ref(true), distant = ref<string | null>(null), lectureSeule = ref(false), revision = ref(0)
-  const allerNotes = vi.fn(async () => {}), allerLocuteurs = vi.fn(async () => {}), termine = vi.fn(), selectionner = vi.fn()
+  const allerNotes = vi.fn(async () => {}), termine = vi.fn(), selectionner = vi.fn()
   const dernierTirage = ref<string | null>(null), correctionsDistantes = ref(false)
   const lireDetailsLocuteurs = async () => ({ inventaire: await lire(), variables: [{ id: 'v', lib: 'Donnée conservée', portee: 'participation', priv: false, ordre: 0, vExport: 1, modalites: [{ id: 'm', lib: 'Valeur conservée', mExport: 1 }] }], categories: [{ id: 'cat', nom: 'Catégorie', couleur: '#123456' }] })
   injection.contexte = { lireDetailsLocuteurs, corrigerLocuteurs: corriger, dossierCourantDir: dossier, vue, idDistantCourant: distant, lectureSeule,
     gesteDisponible: () => !distant.value || correctionsDistantes.value,
     suiviLocuteurs: ref(null), erreurSuiviLocuteurs: ref(''), suiviLocuteursCharge: ref(true),
     revisionLocuteursCorpus: revision, dernierTirage, variables: ref([{ id: 'v', lib: 'Donnée conservée', modalites: [{ id: 'm', lib: 'Valeur conservée' }] }]),
-    nomCategorieNote: () => 'Catégorie', allerNotes, allerLocuteurs }
+    nomCategorieNote: () => 'Catégorie', allerNotes }
   const host = document.body.appendChild(document.createElement('div'))
   const app = createApp({ render: () => h(DetailsLocuteursCorpus, { actif: actif.value, selection: lignesCorrections(inv).slice(0, 1), onTermine: termine, onSelectionner: selectionner }) })
   apps.push(app); app.mount(host); await attendre()
-  return { host, app, inv, lire, corriger, dossier, vue, actif, distant, lectureSeule, revision, dernierTirage, correctionsDistantes, allerNotes, allerLocuteurs, termine, selectionner }
+  return { host, app, inv, lire, corriger, dossier, vue, actif, distant, lectureSeule, revision, dernierTirage, correctionsDistantes, allerNotes, termine, selectionner }
 }
 
 test('affiche notes et données locales sans mélange entre ids locaux identiques ni écriture', async () => {
@@ -49,8 +49,7 @@ test('affiche notes et données locales sans mélange entre ids locaux identique
   expect(b.host.textContent).toContain('Pseudonyme conservé')
   bouton(b.host, 'Ouvrir les notes de Entretien B').click(); await attendre()
   expect(b.allerNotes).toHaveBeenCalledExactlyOnceWith('B')
-  bouton(b.host, 'Ouvrir les locuteurs de Entretien A').click(); await attendre()
-  expect(b.allerLocuteurs).toHaveBeenCalledExactlyOnceWith('A')
+  expect(b.host.textContent).not.toContain('Ouvrir les locuteurs de')
   expect(b.corriger).not.toHaveBeenCalled()
   expect(b.host.querySelector('.personnes-corpus')).toBeNull()
 })

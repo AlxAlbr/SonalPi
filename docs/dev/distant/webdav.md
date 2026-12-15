@@ -12,7 +12,7 @@ choisit pas une variante selon l’action de l’utilisateur.
 
 | Provider | Protection |
 |---|---|
-| `ProviderPutConditionnel` | Fichier `verrous/<id>.lock.json`, créé avec `If-None-Match: *`, puis modifié sous son ETag. Coordination entre clients qui respectent ce protocole. |
+| `ProviderPutConditionnel` | Fichier `verrous/<id>.lock.json`, créé une seule fois avec `If-None-Match: *`, puis toujours modifié sous son ETag. Il n'est jamais supprimé : le libérer, c'est le réécrire `{"libre": true}` ; le reprendre, c'est remplacer cette version libre sous `If-Match`. Certains Nextcloud continuent de servir un fichier supprimé et refusent de le recréer (412/423) : sans suppression, ce cas ne se présente plus. Une version de SonalPi antérieure à ce changement ne sait pas reprendre une réservation libre. Coordination entre clients qui respectent ce protocole. |
 | `ProviderFilesLock` | Verrou natif du fichier `entretiens/<id>.json` lorsque `files_lock` est disponible ; le serveur refuse les écritures étrangères sous verrou. |
 
 Le verrou réserve l’édition ; **l’ETag du fichier de données** protège sa
@@ -83,3 +83,60 @@ Tests mémoire : `test/webdav/session.test.ts`, `test/webdav/transactions.test.t
 `test/webdav/contrat-nextcloud.test.ts`, `test/webdav/scenario-deux-postes.test.ts`,
 `test/webdav/scenario-e3b-divergence.test.ts` et `e2e/multi-utilisateur.e2e.ts`.
 Préparer les bancs avant ces tests et respecter leur exécution séquentielle.
+
+## Conversion local ↔ Nextcloud
+
+`src/main/conversionCorpus.ts` copie le corpus ouvert dans un **nouveau** dossier,
+sans jamais modifier l'original ; le renderer ouvre ensuite la copie par le parcours
+habituel (`ouvrirCorpusWebDAV` ou ouverture d'un dossier local).
+
+- La source est lue une seule fois par `lireSourceConversion` : entretiens illisibles
+  ou opération de pseudonymisation inachevée refusent la conversion avant toute écriture.
+- Vers Nextcloud : refus si le dossier existe déjà dans le parent, création de la
+  racine (`PublieurCorpus.preparerRacine`), sonde des préconditions, puis envois en
+  `If-None-Match: *`, `corpus.crp` en dernier. Les audios vont dans `medias/` et sont
+  désignés par `audioDistant` ; le chemin local `audioRef` n'est pas publié.
+  En cas d'échec, le dossier créé par la conversion est supprimé.
+- Vers le poste : copie préparée dans un dossier voisin caché, puis renommée d'un coup.
+  Les audios absents du miroir sont téléchargés ; `audioRef` désigne la copie sous
+  `medias/`. Un audio impossible à récupérer est signalé dans le bilan, sans bloquer.
+- Les documents du projet (`DocsPrepaProjet/`) sont copiés avec leurs sous-dossiers.
+  Les dérivés locaux (formes d'onde, journal, `audio-locaux.json`) ne sont pas copiés.
+- Le marqueur de corpus exemple n'est pas repris.
+- Depuis un corpus GitLab, `copierVersLocal` reçoit un `AccesCorpusDistant` :
+  les audios du dépôt passent par `TransfertGitLab`, ceux de la base média par WebDAV.
+  Un corpus GitLab n'a pas de documents du projet à copier.
+- Vers GitLab, voir `docs/dev/distant/gitlab.md` (conversion vers un projet vierge).
+
+Interface : `ConversionCorpus.vue`, ouverte par le menu Corpus ou par le bouton ⇄
+des récents de l'accueil. Tests : `test/conversionCorpus.test.ts` et `test/conversionGitLab.test.ts`.
+
+## Connexion par le navigateur
+
+La connexion à Nextcloud n'exige ni adresse WebDAV ni mot de passe saisi.
+`connexionNavigateur.ts` suit le Login Flow v2 de Nextcloud : un POST sur
+`/index.php/login/v2` renvoie l'adresse à ouvrir dans le navigateur et un jeton
+de suivi, puis Sonal interroge le point de suivi jusqu'à la réponse (404 tant que
+l'accès n'est pas autorisé, 200 une seule fois avec `loginName` et `appPassword`).
+Les adresses renvoyées doivent rester sur l'origine saisie, et HTTP n'est admis que
+sur l'hôte local. Le nom affiché sur la page d'autorisation vient de l'en-tête
+`User-Agent` (« Sonal »).
+
+- Le nom de connexion peut différer de l'identifiant des fichiers (e-mail, SSO) :
+  l'adresse DAV utilise l'identifiant lu sur `/ocs/v2.php/cloud/user`.
+- `parcoursNextcloud.ts` garde en mémoire du process principal une session par
+  connexion (mot de passe compris, expiration après 30 min d'inactivité) ; le
+  renderer ne voit qu'un identifiant de session. Il liste les dossiers par PROPFIND
+  et repère `corpus.crp`.
+- `serveursNextcloud.ts` réunit les serveurs fournis (`SERVEURS_NEXTCLOUD_DISTRIBUTION`,
+  à compléter), les serveurs des comptes déjà enregistrés et ceux retenus dans
+  `serveurs-nextcloud.json`. Un compte déjà enregistré sur le même site évite le
+  navigateur.
+- Une fois le dossier choisi, `webdav:choisirCorpus` et `webdav:creerCorpusDans`
+  réutilisent `connecterWebDAV` et `creerWebDAV` : le coffre, les identifiants de
+  corpus et les miroirs restent ceux de la saisie manuelle.
+- Interface : `ConnexionNextcloud.vue`, partagé par « Ouvrir » et « Nouveau corpus
+  distant ».
+
+Tests : `test/webdav/connexionNavigateur.test.ts`,
+`test/webdav/parcoursNextcloud.test.ts` et `test/connexionNextcloudRenderer.test.ts`.

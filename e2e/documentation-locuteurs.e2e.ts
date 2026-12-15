@@ -2,7 +2,7 @@ import { test, expect, type Page, type Locator } from '@playwright/test'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { lancer, attendreAccueil, retourCorpus, selectionner, ouvrirDetailsLocuteurs } from './util'
+import { lancer, attendreAccueil, retourCorpus, selectionner, ouvrirLocuteursCorpus } from './util'
 import { choisirDossierExemple, configurerSourcesExemples } from './exemples-util'
 
 async function texteTranscription(page: Page): Promise<string> {
@@ -16,7 +16,7 @@ async function texteTranscription(page: Page): Promise<string> {
 async function nommer(page: Page, champ: Locator, nom: string) {
   await champ.fill(nom); await champ.press('Enter')
   await expect.poll(() => page.evaluate(async (nom) =>
-    (await window.sonal.corpus.inventaireIdentitesLocuteurs()).locuteurs.some((p) => p.nom === nom), nom)).toBe(true)
+    (await window.sonal.corpus.inventaireIdentitesLocuteurs()).participations.some((p) => p.nom === nom && !!p.locuteurRef), nom)).toBe(true)
   await expect(champ).toHaveValue(nom)
   await expect(champ).toBeEnabled()
   await expect(page.getByRole('status').filter({ hasText: /créé au niveau du corpus/ })).toHaveCount(0)
@@ -104,7 +104,7 @@ test('manuel : identifier les voix, attribuer une sélection puis supprimer sans
     await nommer(page, liste.nth(2).locator('.nom-loc'), 'Autre bénévole')
     await page.getByRole('button', { name: 'Fermer la gestion des locuteurs' }).click()
     const personneAvant = await page.evaluate(async () =>
-      (await window.sonal.corpus.inventaireIdentitesLocuteurs()).locuteurs.find((p) => p.nom === 'Autre bénévole')?.id)
+      (await window.sonal.corpus.inventaireIdentitesLocuteurs()).participations.find((p) => p.nom === 'Autre bénévole')?.locuteurRef)
     expect(personneAvant).toBeTruthy()
 
     const phrase = "surtout pour l'aide aux devoirs"
@@ -126,11 +126,14 @@ test('manuel : identifier les voix, attribuer une sélection puis supprimer sans
     await retourCorpus(page)
     await page.locator('.onglets-corpus').getByRole('button', { name: 'Locuteurs', exact: true }).click()
     const corpus = page.locator('.locuteurs-corpus')
-    await corpus.getByRole('option').filter({ has: page.getByText('Fatima', { exact: true }) }).click()
+    await corpus.locator('.ligne-locuteur').filter({ has: page.getByText('Fatima', { exact: true }) }).click()
     if (process.env.SONAL_DOC_CAPTURES === '1') await corpus.screenshot({ path: 'docs/user/medias/locuteurs-corpus.png' })
-    await ouvrirDetailsLocuteurs(page)
-    await expect(corpus.locator('.details-locuteurs')).toContainText('Fatima')
-    if (process.env.SONAL_DOC_CAPTURES === '1') await corpus.locator('.details-locuteurs').screenshot({ path: 'docs/user/medias/locuteurs-details.png' })
+    await ouvrirLocuteursCorpus(page)
+    await corpus.getByRole('button', { name: 'Informations de Fatima', exact: true }).click()
+    const informations = page.getByRole('dialog', { name: 'Rôle et pseudonyme de Fatima', exact: true })
+    await expect(informations).toContainText('Pseudonyme : Nadia')
+    if (process.env.SONAL_DOC_CAPTURES === '1') await informations.screenshot({ path: 'docs/user/medias/locuteurs-details.png' })
+    await page.keyboard.press('Escape')
     await page.locator('.onglets-corpus').getByRole('button', { name: 'Entretiens', exact: true }).click()
     await carte.locator('.crayon').click()
     await page.locator('[data-onglet="locuteurs"]').click()

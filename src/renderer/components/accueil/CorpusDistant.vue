@@ -3,6 +3,7 @@ import { computed, ref, onMounted } from 'vue'
 import { utiliserSonal } from '../../composables/sonal'
 import { useProjetGitLab } from '../../composables/corpus/useProjetGitLab'
 import AideGitLab from './AideGitLab.vue'
+import ConnexionNextcloud from './ConnexionNextcloud.vue'
 import type { DestinationGitLabPublic } from '../../../shared/gitlab'
 import type { DestinationWebDAVPublic, ProfilCapacitesWebDAV } from '../../../shared/webdav'
 
@@ -34,6 +35,7 @@ const motDePasse = ref('')
 const enCours = ref(false)
 const erreur = ref<string | null>(null)
 const aideGitLabOuverte = ref(false)
+const saisieManuelle = ref(false)
 const reprisesGitLab = ref(false)
 const erreurReprisesGitLab = ref<string | null>(null)
 const profilConnecte = ref<ProfilCapacitesWebDAV | null>(null)
@@ -61,6 +63,19 @@ const {
 const destinationsDuCompte = computed(() => destinationsGitLab.value.filter(
   (destination) => !compteChoisiGitLab.value || destination.compteId === compteChoisiGitLab.value,
 ))
+
+/** Corpus GitLab du compte choisi, par ordre alphabétique. */
+const destinationsTries = computed(() => [...destinationsDuCompte.value].sort(
+  (a, b) => a.nom.localeCompare(b.nom, 'fr', { sensitivity: 'base' }),
+))
+
+/** Corpus par ordre alphabétique : un même compte peut en porter plusieurs. */
+const corpusTries = computed(() => [...comptes.value].sort(
+  (a, b) => a.nom.localeCompare(b.nom, 'fr', { sensitivity: 'base' }),
+))
+function hoteServeur(url: string): string {
+  try { return new URL(url).host } catch { return url }
+}
 
 async function rafraichirListe() {
   comptes.value = await window.sonal.webdav.lister()
@@ -265,14 +280,14 @@ async function oublierBaseMedia(destinationId: string) {
         </div>
 
         <template v-if="fournisseur === 'nextcloud'">
-        <!-- 1 — comptes configurés -->
+        <!-- 1 — corpus déjà configurés -->
         <div v-if="comptes.length > 0" class="bloc-comptes">
-          <span class="q-lbl">Comptes configurés</span>
+          <span class="q-lbl">Vos corpus en ligne</span>
           <ul class="comptes">
-            <li v-for="c in comptes" :key="c.id">
-              <div class="compte-info">
-                <span class="compte-user">{{ c.utilisateur }}</span>
-                <span class="compte-url">{{ c.urlServeur }}</span>
+            <li v-for="c in corpusTries" :key="c.id">
+              <div class="compte-info" :title="c.urlServeur">
+                <span class="compte-user">{{ c.nom }}</span>
+                <span class="compte-url">{{ c.utilisateur }} · {{ hoteServeur(c.urlServeur) }}</span>
               </div>
               <div class="compte-actions">
                 <input
@@ -291,13 +306,14 @@ async function oublierBaseMedia(destinationId: string) {
                   Ouvrir
                 </button>
               </div>
-              <button class="mini oubli" title="Oublier ce compte (ne supprime rien au serveur)" @click="oublier(c.id)">✕</button>
+              <button class="mini oubli" title="Oublier ce corpus (ne supprime rien au serveur)" @click="oublier(c.id)">✕</button>
             </li>
           </ul>
         </div>
 
-        <!-- 2 — connexion -->
-        <template v-if="!profilConnecte">
+        <!-- 2 — connexion par le navigateur, ou saisie manuelle -->
+        <ConnexionNextcloud v-if="!saisieManuelle" mode="ouvrir" @fermer="emit('fermer')" />
+        <template v-else-if="!profilConnecte">
           <div class="question">
             <span class="q-lbl">URL du corpus sur le serveur</span>
             <input
@@ -333,6 +349,11 @@ async function oublierBaseMedia(destinationId: string) {
             (fonctionnel, invisible dans l'UI web Nextcloud).
           </span>
         </div>
+        <button class="lien-saisie" type="button" @click="saisieManuelle = !saisieManuelle">
+          {{ saisieManuelle
+            ? '← Se connecter par le navigateur'
+            : 'Saisie manuelle (adresse WebDAV et mot de passe d’application)' }}
+        </button>
         </template>
 
         <template v-else>
@@ -352,12 +373,13 @@ async function oublierBaseMedia(destinationId: string) {
         <p v-if="erreurReprisesGitLab" role="alert">{{ erreurReprisesGitLab }}</p>
 
         <div v-if="destinationsDuCompte.length > 0" class="bloc-comptes">
+          <span class="q-lbl">Vos corpus en ligne</span>
           <ul class="comptes">
-            <li v-for="destination in destinationsDuCompte" :key="destination.id">
-              <div class="compte-info">
-                <span class="compte-user">{{ destination.nomProjet || destination.projetId }}</span>
+            <li v-for="destination in destinationsTries" :key="destination.id">
+              <div class="compte-info" :title="`${destination.urlInstance} — ${destination.nomProjet || destination.projetId} (${destination.branche})`">
+                <span class="compte-user">{{ destination.nom }}</span>
                 <span class="compte-url">
-                  {{ destination.urlInstance }} · {{ destination.branche }}
+                  {{ destination.utilisateur }} · {{ hoteServeur(destination.urlInstance) }}
                 </span>
                 <span class="base-media-etat">
                   Médias WebDAV :
@@ -511,7 +533,7 @@ async function oublierBaseMedia(destinationId: string) {
         <div class="pied-modale">
           <button class="annuler" :disabled="enCours" @click="emit('fermer')">Fermer</button>
           <button
-            v-if="fournisseur === 'nextcloud' && !profilConnecte"
+            v-if="fournisseur === 'nextcloud' && saisieManuelle && !profilConnecte"
             class="valider"
             :disabled="stockageSecuriseDisponible === null || enCours || !urlServeur.trim() || !utilisateur.trim() || !motDePasse"
             @click="connecter"
@@ -586,6 +608,16 @@ async function oublierBaseMedia(destinationId: string) {
   margin-top: 0.35rem;
   color: #777;
   font-size: 0.72rem;
+}
+.lien-saisie {
+  align-self: flex-start;
+  border: 0;
+  background: transparent;
+  color: #1565c0;
+  cursor: pointer;
+  font-size: 0.76rem;
+  text-decoration: underline;
+  padding: 0;
 }
 .intro-gitlab {
   display: flex;

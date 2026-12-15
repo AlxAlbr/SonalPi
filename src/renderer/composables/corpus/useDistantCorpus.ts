@@ -9,9 +9,11 @@ import type {
   ProgressionTransfert,
 } from '../../../shared/distant'
 import { appliquerStatutSession as appliquerStatutSessionApplication } from '../../couturesApplication'
-import { nettoyerMessage } from '../../erreurs'
+import { estRefusApplication, nettoyerMessage } from '../../erreurs'
+import { TRAVAIL_GARDE, messageEnvoiArrete } from '../../messagesDistant'
 import { tirageAutomatiqueSuspendu } from '../../tirageAutomatique'
 import { annoncerFermeture } from '../../attente'
+import type { EntretienFichier } from '../../../shared/format'
 import type { VueApplication } from '../espaces'
 
 /** Un corpus local sait tout faire : c'est la référence des capacités. */
@@ -31,6 +33,7 @@ const TOUTES_CAPACITES: CapacitesCorpus = {
   suppressionAnonGlobale: true,
   ajoutVarianteAnon: true,
   retraitVarianteAnon: true,
+  retraitAliasAnon: true,
   transfertThemes: true,
   divisionThemes: true,
   fusionThemes: true,
@@ -47,6 +50,7 @@ const TOUTES_CAPACITES: CapacitesCorpus = {
 
 interface EffetsDistantCorpus {
   annulerPreparation?: () => Promise<void>
+  actualisationBloqueeParSuivi?: () => boolean | Promise<boolean>
   rafraichirCorpusSansFermer: () => Promise<void>
   nettoyerMiroirChange: () => void
   detecterDivergencesAnon: () => void
@@ -63,6 +67,8 @@ interface EntretienDistantCorpus {
   preserverEtAnnulerSauvegarde: () => Promise<boolean>
   annulerEtAttendreSauvegarde: () => Promise<void>
   correctionLocuteursEnCours?: () => boolean
+  /** Affiche une autre version de l'entretien ouvert, sans l'enregistrer. */
+  afficherVersion?: (version: EntretienFichier) => Promise<void>
 }
 
 /** Le tri par contenu se calcule sur les versions publiées de tous les
@@ -228,6 +234,17 @@ export function useDistantCorpus(deps: {
     return !!idDistantCourant.value && !consultationSeule.value && capacites.value.correctionsLocuteurs
   }
 
+  /** La reprise d'un import interrompu reste proposée hors ligne : c'est elle qui
+   *  vérifie le serveur, sans permettre de lancer un nouvel import. */
+  function repriseImportPossible(): boolean {
+    return !!idDistantCourant.value && !consultationSeule.value && capacites.value.definitions
+  }
+
+  /** Une écriture vient d'aboutir sur le serveur : il est donc joignable. */
+  function signalerServeurJoignable(): void {
+    if (idDistantCourant.value) enLigne.value = true
+  }
+
   function tableLigneEditable(id: string): boolean {
     return gesteDisponible('tableDonnees') && !badgeVerrou(id)
   }
@@ -255,6 +272,14 @@ export function useDistantCorpus(deps: {
   async function actualiserDistant(silencieux = false): Promise<boolean> {
     if (!idDistantCourant.value || tirageEnCours.value || (silencieux && (tirageAutomatiqueSuspendu.value || deps.entretien.correctionLocuteursEnCours?.()))) return false
     tirageEnCours.value = true
+    let bloquee: boolean
+    try { bloquee = (await deps.effets.actualisationBloqueeParSuivi?.()) === true }
+    catch { bloquee = true }
+    if (bloquee) {
+      tirageEnCours.value = false
+      if (!silencieux) throw new Error('Une modification reste à terminer. Consultez le suivi en haut de la fenêtre avant d’actualiser le corpus.')
+      return false
+    }
     try {
       const tirage = await window.sonal.distant.tirer()
       if (!tirage) {
@@ -277,7 +302,8 @@ export function useDistantCorpus(deps: {
       noterSynchro(tirage.date)
       return true
     } catch (erreur) {
-      enLigne.value = false
+      // Un tirage refusé le temps qu'une autre opération se termine ne signifie pas que le serveur est injoignable.
+      if (!estRefusApplication(erreur)) enLigne.value = false
       if (!silencieux) throw erreur
       return false
     } finally {
@@ -316,11 +342,11 @@ export function useDistantCorpus(deps: {
           const preserve = await deps.entretien.preserverEtAnnulerSauvegarde()
           if (!preserve) {
             publiErreur.value =
-              'La dernière modification n’a pas pu être mise de côté. Gardez cette fenêtre ouverte pour ne pas la perdre.'
+              'La dernière modification n’a pas pu être enregistrée sur ce poste. Gardez cette fenêtre ouverte pour ne pas la perdre.'
           }
         } catch {
           publiErreur.value =
-            'La dernière modification n’a pas pu être mise de côté. Gardez cette fenêtre ouverte pour ne pas la perdre.'
+            'La dernière modification n’a pas pu être enregistrée sur ce poste. Gardez cette fenêtre ouverte pour ne pas la perdre.'
         }
       },
     })
@@ -339,6 +365,36 @@ export function useDistantCorpus(deps: {
     }
   }
 
+  /* Entretien modifié en ligne pendant son ouverture : l'envoi attend le choix de l'utilisateur. */
+
+  /** Version du serveur, pour la comparer à celle affichée. */
+  async function lireVersionServeurConflit(): Promise<EntretienFichier | null> {
+    const id = deps.entretien.ouvertId.value
+    return id ? await window.sonal.corpus.versionServeurConflit(id) : null
+  }
+
+  /** La version affichée remplace celle modifiée ailleurs. */
+  async function garderMaVersionConflit(): Promise<void> {
+    const id = deps.entretien.ouvertId.value
+    if (!id) return
+    await deps.entretien.viderSauvegarde()
+    const resultat = await window.sonal.corpus.garderMaVersion(id)
+    if (resultat.ok) noterSynchro()
+    else publiErreur.value = messageEnvoiArrete(resultat.raison)
+    await rafraichirStatutSession()
+  }
+
+  /** La version du serveur remplace celle affichée ; les modifications de ce poste depuis l'ouverture sont abandonnées. */
+  async function prendreVersionServeurConflit(): Promise<void> {
+    const id = deps.entretien.ouvertId.value
+    if (!id) return
+    await deps.entretien.annulerEtAttendreSauvegarde()
+    const version = await window.sonal.corpus.prendreVersionServeur(id)
+    await deps.entretien.afficherVersion?.(version)
+    noterSynchro()
+    await rafraichirStatutSession()
+  }
+
   async function publierMaintenant(): Promise<boolean> {
     const id = deps.entretien.ouvertId.value
     if (!id || !idDistantCourant.value) return true
@@ -346,23 +402,9 @@ export function useDistantCorpus(deps: {
     publiErreur.value = null
     try {
       const resultat = await window.sonal.corpus.publierEntretien(id)
-      if (!resultat.ok) {
-        const messages: Record<string, string> = {
-          conflit:
-            'Le serveur a changé pendant notre session. Vos modifications ont été mises de côté localement — rien n’a été écrasé.',
-          'droit-perdu':
-            'Le droit d’édition GitLab a été perdu. Le travail local est conservé et la session reste suspendue.',
-          droits:
-            'Les droits GitLab nécessaires à la publication ont été retirés. Le travail local est conservé.',
-          limite:
-            'GitLab a refusé la publication pour une limite de service. Le travail local est conservé.',
-          indetermine:
-            'Le résultat de la publication est indéterminé. Le travail local et son journal sont conservés.',
-          reseau:
-            'La publication GitLab a échoué côté réseau. Le travail local est conservé.',
-        }
-        publiErreur.value = messages[resultat.raison ?? ''] ?? resultat.raison ??
-          'La publication n’a pas abouti. Le travail local est conservé.'
+      // Le bandeau du conflit explique déjà la situation et propose les choix.
+      if (!resultat.ok && resultat.raison !== 'conflit-distant') {
+        publiErreur.value = messageEnvoiArrete(resultat.raison)
       }
       if (resultat.ok) noterSynchro()
       await rafraichirStatutSession()
@@ -372,8 +414,8 @@ export function useDistantCorpus(deps: {
       // les autres refus gardent leur explication.
       const detail = nettoyerMessage(e)
       publiErreur.value = /fetch failed|ENOTFOUND|ECONN|ETIMEDOUT|EAI_AGAIN|network/i.test(detail)
-        ? 'Serveur injoignable — réessayez « Publier maintenant ».'
-        : `La publication n’a pas abouti : ${detail}`
+        ? `${messageEnvoiArrete('reseau')} Réessayez « Publier maintenant ».`
+        : `L’envoi n’a pas abouti. ${TRAVAIL_GARDE} Détail : ${detail}`
       await rafraichirStatutSession()
       return false
     }
@@ -471,6 +513,8 @@ export function useDistantCorpus(deps: {
     capacites,
     gesteDisponible,
     repriseCorrectionLocuteursPossible,
+    repriseImportPossible,
+    signalerServeurJoignable,
     ajoutEntretienPossible,
     fournisseurCourant,
     etatBaseMedia,
@@ -498,5 +542,8 @@ export function useDistantCorpus(deps: {
     abandonnerOrphelin,
     appliquerStatutSession,
     publierMaintenant,
+    lireVersionServeurConflit,
+    garderMaVersionConflit,
+    prendreVersionServeurConflit,
   }
 }

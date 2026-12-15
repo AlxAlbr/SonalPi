@@ -43,8 +43,6 @@ export interface OccurrenceLexico {
   valeursEntretien: Record<string, string>
   valeursParticipation: Record<string, string> | null
   themeIds: string[]
-  avant: string
-  apres: string
   pseudonyme: boolean
   /** Forme avant un regroupement manuel, utile dans les concordances. */
   formeOriginale?: string

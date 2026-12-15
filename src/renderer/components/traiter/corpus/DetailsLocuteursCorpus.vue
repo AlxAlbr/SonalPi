@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { nettoyerMessage } from '../../../erreurs'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { utiliserSonal } from '../../../composables/sonal'
 import type { LigneRepertoireLocuteurs } from '../../../../shared/corpus/repertoireLocuteurs'
@@ -14,7 +15,7 @@ import { libelleRole } from '../../../../shared/entretien/locuteurs'
 const props = defineProps<{ actif: boolean; selection: LigneRepertoireLocuteurs[] }>()
 const emit = defineEmits<{ fermer: []; selectionner: [references: ReferenceParticipation[]]; termine: [references: ReferenceParticipation[]] }>()
 const { lireDetailsLocuteurs, corrigerLocuteurs, dossierCourantDir, revisionLocuteursCorpus, dernierTirage, vue, idDistantCourant,
-  lectureSeule, gesteDisponible, suiviLocuteurs, erreurSuiviLocuteurs, suiviLocuteursCharge, allerNotes, allerLocuteurs } = utiliserSonal()
+  lectureSeule, gesteDisponible, suiviLocuteurs, erreurSuiviLocuteurs, suiviLocuteursCharge, allerNotes } = utiliserSonal()
 const vide = (): InventaireIdentitesLocuteurs => ({ locuteurs: [], participations: [], notes: [], indisponibles: [] })
 const inventaire = ref(vide()), charge = ref(false), lecture = ref(false), preparation = ref(false), enregistrement = ref(false)
 const erreur = ref(''), message = ref(''), limite = ref(100)
@@ -62,7 +63,7 @@ async function actualiser() {
     inventaire.value = resultat.inventaire; variables.value = resultat.variables; categories.value = resultat.categories
     charge.value = true; erreur.value = ''
   } catch (e) {
-    if (jeton === lectures && courant === contexte) erreur.value = e instanceof Error ? e.message : String(e)
+    if (jeton === lectures && courant === contexte) erreur.value = nettoyerMessage(e)
   } finally { if (jeton === lectures && courant === contexte) lecture.value = false }
 }
 function fermerConfirmation() {
@@ -86,7 +87,7 @@ async function preparer(titre: string, texte: string, commande: CommandeCorrecti
     if (courant !== contexte || jeton !== preparations) return
     dialogue.value?.showModal(); annuler.value?.focus()
   } catch (e) {
-    if (courant === contexte && jeton === preparations) erreur.value = e instanceof Error ? e.message : String(e)
+    if (courant === contexte && jeton === preparations) erreur.value = nettoyerMessage(e)
   } finally { if (courant === contexte && jeton === preparations) preparation.value = false }
 }
 async function confirmer() {
@@ -103,11 +104,11 @@ async function confirmer() {
     await actualiser()
     if (courant === contexte) { await nextTick(); if (courant === contexte && visible.value) titre.value?.focus() }
   } catch (e) {
-    if (courant === contexte) erreur.value = e instanceof Error ? e.message : String(e)
+    if (courant === contexte) erreur.value = nettoyerMessage(e)
   } finally { if (courant === contexte) enregistrement.value = false }
 }
 async function ouvrir(action: () => Promise<unknown>) {
-  try { await action() } catch (e) { erreur.value = e instanceof Error ? e.message : String(e) }
+  try { await action() } catch (e) { erreur.value = nettoyerMessage(e) }
 }
 watch([visible, dossierCourantDir, idDistantCourant], () => {
   contexte++; lectures++; preparations++
@@ -142,7 +143,6 @@ onBeforeUnmount(() => { contexte++; lectures++; preparations++; dialogue.value?.
         <p v-if="p.locuteurRef && !inventaire.locuteurs.some((l) => l.id === p.locuteurRef)">L’ancien locuteur associé n’existe plus. Vérifiez ce locuteur dans son entretien.</p>
         <dl v-if="Object.keys(p.valeursLoc).length"><template v-for="(mod, id) in p.valeursLoc" :key="id"><dt>{{ variable(String(id))?.lib ?? 'Ancienne donnée' }}</dt><dd>{{ valeur(String(id), mod) }}</dd></template></dl>
         <button v-if="p.locuteurRef && inventaire.locuteurs.some((l) => l.id === p.locuteurRef) && inventaire.participations.some((a) => a.locuteurRef === p.locuteurRef && a.entretienId !== p.entretienId)" type="button" :disabled="bloque" @click="preparer('Reprendre des informations locales', `Choisissez les informations à reprendre pour « ${p.nom} » dans « ${p.entretienTitre} ». Les noms, notes et associations resteront inchangés. Les changements futurs ne seront pas recopiés.`, { type: 'reprendreInformations', reference: { entretienId: p.entretienId, participationId: p.participationId }, source: { entretienId: '', participationId: '' }, choix: { pseudo: true, interviewer: true, variables: [], remplacer: false }, attendu: '' })">Reprendre des informations…</button>
-        <button type="button" :disabled="enregistrement" @click="ouvrir(() => allerLocuteurs(p.entretienId))">Ouvrir les locuteurs de {{ p.entretienTitre }}</button>
       </article>
       <section aria-label="Notes liées à la sélection"><h3>Notes liées</h3>
         <p v-if="!notes.length">Aucune note liée à ces locuteurs.</p>

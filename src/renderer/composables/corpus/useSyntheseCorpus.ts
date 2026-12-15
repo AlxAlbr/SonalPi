@@ -1,6 +1,7 @@
-import { computed, ref, toRaw, watch, type Ref } from 'vue'
+import { computed, ref, shallowRef, toRaw, watch, type Ref } from 'vue'
 import type { Categorie, EntretienFichier, EntretienRef, Variable } from '../../../shared/format'
 import type { Locuteur } from '../../../shared/locuteurs'
+import { projeterNomsLocuteurs } from '../../../shared/corpus/nomsLocuteurs'
 import type { Cas } from '../../../shared/corpus/cas'
 import { calculerExtraitsSynthese } from '../../../shared/synthese/moteur'
 import { nombreCriteresSynthese, resumerFiltresSynthese } from '../../../shared/synthese/resume'
@@ -51,8 +52,9 @@ export function useSyntheseCorpus(deps: {
   const selectionExtraitSynthese = ref<string | null>(null)
   const locuteursSynthese = ref<Locuteur[]>([])
   const entretiensCalculSynthese = ref<Array<{ id: string; titre: string; longueurSource: number | null }>>([])
-  const extraitsBrutsSynthese = ref<ExtraitSyntheseBrut[]>([])
-  const sourcesSynthese = ref<Map<string, SourcePassagePreparee>>(new Map())
+  // Gros volumes : pas de réactivité en profondeur, seules les nouvelles valeurs comptent.
+  const extraitsBrutsSynthese = shallowRef<ExtraitSyntheseBrut[]>([])
+  const sourcesSynthese = shallowRef<Map<string, SourcePassagePreparee>>(new Map())
   const diagnosticsSynthese = ref<DiagnosticSynthese[]>([])
   const resultatPerimeSynthese = ref(false)
   const calculeLeSynthese = ref<Date | null>(null)
@@ -66,6 +68,11 @@ export function useSyntheseCorpus(deps: {
   })
   function retirerFiltreCasSynthese(): void {
     filtresSynthese.value = { ...filtresSynthese.value, cas: { mode: 'sans-restriction' } }
+    // Sans thème ni cas, plus aucun résultat n'est affiché ni recalculé :
+    // le dernier calcul ne doit plus signaler ce cas. Sinon, le recalcul automatique le remplace.
+    if (filtresAppliques.value && !calculSynthesePossible.value) {
+      filtresAppliques.value = { ...filtresAppliques.value, cas: { mode: 'sans-restriction' } }
+    }
   }
 
   // Les filtres Vue peuvent contenir des proxys imbriqués après une modification.
@@ -83,14 +90,15 @@ export function useSyntheseCorpus(deps: {
   const variablesSynthese = computed(() => deps.variables.value.map((variable) => ({
     ...variable, portee: variable.portee === "participation" ? 'participation' as const : variable.portee,
   })))
-  const contexteResume = computed(() => ({
+  /** Noms des éléments du corpus, pour résumer les critères dans l'export et le bandeau de requête. */
+  const contexteResumeSynthese = computed(() => ({
     entretiens: Object.entries(deps.membership.value).map(([id, item]) => ({ id, nom: item.titre })),
     variables: variablesSynthese.value,
     locuteurs: locuteursSynthese.value,
     themes: deps.codebook.value,
     cas: Object.values(deps.cas.value),
   }))
-  const lignesResumeSynthese = computed(() => resumerFiltresSynthese(filtresAppliques.value ?? filtresSynthese.value, contexteResume.value))
+  const lignesResumeSynthese = computed(() => resumerFiltresSynthese(filtresAppliques.value ?? filtresSynthese.value, contexteResumeSynthese.value))
   const criteresActifsSynthese = computed(() => nombreCriteresSynthese(filtresAppliques.value ?? filtresSynthese.value))
   const calculSynthesePossible = computed(() => filtresSynthese.value.themes.mode === 'choix'
     || filtresSynthese.value.cas.mode === 'choix')
@@ -107,7 +115,7 @@ export function useSyntheseCorpus(deps: {
       const diagnostics: DiagnosticSynthese[] = []
       let locuteurs: Locuteur[] = []
       try {
-        locuteurs = (await window.sonal.corpus.inventaireIdentitesLocuteurs()).locuteurs
+        locuteurs = projeterNomsLocuteurs(await window.sonal.corpus.inventaireIdentitesLocuteurs())
       } catch (erreur) {
         diagnostics.push({ titre: 'Locuteurs', message: erreur instanceof Error ? erreur.message : String(erreur) })
       }
@@ -213,7 +221,7 @@ export function useSyntheseCorpus(deps: {
     modeTexteSynthese, representationSynthese, selectionExtraitSynthese,
     locuteursSynthese, entretiensCalculSynthese, extraitsSynthese, diagnosticsSynthese, resultatPerimeSynthese,
     calculeLeSynthese, entretiensAvecExtraitsSynthese, volumeTexteSynthese,
-    lignesResumeSynthese, criteresActifsSynthese, calculSynthesePossible,
+    contexteResumeSynthese, lignesResumeSynthese, criteresActifsSynthese, calculSynthesePossible,
     exportSynthesePossible, actualiserSynthese,
     perimerSynthese, reinitialiserSynthese, ouvrirExtraitSynthese,
   }

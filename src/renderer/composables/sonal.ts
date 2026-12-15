@@ -18,6 +18,7 @@ import { afficherErreurGlobale, infoGlobale } from '../erreurs'
 import { useCorpus } from './useCorpus'
 import { useSelectionCorpus } from './corpus/useSelectionCorpus'
 import { useMediasCorpus } from './corpus/useMediasCorpus'
+import { useTranscriptionAuto } from './corpus/useTranscriptionAuto'
 import { useDistantCorpus, verifierTriContenu } from './corpus/useDistantCorpus'
 import { useCycleCorpus } from './corpus/useCycleCorpus'
 import { useOperationsCorpus } from './corpus/useOperationsCorpus'
@@ -30,8 +31,12 @@ import { useSyntheseCorpus } from './corpus/useSyntheseCorpus'
 import { useSourcesAnalyseCorpus } from './corpus/useSourcesAnalyseCorpus'
 import { useAnalysesCroisees } from './corpus/useAnalysesCroisees'
 import { useEspacesTravail } from './useEspacesTravail'
+import { useOperationsAterminer } from './corpus/useOperationsAterminer'
+import type { OperationAterminer } from '../../shared/corpus/operationsAterminer'
+import { avecAttente } from '../attente'
 import type { SousEspaceAnalyse, SousEspaceOrganisation, SousEspacePreparation, VueApplication } from './espaces'
 import { useEntretien } from './useEntretien'
+import { CATALOGUE_ONGLETS, ongletsAffiches, ouvrirChoixOnglets, type OngletEntretien } from './entretien/ongletsEntretien'
 import { useAudio } from './useAudio'
 import { useGuide } from './parcours/useGuide'
 import { useExemples } from './useExemples'
@@ -74,6 +79,7 @@ export function creerSonal() {
   let fournisseurPourMedias: () => 'webdav' | 'gitlab' | null = () => null
   let etatBasePourMedias: () => 'sans-objet' | 'configuree' | 'non-configuree' | 'secret-indisponible' = () => 'sans-objet'
   let actualiserDistantPourMedias: (silencieux?: boolean) => Promise<boolean> = async () => false
+  let televersementPossiblePourMedias: () => boolean = () => false
   let reinitialiserOutilsCorpus: () => void = () => {}
   const corpus = useCorpus({ flush: () => sauverEntretien(), revision: () => revisionCorpus.value })
 
@@ -121,9 +127,8 @@ export function creerSonal() {
     },
     lectureSeule: () => !distant.entretienEditable.value, // aucune écriture d'entretien si la session n'est pas éditable
     entretienEditable: () => distant.entretienEditable.value,
-    renommageGlobalPossible: () => distant.gesteDisponible('renommageLocuteurOuvert') && distant.entretienEditable.value,
     identificationLocuteursPossible: () => distant.gesteDisponible('nommageLocuteurs') && distant.entretienEditable.value,
-    apresRenommageGlobal: () => { corpus.revisionLocuteursCorpus.value++; corpus.reinitialiserMatrice() },
+    apresCorrectionLocuteurs: () => { corpus.revisionLocuteursCorpus.value++; corpus.reinitialiserMatrice() },
     libelleValeur: (idVar, idMod) => {
       const v = corpus.variables.value.find((x) => x.id === idVar)
       const nomVar = v?.lib ?? idVar
@@ -138,8 +143,10 @@ export function creerSonal() {
     },
     // Clic DANS le texte → seek au temps interpolé à cet endroit,
     // la barre sur la forme d'onde suit, play reprend là.
+    // Pendant la lecture, un clic dans le passage en cours sert à le corriger : le son continue.
     clicTexte: (pos) => {
       if (!audio.url.value) return
+      if (audio.enLecture.value && ent.estDansPlageLue(pos)) return
       const t = ent.tempsAuTexte(pos)
       if (t != null) audio.seek(t)
     },
@@ -345,15 +352,27 @@ export function creerSonal() {
       ouvertId: ent.ouvertId,
       meta: ent.meta,
       sauver: ent.sauver,
-      reouvrir: ent.ouvrir,
+      // Une note en cours de rédaction survit au remplacement du texte.
+      reouvrir: async (id, sessionExistante) => {
+        const { brouillonNote, brouillonEditionNote } = ent
+        const [brouillon, edition] = [brouillonNote.value, brouillonEditionNote.value]
+        const ouvert = await ent.ouvrir(id, sessionExistante)
+        if (ouvert) {
+          brouillonNote.value = brouillon
+          brouillonEditionNote.value = edition
+        }
+        return ouvert
+      },
     },
     chargerLecteur: audio.charger,
+    afficherOndeLecteur: (waveform) => { audio.waveformUrl.value = waveform },
     perimerScanAnon: corpus.perimerScanAnon,
     choisirSrt: () => window.sonal.dialog.choisirSrt(racineSourcesExercice() ?? undefined),
     distantActif: () => distantActifPourMedias(),
     fournisseurDistant: () => fournisseurPourMedias(),
     etatBaseMedia: () => etatBasePourMedias(),
     actualiserDistant: (silencieux) => actualiserDistantPourMedias(silencieux),
+    televersementPossible: () => televersementPossiblePourMedias(),
   })
   const {
     audiosCorpus,
@@ -369,6 +388,7 @@ export function creerSonal() {
     regenererOndesManquantes,
     urlWaveform,
     majAudioEntretien,
+    partagerAudio,
     assignerAudioSelection,
     effacerAudioSelection,
     demanderSrt,
@@ -387,12 +407,19 @@ export function creerSonal() {
     fermerDesignationAudio,
     confirmerDesignationAudio,
   } = mediasCorpus
+  const transcriptionAuto = useTranscriptionAuto({
+    appliquerSrt: mediasCorpus.appliquerSrt,
+    texteEntretienPresent: mediasCorpus.texteEntretienPresent,
+    audioLocal: (id) => (audiosManquants.value[id] ? null : audiosCorpus.value[id]?.audio ?? null),
+  })
 
   // Quitter l'écran entretien met la lecture en PAUSE : le lecteur n'est visible
   // que là, pas de lecture fantôme sans commandes à l'écran. Consulter un autre
   // espace suit la même règle ; l'entretien, lui, reste monté en arrière-plan.
-  watch(vue, (v) => {
+  watch(vue, (v, avant) => {
     if (v !== 'entretien') audio.pause()
+    // La fiche tient compte de ce qui vient d'être fait dans l'entretien.
+    if (v === 'corpus' && avant === 'entretien') void rafraichirMetaSelection()
   })
 
   // Le corpus met à jour `codebook` (recolorer / (dés)activer / supprimer un thème)
@@ -401,6 +428,11 @@ export function creerSonal() {
   // Ouvrir l'onglet Données (écran entretien) rafraîchit la matrice corpus (requête).
   watch(ent.ongletDroite, (v) => {
     if (v === 'donnees') corpus.rafraichirMatrice()
+  })
+  // Un outil masqué depuis le menu n'est plus celui qu'on retrouve à l'ouverture d'un entretien.
+  watch(ongletsAffiches, (onglets) => {
+    const onglet = ent.ongletDroite.value
+    if (onglets.length && onglet in CATALOGUE_ONGLETS && !onglets.includes(onglet as OngletEntretien)) ent.ongletDroite.value = onglets[0]
   })
 
   let rafraichirCorpusDepuisDistant: () => Promise<void> = async () => {}
@@ -417,12 +449,18 @@ export function creerSonal() {
       viderSauvegarde: ent.viderSauvegarde,
       preserverEtAnnulerSauvegarde: ent.preserverEtAnnulerSauvegarde,
       annulerEtAttendreSauvegarde: ent.annulerEtAttendreSauvegarde,
-      correctionLocuteursEnCours: () => ent.renommageEnCours.value || ent.renommageGlobalOccupe.value,
+      correctionLocuteursEnCours: () => ent.renommageEnCours.value,
+      afficherVersion: (version) => ent.remplacerParCopie(version, false),
     },
     effets: {
       annulerPreparation: () => annulerMigration(),
       rafraichirCorpusSansFermer: () => rafraichirCorpusDepuisDistant(),
       nettoyerMiroirChange: () => nettoyerMiroirDepuisDistant(),
+      // Le bandeau peut être en retard sur une reprise qui vient de réussir : on relit le suivi avant de refuser.
+      actualisationBloqueeParSuivi: async (): Promise<boolean> => {
+        const bloquante = (ops: OperationAterminer[]) => ops.some((op) => op.type === 'locuteurs' || op.type === 'import')
+        return bloquante(operationsInterrompues.operations.value) && bloquante(await operationsInterrompues.relire())
+      },
       detecterDivergencesAnon: ent.detecterDivergencesPostTirage,
       majAudiosInaccessibles,
       reinitialiserDivergence: () => reinitialiserDivergenceDepuisDistant(),
@@ -458,6 +496,8 @@ export function creerSonal() {
     capacites,
     gesteDisponible,
     repriseCorrectionLocuteursPossible,
+    repriseImportPossible,
+    signalerServeurJoignable,
     tableLigneEditable,
     pseudonymisationLigneEditable,
     metaEditables,
@@ -468,6 +508,9 @@ export function creerSonal() {
     abandonnerOrphelin,
     appliquerStatutSession,
     publierMaintenant,
+    lireVersionServeurConflit,
+    garderMaVersionConflit,
+    prendreVersionServeurConflit,
   } = distant
   installerOperationGlobaleCorpus({
     compterEntretiens: () => Object.keys(corpus.membership.value).length,
@@ -478,6 +521,7 @@ export function creerSonal() {
   fournisseurPourMedias = () => fournisseurCourant.value
   etatBasePourMedias = () => etatBaseMedia.value
   actualiserDistantPourMedias = actualiserDistant
+  televersementPossiblePourMedias = () => gesteDisponible('televersementMedia')
   publierAvantSuppressionDefinition = async () => {
     if (idDistantCourant.value === null) {
       await ent.sauver()
@@ -546,6 +590,7 @@ export function creerSonal() {
     ouvertureEnCours, choisirFichier,
     migrationProposee, fermerMigration,
     renommagePropose, ouvrirRenommage, fermerRenommage, renommerCorpus,
+    conversionProposee, ouvrirConversion, fermerConversion, convertirVersNextcloud, convertirVersGitLab,
     authentificationProposee, ouvrirAuthentification, fermerAuthentification,
     migrationGitLabProposee, ouvrirRepriseMigrationGitLab, fermerMigrationGitLab,
     choisirDossier,
@@ -558,6 +603,8 @@ export function creerSonal() {
     migrerGitLab,
     reprendreMigrationGitLab,
     creerCorpusWebDAV,
+    ouvrirCorpusNextcloudChoisi,
+    creerCorpusNextcloudDans,
     oublierDestinationWebDAV,
     rafraichirCorpusSansFermer,
     nettoyerMiroirChange,
@@ -567,7 +614,32 @@ export function creerSonal() {
     fermerEntretien,
     reprendre,
   } = cycleCorpus
-  watch(revisionCorpus, () => { demandeDissociationAnon.value = null; demandeEditionRegleAnon.value = null })
+  /** La copie part de la dernière version du serveur lorsque celui-ci répond. */
+  async function convertirVersLocal(dossierParent: string, nomCorpus: string) {
+    await actualiserDistant(true)
+    return cycleCorpus.convertirVersLocal(dossierParent, nomCorpus)
+  }
+  const operationsInterrompues = useOperationsAterminer({ revision: revisionCorpus, distant: idDistantCourant })
+  const demandeSuiviOperation = ref<'import' | 'renommage' | null>(null)
+  watch(revisionCorpus, () => { demandeDissociationAnon.value = null; demandeEditionRegleAnon.value = null; demandeSuiviOperation.value = null })
+  async function consulterOperationInterrompue(operation: OperationAterminer): Promise<void> {
+    const revision = revisionCorpus.value
+    try {
+      if (operation.destination === 'actualiser') {
+        await avecAttente('Vérification de l’enregistrement…', () => actualiserDistant())
+      } else {
+        if (vue.value === 'entretien') await retourCorpus()
+        if (revision !== revisionCorpus.value) return
+        const onglet = operation.destination === 'import' ? 'anon' : operation.destination
+        if (!(await choisirOngletCorpus(onglet)) || revision !== revisionCorpus.value) return
+        vue.value = 'corpus'
+        if (operation.type === 'import' || operation.type === 'renommage') demandeSuiviOperation.value = operation.type
+        if (operation.type === 'locuteurs') await corpus.rafraichirSuiviLocuteurs()
+      }
+    } catch (e) {
+      afficherErreurGlobale(e, 'Impossible d’ouvrir le suivi pour le moment')
+    } finally { if (revision === revisionCorpus.value) await operationsInterrompues.actualiser() }
+  }
   // L'entretien est enregistré et fermé : le bilan global lit tous les entretiens à jour.
   demanderEditionRegleCorpus = async (demande) => {
     if (lectureSeule.value || !ent.ouvertId.value) return false
@@ -669,6 +741,7 @@ export function creerSonal() {
       genererOnde,
       rafraichirAudios,
       regenererOndesManquantes,
+      partagerAudio,
     },
     distant: {
       idCourant: idDistantCourant,
@@ -689,7 +762,7 @@ export function creerSonal() {
     confirmerFusion,
     jeterDivergence,
     garderMaVersion,
-    plusTardDivergence,
+    fermerDivergence,
     ajouterEntretien,
     exportOuvert,
     ouvrirExport,
@@ -708,7 +781,6 @@ export function creerSonal() {
     supprimer,
     ouvrirAuSegment,
     allerSaisieDonnees,
-    allerLocuteurs,
     allerNotes,
     demanderSuppressionEntretien,
     confirmerSuppressionEntretien,
@@ -728,7 +800,7 @@ export function creerSonal() {
     ouvertId: ent.ouvertId,
     sourceOuverte: ent.donneesSourceOuverte,
     enregistrerRepereSelection: ent.enregistrerRepereSelection,
-    selectionCourante: ent.selectionPassageCourante,
+    selectionCourante: ent.passageATraiter,
     ouvrirSource: ouvrirSourceLiee,
     fermerAutreFenetre: () => fermerCasPourRecueils(),
     definitionsAvecSources: () => gesteDisponible('definitionsAvecSources'),
@@ -742,7 +814,7 @@ export function creerSonal() {
     membership: corpus.membership,
     ouvertId: ent.ouvertId,
     sourceOuverte: ent.donneesSourceOuverte,
-    selectionCourante: ent.selectionPassageCourante,
+    selectionCourante: ent.passageATraiter,
     enregistrerRepereSelection: ent.enregistrerRepereSelection,
     lireIdentitesLocuteurs: corpus.lireIdentitesLocuteurs,
     ouvrirSource: ouvrirSourceLiee,
@@ -806,6 +878,7 @@ export function creerSonal() {
     ouvertId: ent.ouvertId,
     sourceOuverte: ent.donneesSourceOuverte,
     ouvrirSource: ouvrirSourceLiee,
+    sources: sourcesAnalyseCorpus,
   })
   const syntheseCorpus = useSyntheseCorpus({
     membership: corpus.membership,
@@ -1077,7 +1150,6 @@ export function creerSonal() {
   // --- Suppression d'un thème (croise corpus ↔ entretien) ---
   function blocageSuppressionDefinition(usagesOuverts: number): string | null {
     if (!ent.ouvertId.value || !entretienEditable.value) return null
-    if (idDistantCourant.value !== null) return 'Enregistrez et fermez les entretiens en édition avant de supprimer une définition de ce corpus partagé.'
     return usagesOuverts > 0 ? 'Cet entretien utilise cette définition. Enregistrez-le et fermez-le avant de la supprimer depuis le corpus.' : null
   }
 
@@ -1095,6 +1167,8 @@ export function creerSonal() {
   /** Supprime sans modifier ni publier un entretien encore ouvert. */
   async function confirmerSuppressionTheme() {
     const cible = themeASupprimer.value
+    // L'entretien ouvert est relu sur ce poste pendant la vérification : il doit être enregistré.
+    if (cible && ent.ouvertId.value) await ent.viderSauvegarde()
     if (!cible || blocageSuppressionDefinition(cible.n) || (cible.n + cible.autres > 0 && cible.partage)) return
     await lancerOperationGlobale(async () => {
       const revision = revisionCorpus.value
@@ -1357,7 +1431,7 @@ export function creerSonal() {
 
   // Le guide n'installe aucun corpus ; il observe le travail actuellement ouvert.
   const guide = useGuide({
-    analyse: { sousEspaceAnalyse, panneauAnalyseVisible, synthese: syntheseCorpus, lexico: lexicoCorpus, croisees: analysesCroisees },
+    analyse: { sousEspaceAnalyse, synthese: syntheseCorpus, lexico: lexicoCorpus, croisees: analysesCroisees },
     organisation: { sousEspaceOrganisation, cas: corpus.cas, recueils: corpus.recueils, recueilOuvertId: recueilsCorpus.recueilOuvertId,
       sauvegardeCas: casCorpus.etatSauvegardeCas, sauvegardeRecueil: recueilsCorpus.etatSauvegardeRecueil },
     retourParcours: retourAccueilParcours,
@@ -1485,8 +1559,11 @@ export function creerSonal() {
         && (!idDistantCourant.value || (!lectureSeule.value && entretienEditable.value)),
       sauvegarder: corpusDisponible && idDistantCourant.value === null,
       renommer: corpusDisponible && !lectureSeule.value && !ouvertureEnCours.value,
+      convertirDistant: corpusDisponible && idDistantCourant.value === null && !ouvertureEnCours.value,
+      convertirLocal: corpusDisponible && idDistantCourant.value !== null && !ouvertureEnCours.value,
       exporter: corpusDisponible && nombreEntretiens > 0,
       exporterEntretien: disponible && vue.value === 'entretien' && ent.ouvertId.value !== null,
+      ongletsEntretien: disponible && vue.value === 'entretien',
       ajouter: corpusDisponible && ajoutEntretienPossible.value,
       trier,
       trierContenu: trier && gesteDisponible('triContenu')
@@ -1506,8 +1583,11 @@ export function creerSonal() {
       'trier-entretiens': etatMenu.value.trier,
       'exporter-corpus': etatMenu.value.exporter,
       'exporter-entretien': etatMenu.value.exporterEntretien,
+      'choisir-onglets-entretien': etatMenu.value.ongletsEntretien,
       'sauvegarde-zip': etatMenu.value.sauvegarder,
       'renommer-corpus': etatMenu.value.renommer,
+      'convertir-distant': etatMenu.value.convertirDistant,
+      'convertir-local': etatMenu.value.convertirLocal,
       'nouveau-corpus': etatMenu.value.naviguer,
       'ouvrir-corpus': etatMenu.value.naviguer,
       'ouvrir-distant': etatMenu.value.naviguer,
@@ -1517,6 +1597,9 @@ export function creerSonal() {
       switch (action) {
         case 'exporter-entretien':
           ouvrirExport()
+          break
+        case 'choisir-onglets-entretien':
+          ouvrirChoixOnglets()
           break
         case 'annuler-frappe':
         case 'retablir-frappe': {
@@ -1565,6 +1648,12 @@ export function creerSonal() {
         }
         case 'renommer-corpus':
           await ouvrirRenommage()
+          break
+        case 'convertir-distant':
+          await ouvrirConversion('vers-distant')
+          break
+        case 'convertir-local':
+          await ouvrirConversion('vers-local')
           break
         case 'trier-entretiens': {
           const modes: readonly ModeTriEntretiens[] = ['alpha', 'ajout', 'modif', 'longueur']
@@ -1632,6 +1721,7 @@ export function creerSonal() {
     ...lexicoCorpus,
     ...syntheseCorpus,
     ...analysesCroisees,
+    ...transcriptionAuto,
     audio, // scope audio (objet nommé : les vues déstructurent ses refs)
     audiosCorpus,
     audiosManquants,
@@ -1710,6 +1800,8 @@ export function creerSonal() {
     choisirDossier,
     creerNouveauCorpus,
     creerCorpusWebDAV,
+    ouvrirCorpusNextcloudChoisi,
+    creerCorpusNextcloudDans,
     oublierDestinationWebDAV,
     ouvrirRecent,
     ouvrirCorpusWebDAV,
@@ -1721,6 +1813,12 @@ export function creerSonal() {
     idDistantCourant,
     dossierCourantDir,
     revisionCorpus,
+    operationsAterminer: operationsInterrompues.operations,
+    erreurOperationsAterminer: operationsInterrompues.erreur,
+    lectureOperationsAterminer: operationsInterrompues.lecture,
+    actualiserOperationsAterminer: operationsInterrompues.actualiser,
+    consulterOperationInterrompue,
+    demandeSuiviOperation,
     demandeDissociationAnon,
     demandeEditionRegleAnon,
     dernierTirage,
@@ -1737,6 +1835,8 @@ export function creerSonal() {
     capacites,
     gesteDisponible,
     repriseCorrectionLocuteursPossible,
+    repriseImportPossible,
+    signalerServeurJoignable,
     tableLigneEditable,
     pseudonymisationLigneEditable,
     metaEditables,
@@ -1754,6 +1854,9 @@ export function creerSonal() {
     statutSession,
     publiErreur,
     publierMaintenant,
+    lireVersionServeurConflit,
+    garderMaVersionConflit,
+    prendreVersionServeurConflit,
     migrerDepuisV1,
     retourCorpus: async () => { await retourCorpus(); retours.terminerConsultation() },
     allerAccueil,
@@ -1761,16 +1864,16 @@ export function creerSonal() {
     voirParcours,
     naviguerGuide,
     enregistrerNavigationParcours,
-    entretienEditable: computed(() => entretienEditable.value && !ent.editionNomsSuspendue.value && !ent.renommageEnCours.value),
+    entretienEditable: computed(() => entretienEditable.value && !ent.editionNomsSuspendue.value && !ent.renommageEnCours.value
+      && !(ent.ouvertId.value && transcriptionAuto.transcriptionEnCours(ent.ouvertId.value))),
     renommageGlobalDisponible: computed(() => distant.gesteDisponible('renommageLocuteurOuvert') && distant.entretienEditable.value),
     divergenceProposee,
     confirmerFusion,
     jeterDivergence,
     garderMaVersion,
-    plusTardDivergence,
+    fermerDivergence,
     ouvrirAuSegment,
     allerSaisieDonnees,
-    allerLocuteurs,
     allerNotes,
     ajouterEntretien,
     exportOuvert,
@@ -1803,6 +1906,7 @@ export function creerSonal() {
     ouvertureEnCours, choisirFichier,
     migrationProposee, fermerMigration,
     renommagePropose, ouvrirRenommage, fermerRenommage, renommerCorpus,
+    conversionProposee, ouvrirConversion, fermerConversion, convertirVersNextcloud, convertirVersGitLab, convertirVersLocal,
     authentificationProposee, ouvrirAuthentification, fermerAuthentification,
     migrationGitLabProposee, ouvrirRepriseMigrationGitLab, fermerMigrationGitLab,
     etatMigration, annulationMigrationDemandee, annulerMigration,

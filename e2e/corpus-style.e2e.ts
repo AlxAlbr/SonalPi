@@ -92,15 +92,11 @@ test('les panneaux du corpus reprennent le style de la préparation', async () =
       }
       await page.locator('.onglets-corpus').getByRole('button', { name: 'Locuteurs', exact: true }).click()
       const locuteurs = page.locator('.locuteurs-corpus')
-      await locuteurs.getByRole('button', { name: 'Détails et vérifications…', exact: true }).click()
-      await expect(locuteurs.getByRole('listbox', { name: 'Locuteurs', exact: true })).toBeVisible()
-      const details = locuteurs.locator('.details-locuteurs')
-      await expect(details).toBeVisible()
-      await expect(locuteurs.locator('.personnes-corpus')).toHaveCount(0)
-      const cadre = await details.boundingBox()
+      await expect(locuteurs.getByRole('group', { name: 'Locuteurs', exact: true })).toBeVisible()
+      await expect(locuteurs.locator('.details-secondaires, .details-locuteurs, .personnes-corpus')).toHaveCount(0)
+      const cadre = await locuteurs.locator('.vue-locuteurs').boundingBox()
       expect(cadre!.x).toBeGreaterThanOrEqual(0)
       expect(cadre!.x + cadre!.width).toBeLessThanOrEqual(largeur + 1)
-      await details.getByRole('button', { name: 'Fermer les détails', exact: true }).click()
     }
   } finally {
     await app.close()

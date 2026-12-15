@@ -31,7 +31,7 @@ import type { MiroirWebDAV } from './miroirWebDAV'
 import type { CorpusStore } from '../corpusStore'
 import * as corpusModel from '../../shared/corpus'
 import type { IdentiteSession } from './sessions'
-import { autoriserRepriseVerrousPerimes, ProviderPutConditionnel } from '../verrous/providerPutConditionnel'
+import { autoriserRepriseVerrousPerimes, operationDuVerrou, ProviderPutConditionnel, supprimerVerrouLibre } from '../verrous/providerPutConditionnel'
 import { ProviderFilesLock } from '../verrous/providerFilesLock'
 import type { ContenuVerrou, VerrouProvider } from '../verrous/types'
 import { appliquerRegleAnonEntretienAvecBilan } from '../../shared/entretien/anon'
@@ -131,6 +131,8 @@ export class TransactionsCorpus {
   private readonly ajoutsVariante: AjoutsVarianteAnonWebDAV
   private readonly correctionsLocuteurs: CorrectionsLocuteursWebDAV
   private mutationsEnCours = 0
+  /** Fin de la dernière mutation demandée : les mutations d'un même poste passent l'une après l'autre. */
+  private fileMutations: Promise<void> = Promise.resolve()
 
   constructor(
     private readonly client: ClientWebDAV,
@@ -167,12 +169,13 @@ export class TransactionsCorpus {
       })
     // Une réservation expirée des définitions, laissée par ce poste, est retirée à la demande suivante.
     autoriserRepriseVerrousPerimes(client.config.baseUrl,
-      (chemin) => chemin === CHEMIN_VERROU_CORPUS && this.repriseVerrouCorpusPerimeAutorisee())
+      (chemin, demandeur) => chemin === CHEMIN_VERROU_CORPUS && this.repriseVerrouCorpusPerimeAutorisee(operationDuVerrou(demandeur)))
     this.ajoutsVariante = new AjoutsVarianteAnonWebDAV({ client, dirLocal: miroir.dirLocal, identite,
       miroir: (contenu, etag) => { this.ecrireCorpusLocal(contenu); miroir.noterEtagPublie(CHEMIN_CORPUS, etag) },
     })
     const identiteRenommage = () => ({ ...this.identite(), sessionId: `rename-${randomUUID()}` })
     this.renommages = new RenommagesAnonWebDAV({
+      machineId: () => this.identite().machineId,
       client, store: getStore(), dirLocal: miroir.dirLocal,
       miroir: (chemin, contenu, etag) => {
         this.ecrireEntretienLocal(chemin, contenu)
@@ -191,6 +194,7 @@ export class TransactionsCorpus {
     })
     const identiteDissociation = () => ({ ...this.identite(), sessionId: `dissociation-${randomUUID()}` })
     this.dissociations = new DissociationsAnonWebDAV({
+      machineId: () => this.identite().machineId,
       client, dirLocal: miroir.dirLocal,
       miroir: (chemin, contenu, etag) => {
         this.ecrireEntretienLocal(chemin, contenu)
@@ -209,6 +213,7 @@ export class TransactionsCorpus {
     })
     const identiteSuppression = () => ({ ...this.identite(), sessionId: `suppression-anon-${randomUUID()}` })
     this.suppressions = new SuppressionsAnonWebDAV({
+      machineId: () => this.identite().machineId,
       client, dirLocal: miroir.dirLocal,
       miroir: (chemin, contenu, etag) => {
         this.ecrireEntretienLocal(chemin, contenu)
@@ -227,6 +232,7 @@ export class TransactionsCorpus {
     })
     const identiteRetrait = () => ({ ...this.identite(), sessionId: `retrait-variante-${randomUUID()}` })
     this.retraitsVariante = new RetraitsVarianteAnonWebDAV({
+      machineId: () => this.identite().machineId,
       utilisateur: () => this.identite().userId,
       client, dirLocal: miroir.dirLocal,
       verifierContexte: (etape) => this.verifierRetraitDisponible(etape),
@@ -336,14 +342,19 @@ export class TransactionsCorpus {
   }
   /** Vrai si aucune opération longue ne tourne et qu'aucune opération n'est à reprendre sur ce poste.
    *  Les modifications courtes ne comptent pas : une réservation expirée ne peut pas être la leur. */
-  private repriseVerrouCorpusPerimeAutorisee(): boolean {
+  private repriseVerrouCorpusPerimeAutorisee(operationDemandeuse: string | null = null): boolean {
+    // L'opération qui reprend ne se bloque pas elle-même : son propre suivi ne compte pas.
+    const autre = (operation: string, active: () => unknown) => operation !== operationDemandeuse && !!active()
     try {
-      return !this.correctionsLocuteurs.occupe && !this.renommageEnCours && !this.dissociationEnCours && !this.suppressionEnCours
-        && !this.retraitVarianteEnCours && !this.importCorrespondancesEnCours && !this.operationThemeEnCours
+      return !autre('locuteurs', () => this.correctionsLocuteurs.occupe || this.lireSuiviCorrectionLocuteurs())
+        && !autre('rename', () => this.renommageEnCours || this.lireSuiviRenommageAnon())
+        && !autre('dissociation', () => this.dissociationEnCours || this.lireSuiviDissociationAnon())
+        && !autre('suppression-anon', () => this.suppressionEnCours || this.lireSuiviSuppressionAnon())
+        && !autre('retrait-variante', () => this.retraitVarianteEnCours || this.lireSuiviRetraitVarianteAnon())
+        && !autre('import', () => this.importCorrespondancesEnCours || this.lireSuiviImportCorrespondances())
+        && !autre('theme', () => this.operationThemeEnCours || this.lireSuiviOperationTheme())
         && !this.gardePseudos.retientVerrou
-        && !this.lirePublicationEntretien() && !this.lireAjoutVariante() && !this.lireSuiviRenommageAnon()
-        && !this.lireSuiviDissociationAnon() && !this.lireSuiviSuppressionAnon() && !this.lireSuiviRetraitVarianteAnon()
-        && !this.lireSuiviCorrectionLocuteurs() && !this.lireSuiviImportCorrespondances() && !this.lireSuiviOperationTheme()
+        && !this.lirePublicationEntretien() && !this.lireAjoutVariante()
     } catch {
       return false
     }
@@ -420,6 +431,7 @@ export class TransactionsCorpus {
   }
   lireSuiviSuppressionAnon() { return this.suppressions.lireSuivi() }
   relireSuiviSuppressionAnon(id: string) { return this.suppressions.relireSuivi(id) }
+  abandonnerSuppressionAnon(id: string) { return this.suppressions.abandonner(id) }
   get suppressionEnCours() { return this.suppressions.occupe }
   cibleSuppressionProtegee(id: string) { return this.suppressions.cibleProtegee(id) }
 
@@ -455,6 +467,11 @@ export class TransactionsCorpus {
       || this.ajoutsVariante.lireEnvoi() || this.gardePseudos.lireEnvoi()) throw new Error('Terminez les autres opérations du corpus avant de corriger ses locuteurs.')
   }
 
+  retirerAlias(commande: import('../retraitAliasDistant').CommandeRetraitAliasDistant) {
+    exigerGeste('webdav', 'anon.retirer-alias'); this.exigerAutresOperationsLocuteurs()
+    return this.correctionsLocuteurs.retirerAlias(commande)
+  }
+
   lireDetailsLocuteursCorrection() {
     this.exigerAutresOperationsLocuteurs()
     return this.correctionsLocuteurs.lireDetails()
@@ -488,11 +505,24 @@ export class TransactionsCorpus {
     return this.correctionsLocuteurs.reconcilier(id)
   }
 
+  /** Deux gestes rapprochés, comme créer puis renommer un thème, attendent leur tour
+   *  au lieu de se disputer la réservation du corpus prise par ce même poste. */
   private async avecMutation<T>(action: () => Promise<T>): Promise<T> {
     this.exigerSansImportCorrespondances()
     this.exigerSansRenommage()
     this.mutationsEnCours++
-    try { return await action() } finally { this.mutationsEnCours-- }
+    const precedente = this.fileMutations
+    let terminer!: () => void
+    this.fileMutations = new Promise<void>((resolve) => { terminer = resolve })
+    try {
+      await precedente
+      this.exigerSansImportCorrespondances()
+      this.exigerSansRenommage()
+      return await action()
+    } finally {
+      this.mutationsEnCours--
+      terminer()
+    }
   }
 
   private exigerImportDisponible(): void {
@@ -843,6 +873,8 @@ export class TransactionsCorpus {
       const store = this.getStore()
       const plan = store.preparerSuppressionEntretien(id, impactAttendu)
       const contenuCorpus = JSON.stringify(plan.corpusApres, null, 2)
+      let archive: string | null = null
+      let supprime = false
       try {
         let etagCorpusPublie = ''
         try {
@@ -856,6 +888,7 @@ export class TransactionsCorpus {
         const destination = await this.destinationCorbeilleDistante(id)
         try {
           await this.client.deplacer(CHEMIN_ENTRETIEN(id), destination)
+          archive = destination
         } catch (e) {
           if (!(e instanceof ErreurHttp && e.statut === 404)
             && !await this.deplacementConfirme(CHEMIN_ENTRETIEN(id), destination)) {
@@ -864,12 +897,16 @@ export class TransactionsCorpus {
               'Le membership a été mis à jour mais le fichier entretien n\u2019a pas pu être archivé sur le serveur — il sera récupéré au prochain passage.',
             )
           }
+          if (!(e instanceof ErreurHttp && e.statut === 404)) archive = destination
         }
         store.appliquerTransactionFichiers(plan)
         if (etagCorpusPublie) this.miroir.noterEtagPublie(CHEMIN_CORPUS, etagCorpusPublie)
+        supprime = true
         return plan.corpusApres
       } finally {
-        await providerEntretien.liberer(cheminVerrou).catch(() => {})
+        await providerEntretien.liberer(this.cheminVerrouApresArchivage(cheminVerrou, archive)).catch(() => {})
+        // L'entretien a quitté le corpus : son fichier de réservation, désormais libre, n'a plus d'usage.
+        if (supprime && cheminVerrou.startsWith('verrous/')) await supprimerVerrouLibre(this.client, cheminVerrou)
       }
     } catch (e) {
       throw classifier(e)
@@ -902,6 +939,7 @@ export class TransactionsCorpus {
         const providerEntretien = this.providerPourEntretien()
         const cheminVerrou = this.cheminVerrouEntretien(id)
         let entretienVerrouille = false
+        let archive: string | null = null
         try {
           const acqE = await providerEntretien.acquerir(cheminVerrou)
           if (!acqE.ok) continue
@@ -910,15 +948,17 @@ export class TransactionsCorpus {
           const destination = await this.destinationCorbeilleDistante(id)
           try {
             await this.client.deplacer(source, destination)
+            archive = destination
           } catch (e) {
             if (!(e instanceof ErreurHttp && e.statut === 404)
               && !await this.deplacementConfirme(source, destination)) continue
+            if (!(e instanceof ErreurHttp && e.statut === 404)) archive = destination
           }
           this.archiverOrphelinLocal(id, basename(destination))
           archives.push(id)
         } finally {
           if (entretienVerrouille) {
-            await providerEntretien.liberer(cheminVerrou).catch(() => {})
+            await providerEntretien.liberer(this.cheminVerrouApresArchivage(cheminVerrou, archive)).catch(() => {})
           }
         }
       }
@@ -980,7 +1020,9 @@ export class TransactionsCorpus {
 
       const sessions = this.options.getSessions?.() ?? null
       const idsTenus = new Set(sessions?.idsTenus() ?? [])
-      if (cibles.sessionsFermees && (idsTenus.size || sessions?.idsRecuperablesLocalement?.().length || this.options.sessionsEnCours?.().length)) {
+      // Les entretiens ouverts sur ce poste restent protégés par leur propre réservation et sont relus sur ce poste ;
+      // seules une session interrompue ou une opération en cours empêchent la suppression.
+      if (cibles.sessionsFermees && (sessions?.idsRecuperablesLocalement?.().length || this.options.sessionsEnCours?.().length)) {
         throw new ErreurTransaction('Enregistrez et fermez les entretiens en édition avant de supprimer une définition du corpus partagé.')
       }
       for (const id of ids) {
@@ -1054,6 +1096,7 @@ export class TransactionsCorpus {
               valideJusqua = Math.min(valideJusqua, debut + preuve.dureeGarantieMs)
             }
             for (const id of ids) {
+              if (idsTenus.has(id)) continue
               if (await this.etagServeurDe(CHEMIN_ENTRETIEN(id)) !== etags.get(id)) {
                 throw new ErreurTransaction('Un entretien a changé pendant la vérification. Aucune suppression envoyée ; actualisez le corpus.')
               }
@@ -1562,6 +1605,12 @@ export class TransactionsCorpus {
 
   private cheminVerrouEntretien(id: string): string {
     return this.options.verrouNatif ? CHEMIN_ENTRETIEN(id) : `verrous/${id}.lock.json`
+  }
+
+  /** Une réservation native est posée sur le fichier lui-même et le suit dans la corbeille ;
+   *  c'est donc à son nouvel emplacement qu'il faut la libérer. */
+  private cheminVerrouApresArchivage(cheminVerrou: string, archive: string | null): string {
+    return this.options.verrouNatif && archive ? archive : cheminVerrou
   }
 
   /** ETag serveur courant d'un fichier, observé par PROPFIND Depth:1. */

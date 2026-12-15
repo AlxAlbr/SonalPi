@@ -43,6 +43,7 @@ for (const port of [8080, 8081]) {
       const page = await app.firstWindow()
       await attendreAccueil(page)
       await page.locator('.carte-demo.distant-corpus').click()
+      await page.locator('.modale-distant .lien-saisie').click()
       await page.locator('.modale-distant input.champ').nth(0).fill(client.config.baseUrl)
       await page.locator('.modale-distant input.champ').nth(1).fill('max')
       await page.locator('.modale-distant input[type=password]').fill('max-max-1234')

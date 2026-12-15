@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { validerOperationNommageLocuteurs, type OperationNommageLocuteurs, type CommandeCorrectionLocuteurs } from '../../shared/corpus/contratsLocuteurs'
 import type { CorrectionLocuteursSessionGitLab } from './session'
+import { planRetraitAliasDistant, type CommandeRetraitAliasDistant } from '../retraitAliasDistant'
 import { preparerNommageLocuteurs, type PlanCorrectionLocuteurs, type SourceCorrectionLocuteurs, preparerCorrectionLocuteurs } from '../preparationCorrectionsLocuteurs'
 import type { DetailsLocuteurs } from '../../shared/corpus/detailsLocuteurs'
 import { inventorierLocuteurs } from '../../shared/corpus/inventaireLocuteurs'
@@ -380,8 +381,12 @@ export class TransactionsGitLab {
       operation.type !== 'rapprocherAuNommage' ? session.entretienId : undefined)
   }
 
+  retirerAlias(commande: CommandeRetraitAliasDistant, verifier: (cibles?: readonly string[]) => void) {
+    return this.publierCorrectionLocuteurs((corpus, sources) => ({ ...planRetraitAliasDistant(corpus, sources, commande), locuteurId: '' }), verifier, undefined, undefined, true)
+  }
+
   private publierCorrectionLocuteurs(preparer: (corpus: string, sources: SourceCorrectionLocuteurs[]) => PlanCorrectionLocuteurs,
-    verifierSessionsFermees: (cibles?: readonly string[]) => void, session?: CorrectionLocuteursSessionGitLab & { entretienId: string }, entretienUnique?: string): Promise<string> {
+    verifierSessionsFermees: (cibles?: readonly string[]) => void, session?: CorrectionLocuteursSessionGitLab & { entretienId: string }, entretienUnique?: string, retraitAlias = false): Promise<string> {
     return this.options.file.executer(async () => {
       this.verifierTransactionReconciliee()
       if (!this.options.journal) throw new Error('Le suivi de la correction est indisponible. Aucun locuteur modifié.')
@@ -412,14 +417,14 @@ export class TransactionsGitLab {
         const corpusModifie = JSON.stringify(plan.corpusAvant) !== JSON.stringify(plan.corpusApres)
         // Un retrait doit aussi empêcher l’ajout concurrent d’une référence dans un autre entretien.
         const retraitIdentite = Object.keys(plan.corpusAvant.locuteurs).some((id) => !Object.hasOwn(plan.corpusApres.locuteurs, id))
-        const operationId = `locuteurs-${this.nouvelleOperation()}`
+        const operationId = `${retraitAlias ? 'retrait-alias' : 'locuteurs'}-${this.nouvelleOperation()}`
         if (corpusModifie || modifies.size) {
           const actions: ActionPlanGitLab[] = [corpusModifie ? this.actionCorpus(frais, plan) : {
             action: 'garde', chemin: this.cheminCorpus, commitId: frais.fichier.commitId, executable: frais.fichier.executable,
           }, ...sources.filter((s) => modifies.has(s.id)).map((s): ActionPlanGitLab => ({
             action: 'update', chemin: this.cheminDistant(`entretiens/${s.id}.json`),
             contenu: JSON.stringify(modifies.get(s.id), null, 2), commitId: s.commitId,
-          })), ...sources.filter((s) => retraitIdentite && !modifies.has(s.id)).map((s): ActionPlanGitLab => ({
+          })), ...sources.filter((s) => (retraitIdentite || retraitAlias) && !modifies.has(s.id)).map((s): ActionPlanGitLab => ({
             action: 'garde', chemin: this.cheminDistant(`entretiens/${s.id}.json`), commitId: s.commitId, executable: s.executable,
           }))]
           this.verifierBornes(operationId, actions, droitsEntretiens.length + 1)
@@ -427,7 +432,7 @@ export class TransactionsGitLab {
           const attenduSession = session ? modifies.has(session.entretienId) ? JSON.stringify(modifies.get(session.entretienId), null, 2) : session.avant : null
           if (session && attenduSession !== null) session.preparer(operationId, attenduSession)
           const resultat = await this.options.publication.publierSousDroits({ operationId, nature: 'transaction-corpus', actions }, [droit, ...droitsEntretiens])
-          this.verifierPublication(resultat, 'La correction des locuteurs')
+          this.verifierPublication(resultat, retraitAlias ? 'Le retrait de l’alias' : 'La correction des locuteurs')
           if (session && attenduSession !== null) {
             const confirme = await this.options.depot.lireFichier(this.cheminDistant(`entretiens/${session.entretienId}.json`), this.branche)
             if (!confirme || confirme.contenu !== attenduSession) throw new Error('Le renommage a été envoyé mais sa relecture reste à vérifier. Rouvrez le corpus.')

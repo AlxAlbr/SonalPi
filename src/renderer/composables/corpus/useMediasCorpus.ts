@@ -7,6 +7,7 @@ import { texteDuCorps } from '../../../shared/entretien/entretien'
 import { referenceMediaDistant, type EntretienRef, type ReferenceMediaDistant } from '../../../shared/format'
 import type { DetailsSelectionCorpus } from './useSelectionCorpus'
 import type { MotifLectureMediaDistante } from '../../../shared/distant'
+import { afficherErreurGlobale, infoGlobale } from '../../erreurs'
 
 type InventaireMedias = Record<string, { audio: string | null; waveform: string | null }>
 type AudiosManquants = Record<string, 'manquant'>
@@ -33,12 +34,16 @@ export function useMediasCorpus(deps: {
   selection: SelectionMediaCorpus
   entretien: EntretienMediaCorpus
   chargerLecteur: (audio: string | null, waveform: string | null) => void
+  /** Affiche une forme d'onde dans le lecteur, sans recharger l'audio en cours. */
+  afficherOndeLecteur?: (waveform: string | null) => void
   perimerScanAnon: () => void
   choisirSrt: () => Promise<{ nom: string; contenu: string } | null>
   distantActif: () => boolean
   fournisseurDistant: () => 'webdav' | 'gitlab' | null
   etatBaseMedia: () => 'sans-objet' | 'configuree' | 'non-configuree' | 'secret-indisponible'
   actualiserDistant: (silencieux?: boolean) => Promise<boolean>
+  /** Vrai si le corpus en ligne accepte qu'on y dépose des médias depuis ce poste. */
+  televersementPossible?: () => boolean
 }) {
   const audiosCorpus = ref<InventaireMedias>({})
   const audiosManquants = ref<AudiosManquants>({})
@@ -134,13 +139,36 @@ export function useMediasCorpus(deps: {
     await genererEtEcrireWaveform(id, audioRef)
   }
 
+  /** Formes d'onde en cours de calcul, ou impossibles à produire pendant cette session.
+   *  Un audio que le poste ne sait pas décoder n'est ainsi relu qu'une fois,
+   *  et non à chaque ouverture de son entretien. */
+  const ondesEnCours = new Map<string, Promise<boolean>>()
+  const ondesImpossibles = new Set<string>()
+
+  /** Calcule la forme d'onde manquante d'un entretien ; un calcul déjà lancé est partagé, jamais refait. */
+  function completerOnde(id: string, audioRef: string): Promise<boolean> {
+    const cle = `${id}\n${audioRef}`
+    if (ondesImpossibles.has(cle)) return Promise.resolve(false)
+    const enCours = ondesEnCours.get(cle)
+    if (enCours) return enCours
+    const calcul = genererEtEcrireWaveform(id, audioRef)
+      .then((chemin) => {
+        if (!chemin) ondesImpossibles.add(cle)
+        return Boolean(chemin)
+      })
+      .finally(() => ondesEnCours.delete(cle))
+    ondesEnCours.set(cle, calcul)
+    return calcul
+  }
+
   async function regenererOndesManquantes(): Promise<void> {
     const cibles = Object.entries(audiosCorpus.value).filter(([, media]) => media.audio && !media.waveform)
     if (cibles.length === 0) return
+    let produites = 0
     for (const [id, media] of cibles) {
-      await genererEtEcrireWaveform(id, media.audio!)
+      if (await completerOnde(id, media.audio!)) produites++
     }
-    await rafraichirAudios()
+    if (produites) await rafraichirAudios()
   }
 
   function urlWaveform(id: string): string | null {
@@ -179,15 +207,62 @@ export function useMediasCorpus(deps: {
       return
     }
     verificationMediaDistant.value = null
-    if (!media.waveform) {
-      const chemin = await genererEtEcrireWaveform(id, audioRef)
-      if (chemin) await rafraichirAudios()
-    }
-    const waveform = audiosCorpus.value[id]?.waveform
     deps.chargerLecteur(
       urlMediaAudio(audioRef),
-      waveform ? urlMediaWaveform(id, Date.now()) : null,
+      media.waveform ? urlMediaWaveform(id, Date.now()) : null,
     )
+    // Le calcul d'une forme d'onde lit tout l'audio : il ne retarde pas l'ouverture de l'entretien,
+    // la forme d'onde apparaît dans le lecteur dès qu'elle est prête.
+    if (!media.waveform) void completerOndeOuverte(id, audioRef)
+  }
+
+  async function completerOndeOuverte(id: string, audioRef: string): Promise<void> {
+    if (!(await completerOnde(id, audioRef))) return
+    await rafraichirAudios()
+    if (deps.entretien.ouvertId.value === id && audiosCorpus.value[id]?.waveform) {
+      deps.afficherOndeLecteur?.(urlMediaWaveform(id, Date.now()))
+    }
+  }
+
+  /** Dossier du serveur où sont déposés les audios importés depuis ce poste. */
+  const DOSSIER_MEDIAS = 'medias'
+
+  /** Sur un corpus en ligne, un audio importé est aussi envoyé sur le serveur puis désigné pour l'entretien :
+   *  les autres membres le reçoivent à leur prochaine actualisation.
+   *  Un fichier déjà présent sous ce nom n'est jamais écrasé : l'envoi prend le nom libre proposé.
+   *  L'envoi se fait en arrière-plan ; un échec est signalé sans toucher à l'audio local. */
+  async function partagerAudio(id: string, source: string): Promise<void> {
+    if (!deps.distantActif() || deps.fournisseurDistant() !== 'webdav' || !deps.televersementPossible?.()) return
+    const nom = source.split(/[\\/]/).pop() ?? source
+    let cible = `${DOSSIER_MEDIAS}/${nom}`
+    infoGlobale.value = `Envoi de l’audio « ${nom} » sur le serveur… Vous pouvez continuer à travailler.`
+    try {
+      let envoi = await window.sonal.distant.televerserAudio(source, cible)
+      if (!envoi.ok && envoi.raison === 'existe' && envoi.suggere) {
+        cible = envoi.suggere
+        envoi = await window.sonal.distant.televerserAudio(source, cible)
+      }
+      if (!envoi.ok) {
+        const raisons: Record<string, string> = {
+          'lecture-impossible': 'le fichier est illisible sur ce poste',
+          '413': 'le serveur refuse un fichier de cette taille',
+          '507': 'l’espace de stockage du serveur est plein',
+        }
+        throw new Error(raisons[envoi.raison ?? ''] ?? 'le serveur ne l’a pas accepté (réseau ou droits)')
+      }
+      if (deps.entretien.ouvertId.value === id) {
+        deps.entretien.meta.audioDistant = referenceMediaDistant(cible)
+        await deps.entretien.sauver()
+      } else {
+        const designation = await window.sonal.distant.designerAudio(id, cible)
+        if (!designation.ok) throw new Error(`le fichier est sur le serveur, mais l’entretien n’a pas pu y être relié (${designation.raison ?? 'refus'})`)
+      }
+      // La copie du serveur est déjà sur ce poste : les prochaines lectures la prennent.
+      await rafraichirAudios()
+      infoGlobale.value = `L’audio « ${nom} » est envoyé sur le serveur : les autres membres le recevront à leur prochaine actualisation.`
+    } catch (e) {
+      afficherErreurGlobale(e, `L’audio « ${nom} » reste sur ce poste seulement`)
+    }
   }
 
   async function assignerAudioSelection(): Promise<void> {
@@ -197,6 +272,7 @@ export function useMediasCorpus(deps: {
     if (!source) return
     const audio = await window.sonal.corpus.assignerAudio(id, source)
     if (!audio) return
+    void partagerAudio(id, source)
     await genererEtEcrireWaveform(id, audio.audioRef)
     await rafraichirAudios()
     await rafraichirIntegriteAudios()
@@ -249,33 +325,43 @@ export function useMediasCorpus(deps: {
 
   async function importerSrtDans(id: string): Promise<void> {
     await choisirSrtAvantMutation(deps.choisirSrt, async (fichier) => {
-      let importe: ResultatImport
-      try {
-        importe = importerFichier(fichier.nom, fichier.contenu, (html) =>
-          new DOMParser().parseFromString(html, 'text/html'),
-        )
-      } catch (erreur) {
-        srtMessage.value = erreur instanceof Error ? erreur.message : String(erreur)
-        return
-      }
-      srtMessage.value = null
-      const ouvert = deps.entretien.ouvertId.value === id
-      if (ouvert) await deps.entretien.sauver()
-      try {
-        await window.sonal.corpus.remplacerTranscription(id, {
-          corpsTexte: importe.payload.corpsTexte,
-          annotations: importe.payload.annotations,
-          ancres: importe.payload.ancres,
-          participations: importe.payload.participations,
-        })
-        deps.perimerScanAnon()
-      } catch (erreur) {
-        srtMessage.value = erreur instanceof Error ? erreur.message : String(erreur)
-        return
-      }
-      if (ouvert) await deps.entretien.reouvrir(id, true)
-      await deps.selection.rafraichirMetaSelection()
+      srtMessage.value = await appliquerSrt(id, fichier)
     })
+  }
+
+  /** Remplace le texte d'un entretien par un SRT ; renvoie le message d'erreur, ou null. */
+  async function appliquerSrt(id: string, fichier: { nom: string; contenu: string }): Promise<string | null> {
+    let importe: ResultatImport
+    try {
+      importe = importerFichier(fichier.nom, fichier.contenu, (html) =>
+        new DOMParser().parseFromString(html, 'text/html'),
+      )
+    } catch (erreur) {
+      return erreur instanceof Error ? erreur.message : String(erreur)
+    }
+    const ouvert = deps.entretien.ouvertId.value === id
+    if (ouvert) await deps.entretien.sauver()
+    try {
+      await window.sonal.corpus.remplacerTranscription(id, {
+        corpsTexte: importe.payload.corpsTexte,
+        annotations: importe.payload.annotations,
+        ancres: importe.payload.ancres,
+        participations: importe.payload.participations,
+      })
+      deps.perimerScanAnon()
+    } catch (erreur) {
+      return erreur instanceof Error ? erreur.message : String(erreur)
+    }
+    if (ouvert) await deps.entretien.reouvrir(id, true)
+    await deps.selection.rafraichirMetaSelection()
+    return null
+  }
+
+  /** Vrai si l'entretien contient déjà du texte, enregistrements en cours compris. */
+  async function texteEntretienPresent(id: string): Promise<boolean> {
+    if (deps.entretien.ouvertId.value === id) await deps.entretien.sauver()
+    const lecture = await window.sonal.corpus.lireEntretien(id)
+    return lecture.ok && texteDuCorps(lecture.data.corpsTexte).trim() !== ''
   }
 
   async function reassignerAudioEntretienOuvert(): Promise<void> {
@@ -285,6 +371,7 @@ export function useMediasCorpus(deps: {
     if (!source) return
     const audio = await window.sonal.corpus.assignerAudio(id, source)
     if (!audio) return
+    void partagerAudio(id, source)
     await genererEtEcrireWaveform(id, audio.audioRef)
     if (deps.entretien.ouvertId.value === id) {
       deps.entretien.meta.audioRef = audio.audioRef
@@ -417,6 +504,8 @@ export function useMediasCorpus(deps: {
     effacerAudioSelection,
     demanderSrt,
     confirmerSrt,
+    appliquerSrt,
+    texteEntretienPresent,
     reassignerAudioEntretienOuvert,
     associerAudioEntretienOuvert,
     rapatrierAudioMaintenant,
@@ -426,5 +515,6 @@ export function useMediasCorpus(deps: {
     ouvrirDesignationAudio,
     fermerDesignationAudio,
     confirmerDesignationAudio,
+    partagerAudio,
   }
 }

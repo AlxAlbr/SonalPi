@@ -16,17 +16,32 @@ distants, jamais comme des dossiers locaux.
 
 Depuis l'accueil, carte « ☁️ Nouveau corpus distant » (rubrique *En équipe*) :
 
-1. **Emplacement sur le serveur** : l'adresse du futur dossier, par ex.
-   `https://nuage.exemple.org/remote.php/dav/files/moi/MonProjet`.
-   L'app affiche l'emplacement résolu avant de créer — vérifiez-le.
-2. Votre **login** et un **mot de passe d'application** Nextcloud
-   (Paramètres → Sécurité → « Créer un nouveau mot de passe d'app » — jamais votre
-   mot de passe principal).
-3. Le **nom du projet**.
+1. Dans l'onglet **Nextcloud**, cliquez sur votre serveur (« Se connecter à… »).
+   Si le vôtre n'est pas dans la liste, choisissez « Autre serveur… » et saisissez
+   seulement son nom de domaine, par ex. `nuage.exemple.org` : Sonal vérifie qu'il
+   s'agit d'un Nextcloud et le retient pour la prochaine fois.
+2. Votre navigateur s'ouvre sur la page de Nextcloud : connectez-vous comme
+   d'habitude, puis cliquez sur « Autoriser l'accès ». Revenez dans Sonal, qui
+   continue tout seul. Aucun mot de passe n'est à créer ni à copier, et la
+   connexion par l'établissement (SSO) fonctionne comme dans le navigateur.
+   Si la page ne s'ouvre pas, « Copier le lien » permet de l'ouvrir à la main.
+3. **Parcourez vos dossiers** jusqu'à l'endroit où le corpus doit être créé.
+4. Donnez le **nom du projet** : un dossier de ce nom est créé à l'endroit choisi.
 
-L’adresse doit utiliser **HTTPS**, car les identifiants WebDAV ne doivent jamais
-circuler en clair. HTTP est accepté uniquement pour un serveur de développement
-sur `localhost`, `127.0.0.1` ou `::1`.
+Une fois connecté sur un serveur, Sonal ne repasse plus par le navigateur pour
+les autres corpus de ce serveur. « Changer de compte » force une nouvelle
+connexion. L'accès accordé s'appelle « Sonal » : il peut être retiré à tout moment
+depuis Nextcloud (Paramètres → Sécurité).
+
+La saisie manuelle reste disponible (« Saisie manuelle » sous le formulaire) pour
+un serveur qui n'offre pas la connexion par le navigateur : adresse complète du
+dossier, par ex. `https://nuage.exemple.org/remote.php/dav/files/moi/MonProjet`,
+login et mot de passe d'application (Paramètres → Sécurité → « Créer un nouveau mot
+de passe d'app » — jamais votre mot de passe principal).
+
+La connexion doit utiliser **HTTPS**, car les accès ne doivent jamais circuler en
+clair. HTTP est accepté uniquement pour un serveur de développement sur
+`localhost`, `127.0.0.1` ou `::1`.
 
 Le bouton crée le corpus sur le serveur puis **l'ouvre aussitôt** — même
 comportement que la création locale. Il réapparaîtra dans vos « Récents » avec
@@ -52,6 +67,39 @@ Pour un corpus local, le même bouton ne déplace pas non plus les fichiers.
 Renommer le dossier dans l'explorateur ou dans Nextcloud n'est pas équivalent :
 cela peut rendre les chemins de médias ou la connexion mémorisée invalides.
 
+## Convertir un corpus local en corpus distant, et inversement
+
+Dans le menu Corpus, « Convertir en corpus distant… » copie le corpus local
+ouvert sur Nextcloud ou sur GitLab. « Convertir en corpus local… » fait l'inverse
+pour un corpus distant ouvert, Nextcloud ou GitLab. Depuis l'accueil, le bouton ⇄
+d'un corpus récent ouvre ce corpus puis propose la même conversion.
+
+- La copie reprend les entretiens, leurs audios et les documents du projet,
+  puis s'ouvre à la place du corpus d'origine.
+- Le corpus d'origine n'est ni modifié ni supprimé : il reste dans vos corpus
+  récents. Les deux corpus évoluent ensuite séparément.
+- Le nouveau corpus est créé dans un nouveau dossier portant son nom. Si un
+  dossier de ce nom existe déjà à l'emplacement choisi, rien n'est écrit :
+  donnez un autre nom au nouveau corpus ou choisissez un autre emplacement.
+- On peut reconvertir une copie (par exemple, revenir en local après un passage
+  sur Nextcloud) : la règle du dossier neuf s'applique de la même façon.
+- Un audio introuvable sur ce poste et sur le serveur n'empêche pas la copie ;
+  le bilan affiché nomme les entretiens concernés, à qui associer l'audio ensuite.
+- Après une conversion vers Nextcloud, pensez à partager le nouveau dossier
+  (voir ci-dessous).
+
+Vers GitLab, quelques règles s'ajoutent :
+
+- Créez d'abord le projet dans GitLab. Il doit être vierge : seuls un README,
+  une licence ou un fichier `.gitignore` y sont admis. Un projet qui contient
+  autre chose est refusé, sans rien y écrire.
+- Les audios ne vont pas dans GitLab : choisissez le dossier Nextcloud qui les
+  recevra. Sonal y crée un sous-dossier au nom du corpus. Vos collègues devront
+  avoir accès à ce dossier pour écouter les audios.
+- Les documents du projet ne sont pas copiés : un corpus GitLab ne les gère pas
+  encore. Le bilan indique combien sont restés sur le poste.
+- Si la copie échoue en cours de route, Sonal retire ce qu'il a déjà envoyé.
+
 ## ⚠️ L'étape indispensable : partager le dossier
 
 Le corpus créé est pour l'instant **visible de vous seul**. Pour que vos collègues
@@ -62,9 +110,10 @@ puissent l'ouvrir, vous devez **partager le dossier avec eux depuis Nextcloud** 
    de chaque collègue — en leur donnant le droit **Modifier**.
 
 Chaque collègue ouvre ensuite le corpus chez lui via « ☁️ Ouvrir un corpus distant » :
-il se connecte avec SES identifiants à SON adresse du dossier (Nextcloud présente
-le dossier partagé à un emplacement propre à chacun ; c'est normal, et l'app
-mémorise l'adresse de chaque compte).
+il se connecte à Nextcloud avec SON compte, puis parcourt ses dossiers : le dossier
+partagé apparaît parmi eux (Nextcloud le présente à un emplacement propre à chacun ;
+c'est normal), et Sonal propose « Ouvrir ce corpus » dès qu'il y reconnaît un corpus.
+L'app mémorise ensuite le corpus pour ce compte.
 
 ## GitLab : préparer et créer un corpus
 

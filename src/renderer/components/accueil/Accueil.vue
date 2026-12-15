@@ -17,6 +17,9 @@ const {
   ouvrirCatalogueParcours,
   ouvrirExemples,
   modaleNouveauCorpus,
+  ouvrirConversion,
+  idDistantCourant,
+  dossierCourantDir,
 } = utiliserSonal()
 
 const recentsPersonnels = computed(() => recents.value.filter((r) => r.type !== 'local' || !r.exemple))
@@ -85,6 +88,18 @@ async function ouvrirRecentEntree(entree: EntreeRecent): Promise<void> {
   }
   try { await ouvrirRecent(entree) }
   catch (erreur) { afficherErreurGlobale(erreur, 'Ouverture du corpus refusée') }
+}
+
+/** Ouvre le corpus choisi, puis propose sa conversion.
+ *  Si l'ouverture n'aboutit pas (connexion à refaire, refus), rien d'autre n'est proposé. */
+async function convertirRecent(entree: EntreeRecent): Promise<void> {
+  await ouvrirRecentEntree(entree)
+  const ouvert = entree.type === 'distant'
+    ? idDistantCourant.value === entree.id
+    : idDistantCourant.value === null && dossierCourantDir.value === entree.dir
+  if (!ouvert) return
+  try { await ouvrirConversion(entree.type === 'distant' ? 'vers-local' : 'vers-distant') }
+  catch (erreur) { afficherErreurGlobale(erreur, 'La conversion n’a pas pu être proposée') }
 }
 </script>
 
@@ -173,6 +188,7 @@ async function ouvrirRecentEntree(entree: EntreeRecent): Promise<void> {
               :libelle="onglet === 'travail' ? 'Corpus récents' : 'Copies d’exemples récentes'"
               @ouvrir="ouvrirRecentEntree"
               @retirer="retirerRecent"
+              @convertir="convertirRecent"
             />
             <p v-else class="aucun">Aucun corpus ne correspond à « {{ recherche.trim() }} ».</p>
           </div>

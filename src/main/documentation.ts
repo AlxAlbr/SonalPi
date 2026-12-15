@@ -1,6 +1,7 @@
 import { app, dialog, shell } from 'electron'
 import { join } from 'node:path'
 import { URL_KIT_PEDAGOGIQUE } from '../shared/ressourcesPedagogiques'
+import { PAGE_TRANSCRIMOI } from '../shared/transcription'
 import { estSousWsl, ouvrirPageLocaleWindows, ouvrirSiteWindows } from './navigateurWindowsWsl'
 
 /** Ouvre le kit externe sans autoriser la navigation du renderer vers le site. */
@@ -12,6 +13,19 @@ export async function ouvrirKitPedagogique(): Promise<void> {
     dialog.showErrorBox(
       'Site indisponible',
       'Le kit pédagogique n’a pas pu être ouvert. Essayez d’ouvrir son adresse directement dans votre navigateur.',
+    )
+  }
+}
+
+/** Ouvre la page de téléchargement de Transcrimoi dans le navigateur. */
+export async function ouvrirPageTranscrimoi(): Promise<void> {
+  try {
+    if (estSousWsl()) await ouvrirSiteWindows(PAGE_TRANSCRIMOI)
+    else await shell.openExternal(PAGE_TRANSCRIMOI)
+  } catch {
+    dialog.showErrorBox(
+      'Site indisponible',
+      `La page de Transcrimoi n’a pas pu être ouverte. Vous la trouverez à l’adresse ${PAGE_TRANSCRIMOI}.`,
     )
   }
 }

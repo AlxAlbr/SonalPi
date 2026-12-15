@@ -14,6 +14,7 @@ import { suspendreTirageAutomatique } from '../../../tirageAutomatique'
 
 const props = withDefaults(defineProps<{
   regle: RegleAnon
+  volet?: 'alias' | 'pseudo'
   ajoutDisponible: boolean
   renommageDisponible: boolean
   retraitDisponible: boolean
@@ -46,7 +47,8 @@ watch(() => [props.contexte, props.ajoutDisponible, props.renommageDisponible, p
 }, { flush: 'sync' })
 onMounted(() => {
   focusAvant = document.activeElement as HTMLElement
-  formulaire.value?.querySelector<HTMLInputElement>('.champs-pseudo input:not(:disabled)')?.focus()
+  const cible = props.volet === 'alias' ? '.champs-alias .ajouter:not(:disabled)' : '.champs-pseudo input:not(:disabled)'
+  ;(formulaire.value?.querySelector<HTMLElement>(cible) ?? formulaire.value)?.focus()
 })
 onUnmounted(() => { vivant = false; generation++; emit('activite', false); if (focusAvant?.isConnected) focusAvant.focus() })
 function fermer() { if (!enCours.value) emit('fermer') }
@@ -74,7 +76,7 @@ function retirerAlias(alias: string) {
 }
 function retirerVariante(index: number) {
   if (!actif.value || regleAvant.pseudos.length < 2) return
-  if (!props.retraitDisponible) { erreur.value = 'Le retrait d’une variante n’est pas encore disponible pour ce corpus distant.'; return }
+  if (!props.retraitDisponible) { erreur.value = 'Le retrait d’une variante n’est pas disponible pour ce corpus.'; return }
   tentee.value = true
   emit('retirer', regleAvant.pseudos[index], regleAvant.pseudos[1 - index])
 }
@@ -92,7 +94,7 @@ async function enregistrer() {
       emit('renommer', intention.ancienPseudo, intention.nouveauPseudo)
       return
     }
-    if (!props.ajoutDisponible) throw new Error('L’ajout n’est pas encore disponible pour ce corpus distant.')
+    if (!props.ajoutDisponible) throw new Error('L’ajout n’est pas disponible pour ce corpus.')
     nature = intention.type === 'ajout-alias' ? 'alias' : 'variante'
     demande = intention.type === 'ajout-alias'
       ? { regleAvant: JSON.parse(JSON.stringify(regleAvant)), alias: intention.alias }
@@ -116,7 +118,8 @@ async function enregistrer() {
     <form ref="formulaire" tabindex="-1" class="pseudos-formulaire" :aria-busy="enCours" @submit.prevent="enregistrer">
       <header><h3 id="edition-pseudos-titre">Modifier la règle</h3><button type="button" :disabled="enCours" @click="fermer">{{ tentee && !enCours ? 'Fermer' : 'Annuler' }}</button></header>
 
-      <fieldset class="champs-alias">
+      <p v-if="volet">{{ volet === 'alias' ? 'Gérer les alias' : 'Renommer le pseudo' }} : <strong>{{ regleAvant.entite.join(' / ') }}</strong></p>
+      <fieldset v-if="volet !== 'pseudo'" class="champs-alias">
         <legend>Entité originale</legend>
         <div v-for="alias in regleAvant.entite" :key="alias" class="champ-ligne">
           <span class="valeur-fixe">{{ alias }}</span>
@@ -142,9 +145,10 @@ async function enregistrer() {
           :title="regleAvant.pseudos.length > 1 ? 'Une entité avec deux variantes ne peut pas avoir d’alias' : props.ajoutDisponible ? 'Ajouter une autre graphie de la même entité' : 'L’ajout n’est pas disponible pour ce corpus'"
           @click="ouvrirChamp('alias')"
         >+ Ajouter un alias</button>
+        <p v-if="volet === 'alias' && !retraitAliasDisponible" class="aide">Le retrait d’un alias n’est pas disponible pour ce corpus.</p>
       </fieldset>
 
-      <fieldset class="champs-pseudo">
+      <fieldset v-if="volet !== 'alias'" class="champs-pseudo">
         <legend>Pseudonyme</legend>
         <div v-for="(_, i) in pseudos" :key="i" class="champ-ligne">
           <input

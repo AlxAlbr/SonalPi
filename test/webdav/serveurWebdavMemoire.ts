@@ -10,6 +10,7 @@
  */
 
 import { ClientWebDAV, type DelaisWebDAV, type ImplementationFetch } from '../../src/main/webdav/client'
+import { estVerrouLibre } from '../../src/main/verrous/types'
 
 interface Entree {
   contenu?: string // absent = fichier binaire ou dossier ; voir `dossier`/`binaire`
@@ -42,6 +43,8 @@ export interface VariantesServeur {
   headRefuse: boolean
   /** Un ETag différent à chaque lecture : le média semble remplacé. */
   etagInstable: boolean
+  /** Deux versions écrites dans la même seconde portent le même ETag. */
+  etagParSeconde: boolean
   /** Répond 416 à une plage dans les bornes. */
   plageHorsBornes: boolean
   /** Coupe la réponse au milieu du corps. */
@@ -58,6 +61,8 @@ interface VerrouNatif {
   timeout: number
 }
 
+let instancesServeur = 0
+
 export class ServeurWebDAVMemoire {
   /** Chemins ABSOLUS serveur (`/remote.php/dav/files/max/MonCorpus/corpus.crp`). */
   private readonly entrees = new Map<string, Entree>()
@@ -68,7 +73,9 @@ export class ServeurWebDAVMemoire {
   /** Branche compte du serveur émulé :
    *  préfixe minimal accepté par le fetch (le publieur peut y créer la chaîne menant à un NOUVEAU dossier corpus). */
   readonly racineCompte = '/remote.php'
-  readonly baseUrl = `https://serveur.test${this.racineDav}`
+  /** Chaque instance a sa propre adresse : la mémoire des réservations, propre à chaque serveur,
+   *  ne passe pas ainsi d'un test à l'autre. */
+  readonly baseUrl = `https://serveur-${++instancesServeur}.test${this.racineDav}`
   readonly identifiants = { utilisateur: 'max', motDePasse: 'app-pass-1234' }
   /** Comptes supplémentaires (simulation multi-utilisateurs : refus d'un tiers, imposition du verrou natif…) —
    *  clé = utilisateur. */
@@ -106,6 +113,7 @@ export class ServeurWebDAVMemoire {
     corpsTropLong: false,
     headRefuse: false,
     etagInstable: false,
+    etagParSeconde: false,
     plageHorsBornes: false,
     coupureMilieu: false,
     delaiMs: 0,
@@ -135,6 +143,12 @@ export class ServeurWebDAVMemoire {
     return this.entrees.get(this.absolu(cheminRelatif))?.contenu
   }
 
+  /** Contenu d'une réservation tenue ; undefined si le fichier est absent ou rendu libre. */
+  reservationDe(cheminRelatif: string): string | undefined {
+    const contenu = this.contenuDe(cheminRelatif)
+    return contenu === undefined || estVerrouLibre(contenu) ? undefined : contenu
+  }
+
   private absolu(cheminRelatif: string): string {
     return `${this.racineDav}/${cheminRelatif}`
   }
@@ -145,6 +159,7 @@ export class ServeurWebDAVMemoire {
 
   private prochainEtag(): string {
     this.compteurEtag += 1
+    if (this.variantes.etagParSeconde) return `etag-s${Math.floor(Date.now() / 1000)}`
     return `etag-${String(this.compteurEtag).padStart(4, '0')}`
   }
 
@@ -247,7 +262,7 @@ export class ServeurWebDAVMemoire {
       }
       case 'DELETE': {
         const e = this.entrees.get(chemin)
-        if (!e || e.contenu === undefined) return this.erreur(404)
+        if (!e || (e.contenu === undefined && e.binaire === undefined)) return this.erreur(404)
         const refusVerrou = this.verifierVerrouNatif(requete, chemin)
         if (refusVerrou) return refusVerrou
         const refus = this.verifierIfMatch(requete, e.etag)
@@ -422,6 +437,12 @@ export class ServeurWebDAVMemoire {
     }
     this.entrees.delete(source)
     this.entrees.set(destination, e)
+    // Comme sur Nextcloud, la réservation native suit le fichier déplacé.
+    const verrou = this.verrousNatifs.get(source)
+    if (verrou) {
+      this.verrousNatifs.delete(source)
+      this.verrousNatifs.set(destination, verrou)
+    }
     return new Response(null, { status: 201 })
   }
 

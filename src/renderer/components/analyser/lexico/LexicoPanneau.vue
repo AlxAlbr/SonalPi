@@ -1,6 +1,6 @@
 <script lang="ts">
 /** Nombre de lignes ajoutées à chaque « Afficher plus » ; un très long tableau ralentirait l'écran. */
-const PAS_AFFICHAGE = 400
+const PAS_AFFICHAGE = 200
 </script>
 
 <script setup lang="ts">
@@ -8,11 +8,12 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { utiliserSonal } from '../../../composables/sonal'
 import { exporterTableauLexico, type FormatExportLexico } from '../../../../shared/lexico/export'
 import {
-  celluleMarquanteLexico, cellulesLexico, formaterCelluleLexico, valeurCelluleLexico, type CelluleLexico,
+  celluleMarquanteLexico, cellulesLexico, formaterCelluleLexico, formaterEntierLexico, valeurCelluleLexico, type CelluleLexico,
 } from '../../../../shared/lexico/comparaison'
 import type { LigneLexico } from '../../../../shared/lexico/types'
 import LexicoOptions from './LexicoOptions.vue'
 import LexicoOccurrences from './LexicoOccurrences.vue'
+import ProgressionCalcul from '../ProgressionCalcul.vue'
 import LexicoActions from './LexicoActions.vue'
 
 // Panneau principal de Lexico : le tableau des formes et ses actions de traitement au centre,
@@ -22,7 +23,7 @@ const {
   vue, sousEspaceAnalyse,
   chargementLexico, progressionLexico, lignesLexico, enregistrerContextePanneau,
   formeSelectionneeLexico: formeSelectionnee, diagnosticsLexico,
-  filtresLexico, resultatsPerimesLexico, preparerLexico,
+  filtresLexico, resultatsPerimesLexico, miseAJourFiltresLexico, preparerLexico,
   filtreCasIndisponibleLexico, retirerFiltreCasLexico,
   lignesResumeLexico, exportLexicoPossible,
   comparaisonLexico, optionsComparaisonLexico, comparaisonEffectiveLexico, repartitionLexico,
@@ -110,7 +111,7 @@ const legende = computed(() => {
 
 const libelleGroupe = (index: number) => {
   const groupe = groupes.value[index]
-  return groupe ? `${groupe.libelle} · ${groupe.taille.toLocaleString('fr-FR')} occurrences` : ''
+  return groupe ? `${groupe.libelle} · ${formaterEntierLexico(groupe.taille)} occurrences` : ''
 }
 
 function choisirTri(colonne: ColonneTri) {
@@ -221,9 +222,9 @@ async function exporter(format: FormatExportLexico) {
 
       <div ref="ancreMenus" class="bilan">
         <p role="status">
-          <strong>{{ lignesFiltrees.length.toLocaleString('fr-FR') }} forme{{ lignesFiltrees.length > 1 ? 's' : '' }}</strong>
-          · {{ totalOccurrences.toLocaleString('fr-FR') }} occ.
-          <span v-if="chargementLexico" class="calcul">Mise à jour… {{ progressionLexico.faits }} / {{ progressionLexico.total }}</span>
+          <strong>{{ formaterEntierLexico(lignesFiltrees.length) }} forme{{ lignesFiltrees.length > 1 ? 's' : '' }}</strong>
+          · {{ formaterEntierLexico(totalOccurrences) }} occ.
+          <span v-if="chargementLexico || miseAJourFiltresLexico" class="calcul">Mise à jour…</span>
         </p>
         <button class="icone" :class="{ actif: menuOuvert === 'options' }" :aria-expanded="menuOuvert === 'options'" @click="basculerMenu('options')">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m4 0h3M4 17h3m4 0h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></svg>
@@ -253,8 +254,16 @@ async function exporter(format: FormatExportLexico) {
       </details>
       <div v-if="messageExport" class="etat" role="status">{{ messageExport }}</div>
 
-      <div class="resultats" :class="{ attente: chargementLexico || resultatsPerimesLexico }">
-        <p v-if="!chargementLexico && !lignesFiltrees.length" class="vide">Aucune forme ne correspond à ces critères.</p>
+      <ProgressionCalcul
+        v-if="chargementLexico"
+        class="progression"
+        :libelle="progressionLexico.etape === 'lecture' ? 'Lecture des entretiens' : 'Préparation de l’index des formes'"
+        :faits="progressionLexico.faits"
+        :total="progressionLexico.total"
+      />
+      <div class="resultats" :class="{ attente: chargementLexico || resultatsPerimesLexico || miseAJourFiltresLexico }">
+        <p v-if="chargementLexico && !lignesLexico.length" class="vide">Préparation de l’index des formes…</p>
+        <p v-else-if="!chargementLexico && !lignesFiltrees.length" class="vide">Aucune forme ne correspond à ces critères.</p>
         <table v-else>
           <thead><tr>
             <th class="col-coche"><span class="sr-only">Cocher pour un traitement</span></th>
@@ -277,7 +286,7 @@ async function exporter(format: FormatExportLexico) {
                 <input type="checkbox" :checked="formeCochee(ligne.forme)" :aria-label="`Cocher ${ligne.forme}`" @click.stop @change="basculerForme(ligne.forme)">
               </td>
               <td class="col-forme" :data-tour="`forme-lexico-${ligne.forme}`">{{ ligne.forme }}</td>
-              <td>{{ ligne.occurrences.toLocaleString('fr-FR') }}</td>
+              <td>{{ formaterEntierLexico(ligne.occurrences) }}</td>
               <td v-for="(cellule, index) in cellules" :key="index" :class="{ marquante: marquante(cellule) }">{{ texteCellule(cellule) }}</td>
               <td v-if="!groupes.length">{{ ligne.entretiens }}</td>
               <td class="col-chevron" aria-hidden="true">›</td>
@@ -285,7 +294,7 @@ async function exporter(format: FormatExportLexico) {
           </tbody>
         </table>
         <button v-if="lignesTriees.length > limite" class="plus" @click="limite += PAS_AFFICHAGE">
-          Afficher plus de formes ({{ (lignesTriees.length - limite).toLocaleString('fr-FR') }} restantes)
+          Afficher plus de formes ({{ formaterEntierLexico(lignesTriees.length - limite) }} restantes)
         </button>
       </div>
       <p v-if="legende" class="legende">
@@ -374,8 +383,9 @@ select, .recherche {
 .lien { padding: 0; border: 0; background: none; color: #1d5fae; font-size: inherit; cursor: pointer; }
 .lien:hover { text-decoration: underline; }
 .discret { margin: 0 0 0.2rem; color: #6b6b66; font-size: 0.78rem; }
+.progression { margin-top: 0.6rem; }
 .resultats { flex: 1; min-height: 0; overflow: auto; margin-top: 0.6rem; }
-.resultats.attente { opacity: 0.6; transition: opacity 0.2s 0.15s; }
+.resultats.attente { opacity: 0.55; transition: opacity 0.1s; }
 table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
 th {
   position: sticky;

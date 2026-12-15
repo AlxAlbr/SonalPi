@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { utiliserSonal } from '../../../composables/sonal'
 import { normaliserNomCas } from '../../../../shared/corpus/cas'
+import { projeterNomsLocuteurs } from '../../../../shared/corpus/nomsLocuteurs'
 import type { ApercuLotCas } from '../../../composables/corpus/useCasCorpus'
 
 const props = defineProps<{ type: "locuteurs" | 'entretiens' }>()
@@ -19,7 +20,7 @@ const occupe = ref(false)
 const erreur = ref<string | null>(null)
 
 const candidats = computed(() => props.type === "locuteurs"
-  ? inventaireLocuteursCas.value?.locuteurs ?? []
+  ? (inventaireLocuteursCas.value ? projeterNomsLocuteurs(inventaireLocuteursCas.value) : [])
   : entretiensCas.value)
 const visibles = computed(() => candidats.value.filter((candidat) =>
   candidat.nom.toLocaleLowerCase('fr').includes(recherche.value.trim().toLocaleLowerCase('fr'))))

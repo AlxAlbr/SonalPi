@@ -45,7 +45,7 @@ export const sonderPreconditions = async (
     const etag = entrees.find((e) => e.chemin === 'capacites.tmp')?.etag
     if (!etag) return { ok: false, note: 'ETag non exposé par le serveur (PROPFIND)' }
     // …publier sous le bon ETag (doit passer),
-    await client.putTexte(chemin, 'sonde-2', { ifMatch: etag })
+    await client.putTexte(chemin, 'sonde-2', { ifMatch: etag, memeVersionAcceptee: true })
     // puis sous un mauvais (doit être refusé).
     try {
       await client.putTexte(chemin, 'sonde-3', { ifMatch: 'etag-inexistant' })

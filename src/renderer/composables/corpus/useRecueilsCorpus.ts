@@ -110,7 +110,7 @@ export function useRecueilsCorpus(deps: {
     } catch (erreur) {
       if (courant !== generationCorpus) throw erreur
       etatSauvegardeRecueil.value = 'conflit'
-      messageRecueil.value = erreur instanceof Error ? erreur.message : String(erreur)
+      messageRecueil.value = `Modification non enregistrée : ${erreur instanceof Error ? erreur.message : String(erreur)}`
       try {
         const corpus = await window.sonal.corpus.ouvrir()
         if (courant === generationCorpus) deps.recueils.value = corpus.recueils ?? {}

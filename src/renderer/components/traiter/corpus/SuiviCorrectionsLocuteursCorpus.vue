@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { nettoyerMessage } from '../../../erreurs'
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { utiliserSonal } from '../../../composables/sonal'
 import { suspendreTirageAutomatique } from '../../../tirageAutomatique'
@@ -50,7 +51,7 @@ async function agir(arreter = false) {
     emit('actualiser', !suiviLocuteurs.value)
   } catch (e) {
     if (courant === generation) {
-      message.value = e instanceof Error ? e.message : String(e)
+      message.value = nettoyerMessage(e)
       await actualiser()
     }
   } finally { if (courant === generation) enregistrement.value = false }

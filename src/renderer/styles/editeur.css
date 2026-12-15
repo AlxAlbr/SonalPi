@@ -10,11 +10,21 @@
 .editeur {
   outline: none;
   min-height: 300px;
-  line-height: 1.9;
+  /* Taille et interligne choisis dans « Affichage du texte ». */
+  font-size: calc(1em * var(--echelle-texte, 1));
+  line-height: var(--interligne-texte, 1.9);
 }
 
 .colonne-droite.selection-pseudo-active .editeur {
   cursor: url('../assets/icones/anon-selection.svg') 5 16, text;
+}
+
+.colonne-droite.pipette-relever .editeur {
+  cursor: url('../assets/icones/curseur-pipette.svg') 3 29, crosshair;
+}
+
+.colonne-droite.pinceau-appliquer .editeur {
+  cursor: url('../assets/icones/curseur-pinceau.svg') 3 27, crosshair;
 }
 
 /* Gouttière des locuteurs (refonte étape 2, §3.2) : le nom passe AU-DESSUS du
@@ -26,7 +36,7 @@
 .editeur .gouttiere-loc {
   display: block;
   color: #8a6d3b;
-  font-size: 0.95rem;
+  font-size: 0.95em;
   font-weight: 600;
   letter-spacing: 0.02em;
   padding: 0.45rem 0 0.2rem;
@@ -93,6 +103,54 @@
 .editeur .annot {
   border-radius: 2px;
   padding-bottom: 4px;
+}
+
+/* Jointure entre deux passages proches d'un même thème : soulignée en transparence,
+ * elle propose leur fusion au survol. */
+.editeur .jointure-codage {
+  cursor: pointer;
+}
+.editeur .jointure-survolee {
+  background-color: rgba(46, 115, 216, 0.12);
+}
+.proposition-fusion {
+  position: fixed;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  /* Posée juste au-dessus de la jointure ; la marge basse laisse passer la souris sans fermer la bulle. */
+  transform: translate(-50%, -100%);
+  padding: 0 0 0.35rem;
+}
+.proposition-fusion[hidden] {
+  display: none;
+}
+.proposition-fusion button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.55rem 0.2rem 0.4rem;
+  border: 1px solid #c9d0da;
+  border-radius: 999px;
+  background: #fff;
+  color: #2b3d55;
+  font: inherit;
+  font-size: 0.78rem;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(23, 32, 42, 0.14);
+}
+.proposition-fusion button svg {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  color: #17202a;
+}
+.proposition-fusion button:hover {
+  border-color: #2e73d8;
+  background: #f0f6ff;
+  color: #1565c0;
 }
 
 /* Occurrence anonymisée : texte original BARRÉ en bleu ciel + pseudo affiché
@@ -198,37 +256,17 @@
 }
 
 /* --- Commentaires en marge (plugin commentairesMarge) ---------------------
- * Un tour commenté reçoit une COLONNE de cartes (widget absolu à droite du
- * bloc) qui empile les commentaires du tour, dans l'ordre du texte — aligne-
- * ment AU TOUR près, pas au passage près : zéro mesure DOM, zéro collision.
- * La colonne déborde vers le bas si elle dépasse le tour (les tours suivants
- * ne sont pas repoussés). Sous ~1000px de fenêtre la marge se masque : la
- * plage garde sa teinte + son title (le marqueur discret reste). */
-.editeur p.p-commente {
-  position: relative;
-  /* La marge est RÉSERVÉE dans le bloc (padding) : seuls les tours commentés
-   * sont décalés, et la colonne de cartes reste DANS la fenêtre. */
-  padding-right: 14rem;
-}
-.editeur .marge-commentaires {
-  position: absolute;
-  right: 0.5rem;
-  top: -0.15rem;
-  width: 13rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  z-index: 5; /* au-dessus du texte, sous les menus flottants (z=1000) */
-}
-@media (max-width: 999px) {
-  .editeur .marge-commentaires {
-    display: none;
-  }
-  .editeur p.p-commente {
-    padding-right: 0;
-  }
-}
+ * La carte flotte à droite, à hauteur du début du passage commenté :
+ * seules les lignes voisines se raccourcissent pour lui laisser la place,
+ * le reste du tour garde toute la largeur.
+ * Des cartes proches s'empilent. Dans une fenêtre étroite, elles sont masquées :
+ * le passage garde sa teinte et son infobulle. */
 .editeur .carte-commentaire {
+  float: right;
+  clear: right;
+  box-sizing: border-box;
+  width: 13rem;
+  margin: 0.3rem 0 0.4rem 0.8rem;
   background: #fffbea;
   border: 1px solid #eadfa8;
   border-left: 3px solid #d9a800;
@@ -239,6 +277,11 @@
   cursor: pointer;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
   user-select: none;
+}
+@media (max-width: 999px) {
+  .editeur .carte-commentaire {
+    display: none;
+  }
 }
 .editeur .carte-commentaire:hover,
 .editeur .carte-commentaire.survol {

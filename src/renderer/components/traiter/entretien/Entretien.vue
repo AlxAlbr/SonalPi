@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { usePanneauxEntretien, type OngletEntretien } from '../../../composables/entretien/usePanneauxEntretien'
+import {
+  CATALOGUE_ONGLETS, CATALOGUE_OUTILS_VOLET, ONGLETS_PAR_ZONE, ORDRE_ONGLETS, barreTourAffichee, choixOngletsDemande, ongletsAffiches,
+  outilsVoletAffiches,
+} from '../../../composables/entretien/ongletsEntretien'
+import { styleTexte } from '../../../composables/entretien/affichageTexte'
 import { EditorContent } from '@tiptap/vue-3'
 import LecteurAudio from './LecteurAudio.vue'
 import FenetreHorodatageTour from './FenetreHorodatageTour.vue'
@@ -8,23 +13,23 @@ import BarreTourEntretien from './BarreTourEntretien.vue'
 import VideoPanel from './VideoPanel.vue'
 import MenuContexte from './MenuContexte.vue'
 import EditionCommentaire from './EditionCommentaire.vue'
+import PanneauAffichageTexte from './PanneauAffichageTexte.vue'
 import PanneauAnonymisationEntretien from './PanneauAnonymisationEntretien.vue'
 import PanneauDonneesEntretien from './PanneauDonneesEntretien.vue'
 import PanneauCommentairesEntretien from './PanneauCommentairesEntretien.vue'
 import PanneauJournalEntretien from './PanneauJournalEntretien.vue'
 import PanneauLocuteursEntretien from './PanneauLocuteursEntretien.vue'
+import ConflitDistant from '../../distant/ConflitDistant.vue'
+import { messageEnvoiArrete } from '../../../messagesDistant'
+import PanneauBalisesEntretien from './PanneauBalisesEntretien.vue'
+import ModaleReglagesEntretien from './ModaleReglagesEntretien.vue'
 import PanneauNotesEntretien from './PanneauNotesEntretien.vue'
 import PanneauThemesEntretien from './PanneauThemesEntretien.vue'
 import DefilementSuperpose from './DefilementSuperpose.vue'
+import SuiviTranscriptionAuto from '../partages/SuiviTranscriptionAuto.vue'
 import { utiliserSonal } from '../../../composables/sonal'
-// Icônes des onglets (glyphe noir à plat).
-import icoThemes from '../../../assets/icones/themes.png'
-import icoCommentaires from '../../../assets/icones/commentaires.svg'
-import icoLocuteurs from '../../../assets/icones/locuteurs.png'
-import icoDonnees from '../../../assets/icones/tableau.svg'
-import icoJournal from '../../../assets/icones/journal.png'
-import icoNotes from '../../../assets/icones/notes.png'
-import icoAnon from '../../../assets/icones/anon.png'
+// Icônes du volet de droite (glyphe noir à plat).
+import icoReglages from '../../../assets/icones/reglages.svg'
 import icoRecherche from '../../../assets/icones/recherche.png'
 
 const {
@@ -53,7 +58,10 @@ const {
   supprimerCommentaire,
   retirerCodageMenu,
   editor,
+  modePipette,
   audio,
+  suiviLecture,
+  enteteEditeur,
   verrouAutrui,
   statutSession,
   editionNomsSuspendue,
@@ -66,7 +74,23 @@ const {
   tourHorodatage,
   retourCorpus,
   reprendre,
+  ouvertId,
+  membership,
+  suivisTranscription,
+  transcriptionEnCours,
+  transcriptionPossible,
+  demanderTranscription,
+  pasAPas,
 } = utiliserSonal()
+
+/** Vrai pendant qu'une transcription automatique est suivie pour l'entretien ouvert. */
+const transcriptionSuivie = computed(() => Boolean(ouvertId.value && suivisTranscription.value[ouvertId.value]))
+const texteVide = computed(() => !editor.value?.state.doc.textContent.trim())
+/** Pendant la transcription, le texte attendu ne peut pas être modifié ; les notes restent accessibles. */
+const texteVerrouille = computed(() => Boolean(ouvertId.value && transcriptionEnCours(ouvertId.value)))
+// Le parcours guidé assigne lui-même la transcription.
+const transcriptionProposee = computed(() =>
+  Boolean(ouvertId.value && transcriptionPossible(ouvertId.value)) && texteVide.value && !roContenu.value && !pasAPas.value)
 
 /** Ferme puis rouvre l'entretien suspendu : on retrouve la version du serveur
  *  et le choix à faire pour les modifications gardées sur ce poste. */
@@ -92,8 +116,24 @@ async function publierAMaDemande() {
 }
 
 type OngletLateral = 'notes' | 'donnees' | 'recherche' | 'journal'
-const enteteEditeur = ref<HTMLElement | null>(null)
 let animationNavigationTexte: number | null = null
+let defilementTranscript = 0
+let dernierDefilementTranscript = 0
+const SEUIL_DEFILEMENT_MANUEL = 48
+const FENETRE_DEFILEMENT_MANUEL = 250
+
+// Seul un défilement manuel pendant la lecture coupe le suivi :
+// parcourir le texte audio à l'arrêt ne doit pas le désactiver.
+function desactiverSuiviApresDefilement(event: WheelEvent) {
+  if (!suiviLecture.value || !audio.enLecture.value || event.deltaY === 0) return
+  const maintenant = performance.now()
+  if (maintenant - dernierDefilementTranscript > FENETRE_DEFILEMENT_MANUEL) defilementTranscript = 0
+  dernierDefilementTranscript = maintenant
+  defilementTranscript += Math.abs(event.deltaY)
+  if (defilementTranscript < SEUIL_DEFILEMENT_MANUEL) return
+  defilementTranscript = 0
+  suiviLecture.value = false
+}
 
 // Le défilement natif au clavier ne tient pas compte des barres fixes.
 function garderCurseurVisible(event: KeyboardEvent) {
@@ -119,33 +159,47 @@ function garderCurseurVisible(event: KeyboardEvent) {
     })
   })
 }
-const boutonJournal = ref<HTMLButtonElement | null>(null)
+const outilsVolet = CATALOGUE_OUTILS_VOLET
 const fenetreJournal = ref<HTMLElement | null>(null)
 
-const ongletGauche = ref<OngletEntretien>('locuteurs')
+// Les onglets affichés se choisissent depuis le menu Entretiens.
+const ongletGauche = ref<OngletEntretien>(ongletsAffiches.value[0] ?? ORDRE_ONGLETS[0])
 const {
-  ongletsHaut, ongletsBas, actifHaut, actifBas, partage, proportionHaut,
+  ongletsHaut, ongletsBas, actifHaut, actifBas, partage, peutRegrouper, proportionHaut,
   colonne, cibleHaut, cibleBas, ongletGlisse, destination, position,
   visible: outilVisible, cliquer: cliquerOnglet, deplacerAuClavier: deplacerOnglet, regrouper,
   commencerGlissement, glisser, terminerGlissement,
   commencerRedimensionnement, redimensionner, terminerRedimensionnement, redimensionnerAuClavier,
-} = usePanneauxEntretien(ongletGauche)
+  revenirAuReglageAutomatique,
+} = usePanneauxEntretien(ongletGauche, ongletsAffiches)
 const idPanneaux = `panneaux-${useId()}`
-const outilsGauche = {
-  // Forme courte quand la colonne est étroite, longue quand elle a la place (voir CSS).
-  locuteurs: { libelleLong: 'Locuteurs', libelleCourt: 'Locuteurs', titre: 'Locuteurs', icone: icoLocuteurs, tour: 'onglet-locuteurs' },
-  anon: { libelleLong: 'Pseudonymisation', libelleCourt: 'Pseudo.', titre: 'Pseudonymisation du texte', icone: icoAnon, tour: undefined },
-  themes: { libelleLong: 'Thématiques', libelleCourt: 'Thèmes', titre: 'Thématiques', icone: icoThemes, tour: 'onglet-themes' },
-  commentaires: { libelleLong: 'Commentaires', libelleCourt: 'Comment.', titre: 'Commentaires', icone: icoCommentaires, tour: undefined },
-}
+const outilsGauche = CATALOGUE_ONGLETS
+// Sans onglet ni tour de parole, la colonne de gauche disparaît et le texte prend sa place.
+const colonneGaucheVisible = computed(() => ongletsAffiches.value.length > 0 || barreTourAffichee.value)
 const zonesGauche = computed(() => [
   { id: 'haut', onglets: ongletsHaut.value, actif: actifHaut.value },
   ...(partage.value ? [{ id: 'bas', onglets: ongletsBas.value, actif: actifBas.value }] : []),
 ])
+// Pendant le glissement d'un onglet, la colonne prend déjà la disposition en deux zones :
+// la cible de dépôt occupe la place du futur panneau du bas.
+const depotBasVisible = computed(() => Boolean(ongletGlisse.value) && !partage.value && ongletsHaut.value.length > 1)
+const dispositionPartagee = computed(() => partage.value || depotBasVisible.value)
+// Hauteur du contenu de l'outil glissé, mesurée au début du glissement, même s'il est masqué.
+const hauteurOutilGlisse = ref(0)
+watch(ongletGlisse, (id) => {
+  if (!id) return
+  const panneau = document.querySelector<HTMLElement>(`.colonne-gauche [data-outil="${id}"]`)
+  if (!panneau) return
+  const affichage = panneau.style.display
+  panneau.style.display = ''
+  hauteurOutilGlisse.value = panneau.offsetHeight
+  panneau.style.display = affichage
+})
 function cibleOutil(id: OngletEntretien) {
   return `#${idPanneaux}-${ongletsBas.value.includes(id) ? 'bas' : 'haut'}`
 }
 // Volet de droite : un seul contenu à la fois, choisi dans la barre au-dessus du texte.
+// Sans outil ouvert, il garde sa place et propose les réglages d'affichage du texte.
 const ongletLateral = ref<OngletLateral>('notes')
 const voletNotesOuvert = ref(false)
 const libellesFermeture: Record<OngletLateral, string> = {
@@ -164,8 +218,16 @@ async function ouvrirJournal() {
 
 function fermerJournal() {
   fermerVolet()
-  boutonJournal.value?.focus()
+  document.querySelector<HTMLElement>('.outils-editeur [data-onglet="journal"]')?.focus()
 }
+
+// Masquer le bouton de l'outil affiché referme le volet.
+watch(outilsVoletAffiches, (affiches) => {
+  const outil = ongletLateral.value
+  if (voletNotesOuvert.value && (outil === 'journal' || outil === 'notes' || outil === 'donnees') && !affiches.includes(outil)) {
+    fermerVolet()
+  }
+})
 
 // La recherche (bouton ou Ctrl+F) s'affiche dans le volet ;
 // changer de contenu ou fermer le volet la referme, avec ses surlignages.
@@ -190,6 +252,18 @@ watch(afficherStatistiquesAudio, (afficher) => {
   if (!afficher) interventionStatistique.value = null
 })
 
+// Le bouton ⚙ et le menu Entretiens ouvrent le même réglage de l'affichage.
+const reglagesOuverts = ref(false)
+function fermerReglages() {
+  reglagesOuverts.value = false
+  void nextTick(() => document.querySelector<HTMLElement>('.outils-editeur [data-tour="reglage-onglets"]')?.focus())
+}
+watch(choixOngletsDemande, (demande) => {
+  if (!demande) return
+  choixOngletsDemande.value = false
+  reglagesOuverts.value = true
+}, { immediate: true })
+
 // Les raccourcis du corpus peuvent aussi ouvrir les outils de droite.
 watch(ongletDroite, (onglet) => {
   if (onglet === 'journal') {
@@ -197,8 +271,11 @@ watch(ongletDroite, (onglet) => {
   } else if (onglet === 'notes' || onglet === 'donnees') {
     ongletLateral.value = onglet
     voletNotesOuvert.value = true
-  } else {
+  } else if (ongletsAffiches.value.includes(onglet)) {
     ongletGauche.value = onglet
+  } else {
+    // Onglet masqué : la demande est ignorée.
+    ongletDroite.value = ongletGauche.value
   }
 }, { immediate: true })
 watch(ongletGauche, (onglet) => { ongletDroite.value = onglet })
@@ -323,6 +400,8 @@ const affichageNoms = computed(() => (outilVisible('anon') ? 'comparer' : 'pseud
  *  (les règles CSS globales de editeur.css s'y accrochent). */
 const classesColonneDroite = computed(() => ({
   'selection-pseudo-active': outilVisible('anon') && ajoutSelectionActif.value,
+  'pipette-relever': modePipette.value === 'prelever',
+  'pinceau-appliquer': modePipette.value === 'appliquer',
   'noms-pseudonymise': affichageNoms.value === 'pseudonymise',
   // Hors de l'onglet Locuteurs, les libellés passent en gris pour ne pas distraire.
   'locuteurs-discrets': !outilVisible('locuteurs'),
@@ -336,25 +415,18 @@ const largeurMinimaleNotes = 240
 const heureDe = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
 
-// Lecture seule du contenu : verrou détenu par autrui ou session dégradée.
-const roContenu = computed(
+// Lecture seule de l'entretien : verrou détenu par autrui ou session dégradée.
+const roEntretien = computed(
   () => verrouAutrui.value !== null || statutSession.value.etat === 'degrade' || editionNomsSuspendue.value || renommageEnCours.value,
 )
+// Le texte et ses outils sont aussi bloqués pendant une transcription automatique.
+const roContenu = computed(() => roEntretien.value || texteVerrouille.value)
 
 const messageSessionSuspendue = computed(() => {
   if (statutSession.value.etat !== 'degrade') return ''
-  const messages: Record<string, string> = {
-    conflit: 'Cet entretien a été modifié ailleurs pendant que vous travailliez dessus (par exemple sur le site Nextcloud). '
-      + 'L’édition est arrêtée pour ne rien écraser ; vos modifications non envoyées sont gardées sur ce poste.',
-    'droit-perdu': 'Droit d’édition perdu — le travail local est conservé.',
-    droits: 'Droits GitLab retirés — le travail local est conservé.',
-    limite: 'Limite GitLab atteinte — le travail local est conservé.',
-    indetermine: 'Résultat de publication à vérifier — le travail local est conservé.',
-    reseau: 'Perte réseau — le travail local est conservé.',
-  }
-  return messages[statutSession.value.raison ?? ''] ??
-    'La session est suspendue — le travail local est conservé.'
+  return messageEnvoiArrete(statutSession.value.raison)
 })
+const conflitSuspendu = computed(() => statutSession.value.etat === 'degrade' && statutSession.value.raison === 'conflit')
 
 // Compteur « i/N » de la boîte recherche/remplacement (vide sans requête).
 const compteRecherche = computed(() => {
@@ -461,6 +533,8 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
         🔒 Ouvert en lecture seule — verrou tenu par <b>{{ verrouAutrui.userId }}</b><template v-if="verrouAutrui.acquiredAt">
         depuis {{ new Date(verrouAutrui.acquiredAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }}</template>.
       </div>
+      <!-- Entretien modifié en ligne pendant son ouverture : l'utilisateur choisit la version à garder. -->
+      <ConflitDistant />
       <div
         class="grille-ent"
         :class="{
@@ -468,6 +542,7 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
           'mode-audio': !estVideo,
           'redimensionnement-notes': redimensionnementNotesActif,
           'redimensionnement-outils': redimensionnementOutils,
+          'sans-outils': !colonneGaucheVisible,
         }"
         :style="styleGrille"
       >
@@ -478,7 +553,7 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
                le bandeau 🔒 au-dessus parle déjà. -->
           <span v-if="statutSession.etat === 'degrade'" class="statut-session divergence suspendue">
             ⚠️ {{ messageSessionSuspendue }}
-            <button class="publier-maintenant" @click="rouvrirEntretienSuspendu">Rouvrir pour choisir</button>
+            <button class="publier-maintenant" @click="rouvrirEntretienSuspendu">{{ conflitSuspendu ? 'Choisir une version' : 'Rouvrir l’entretien' }}</button>
           </span>
           <template v-else-if="statutSession.etat === 'a-nous'">
             <span v-if="publiErreur" class="statut-session divergence">⚠️ {{ publiErreur }}</span>
@@ -486,7 +561,7 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
               ● modifications non publiées<template v-if="statutSession.dernierPubli"> depuis {{ heureDe(statutSession.dernierPubli) }}</template>
             </span>
             <span v-else class="statut-session publie">☁ publié<template v-if="statutSession.dernierPubli"> à {{ heureDe(statutSession.dernierPubli) }}</template></span>
-            <button v-if="!roContenu" class="publier-maintenant" :disabled="publicationEnCours" :aria-busy="publicationEnCours" @click="publierAMaDemande">{{ publicationEnCours ? 'Publication…' : 'Publier maintenant' }}</button>
+            <button v-if="!roEntretien" class="publier-maintenant" :disabled="publicationEnCours" :aria-busy="publicationEnCours" @click="publierAMaDemande">{{ publicationEnCours ? 'Publication…' : 'Publier maintenant' }}</button>
           </template>
           <div v-if="!estVideo" class="lecteur-barre">
             <LecteurAudio :afficher-locuteurs="afficherStatistiquesAudio" :intervention-active="interventionStatistique" />
@@ -495,13 +570,15 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
 
         <!-- Chaque zone garde ses onglets visibles et son propre défilement. -->
         <div
+          v-show="colonneGaucheVisible"
           ref="colonne"
           class="colonne-gauche"
-          :class="{ partagee: partage, 'glissement-onglet': ongletGlisse }"
+          :class="{ partagee: dispositionPartagee, 'glissement-onglet': ongletGlisse }"
         >
           <!-- Tour de parole courant : suit le curseur, flèches pour passer d'un tour à l'autre. -->
-          <BarreTourEntretien />
+          <BarreTourEntretien v-if="barreTourAffichee" />
           <template v-for="zone in zonesGauche" :key="zone.id">
+            <!-- Poignée invisible, posée dans l'écart entre les deux zones ; double-clic : retour au réglage automatique. -->
             <div
               v-if="zone.id === 'bas'"
               class="separation-outils"
@@ -510,24 +587,55 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
               aria-label="Hauteur des panneaux de gauche"
               aria-orientation="horizontal"
               :aria-controls="`${idPanneaux}-haut ${idPanneaux}-bas`"
-              :aria-valuenow="proportionHaut"
+              :aria-valuenow="proportionHaut === null ? undefined : Math.round(proportionHaut)"
               :aria-valuemin="20"
               :aria-valuemax="80"
+              title="Faites glisser pour régler la hauteur des panneaux ; double-clic pour revenir à l’ajustement automatique"
               @pointerdown="commencerRedimensionnement"
               @pointermove="redimensionner"
               @pointerup="terminerRedimensionnement"
               @pointercancel="terminerRedimensionnement"
               @lostpointercapture="terminerRedimensionnement"
               @keydown="redimensionnerAuClavier"
+              @dblclick="revenirAuReglageAutomatique"
             ></div>
             <div
+              v-show="zone.onglets.length > 0"
               :ref="(el) => { if (zone.id === 'haut') cibleHaut = el as HTMLElement; else cibleBas = el as HTMLElement }"
               class="groupe-outils"
-              :class="{ 'depot-actif': destination === zone.id }"
+              :class="{ 'depot-actif': destination === zone.id, seul: zone.onglets.length === 1 }"
               :data-zone="zone.id"
-              :style="partage ? { flex: `${zone.id === 'haut' ? proportionHaut : 100 - proportionHaut} 1 0` } : undefined"
+              :style="partage && proportionHaut !== null
+                ? { flex: `${zone.id === 'haut' ? proportionHaut : 100 - proportionHaut} 1 0`, maxHeight: 'none' }
+                : undefined"
             >
-              <nav class="onglets" :aria-label="zone.id === 'haut' ? 'Outils du haut' : 'Outils du bas'">
+              <!-- Un outil seul dans sa zone s'affiche en panneau plein, avec son titre, comme le volet de droite ;
+                   le titre se déplace comme un onglet. -->
+              <h3 v-if="zone.onglets.length === 1" class="titre-zone">
+                <button
+                  type="button"
+                  :data-onglet="zone.onglets[0]"
+                  :data-tour="outilsGauche[zone.onglets[0]].tour"
+                  :title="zone.id === 'bas' ? `${outilsGauche[zone.onglets[0]].titre} — glisser vers le haut (Alt + ↑)` : undefined"
+                  @mousedown.prevent
+                  @pointerdown="commencerGlissement($event, zone.onglets[0])"
+                  @pointermove="glisser"
+                  @pointerup="terminerGlissement"
+                  @pointercancel="terminerGlissement"
+                  @lostpointercapture="terminerGlissement"
+                  @keydown.alt.down.prevent="deplacerOnglet(zone.onglets[0], 'bas')"
+                  @keydown.alt.up.prevent="deplacerOnglet(zone.onglets[0], 'haut')"
+                >
+                  <img class="ico-onglet" :src="outilsGauche[zone.onglets[0]].icone" alt="" draggable="false" />
+                  {{ outilsGauche[zone.onglets[0]].libelleLong }}
+                </button>
+              </h3>
+              <nav
+                v-else
+                class="onglets"
+                :class="{ 'en-ligne': zone.onglets.length < ONGLETS_PAR_ZONE, deux: zone.onglets.length === 2 }"
+                :aria-label="zone.id === 'haut' ? 'Outils du haut' : 'Outils du bas'"
+              >
                 <button
                   v-for="id in zone.onglets"
                   :key="id"
@@ -556,13 +664,30 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
                 <div v-if="zone.id === 'haut'" data-tour="ancre-guide-pp"></div>
                 <div :id="`${idPanneaux}-${zone.id}`" class="contenus-outils"></div>
               </DefilementSuperpose>
-              <button v-if="zone.id === 'bas'" class="regrouper-outils" type="button" @click="regrouper">
+              <button v-if="zone.id === 'bas' && peutRegrouper" class="regrouper-outils" type="button" @click="regrouper">
                 Regrouper les onglets en haut
               </button>
             </div>
           </template>
-          <div v-if="ongletGlisse && !partage" ref="cibleBas" class="zone-depot-bas" :class="{ 'depot-actif': destination === 'bas' }">
-            Déposer ici pour afficher en dessous
+          <!-- Silhouette du futur panneau du bas : même cadre, même titre et même hauteur de contenu,
+               pour que la cible soit exactement là où l'outil s'affichera. -->
+          <div
+            v-if="depotBasVisible && ongletGlisse"
+            :ref="(el) => { if (el) cibleBas = el as HTMLElement; else if (!partage) cibleBas = null }"
+            class="groupe-outils seul zone-depot-bas"
+            :class="{ 'depot-actif': destination === 'bas' }"
+          >
+            <h3 class="titre-zone" aria-hidden="true">
+              <button type="button" tabindex="-1">
+                <img class="ico-onglet" :src="outilsGauche[ongletGlisse].icone" alt="" draggable="false" />
+                {{ outilsGauche[ongletGlisse].libelleLong }}
+              </button>
+            </h3>
+            <DefilementSuperpose aria-hidden="true">
+              <div :style="{ height: `${hauteurOutilGlisse}px` }"></div>
+            </DefilementSuperpose>
+            <button class="regrouper-outils" type="button" tabindex="-1" aria-hidden="true">Regrouper les onglets en haut</button>
+            <p class="message-depot">Déposer ici pour afficher en dessous</p>
           </div>
           <div
             v-if="ongletGlisse"
@@ -573,10 +698,11 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
 
           <!-- Déplacer le contenu existant conserve les saisies et les outils ouverts. -->
           <Teleport defer :to="cibleOutil('themes')">
-            <PanneauThemesEntretien v-show="outilVisible('themes')" :lecture-seule-contenu="roContenu" />
+            <PanneauThemesEntretien data-outil="themes" v-show="outilVisible('themes')" :lecture-seule-contenu="roContenu" />
           </Teleport>
           <Teleport defer :to="cibleOutil('locuteurs')">
             <PanneauLocuteursEntretien
+              data-outil="locuteurs"
               v-show="outilVisible('locuteurs')"
               :actif="outilVisible('locuteurs')"
               :lecture-seule="roContenu"
@@ -585,10 +711,14 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
             />
           </Teleport>
           <Teleport defer :to="cibleOutil('commentaires')">
-            <PanneauCommentairesEntretien v-show="outilVisible('commentaires')" :lecture-seule="roContenu" />
+            <PanneauCommentairesEntretien data-outil="commentaires" v-show="outilVisible('commentaires')" :lecture-seule="roContenu" />
+          </Teleport>
+          <Teleport defer :to="cibleOutil('balises')">
+            <PanneauBalisesEntretien data-outil="balises" v-show="outilVisible('balises')" :lecture-seule="roContenu" />
           </Teleport>
           <Teleport defer :to="cibleOutil('anon')">
             <PanneauAnonymisationEntretien
+              data-outil="anon"
               v-show="outilVisible('anon')"
               :actif="outilVisible('anon')"
               :lecture-seule-contenu="roContenu"
@@ -617,7 +747,7 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
         <!-- Colonne DROITE : éditeur en audio ; en vidéo, zone média épinglée
              (lecteur + waveform EMPILÉS à gauche ‖ panneau vidéo à droite)
              puis éditeur pleine largeur dessous. -->
-        <div class="colonne-droite" :class="classesColonneDroite">
+        <div class="colonne-droite" :class="classesColonneDroite" :style="styleTexte">
           <div ref="enteteEditeur" class="entete-editeur">
             <div v-if="estVideo" class="zone-media">
               <div class="tele">
@@ -646,50 +776,60 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
                 <img :src="icoRecherche" alt="" draggable="false" />
               </button>
               <button
-                ref="boutonJournal"
+                v-for="id in outilsVoletAffiches"
+                :key="id"
                 class="bouton-volet"
-                data-onglet="journal"
-                :class="{ actif: journalOuvert }"
-                :aria-expanded="journalOuvert"
-                aria-controls="panneau-journal-entretien"
-                title="Journal des actions"
-                @click="cliquerVolet('journal')"
+                :data-onglet="id"
+                :data-tour="outilsVolet[id].tour"
+                :class="{ actif: voletNotesOuvert && ongletLateral === id }"
+                :aria-expanded="voletNotesOuvert && ongletLateral === id"
+                :aria-controls="outilsVolet[id].panneau"
+                :title="outilsVolet[id].titre"
+                @click="cliquerVolet(id)"
               >
-                <img :src="icoJournal" alt="" draggable="false" />
-                <span>Journal</span>
+                <img :src="outilsVolet[id].icone" alt="" draggable="false" />
+                <span>{{ outilsVolet[id].libelle }}</span>
               </button>
+              <!-- Réglages de l'écran : onglets de gauche et boutons de cette barre. -->
               <button
-                class="bouton-volet"
-                data-onglet="notes"
-                data-tour="onglet-notes"
-                :class="{ actif: voletNotesOuvert && ongletLateral === 'notes' }"
-                :aria-expanded="voletNotesOuvert && ongletLateral === 'notes'"
-                aria-controls="panneau-notes-entretien"
-                title="Notes"
-                @click="cliquerVolet('notes')"
+                class="bouton-reglages"
+                data-onglet="onglets"
+                data-tour="reglage-onglets"
+                :class="{ actif: reglagesOuverts }"
+                aria-haspopup="dialog"
+                title="Réglages de l’affichage"
+                aria-label="Réglages de l’affichage"
+                @click="reglagesOuverts = true"
               >
-                <img :src="icoNotes" alt="" draggable="false" />
-                <span>Notes</span>
-              </button>
-              <button
-                class="bouton-volet"
-                data-onglet="donnees"
-                data-tour="onglet-donnees"
-                :class="{ actif: voletNotesOuvert && ongletLateral === 'donnees' }"
-                :aria-expanded="voletNotesOuvert && ongletLateral === 'donnees'"
-                aria-controls="panneau-donnees-entretien"
-                title="Données"
-                @click="cliquerVolet('donnees')"
-              >
-                <img :src="icoDonnees" alt="" draggable="false" />
-                <span>Données</span>
+                <img :src="icoReglages" alt="" draggable="false" />
               </button>
             </div>
           </div>
-          <EditorContent :editor="editor" class="cadre" @keydown.capture="garderCurseurVisible" />
+          <!-- Transcription automatique : son avancement occupe la place du texte attendu. -->
+          <SuiviTranscriptionAuto
+            v-if="ouvertId && transcriptionSuivie"
+            :entretien-id="ouvertId"
+            :titre="membership[ouvertId]?.titre ?? ''"
+            emplacement="entretien"
+            :sans-texte="texteVide"
+          />
+          <!-- Entretien avec un audio et sans texte : la transcription est proposée au milieu du cadre vide. -->
+          <div v-if="transcriptionProposee" class="proposition-transcription">
+            <button type="button" @click="ouvertId && demanderTranscription(ouvertId)">Transcrire automatiquement</button>
+            <span>ou cliquez dans le cadre pour écrire le texte vous-même</span>
+          </div>
+          <EditorContent
+            v-show="!(texteVerrouille && texteVide)"
+            :editor="editor"
+            class="cadre"
+            :class="{ verrouille: texteVerrouille }"
+            :inert="texteVerrouille"
+            @keydown.capture="garderCurseurVisible"
+            @wheel.passive="desactiverSuiviApresDefilement"
+          />
         </div>
 
-        <aside class="volet-notes" :class="{ ouvert: voletNotesOuvert }" :inert="!voletNotesOuvert">
+        <aside class="volet-notes" :class="{ ouvert: voletNotesOuvert }">
           <div
             class="poignee-volet"
             role="separator"
@@ -704,15 +844,16 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
             @keydown="ajusterLargeurNotesAuClavier"
           ></div>
           <div class="cadre-notes">
+            <PanneauAffichageTexte v-if="!voletNotesOuvert" />
             <PanneauDonneesEntretien
               id="panneau-donnees-entretien"
-              v-show="ongletLateral === 'donnees'"
-              :lecture-seule="roContenu"
+              v-show="voletNotesOuvert && ongletLateral === 'donnees'"
+              :lecture-seule="roEntretien"
             />
             <PanneauNotesEntretien
               id="panneau-notes-entretien"
-              v-show="ongletLateral === 'notes'"
-              :lecture-seule="roContenu"
+              v-show="voletNotesOuvert && ongletLateral === 'notes'"
+              :lecture-seule="roEntretien"
             />
             <!-- Recherche et remplacement : Entrée passe à l'occurrence suivante, Échap ferme.
                  Le remplacement est masqué quand l'entretien est en lecture seule. -->
@@ -772,6 +913,8 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
         </aside>
       </div>
 
+      <ModaleReglagesEntretien :ouverte="reglagesOuverts" @fermer="fermerReglages" />
+
       <!-- Menu contextuel de l'éditeur (clic droit) : sections anon,
            codages couvrants (retrait sans resélectionner) et commentaires
            (créer / éditer). -->
@@ -823,7 +966,7 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
 <style scoped>
 .grille-ent {
   display: grid;
-  /* Largeur du volet de droite une fois ouvert ; fermé, sa colonne est nulle. */
+  /* Largeur du volet de droite : il garde sa place sans outil ouvert, et le texte reste au centre. */
   --volet-notes-largeur: min(360px, 34vw);
   --volet-notes-largeur-ajustee: min(var(--volet-notes-largeur-personnalisee, var(--volet-notes-largeur)), 85vw);
   --panneaux-decalage: 1rem;
@@ -833,7 +976,7 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
      Réglable via la poignée à droite du panneau (valeur personnalisée en pixels).
      Elle ne suit pas la largeur de la fenêtre et ne descend jamais sous 280px. */
   --largeur-outils: max(280px, var(--largeur-outils-personnalisee, 23.25rem));
-  grid-template-columns: var(--largeur-outils) minmax(auto, 1fr) 0px;
+  grid-template-columns: var(--largeur-outils) minmax(auto, 1fr) var(--volet-notes-largeur-ajustee);
   gap: var(--ecart-haut-panneaux) 1rem;
   align-items: start;
   grid-template-areas:
@@ -846,8 +989,8 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
 .grille-ent.mode-audio {
   --barre-h: calc(3rem + var(--panneaux-decalage));
 }
-.grille-ent.notes-ouvert {
-  grid-template-columns: var(--largeur-outils) minmax(auto, 1fr) var(--volet-notes-largeur-ajustee);
+.grille-ent.sans-outils {
+  --largeur-outils: 0px;
 }
 .grille-ent.redimensionnement-notes {
   transition: none;
@@ -928,6 +1071,7 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
   background: #e8f0fb;
 }
 .outils-editeur .ouvrir-recherche,
+.outils-editeur .bouton-reglages,
 .outils-editeur .bouton-volet {
   box-sizing: border-box;
   height: var(--hauteur-bouton-outils);
@@ -937,6 +1081,10 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
   z-index: 1;
   font-size: 14px;
   padding: 0 0.6rem;
+}
+.outils-editeur .bouton-reglages {
+  margin-left: 0.4rem;
+  padding: 0 0.45rem;
 }
 .outils-editeur img {
   display: block;
@@ -984,11 +1132,46 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
 }
 /* Hôte <EditorContent> (le contenteditable ProseMirror est stylé dans editeur.css). */
 .cadre {
+  /* Une carte de commentaire posée en fin de texte agrandit le cadre au lieu d'en sortir. */
+  display: flow-root;
   border: 1px solid #ddd;
   border-top: none;
   border-radius: 0 0 8px 8px;
   padding: 0.8rem 1rem;
   background: #fff;
+}
+.cadre.verrouille {
+  opacity: 0.55;
+}
+/* La proposition flotte au-dessus du cadre vide, sans le décaler ni gêner le clic pour écrire. */
+.proposition-transcription {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  height: 0;
+  color: #666675;
+  font-size: 0.85rem;
+  text-align: center;
+  pointer-events: none;
+}
+.proposition-transcription button {
+  flex: none;
+  margin-top: 8rem;
+  padding: 0.5rem 1.1rem;
+  border: 1px solid #1565c0;
+  border-radius: 6px;
+  background: #2e73d8;
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.proposition-transcription button:hover {
+  background: #1f63c6;
 }
 /* Colonne de gauche collante : onglets + panneau, reste visible ; au-delà d'un écran, elle défile en interne.
    Ses points d'épinglage tiennent compte des deux barres épinglées du dessus (en-tête app + barre d'actions).
@@ -1008,8 +1191,80 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
      avec une marge inférieure d'un rem. */
   max-height: calc(100vh - var(--entete-h) - var(--barre-h) - var(--ecart-haut-panneaux) - 1rem);
 }
+/* Deux zones : chacune prend la hauteur de son contenu, et la place se partage à égalité
+   seulement quand les deux débordent. Une zone courte laisse ainsi le reste à l'autre. */
 .colonne-gauche.partagee {
   height: calc(100vh - var(--entete-h) - var(--barre-h) - var(--ecart-haut-panneaux) - 1rem);
+}
+.colonne-gauche.partagee > .groupe-outils {
+  flex: 1 1 0;
+  max-height: max-content;
+}
+/* Poignée invisible, logée dans l'écart entre les deux zones (marges négatives : elle ne prend pas de place) ;
+   elle déborde de quelques pixels sur les cadres pour être facile à saisir. Un trait n'apparaît qu'au clavier. */
+.separation-outils {
+  position: relative;
+  z-index: 3;
+  flex: 0 0 14px;
+  margin: -11px 0;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.separation-outils:focus-visible {
+  outline: none;
+}
+.separation-outils:focus-visible::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 6px;
+  height: 2px;
+  border-radius: 1px;
+  background: #1565c0;
+}
+/* Le cadre du panneau entoure la zone qui défile : son bas reste visible, seul le contenu défile. */
+.groupe-outils:not(.seul) > .defilement-superpose {
+  border: 1px solid #ddd;
+  border-radius: 0 8px 8px 8px;
+  background: #fafafe;
+}
+.groupe-outils :deep(.panneau) {
+  border: none;
+  background: transparent;
+}
+.groupe-outils.seul {
+  gap: 0;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  background: #fafafe;
+}
+.titre-zone {
+  margin: 0;
+  padding: 0.75rem 0.75rem 0;
+}
+.titre-zone button {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.groupe-outils[data-zone='haut'] .titre-zone button {
+  cursor: default;
+}
+.titre-zone .ico-onglet {
+  width: 20px;
+  height: 20px;
+  opacity: 1;
 }
 .groupe-outils {
   display: flex;
@@ -1037,36 +1292,30 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
 .glissement-onglet {
   user-select: none;
 }
-.separation-outils {
-  flex: 0 0 8px;
-  border-radius: 4px;
-  background: #dddde7;
-  cursor: ns-resize;
-  touch-action: none;
+/* Silhouette : même bordure que le panneau, pour occuper sa place ;
+   l'épaisseur du tireté vient d'une ombre, qui ne compte pas dans la mise en page. */
+.groupe-outils.zone-depot-bas {
+  position: relative;
+  border: 1px dashed #7aa4df;
+  box-shadow: inset 0 0 0 1px #7aa4df;
+  background: #edf4ff;
 }
-.separation-outils:hover,
-.separation-outils:focus-visible {
-  background: #7aa4df;
-  outline: 2px solid #1565c0;
+.zone-depot-bas > :not(.message-depot) {
+  opacity: 0.35;
+  pointer-events: none;
 }
-.zone-depot-bas {
+.message-depot {
   position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  z-index: 6;
-  min-height: 80px;
-  height: 35%;
+  inset: 0;
   display: flex;
   align-items: center;
   justify-content: center;
+  margin: 0;
   padding: 0.5rem;
-  border: 2px dashed #7aa4df;
-  border-radius: 6px;
-  background: #edf4ffed;
   color: #15559e;
   font-size: 0.8rem;
   text-align: center;
+  pointer-events: none;
 }
 .depot-actif {
   outline: 2px solid #1565c0;
@@ -1132,17 +1381,13 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
   /* Jamais plus étroit que sa barre de boutons (mesurée au montage). */
   min-width: var(--largeur-min-transcript, 0px);
   /* Le transcript s'étend dans les gouttières de la grille,
-     pour ne laisser que cet écart avec les panneaux voisins.
-     Volet de droite fermé, il occupe toute la largeur restante. */
+     pour ne laisser que cet écart avec les panneaux voisins. */
   --ecart-panneaux: 0.5rem;
   margin-left: calc(var(--ecart-panneaux) - var(--panneaux-decalage));
-  margin-right: calc(-1 * var(--panneaux-decalage));
+  margin-right: calc(var(--ecart-panneaux) - var(--panneaux-decalage));
   transition: margin-right 220ms ease;
   /* En fin de défilement, le bas du transcript laisse la même marge que les panneaux voisins. */
   margin-bottom: 1rem;
-}
-.notes-ouvert .colonne-droite {
-  margin-right: calc(var(--ecart-panneaux) - var(--panneaux-decalage));
 }
 .volet-notes {
   grid-area: volet;
@@ -1157,8 +1402,17 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
   max-height: calc(100vh - var(--entete-h) - var(--barre-h) - var(--ecart-haut-panneaux) - 1rem);
   box-sizing: border-box;
 }
-.volet-notes:not(.ouvert) {
-  visibility: hidden;
+/* Fenêtre étroite : le volet ne prend sa place que pour afficher un outil. */
+@media (max-width: 1100px) {
+  .grille-ent:not(.notes-ouvert) {
+    grid-template-columns: var(--largeur-outils) minmax(auto, 1fr) 0px;
+  }
+  .grille-ent:not(.notes-ouvert) .colonne-droite {
+    margin-right: calc(-1 * var(--panneaux-decalage));
+  }
+  .volet-notes:not(.ouvert) {
+    visibility: hidden;
+  }
 }
 /* Le contenu garde sa largeur pendant l'ouverture : le volet le dévoile sans le recomposer. */
 .cadre-notes {
@@ -1274,6 +1528,20 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
 .onglets button span {
   font-size: 14px;
   font-weight: 400;
+}
+/* Moins de quatre onglets dans un étage : icône et libellé sur une même ligne, pour gagner de la hauteur ;
+   à trois onglets, seulement si la colonne laisse assez de largeur à chaque libellé. */
+.colonne-gauche .onglets.en-ligne.deux button {
+  flex-direction: row;
+  gap: 0.4rem;
+  padding: 0.45rem 0.3rem;
+}
+@container (min-width: 330px) {
+  .colonne-gauche .onglets.en-ligne button {
+    flex-direction: row;
+    gap: 0.4rem;
+    padding: 0.45rem 0.3rem;
+  }
 }
 /* Libellé court par défaut ; le libellé complet s'affiche quand chaque onglet a la place.
    Seuls les onglets de la colonne gauche sont concernés (le panneau de droite garde ses libellés). */

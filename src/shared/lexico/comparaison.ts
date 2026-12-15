@@ -160,17 +160,27 @@ export function abregerLibelles(libelles: readonly string[]): string[] {
   return resultats.map((valeur, index) => resultats.indexOf(valeur) !== index ? libelles[index].trim() : valeur)
 }
 
+// Formateurs créés une seule fois : en créer un par case ralentit nettement l'affichage du tableau.
+const ENTIER = new Intl.NumberFormat('fr-FR')
+const POURCENT_FIN = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 })
+const POURCENT = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 })
+const INDICE = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+
+/** Nombre entier écrit à la française, avec espace des milliers. */
+export function formaterEntierLexico(nombre: number): string {
+  return ENTIER.format(nombre)
+}
+
 /** Texte d'une cellule selon la valeur choisie dans les options. */
 export function formaterCelluleLexico(cellule: CelluleLexico, valeur: ValeurColonneLexico): string {
-  if (valeur === 'effectifs') return cellule.effectif.toLocaleString('fr-FR')
+  if (valeur === 'effectifs') return ENTIER.format(cellule.effectif)
   if (valeur === 'pourcentage') {
     if (!cellule.effectif) return '0'
-    const chiffres = cellule.pourcentage < 0.1 ? 2 : 1
-    return `${cellule.pourcentage.toLocaleString('fr-FR', { maximumFractionDigits: chiffres })} %`
+    return `${(cellule.pourcentage < 0.1 ? POURCENT_FIN : POURCENT).format(cellule.pourcentage)} %`
   }
   const arrondi = Math.round(cellule.specificite * 10) / 10
   if (arrondi === 0) return '0'
-  return `${arrondi > 0 ? '+' : '−'}${Math.abs(arrondi).toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}`
+  return `${arrondi > 0 ? '+' : '−'}${INDICE.format(Math.abs(arrondi))}`
 }
 
 /** Valeur numérique utilisée pour trier ou exporter une cellule. */

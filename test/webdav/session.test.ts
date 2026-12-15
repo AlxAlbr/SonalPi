@@ -5,19 +5,21 @@
  */
 
 import { describe, expect, it } from 'vitest'
+import { randomUUID } from 'node:crypto'
 import { mkdtempSync, readFileSync, existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ClientWebDAV } from '../../src/main/webdav/client'
 import { MiroirWebDAV } from '../../src/main/distant/miroirWebDAV'
 import { SessionsDEntretien, type IdentiteSession } from '../../src/main/distant/sessions'
-import { autoriserRepriseVerrousPerimes, DELAIS_REESSAI_VERROU_MS, ProviderPutConditionnel } from '../../src/main/verrous/providerPutConditionnel'
+import { autoriserRepriseVerrousPerimes, DELAIS_REESSAI_VERROU_MS, DELAIS_VERROU_RENDU_MS, ProviderPutConditionnel } from '../../src/main/verrous/providerPutConditionnel'
 import { ServeurWebDAVMemoire } from './serveurWebdavMemoire'
 import type { PayloadEntretien } from '../../src/shared/format'
 import { corpusDistantValide, entretienDistantValide } from './fixturesCorpusDistant'
 
 // Les réessais sur panne passagère n'attendent pas dans les tests.
 DELAIS_REESSAI_VERROU_MS.splice(0, DELAIS_REESSAI_VERROU_MS.length, 0, 0, 0)
+DELAIS_VERROU_RENDU_MS.splice(0, DELAIS_VERROU_RENDU_MS.length, 20, 20, 20, 20)
 
 const ID = 'ent-abc'
 
@@ -50,12 +52,15 @@ function banc(options: { maintenant?: () => number } = {}) {
   const fetch: typeof serveur.fetch = async (entree, init) => {
     const requete = new Request(entree, init)
     const chemin = new URL(requete.url).pathname
+    // Rendre une réservation, c'est réécrire son fichier « libre ».
+    const rendu = requete.method === 'PUT' && chemin.includes('/verrous/')
+      && typeof init?.body === 'string' && init.body.includes('"libre": true')
     if (requete.method === 'GET' && chemin.endsWith(`/entretiens/${ID}.json`)) {
       panne.lectureCommencee?.()
       if (panne.attendreLecture) await panne.attendreLecture
       if (panne.lecture) return new Response('panne', { status: 503 })
     }
-    if (requete.method === 'PUT' && chemin.endsWith(`/verrous/${ID}.lock.json`) && panne.battement) {
+    if (requete.method === 'PUT' && chemin.endsWith(`/verrous/${ID}.lock.json`) && panne.battement && !rendu) {
       return new Response('panne', { status: 503 })
     }
     if (requete.method === 'PUT' && chemin.endsWith(`/entretiens/${ID}.json`)) {
@@ -67,11 +72,11 @@ function banc(options: { maintenant?: () => number } = {}) {
         throw new TypeError('réponse perdue')
       }
     }
-    if (requete.method === 'DELETE' && chemin.includes('/verrous/')) panne.avantSuppressionVerrou?.()
-    if (requete.method === 'DELETE' && chemin.includes('/verrous/') && panne.suppressionVerrouEnPanne) {
+    if (rendu) panne.avantSuppressionVerrou?.()
+    if (rendu && panne.suppressionVerrouEnPanne) {
       return new Response('panne', { status: 503 })
     }
-    if (requete.method === 'DELETE' && chemin.includes('/verrous/') && requete.headers.has('If-Match') && panne.suppressionConditionnelleRefusee) {
+    if (rendu && panne.suppressionConditionnelleRefusee) {
       return new Response('refus', { status: 412 })
     }
     if (requete.method === 'PUT' && chemin.includes('/verrous/') && requete.headers.has('If-None-Match') && panne.creationsVerrouRefusees > 0) {
@@ -81,7 +86,7 @@ function banc(options: { maintenant?: () => number } = {}) {
     if (requete.method === 'PUT' && chemin.includes('/verrous/') && requete.headers.has('If-Match') && panne.ecritureConditionnelleVerrouRefusee) {
       return new Response('refus', { status: 412 })
     }
-    if (requete.method === 'DELETE' && chemin.endsWith(`/verrous/${ID}.lock.json`)) {
+    if (rendu && chemin.endsWith(`/verrous/${ID}.lock.json`)) {
       if (panne.liberation) return new Response('panne', { status: 503 })
     }
     if (panne.verrouInstable && chemin.includes('/verrous/')) {
@@ -127,7 +132,7 @@ function banc(options: { maintenant?: () => number } = {}) {
     retrogrades,
     identite,
     fichierLocal: join(dirMiroir, 'entretiens', `${ID}.json`),
-    verrou: () => serveur.contenuDe(`verrous/${ID}.lock.json`),
+    verrou: () => serveur.reservationDe(`verrous/${ID}.lock.json`),
     etatVerrou: () => serveur.etagDe(`verrous/${ID}.lock.json`),
     panne,
   }
@@ -308,6 +313,27 @@ describe('Publication', () => {
     expect(b.sessions.etat(ID)).toMatchObject({ etat: 'a-nous', sale: true })
   })
 
+  it('les champs vides ajoutés par l’éditeur à l’ouverture ne comptent pas comme une modification', async () => {
+    const b = banc()
+    await b.miroir.tirer()
+    await b.sessions.ouvrir(ID)
+    const publie = JSON.parse(b.serveur.contenuDe(`entretiens/${ID}.json`)!)
+    const complete = {
+      ...publie,
+      lastModified: new Date().toISOString(),
+      meta: { ...publie.meta, audioDistant: null },
+      pseudosDeclares: {},
+      definitionsAnonLocales: [],
+      legacy: { tabAnon: null, notes: '' },
+    }
+    writeFileSync(b.fichierLocal, JSON.stringify(complete, null, 2))
+    b.sessions.noterSale(ID)
+    expect(b.sessions.etat(ID)).toMatchObject({ etat: 'a-nous', sale: false })
+    writeFileSync(b.fichierLocal, JSON.stringify({ ...complete, legacy: { tabAnon: null, notes: 'une note' } }, null, 2))
+    b.sessions.noterSale(ID)
+    expect(b.sessions.etat(ID)).toMatchObject({ etat: 'a-nous', sale: true })
+  })
+
   it('une modification arrivée pendant le PUT reste sale', async () => {
     const b = banc()
     await b.miroir.tirer()
@@ -383,25 +409,25 @@ describe('Publication', () => {
     expect(await b.sessions.publier(ID)).toEqual({ ok: true }); await b.sessions.fermer(ID)
   })
 
-  it('le serveur a changé SOUS nos pieds (412) → divergence, copie locale mise de côté', async () => {
+  it('le serveur a changé SOUS nos pieds (412) : rien n’est écrasé, la version locale reste ouverte', async () => {
     const b = banc()
     await b.miroir.tirer()
     await b.sessions.ouvrir(ID)
-    writeFileSync(b.fichierLocal, entretienDistantValide({ lastModified: 'v2', texte: 'travail local' }))
+    const local = entretienDistantValide({ lastModified: 'v2', texte: 'travail local' })
+    writeFileSync(b.fichierLocal, local)
     // Contournement : quelqu'un écrase le fichier via l'UI web (sans verrou).
     b.serveur.poser(`entretiens/${ID}.json`, '{ "contourné": true }')
     b.sessions.noterSale(ID)
-    const r = await b.sessions.publier(ID)
-    expect(r.ok).toBe(false)
-    expect(r.raison).toBe('divergence')
-    // La session est dégradée : copie de divergence locale hors serveur…
-    expect(existsSync(join(b.dirMiroir, 'sessions'))).toBe(true)
-    expect(b.retrogrades).toContain(ID)
-    // …et l'état reste dégradé jusqu'à la fermeture explicite de l'entretien.
-    expect(b.sessions.etat(ID).etat).toBe('degrade')
-    expect(await b.sessions.ouvrir(ID)).toEqual({ etat: 'degrade', raison: 'conflit' })
-    expect(await b.sessions.fermer(ID)).toEqual({ fermee: true })
-    expect(b.sessions.etat(ID).etat).toBe('aucune')
+    expect(await b.sessions.publier(ID)).toEqual({ ok: false, raison: 'conflit-distant' })
+    // Ni suspension ni copie : l'entretien reste ouvert sur la version locale, l'envoi attend le choix.
+    expect(b.retrogrades).not.toContain(ID)
+    expect(b.sessions.etat(ID)).toMatchObject({ etat: 'a-nous', sale: true, conflitDistant: expect.any(String) })
+    expect(readFileSync(b.fichierLocal, 'utf8')).toBe(local)
+    expect(b.serveur.contenuDe(`entretiens/${ID}.json`)).toBe('{ "contourné": true }')
+    expect(b.sessions.versionServeurEnConflit(ID)).toEqual({ contourné: true })
+    // La fermeture n'envoie rien sans choix.
+    expect(await b.sessions.fermer(ID)).toMatchObject({ fermee: false, raison: 'publication', message: 'conflit-distant' })
+    expect(b.serveur.contenuDe(`entretiens/${ID}.json`)).toBe('{ "contourné": true }')
   })
 })
 
@@ -453,10 +479,14 @@ describe('Fermeture — ordre invariant publier PUIS déverrouiller', () => {
     const b = banc()
     await b.miroir.tirer()
     await b.sessions.ouvrir(ID)
+    writeFileSync(b.fichierLocal, entretienDistantValide({ lastModified: 'v2', texte: 'travail local' }))
     b.serveur.poser(`entretiens/${ID}.json`, '{ "contourné": true }')
     b.sessions.noterSale(ID)
+    // Version du serveur illisible au moment du refus : la session est suspendue.
+    b.panne.lecture = true
 
     expect(await b.sessions.publier(ID)).toMatchObject({ ok: false, raison: 'divergence' })
+    b.panne.lecture = false
     expect(b.verrou()).toBeUndefined()
     expect(await b.sessions.fermerToutes()).toEqual({ fermees: [ID], bloquees: [] })
     expect(b.sessions.etat(ID)).toEqual({ etat: 'aucune' })
@@ -495,11 +525,15 @@ describe('Fermeture — ordre invariant publier PUIS déverrouiller', () => {
     const b = banc()
     await b.miroir.tirer()
     await b.sessions.ouvrir(ID)
+    writeFileSync(b.fichierLocal, entretienDistantValide({ lastModified: 'v2', texte: 'travail local' }))
     b.serveur.poser(`entretiens/${ID}.json`, '{ "contourné": true }')
     b.sessions.noterSale(ID)
     b.panne.liberation = true
+    // Version du serveur illisible au moment du refus : la session est suspendue.
+    b.panne.lecture = true
 
     expect(await b.sessions.publier(ID)).toMatchObject({ ok: false, raison: 'divergence' })
+    b.panne.lecture = false
     expect(b.sessions.etat(ID)).toEqual({ etat: 'degrade', raison: 'conflit' })
     expect(await b.sessions.fermer(ID)).toMatchObject({
       fermee: false,
@@ -514,29 +548,65 @@ describe('Fermeture — ordre invariant publier PUIS déverrouiller', () => {
 })
 
 describe('Entretien modifié ailleurs pendant son ouverture', () => {
-  it('détecté à la vérification suivante : édition arrêtée, travail local mis de côté', async () => {
+  it('détecté à la vérification suivante : signalé, rien n’est remplacé ni envoyé', async () => {
+    const b = banc()
+    await b.miroir.tirer()
+    await b.sessions.ouvrir(ID)
+    const local = entretienDistantValide({ lastModified: 'v2', texte: 'travail local' })
+    writeFileSync(b.fichierLocal, local)
+    b.sessions.noterSale(ID)
+    const distant = entretienDistantValide({ lastModified: 'web', texte: 'modifié sur Nextcloud' })
+    b.serveur.poser(`entretiens/${ID}.json`, distant)
+    await b.sessions.tic()
+    expect(b.sessions.etat(ID)).toMatchObject({ etat: 'a-nous', conflitDistant: expect.any(String) })
+    expect(b.retrogrades).not.toContain(ID)
+    expect(b.sessions.listerDivergences()).toHaveLength(0)
+    expect(readFileSync(b.fichierLocal, 'utf8')).toBe(local)
+    expect(await b.sessions.publier(ID)).toEqual({ ok: false, raison: 'conflit-distant' })
+    expect(b.serveur.contenuDe(`entretiens/${ID}.json`)).toBe(distant)
+  })
+
+  it('choix « garder ma version » : elle remplace celle du serveur', async () => {
+    const b = banc()
+    await b.miroir.tirer()
+    await b.sessions.ouvrir(ID)
+    const local = entretienDistantValide({ lastModified: 'v2', texte: 'travail local' })
+    writeFileSync(b.fichierLocal, local)
+    b.sessions.noterSale(ID)
+    b.serveur.poser(`entretiens/${ID}.json`, entretienDistantValide({ lastModified: 'web', texte: 'modifié sur Nextcloud' }))
+    await b.sessions.tic()
+    expect(await b.sessions.garderMaVersion(ID)).toEqual({ ok: true })
+    expect(b.serveur.contenuDe(`entretiens/${ID}.json`)).toContain('travail local')
+    expect(b.sessions.etat(ID)).toMatchObject({ etat: 'a-nous', sale: false })
+    expect(b.sessions.etat(ID)).not.toHaveProperty('conflitDistant')
+  })
+
+  it('choix « prendre la version du serveur » : elle remplace la copie locale, sans rien envoyer', async () => {
     const b = banc()
     await b.miroir.tirer()
     await b.sessions.ouvrir(ID)
     writeFileSync(b.fichierLocal, entretienDistantValide({ lastModified: 'v2', texte: 'travail local' }))
     b.sessions.noterSale(ID)
-    b.serveur.poser(`entretiens/${ID}.json`, entretienDistantValide({ lastModified: 'web', texte: 'modifié sur Nextcloud' }))
+    const distant = entretienDistantValide({ lastModified: 'web', texte: 'modifié sur Nextcloud' })
+    b.serveur.poser(`entretiens/${ID}.json`, distant)
     await b.sessions.tic()
-    expect(b.sessions.etat(ID)).toEqual({ etat: 'degrade', raison: 'conflit' })
-    expect(b.retrogrades).toContain(ID)
-    const copies = b.sessions.listerDivergences().map((c) => b.sessions.lireDivergence(c.chemin))
-    expect(copies).toContainEqual(expect.objectContaining({ texte: 'travail local' }))
-    expect(b.serveur.contenuDe(`entretiens/${ID}.json`)).toContain('modifié sur Nextcloud')
+    expect(await b.sessions.prendreVersionServeur(ID)).toEqual(JSON.parse(distant))
+    expect(readFileSync(b.fichierLocal, 'utf8')).toBe(distant)
+    expect(b.sessions.etat(ID)).toMatchObject({ etat: 'a-nous', sale: false })
+    expect(await b.sessions.fermer(ID)).toEqual({ fermee: true })
+    expect(b.serveur.contenuDe(`entretiens/${ID}.json`)).toBe(distant)
   })
 
-  it('sans travail local à envoyer : aucune copie inutile', async () => {
+  it('sans travail local à envoyer : la fermeture ne bloque pas et laisse la version du serveur', async () => {
     const b = banc()
     await b.miroir.tirer()
     await b.sessions.ouvrir(ID)
-    b.serveur.poser(`entretiens/${ID}.json`, entretienDistantValide({ lastModified: 'web', texte: 'modifié sur Nextcloud' }))
+    const distant = entretienDistantValide({ lastModified: 'web', texte: 'modifié sur Nextcloud' })
+    b.serveur.poser(`entretiens/${ID}.json`, distant)
     await b.sessions.tic()
-    expect(b.sessions.etat(ID)).toEqual({ etat: 'degrade', raison: 'conflit' })
-    expect(b.sessions.listerDivergences()).toHaveLength(0)
+    expect(b.sessions.etat(ID)).toMatchObject({ etat: 'a-nous', conflitDistant: expect.any(String) })
+    expect(await b.sessions.fermer(ID)).toEqual({ fermee: true })
+    expect(b.serveur.contenuDe(`entretiens/${ID}.json`)).toBe(distant)
   })
 
   it('version renommée par le serveur sans changement de contenu : ni suspension ni conflit à la publication', async () => {
@@ -657,15 +727,19 @@ describe("Copies de divergence — l'API du dialogue de fusion (E3b)", () => {
     } satisfies PayloadEntretien
 
     expect(b.sessions.preserverRecuperation(ID, payload)).toBe(false)
+    writeFileSync(b.fichierLocal, entretienDistantValide({ lastModified: 'v2', texte: 'travail local' }))
     b.serveur.poser(`entretiens/${ID}.json`, '{ "contourné": true }')
     b.sessions.noterSale(ID)
+    b.panne.lecture = true
     expect(await b.sessions.publier(ID)).toMatchObject({ ok: false, raison: 'divergence' })
+    b.panne.lecture = false
 
     expect(b.sessions.preserverRecuperation(ID, payload)).toBe(true)
     const copies = b.sessions.listerDivergences()
       .map((copie) => b.sessions.lireDivergence(copie.chemin))
-    // La copie du miroir, identique à la base publiée, n'avait aucun travail à garder.
-    expect(copies).toHaveLength(1)
+    // Deux copies : celle du miroir au moment de la suspension, puis le dernier état reçu de l'écran.
+    expect(copies).toHaveLength(2)
+    expect(copies).toContainEqual(expect.objectContaining({ texte: 'travail local' }))
     expect(copies).toContainEqual(expect.objectContaining({ corpsTexte: payload.corpsTexte }))
   })
 
@@ -735,10 +809,12 @@ describe("Copies de divergence — l'API du dialogue de fusion (E3b)", () => {
         `entretiens/${ID}.json`,
         JSON.stringify({ lastModified: `serveur-${index + 1}`, texte: 'tiers' }),
       )
+      b.panne.lecture = true
       expect(await b.sessions.publier(ID)).toMatchObject({ ok: false, raison: 'divergence' })
+      b.panne.lecture = false
 
       // La rétrogradation libère le verrou, puis la fermeture acquitte son état.
-      expect(b.serveur.etagDe(`verrous/${ID}.lock.json`)).toBeUndefined()
+      expect(b.serveur.reservationDe(`verrous/${ID}.lock.json`)).toBeUndefined()
       expect(b.sessions.etat(ID)).toEqual({ etat: 'degrade', raison: 'conflit' })
       expect(await b.sessions.fermer(ID)).toEqual({ fermee: true })
     }
@@ -989,7 +1065,7 @@ describe('Verrou des définitions laissé par un crash', () => {
     const b = banc()
     b.serveur.poser(CHEMIN, verrouCorpus('poste-1', '2020-01-01T00:00:00.000Z'))
     expect(await b.sessions.libererVerrouCorpusPerime()).toBe(true)
-    expect(b.serveur.contenuDe(CHEMIN)).toBeUndefined()
+    expect(b.serveur.reservationDe(CHEMIN)).toBeUndefined()
   })
 
   it('encore frais : conservé, son détenteur peut être en train de travailler', async () => {
@@ -1006,7 +1082,7 @@ describe('Verrou des définitions laissé par un crash', () => {
       acquiredAt: new Date(Date.now() - 3_600_000).toISOString(), refreshedAt: new Date().toISOString(), ttl: 300,
     }))
     expect(await b.sessions.libererVerrouCorpusPerime()).toBe(true)
-    expect(b.serveur.contenuDe(CHEMIN)).toBeUndefined()
+    expect(b.serveur.reservationDe(CHEMIN)).toBeUndefined()
   })
 
   it('posé par un autre poste : conservé, même périmé', async () => {
@@ -1020,7 +1096,7 @@ describe('Verrou des définitions laissé par un crash', () => {
     const b = banc()
     b.serveur.poser(CHEMIN, '{ abîmé', 'Tue, 15 Sep 2026 10:00:00 GMT')
     expect(await b.sessions.libererVerrouCorpusPerime()).toBe(true)
-    expect(b.serveur.contenuDe(CHEMIN)).toBeUndefined()
+    expect(b.serveur.reservationDe(CHEMIN)).toBeUndefined()
   })
 
   it('illisible mais récent : conservé', async () => {
@@ -1098,7 +1174,7 @@ describe('Verrou des définitions laissé par un crash', () => {
     expect((await provider.battre(CHEMIN)).ok).toBe(false)
     b.serveur.poser(CHEMIN, notre)
     await provider.liberer(CHEMIN)
-    expect(b.serveur.contenuDe(CHEMIN)).toBeUndefined()
+    expect(b.serveur.reservationDe(CHEMIN)).toBeUndefined()
   })
 
   it('battement raté puis lecture encore périmée à la libération : retiré à la demande suivante', async () => {
@@ -1128,6 +1204,32 @@ describe('Verrou des définitions laissé par un crash', () => {
     const seconde = new ProviderPutConditionnel(b.client, () => ({ userId: 'max', machineId: 'poste-1', sessionId: 'garde-v' }))
     expect((await seconde.acquerir(CHEMIN)).ok).toBe(true)
     expect(b.serveur.contenuDe(CHEMIN)).toContain('garde-v')
+  })
+
+  it('le serveur montre encore un verrou que ce poste vient de rendre : la demande suivante patiente puis l’obtient', async () => {
+    const b = banc()
+    const premier = new ProviderPutConditionnel(b.client, () => ({ userId: 'max', machineId: 'poste-1', sessionId: 'garde-w' }))
+    expect((await premier.acquerir(CHEMIN)).ok).toBe(true)
+    const rendu = b.serveur.contenuDe(CHEMIN)!
+    await premier.liberer(CHEMIN)
+    // Vue périmée : le fichier supprimé réapparaît, puis disparaît quelques instants plus tard.
+    b.serveur.poser(CHEMIN, rendu)
+    setTimeout(() => { void b.client.supprimer(CHEMIN) }, 30)
+    const suivant = new ProviderPutConditionnel(b.client, () => ({ userId: 'max', machineId: 'poste-1', sessionId: 'garde-x' }))
+    expect((await suivant.acquerir(CHEMIN)).ok).toBe(true)
+    expect(b.serveur.contenuDe(CHEMIN)).toContain('garde-x')
+  })
+
+  it('verrou rendu toujours affiché par le serveur : refus après quelques attentes, sans rien supprimer', async () => {
+    const b = banc()
+    const premier = new ProviderPutConditionnel(b.client, () => ({ userId: 'max', machineId: 'poste-1', sessionId: 'garde-y' }))
+    expect((await premier.acquerir(CHEMIN)).ok).toBe(true)
+    const rendu = b.serveur.contenuDe(CHEMIN)!
+    await premier.liberer(CHEMIN)
+    b.serveur.poser(CHEMIN, rendu)
+    const suivant = new ProviderPutConditionnel(b.client, () => ({ userId: 'max', machineId: 'poste-1', sessionId: 'garde-z' }))
+    expect((await suivant.acquerir(CHEMIN)).ok).toBe(false)
+    expect(b.serveur.contenuDe(CHEMIN)).toBe(rendu)
   })
 
   it('verrou repris par quelqu’un d’autre entre-temps : jamais supprimé', async () => {
@@ -1173,7 +1275,7 @@ describe('Verrou des définitions laissé par un crash', () => {
     expect((await provider.battre(CHEMIN)).ok).toBe(true)
     expect((await provider.battre(CHEMIN)).ok).toBe(true)
     await provider.liberer(CHEMIN)
-    expect(b.serveur.contenuDe(CHEMIN)).toBeUndefined()
+    expect(b.serveur.reservationDe(CHEMIN)).toBeUndefined()
     const suivant = new ProviderPutConditionnel(b.client, () => ({ userId: 'max', machineId: 'poste-1', sessionId: 'garde-f' }))
     expect((await suivant.acquerir(CHEMIN)).ok).toBe(true)
   })
@@ -1225,13 +1327,40 @@ describe('Verrou des définitions laissé par un crash', () => {
       autoriserRepriseVerrousPerimes(b.serveur.baseUrl, null)
     })
 
-    it('conservée si le serveur refuse la suppression conditionnelle', async () => {
+    it('conservée si le serveur refuse l’écriture conditionnelle', async () => {
       const b = banc()
-      b.panne.suppressionConditionnelleRefusee = true
+      b.panne.ecritureConditionnelleVerrouRefusee = true
       b.serveur.poser(CHEMIN, verrouCorpus('poste-1', '2020-01-01T00:00:00.000Z'))
       autoriser(b, true)
       expect((await garde(b, 'garde-k').acquerir(CHEMIN)).ok).toBe(false)
       expect(b.serveur.contenuDe(CHEMIN)).toContain('garde-ancien')
+      autoriserRepriseVerrousPerimes(b.serveur.baseUrl, null)
+    })
+
+    const operation = (prefixe: string) => `${prefixe}-${randomUUID()}`
+    const poserOperation = (b: ReturnType<typeof banc>, sessionId: string) => b.serveur.poser(CHEMIN, JSON.stringify({
+      userId: 'max', machineId: 'poste-1', sessionId, acquiredAt: '2020-01-01T00:00:00.000Z', refreshedAt: '2020-01-01T00:00:00.000Z', ttl: 300,
+    }))
+
+    it('laissée par une opération restée à terminer : reprise par la même opération, même si le corpus l’interdit', async () => {
+      const b = banc()
+      poserOperation(b, operation('suppression-anon'))
+      autoriser(b, false)
+      const reprise = operation('suppression-anon')
+      expect((await garde(b, reprise).acquerir(CHEMIN)).ok).toBe(true)
+      expect(b.serveur.contenuDe(CHEMIN)).toContain(reprise)
+      autoriserRepriseVerrousPerimes(b.serveur.baseUrl, null)
+    })
+
+    it('laissée par une opération : conservée pour une autre opération ou une session d’édition', async () => {
+      const b = banc()
+      const laissee = operation('suppression-anon')
+      poserOperation(b, laissee)
+      autoriser(b, false)
+      expect((await garde(b, operation('rename')).acquerir(CHEMIN)).ok).toBe(false)
+      expect((await garde(b, operation('garde')).acquerir(CHEMIN)).ok).toBe(false)
+      expect((await garde(b, 's-edition').acquerir(CHEMIN)).ok).toBe(false)
+      expect(b.serveur.contenuDe(CHEMIN)).toContain(laissee)
       autoriserRepriseVerrousPerimes(b.serveur.baseUrl, null)
     })
   })

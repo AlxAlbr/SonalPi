@@ -197,6 +197,10 @@ export class ContexteCorpusDistant {
   }
   lireSuiviSuppressionAnon() { this.exigerOuvert(); return this.transactions.lireSuiviSuppressionAnon() }
   relireSuiviSuppressionAnon(id: string) { return this.avecLectureSuppression(() => this.transactions.relireSuiviSuppressionAnon(id)) }
+  abandonnerSuppressionAnon(id: string) {
+    exigerGeste('webdav', 'anon.supprimer-partout')
+    return this.avecLectureSuppression(() => this.transactions.abandonnerSuppressionAnon(id))
+  }
   oublierApercuSuppressionAnon(token: string) { this.transactions.oublierApercuSuppressionAnon(token) }
   suppressionAnonDisponible() {
     this.exigerOuvert()
@@ -348,6 +352,11 @@ export class ContexteCorpusDistant {
     if (this.operationsSessions || this.sessions.idsTenus().length || this.sessions.idsRecuperablesLocalement().length) {
       throw new Error('Fermez les sessions locales ou récupérables avant l’import WebDAV.')
     }
+  }
+
+  retirerAlias(commande: import('../retraitAliasDistant').CommandeRetraitAliasDistant) {
+    this.verifierContexteCorrectionLocuteurs()
+    return this.transactions.retirerAlias(commande)
   }
 
   async instantaneCorrespondances() {
@@ -576,6 +585,24 @@ export class ContexteCorpusDistant {
   async publierEntretien(id: string): Promise<{ ok: boolean; raison?: string }> {
     if (this.termine) throw new Error('Le contexte distant est fermé.')
     return this.avecSession(() => this.sessions.publier(id), id)
+  }
+
+  /** Version du serveur d'un entretien modifié ailleurs pendant son ouverture. */
+  versionServeurEnConflit(id: string): EntretienFichier | null {
+    if (this.termine) throw new Error('Le contexte distant est fermé.')
+    return this.sessions.versionServeurEnConflit(id)
+  }
+
+  /** L'utilisateur garde sa version : elle remplace celle modifiée ailleurs. */
+  async garderMaVersion(id: string): Promise<{ ok: boolean; raison?: string }> {
+    if (this.termine) throw new Error('Le contexte distant est fermé.')
+    return this.avecSession(() => this.sessions.garderMaVersion(id), id)
+  }
+
+  /** L'utilisateur prend la version du serveur : elle remplace la sienne sur ce poste. */
+  async prendreVersionServeur(id: string): Promise<EntretienFichier> {
+    if (this.termine) throw new Error('Le contexte distant est fermé.')
+    return this.avecSession(() => this.sessions.prendreVersionServeur(id), id)
   }
 
   /** Retourne les sessions d'un lancement précédent récupérables. */

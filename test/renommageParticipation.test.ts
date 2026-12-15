@@ -64,6 +64,59 @@ test.each(['nom', 'association', 'participation', 'session', 'permission'] as co
   expect(readFileSync(join(b.dir, 'corpus.crp'), 'utf8')).toBe(corpus)
 })
 
+test('le renommage depuis l’entretien est une sauvegarde ordinaire : corpus.crp reste intact', () => {
+  const b = banc(), avant = b.f.entretiens[0].data, corpus = readFileSync(join(b.dir, 'corpus.crp'), 'utf8')
+  b.store.protegerLocuteursSession('A')
+  const apres = b.store.renommerParticipationLocale(demande)
+  expect(apres.participations).toEqual([{ ...avant.participations[0], nom: 'Mme Dupont' }])
+  expect(apres.notes).toEqual(avant.notes)
+  expect(readFileSync(join(b.dir, 'corpus.crp'), 'utf8')).toBe(corpus)
+  const { formatVersion: _v, lastModified: _d, ...payload } = apres
+  // Le nouveau nom devient la référence : une sauvegarde suivante passe, une ancienne est refusée.
+  expect(() => b.store.ecrireEntretien('A', payload)).not.toThrow()
+  expect(() => b.store.ecrireEntretien('A', avant)).toThrow('Les noms ont changé')
+  expect(b.store.renommerParticipationLocale(demande).participations[0].nom).toBe('Mme Dupont')
+})
+
+test('après un échec d’écriture du renommage, une note reste sauvegardable sans rouvrir l’entretien', () => {
+  const b = banc(), avant = b.texte('A')
+  b.store.protegerLocuteursSession('A')
+  // Un dossier à la place du fichier temporaire fait échouer l’écriture atomique.
+  const temporaire = join(b.dir, 'entretiens/A.json.tmp')
+  mkdirSync(temporaire)
+  expect(() => b.store.renommerParticipationLocale(demande)).toThrow()
+  rmSync(temporaire, { recursive: true })
+  expect(b.texte('A')).toBe(avant)
+
+  const suite = structuredClone(b.f.entretiens[0].data)
+  suite.notes![0].corps = 'Note après échec'
+  b.store.ecrireEntretien('A', suite)
+  expect(JSON.parse(b.texte('A'))).toMatchObject({ notes: suite.notes, participations: suite.participations })
+  suite.participations[0].nom = demande.nom
+  expect(() => b.store.ecrireEntretien('A', suite)).toThrow('Les noms ont changé')
+  expect(b.store.renommerParticipationLocale(demande).participations[0].nom).toBe(demande.nom)
+})
+
+test('en distant, seul le droit de l’entretien ouvert est nécessaire', () => {
+  const b = banc(), corpus = readFileSync(join(b.dir, 'corpus.crp'), 'utf8')
+  b.store.lectureSeule = true; b.store.autoriserEcritureEntretien('A')
+  expect(b.store.renommerParticipationLocale(demande).participations[0].nom).toBe('Mme Dupont')
+  expect(readFileSync(join(b.dir, 'corpus.crp'), 'utf8')).toBe(corpus)
+})
+
+// En distant, le store est en lecture seule mais l'entretien ouvert reste inscriptible : ce cas doit fonctionner.
+test.each(['nom', 'association', 'participation', 'session'] as const)('renommage ordinaire, %s périmé ou indisponible : aucun fichier modifié', (cas) => {
+  const b = banc(), commande = { ...demande }
+  if (cas === 'nom') commande.nomAvant = 'Ancien nom'
+  if (cas === 'association') commande.locuteurId = 'b'
+  if (cas === 'participation') commande.participationId = 'absente'
+  if (cas === 'session') b.store.revoquerEcritureEntretien('A')
+  const avant = b.texte('A'), corpus = readFileSync(join(b.dir, 'corpus.crp'), 'utf8')
+  expect(() => b.store.renommerParticipationLocale(commande)).toThrow()
+  expect(b.texte('A')).toBe(avant)
+  expect(readFileSync(join(b.dir, 'corpus.crp'), 'utf8')).toBe(corpus)
+})
+
 test('la préparation distante ne demande que l’entretien courant et ne renomme aucune identité', () => {
   const f = fixtureLocuteursDistants()
   const plan = preparerNommageLocuteurs(JSON.stringify(f.corpus), [f.sources()[0]], { type: 'renommerParticipation', demande })

@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'vitest'
 import { preparerApercuCorrectionLocuteurs } from '../src/shared/corpus/apercusCorrectionsLocuteurs'
 import { inventaireCorrections, lignesCorrections } from './fixtures/correctionsLocuteursCorpus'
+import type { Variable } from '../src/shared/format'
+
+const variables: Variable[] = ['Âge', 'CSP', 'Commune', 'Donnée isolée'].map((lib, ordre) => ({
+  id: `v${ordre}`, lib, ordre, portee: 'participation', priv: false, vExport: ordre + 1, modalites: [],
+}))
 
 describe('aperçus des corrections de la sélection corpus', () => {
   test('le renommage inclut les entretiens masqués, sans modifier l’inventaire ni les noms locaux', () => {
@@ -21,6 +26,37 @@ describe('aperçus des corrections de la sélection corpus', () => {
     expect(resultat.locuteurs.map((l) => l.id)).toEqual(['p1', 'p2', 'p3'])
     expect(resultat.participations).toHaveLength(4)
     expect(resultat.conflits).toEqual([])
+  })
+  test('les différences portent sur tous les entretiens sélectionnés, sans modifier leurs informations', () => {
+    const inventaire = inventaireCorrections()
+    inventaire.participations.forEach((p, index) => {
+      p.pseudo = [' Alice ', 'Alice', 'Lou', 'Hors sélection'][index]
+      p.valeursLoc = { v0: index === 1 ? 'b' : 'a', v1: index === 1 ? 'd' : 'c', v2: index === 3 ? 'autre' : 'commune', ...(index === 0 ? { v3: 'isolée' } : {}) }
+    })
+    const avant = structuredClone(inventaire)
+    const resultat = preparerApercuCorrectionLocuteurs('regrouperSelection', lignesCorrections(inventaire).slice(0, 2), inventaire, variables)
+    expect(resultat.differences).toEqual({ pseudos: ['Alice', 'Lou'], variables: ['Âge', 'CSP'] })
+    expect(inventaire).toEqual(avant)
+    expect(resultat.attendu).toBe(JSON.stringify(avant))
+  })
+  test('les valeurs identiques ou manquantes ne produisent aucune différence', () => {
+    const inventaire = inventaireCorrections()
+    inventaire.participations[0].pseudo = 'Alice'
+    inventaire.participations[1].pseudo = ' Alice '
+    inventaire.participations[2].pseudo = '   '
+    inventaire.participations[0].valeursLoc = { v0: 'a', v1: ' ' }
+    inventaire.participations[1].valeursLoc = { v0: 'a' }
+    const resultat = preparerApercuCorrectionLocuteurs('regrouperSelection', lignesCorrections(inventaire).slice(0, 2), inventaire, variables)
+    expect(resultat.differences).toEqual({ pseudos: [], variables: [] })
+  })
+  test('un pseudo refusé et une variable d’entretien ne sont pas comparés aux informations du locuteur', () => {
+    const inventaire = inventaireCorrections()
+    inventaire.participations[0].pseudo = 'Alice'
+    inventaire.participations[1].pseudo = 'Lou'; inventaire.participations[1].pseudoEtat = 'refuse'
+    inventaire.participations[0].valeursLoc = { v0: 'a' }; inventaire.participations[1].valeursLoc = { v0: 'b' }
+    const resultat = preparerApercuCorrectionLocuteurs('regrouperSelection', lignesCorrections(inventaire).slice(0, 2), inventaire,
+      [{ ...variables[0], portee: 'entretien' }])
+    expect(resultat.differences).toEqual({ pseudos: [], variables: [] })
   })
   test('un conflit dans un même entretien reste explicite avant toute commande', () => {
     const inventaire = inventaireCorrections()

@@ -84,6 +84,26 @@ sur GitLab. La migration dispose d’un chemin de copie spécialisé, pas d’un
 permission générale de téléversement. Voir [gestes.md](gestes.md) et
 [migration SonalPi1](../migration/README.md#gitlab--publication-et-reprise).
 
+## Conversion d'un corpus local
+
+`src/main/conversionGitLab.ts` copie le corpus local ouvert dans un projet GitLab
+existant, puis l'ouvre par `ServiceOuvertureGitLab.ouvrirCopie`.
+
+- `verifierProjetVierge` n'admet que README, licence, `.gitignore` et
+  `.gitattributes` ; un dépôt sans aucun commit est accepté.
+- Les entretiens partent en commits bornés par `verifierBornesAnticipees`,
+  puis `corpus.crp` seul dans un dernier commit : tant qu'il manque, le projet
+  n'est pas un corpus.
+- Les audios sont déposés en `If-None-Match: *` dans un sous-dossier de la base
+  média WebDAV choisie, désignés par `audioDistant` avec le fournisseur `webdav`.
+  La base média est enregistrée avec la destination à l'ouverture.
+- Les documents du projet ne sont pas copiés ; le bilan les compte.
+- En cas d'échec, `nettoyerConversionGitLab` supprime les fichiers créés, gardés
+  par leur `last_commit_id`, `corpus.crp` d'abord, puis les audios déposés.
+
+Le sens inverse passe par `copierVersLocal`, décrit dans [webdav.md](webdav.md).
+Tests : `test/conversionGitLab.test.ts`.
+
 ## Charger le banc de qualification local
 
 Le banc existant fournit `~/TestGitlabLocal/qualification.env`, hors du dépôt.

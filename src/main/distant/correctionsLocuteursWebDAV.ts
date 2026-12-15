@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { ClientWebDAV } from '../webdav/client'
 import { ErreurHttp } from '../webdav/client'
+import { avecReessais, rendreVerrouLibre } from '../verrous/providerPutConditionnel'
 import type { EntretienFichier } from '../../shared/format'
 import type { ReservationCorrectionLocuteurs as Reservation, SessionCorrectionLocuteursWebDAV, CopieSessionLocuteursWebDAV, ContexteSessionLocuteursWebDAV } from './sessionCorrectionLocuteurs'
 import type { DetailsLocuteurs } from '../../shared/corpus/detailsLocuteurs'
@@ -11,6 +12,7 @@ import { inventorierLocuteurs } from '../../shared/corpus/inventaireLocuteurs'
 import { normaliserCategoriesNote } from '../../shared/entretien/notes'
 import { validerCorpusNatif, validerEntretienNatif } from '../../shared/natif/validation'
 import { exigerAbsenceDissociationWebDAV } from '../../shared/corpus/barriereDissociationWebDAV'
+import { planRetraitAliasDistant, type CommandeRetraitAliasDistant } from '../retraitAliasDistant'
 import { preparerNommageLocuteurs, preparerCorrectionLocuteurs } from '../preparationCorrectionsLocuteurs'
 import { MAX_ENTRETIENS_CORRECTION_WEBDAV, JournalCorrectionsLocuteursWebDAV, idSourceLocuteursValide, type JournalCorrectionLocuteursWebDAV, type FichierCorrectionLocuteurs } from './journalCorrectionsLocuteursWebDAV'
 
@@ -49,6 +51,8 @@ function contenuAvant(etape: FichierCorrectionLocuteurs): string {
 export class CorrectionsLocuteursWebDAV {
   private readonly journal: JournalCorrectionsLocuteursWebDAV
   private enCours = false
+  /** Vrai pendant une simple lecture des locuteurs, qui ne laisse rien à terminer. */
+  private lectureEnCours = false
   private publicationIncertaine = false
   private contexteSession?: ContexteSessionLocuteursWebDAV
   private sessionCourante?: SessionCorrectionLocuteursWebDAV
@@ -64,7 +68,7 @@ export class CorrectionsLocuteursWebDAV {
     const j = this.journal.lire()
     if (!j || j.termine || j.abandonne) return null
     const actions: Record<JournalCorrectionLocuteursWebDAV['commande']['type'], string> = {
-      identifierAuNommage: 'Création du locuteur', rapprocherAuNommage: 'Rapprochement des locuteurs',
+      retirerAlias: 'Retrait d’un alias de pseudonymisation', identifierAuNommage: 'Création du locuteur', rapprocherAuNommage: 'Rapprochement des locuteurs',
       renommerGlobal: 'Renommage des locuteurs', renommerParticipation: 'Renommage dans un entretien', regrouperSelection: 'Réunion des locuteurs',
       dissocierSelection: 'Dissociation des locuteurs', individualiserSelection: 'Conservation séparée des voix',
       supprimerVide: 'Suppression d’un locuteur sans entretien', ecarterRapprochement: 'Distinction des locuteurs',
@@ -74,6 +78,7 @@ export class CorrectionsLocuteursWebDAV {
   }
 
   exigerDisponible(): void {
+    if (this.lectureEnCours && !this.lireSuivi()) throw new Error('La liste des locuteurs est en cours de lecture. Réessayez dans un instant.')
     if (this.enCours || this.lireSuivi()) throw new Error('Une correction des locuteurs reste à terminer. Ouvrez l’onglet Locuteurs pour consulter son suivi avant de modifier le corpus.')
   }
 
@@ -85,7 +90,7 @@ export class CorrectionsLocuteursWebDAV {
   }
 
   async lireDetails(copie?: CopieSessionLocuteursWebDAV): Promise<DetailsLocuteurs> {
-    this.exigerDisponible(); this.enCours = true
+    this.exigerDisponible(); this.enCours = true; this.lectureEnCours = true
     this.contexteSession = copie ? { entretienId: copie.entretienId, creation: copie.creation === true } : undefined
     try {
       const lecture = await this.lireEnsemble()
@@ -97,8 +102,10 @@ export class CorrectionsLocuteursWebDAV {
       if (copie && !lecture.sources.has(copie.entretienId)) throw new Error('Cet entretien ne fait plus partie du corpus.')
       return { inventaire: { ...inventorierLocuteurs(lecture.corpus, entretiens), indisponibles: [] },
         variables: Object.values(lecture.corpus.variables), categories: normaliserCategoriesNote(lecture.corpus.categoriesNote) }
-    } finally { this.enCours = false; this.contexteSession = undefined }
+    } finally { this.enCours = false; this.lectureEnCours = false; this.contexteSession = undefined }
   }
+
+  retirerAlias(commande: CommandeRetraitAliasDistant) { return this.appliquerOperation(commande) }
 
   appliquer(commande: CommandeCorrectionLocuteurs): Promise<string> {
     validerCommandeCorrectionLocuteurs(commande)
@@ -127,7 +134,9 @@ export class CorrectionsLocuteursWebDAV {
       return await this.avecProtections(null, async (courants, reservations, reserver) => {
         const corpus = courants.get('corpus.crp')!
         const sources = [...courants].filter(([chemin]) => chemin !== 'corpus.crp').map(([chemin, s]) => ({ id: chemin.slice(11, -5), contenu: s.contenu }))
-        const plan = commande.type === 'identifierAuNommage' || commande.type === 'rapprocherAuNommage' || commande.type === 'renommerParticipation'
+        const plan = commande.type === 'retirerAlias'
+          ? { ...planRetraitAliasDistant(corpus.contenu, sources, commande), locuteurId: '' }
+          : commande.type === 'identifierAuNommage' || commande.type === 'rapprocherAuNommage' || commande.type === 'renommerParticipation'
           ? preparerNommageLocuteurs(corpus.contenu, sources, commande) : preparerCorrectionLocuteurs(corpus.contenu, sources, commande)
         if (this.sessionCourante) {
           const id = this.sessionCourante.identite.entretienId
@@ -302,7 +311,7 @@ export class CorrectionsLocuteursWebDAV {
   private async libererProtectionReconnue(j: JournalCorrectionLocuteursWebDAV): Promise<void> {
     if (!j.verrouCorpus) return
     if (j.envoi !== undefined) throw new Error('Vérifiez le résultat avant de libérer la protection de cette correction.')
-    try { await this.deps.client.supprimer(CHEMIN_VERROU_CORPUS, j.verrouCorpus.etag) }
+    try { await rendreVerrouLibre(this.deps.client, CHEMIN_VERROU_CORPUS, j.verrouCorpus.etag) }
     catch (e) { if (!(e instanceof ErreurHttp && [404, 412].includes(e.statut))) throw e }
     delete j.verrouCorpus; this.journal.ecrire(j)
     this.publicationIncertaine = false
@@ -339,8 +348,9 @@ export class CorrectionsLocuteursWebDAV {
     return j
   }
 
+  /** Lit un fichier et sa version ; une panne passagère du serveur est réessayée, une lecture ne modifiant rien. */
   private async lire(chemin: string): Promise<Lecture> {
-    const r = await this.deps.client.getTexteAvecEtag(chemin)
+    const r = await avecReessais(() => this.deps.client.getTexteAvecEtag(chemin))
     if (!r.etag || /^W\//i.test(r.etag)) throw new Error('La version de ce fichier ne permet pas une correction protégée.')
     return { contenu: r.contenu, etag: r.etag }
   }
@@ -349,7 +359,7 @@ export class CorrectionsLocuteursWebDAV {
     this.deps.verifierContexte(this.contexteSession)
     const lecture = premiere ?? await this.lire('corpus.crp'), corpus: unknown = JSON.parse(lecture.contenu)
     validerCorpusNatif(corpus); exigerAbsenceDissociationWebDAV(corpus)
-    const ids = this.entretienUnique === undefined ? Object.keys(corpus.membership).sort() : [this.entretienUnique]
+    const ids = this.entretienUnique === undefined ? Object.keys(corpus.membership) : [this.entretienUnique]
     if (ids.some((id) => !Object.hasOwn(corpus.membership, id))) throw new Error('Cet entretien ne fait plus partie du corpus.')
     if (ids.length > MAX_ENTRETIENS_CORRECTION_WEBDAV || !ids.every(idSourceLocuteursValide)) throw new Error(`Cette correction est limitée à ${MAX_ENTRETIENS_CORRECTION_WEBDAV} entretiens valides.`)
     const sources = new Map<string, Lecture>()
@@ -370,7 +380,10 @@ export class CorrectionsLocuteursWebDAV {
     let courants: Map<string, Lecture> | undefined
     const prendre = async (r: Reservation) => {
       const debut = Date.now(), acquisition = await r.provider.acquerir(r.chemin)
-      if (!acquisition.ok) throw new Error(`Un entretien ou le corpus est en cours de modification par ${acquisition.tenuPar?.userId ?? 'un autre utilisateur'}.`)
+      if (!acquisition.ok) {
+        console.warn('[verrou] correction des locuteurs refusée :', r.chemin, 'détenteur :', JSON.stringify(acquisition.tenuPar))
+        throw new Error(`Un entretien ou le corpus est en cours de modification par ${acquisition.tenuPar?.userId ?? 'un autre utilisateur'}.`)
+      }
       r.echeance = debut + acquisition.dureeGarantieMs; r.etag = acquisition.etag; reservations.push(r)
     }
     const reserver = async (ids: string[]) => {

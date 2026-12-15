@@ -46,6 +46,7 @@ export interface CapacitesCorpus {
   /** Ajout d’une variante déclarée sans modifier les choix existants. */
   ajoutVarianteAnon: boolean
   retraitVarianteAnon: boolean
+  retraitAliasAnon: boolean
   /** Transfert des codages, avec conservation optionnelle de la source. */
   transfertThemes: boolean
   /** Division manuelle des codages vers de nouvelles catégories. */
@@ -156,7 +157,13 @@ export type RaisonDegradationSession =
 /** État d'une session d'écriture distante exposé au renderer. */
 export type EtatSessionPublic =
   | { etat: 'aucune' }
-  | { etat: 'a-nous'; dernierPubli: string | null; sale: boolean }
+  | {
+      etat: 'a-nous'
+      dernierPubli: string | null
+      sale: boolean
+      /** Date à laquelle on a vu l'entretien modifié ailleurs ; l'envoi attend le choix de l'utilisateur. */
+      conflitDistant?: string
+    }
   | { etat: 'degrade'; raison?: RaisonDegradationSession }
 
 /** Résultat explicite d'une fermeture de session d'écriture. */

@@ -53,6 +53,16 @@ export function appliquerMenu(
         enabled: etat.renommer,
         click: () => envoyer('menu:action', 'renommer-corpus'),
       },
+      {
+        label: 'Convertir en corpus distant…',
+        enabled: etat.convertirDistant,
+        click: () => envoyer('menu:action', 'convertir-distant'),
+      },
+      {
+        label: 'Convertir en corpus local…',
+        enabled: etat.convertirLocal,
+        click: () => envoyer('menu:action', 'convertir-local'),
+      },
       { type: 'separator' },
       {
         label: 'Enregistrer',
@@ -129,6 +139,12 @@ export function appliquerMenu(
         label: 'Exporter cet entretien…',
         enabled: etat.exporterEntretien,
         click: () => envoyer('menu:action', 'exporter-entretien'),
+      },
+      { type: 'separator' },
+      {
+        label: 'Choisir les onglets de l’entretien…',
+        enabled: etat.ongletsEntretien,
+        click: () => envoyer('menu:action', 'choisir-onglets-entretien'),
       },
     ],
   }

@@ -10,6 +10,13 @@ import type { ResultatOuvertureGitLab } from '../../../shared/gitlab'
 import type { DemandeConfigurationBaseMedia, DemandeCreationGitLab, DemandeOuvertureGitLab } from '../../../shared/gitlab'
 import type { DemandeCreationWebDAV } from '../../../shared/webdav'
 import type {
+  BilanConversion,
+  DossierMediasNextcloud,
+  ResultatConversionGitLab,
+  ResultatConversionLocale,
+  ResultatConversionNextcloud,
+} from '../../../shared/conversionCorpus'
+import type {
   CorpusFichier,
   EntreeRecent,
   EntretienRef,
@@ -30,6 +37,7 @@ import {
 import { afficherErreurGlobale, effacerErreurGlobaleSi, infoGlobale } from '../../erreurs'
 import { preparerFermetureEntretien, creerGardeOuverture, MESSAGE_OUVERTURE_EN_COURS } from '../../couturesApplication'
 import { avecAttente, pendantChoixUtilisateur } from '../../attente'
+import { TRAVAIL_GARDE, messageEnvoiArrete, raisonConnue } from '../../messagesDistant'
 import type { DemandeOuvertureExterne } from '../../../shared/ouvertureFichier'
 
 interface ProfilCycleCorpus {
@@ -140,6 +148,7 @@ export function useCycleCorpus(deps: {
   const renommagePropose = ref(false)
   const authentificationProposee = ref<'webdav' | 'gitlab' | null>(null)
   const migrationGitLabProposee = ref<{ source?: SourceMigrationGitLab } | null>(null)
+  const conversionProposee = ref<'vers-distant' | 'vers-local' | null>(null)
   let terminerModale: (() => void) | null = null
   async function proposerModale(ouvrir: () => void): Promise<void> {
     await pendantChoixUtilisateur(() => new Promise<void>((resolve) => { terminerModale = resolve; ouvrir() }))
@@ -149,6 +158,7 @@ export function useCycleCorpus(deps: {
     renommagePropose.value = false
     authentificationProposee.value = null
     migrationGitLabProposee.value = null
+    conversionProposee.value = null
     terminerModale?.()
     terminerModale = null
   }
@@ -385,7 +395,69 @@ export function useCycleCorpus(deps: {
       await appliquerOuvertureDistante(
         await window.sonal.webdav.ouvrir(id, motDePasse),
       )
+      // Le corpus rejoint les récents à l'ouverture : la liste de l'accueil doit le montrer au retour.
+      await deps.profil.rafraichirRecents()
     })
+  }
+
+  /** Bilan court affiché une fois la copie ouverte. */
+  function annoncerConversion(bilan: BilanConversion, destination: string): void {
+    const audios = bilan.audios > 0 ? `, ${bilan.audios} audio(s)` : ''
+    const documents = bilan.documents > 0 ? `, ${bilan.documents} document(s) du projet` : ''
+    const manquants = bilan.audiosNonCopies.length > 0
+      ? ` L’audio n’a pas pu être copié pour : ${bilan.audiosNonCopies.map((titre) => `« ${titre} »`).join(', ')}. Vous pourrez l’associer depuis l’entretien.`
+      : ''
+    const sansDocuments = bilan.documentsNonCopies > 0
+      ? ` Les documents du projet (${bilan.documentsNonCopies}) ne sont pas copiés : un corpus GitLab ne les gère pas encore.`
+      : ''
+    infoGlobale.value = `Le corpus a été copié ${destination} (${bilan.entretiens} entretien(s)${audios}${documents}). Le corpus d’origine reste inchangé dans vos corpus récents.${manquants}${sansDocuments}`
+  }
+
+  /** Copie le corpus local ouvert sur Nextcloud, puis ouvre la copie. */
+  async function convertirVersNextcloud(
+    sessionId: string,
+    cheminParent: string,
+    nomCorpus: string,
+  ): Promise<ResultatConversionNextcloud> {
+    await preparerBascule()
+    const resultat = await window.sonal.conversion.versNextcloud(sessionId, cheminParent, nomCorpus)
+    if (resultat.ok) {
+      await ouvrirCorpusWebDAV(resultat.compte.id)
+      annoncerConversion(resultat.bilan, 'sur Nextcloud')
+    }
+    return resultat
+  }
+
+  /** Copie le corpus local ouvert dans un projet GitLab vierge ; la copie est ouverte par le même appel. */
+  async function convertirVersGitLab(
+    demande: DemandeOuvertureGitLab,
+    nomCorpus: string,
+    dossierMedias: DossierMediasNextcloud | null,
+  ): Promise<ResultatConversionGitLab> {
+    await preparerBascule()
+    const resultat = await window.sonal.conversion.versGitLab(demande, nomCorpus, dossierMedias)
+    if (resultat.ok) {
+      await appliquerOuvertureDistante(resultat.ouverture)
+      await deps.profil.rafraichirRecents()
+      annoncerConversion(resultat.bilan, 'sur GitLab')
+    }
+    return resultat
+  }
+
+  /** Copie le corpus en ligne ouvert sur le poste, puis ouvre la copie. */
+  async function convertirVersLocal(dossierParent: string, nomCorpus: string): Promise<ResultatConversionLocale> {
+    await preparerBascule()
+    const resultat = await window.sonal.conversion.versLocal(dossierParent, nomCorpus)
+    if (resultat.ok) {
+      await restaurerApresOuverture(async () => {
+        const corpus = await deps.profil.ouvrirDossier(resultat.dir)
+        deps.distant.quitter()
+        await appliquerCorpus(corpus, resultat.dir)
+        deps.vue.value = 'corpus'
+      })
+      annoncerConversion(resultat.bilan, 'sur ce poste')
+    }
+    return resultat
   }
 
   async function proposerPassageGitLab(source?: SourceMigrationGitLab): Promise<void> {
@@ -444,6 +516,22 @@ export function useCycleCorpus(deps: {
     const resultat = await window.sonal.webdav.creer(params)
     if (!resultat.ok) throw new Error(resultat.note)
     await deps.profil.rafraichirRecents()
+    await ouvrirCorpusWebDAV(resultat.compte.id)
+    return resultat.compte
+  }
+
+  /** Ouvre le corpus déjà présent dans un dossier Nextcloud choisi après connexion. */
+  async function ouvrirCorpusNextcloudChoisi(sessionId: string, chemin: string) {
+    const resultat = await window.sonal.webdav.choisirCorpus(sessionId, chemin)
+    if (!resultat.ok) throw new Error(resultat.note)
+    await ouvrirCorpusWebDAV(resultat.compte.id)
+    return resultat.compte
+  }
+
+  /** Crée un corpus dans un nouveau dossier Nextcloud, puis l'ouvre. */
+  async function creerCorpusNextcloudDans(sessionId: string, cheminParent: string, nomCorpus: string) {
+    const resultat = await window.sonal.webdav.creerCorpusDans(sessionId, cheminParent, nomCorpus)
+    if (!resultat.ok) throw new Error(resultat.note)
     await ouvrirCorpusWebDAV(resultat.compte.id)
     return resultat.compte
   }
@@ -537,8 +625,11 @@ export function useCycleCorpus(deps: {
     })
     const resultat = await window.sonal.corpus.fermerEntretien(id)
     if (!resultat.fermee) {
-      const geste = resultat.raison === 'publication' ? 'publier les modifications' : 'libérer le verrou'
-      throw new Error(resultat.message ?? `Impossible de ${geste}.`)
+      if (resultat.message === 'conflit-distant') {
+        throw new Error('Avant de fermer, choisissez quelle version garder dans le bandeau jaune en haut de l’entretien.')
+      }
+      if (raisonConnue(resultat.message)) throw new Error(messageEnvoiArrete(resultat.message))
+      throw new Error(`L’entretien n’a pas pu être fermé. ${TRAVAIL_GARDE}${resultat.message ? ` Détail : ${resultat.message}` : ''}`)
     }
     if (deps.distant.idCourant.value) {
       deps.distant.appliquerStatutSession({ etat: 'aucune' })
@@ -623,6 +714,13 @@ export function useCycleCorpus(deps: {
     creerNouveauCorpus: (...args: Parameters<typeof creerNouveauCorpus>) => effectuerOuverture(() => creerNouveauCorpus(...args)),
     ouvrirRecent: (entree: EntreeRecent) => effectuerOuverture(() => ouvrirRecent(entree)),
     ouvrirRenommage: () => effectuerOuverture(() => proposerModale(() => { renommagePropose.value = true })),
+    conversionProposee,
+    ouvrirConversion: (sens: 'vers-distant' | 'vers-local') =>
+      effectuerOuverture(() => proposerModale(() => { conversionProposee.value = sens })),
+    fermerConversion: fermerModales,
+    convertirVersNextcloud,
+    convertirVersGitLab,
+    convertirVersLocal,
     ouvrirRepriseMigrationGitLab: () => proposerPassageGitLab(),
     renommerCorpus: async (nom: string) => {
       await window.sonal.corpus.renommer(nom)
@@ -637,6 +735,8 @@ export function useCycleCorpus(deps: {
     migrerGitLab,
     reprendreMigrationGitLab,
     creerCorpusWebDAV,
+    ouvrirCorpusNextcloudChoisi,
+    creerCorpusNextcloudDans,
     oublierDestinationWebDAV,
     rafraichirCorpusSansFermer,
     nettoyerMiroirChange,

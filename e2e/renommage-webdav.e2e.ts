@@ -35,6 +35,7 @@ async function connecter(page: Page, url: string, nouveau: boolean) {
   await attendreAccueil(page)
   await page.locator('.carte-demo.distant-corpus').click()
   if (nouveau) {
+    await page.locator('.modale-distant .lien-saisie').click()
     await page.locator('.modale-distant input.champ').nth(0).fill(url)
     await page.locator('.modale-distant input.champ').nth(1).fill('max')
     await page.locator('.modale-distant input[type=password]').fill('max-max-1234')
@@ -51,7 +52,7 @@ async function connecter(page: Page, url: string, nouveau: boolean) {
 }
 async function ouvrirDialogue(page: Page, pseudo = 'Claire') {
   await page.getByRole('button', { name: 'Modifier les pseudonymes de Karine', exact: true }).click()
-  await expect(page.getByRole('dialog', { name: /^(Modifier la règle|Renommer une variante corpus)$/ })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: /^(Modifier la règle|Changer un pseudonyme dans le corpus)$/ })).toBeVisible()
   const edition = page.getByRole('dialog', { name: 'Modifier la règle', exact: true })
   if (await edition.isVisible()) {
     // Chaque variante a son champ : on renomme celle qui porte le pseudonyme visé.
@@ -59,7 +60,7 @@ async function ouvrirDialogue(page: Page, pseudo = 'Claire') {
     for (let i = 0; i < await champs.count(); i++) if (await champs.nth(i).inputValue() === pseudo) await champs.nth(i).fill('Nouvelle')
     await edition.getByRole('button', { name: 'Enregistrer', exact: true }).click()
   }
-  const modal = page.getByRole('dialog', { name: 'Renommer une variante corpus', exact: true })
+  const modal = page.getByRole('dialog', { name: 'Changer un pseudonyme dans le corpus', exact: true })
   await expect(modal).toBeVisible()
   return modal
 }
@@ -118,20 +119,20 @@ for (const port of [8080, 8081]) test.describe(`renommage WebDAV :${port}`, () =
       await page.setViewportSize({ width: 760, height: 700 })
       await page.screenshot({ path: info.outputPath('renommage-webdav-reduit.png') })
       await modal.getByRole('checkbox').check(); await confirmer.click()
-      await expect(modal).toContainText('Lot WebDAV à reprendre', { timeout: 90_000 })
-      await expect(modal).toContainText('3 annotation(s) publiée(s) dans 1 entretien(s)')
+      await expect(modal).toContainText('Changement de pseudonyme à terminer', { timeout: 90_000 })
+      await expect(modal).toContainText('1 entretien(s) mis à jour')
       await page.screenshot({ path: info.outputPath('renommage-webdav-partiel.png') })
       expect(await app.evaluate(() => (globalThis as unknown as { sondeRenommage: Sonde }).sondeRenommage.publies)).toEqual(['corpus.crp', 'e1.json'])
       const premier = await b.client.getTexte('entretiens/e1.json')
       await rendre(); rendre = undefined
       const actuel = await b.client.getTexteAvecEtag('entretiens/e2.json')
       await b.client.putTexte('entretiens/e2.json', JSON.stringify({ ...JSON.parse(actuel.contenu), lastModified: '2026-10-10T23:00:00.000Z' }), { ifMatch: actuel.etag! })
-      await modal.getByRole('button', { name: 'Recalculer la reprise', exact: true }).click()
+      await modal.getByRole('button', { name: 'Préparer la reprise', exact: true }).click()
       await expect(modal).toContainText('2 annotation(s) à renommer', { timeout: 90_000 })
       await expect(confirmer).toBeDisabled()
       await modal.getByRole('checkbox').check(); await confirmer.click()
       await expect(modal).not.toBeVisible({ timeout: 90_000 })
-      await expect(page.getByRole('button', { name: 'Modifier les pseudonymes de Karine', exact: true })).toHaveText('Nouvelle / Rebecca', { timeout: 90_000 })
+      await expect(page.locator('.pseudo-table tr', { hasText: 'Karine' }).getByText('Nouvelle / Rebecca', { exact: true })).toBeVisible({ timeout: 90_000 })
       expect(await b.client.getTexte('entretiens/e1.json')).toBe(premier)
       for (const id of ['e1', 'e2']) {
         const apres = JSON.parse(await b.client.getTexte(`entretiens/${id}.json`))
@@ -186,9 +187,9 @@ for (const port of [8080, 8081]) test.describe(`renommage WebDAV :${port}`, () =
       await expect(modal).toContainText('5 annotation(s) à renommer', { timeout: 90_000 })
       await modal.getByRole('checkbox').check()
       await modal.getByRole('button', { name: 'Confirmer le renommage global', exact: true }).click()
-      await expect(modal).toContainText('Lot WebDAV à reprendre', { timeout: 90_000 })
+      await expect(modal).toContainText('Changement de pseudonyme à terminer', { timeout: 90_000 })
       expect(await page.evaluate(async () => { const r = await window.sonal.corpus.publierEntretien('e3'); await window.sonal.corpus.fermerEntretien('e3'); return r.ok })).toBe(true)
-      await modal.getByRole('button', { name: 'Recalculer la reprise', exact: true }).click()
+      await modal.getByRole('button', { name: 'Préparer la reprise', exact: true }).click()
       await expect(modal).toContainText('1 annotation(s) à renommer', { timeout: 90_000 })
       await expect(modal.getByRole('button', { name: 'Confirmer le renommage global', exact: true })).toBeDisabled()
       await modal.getByRole('checkbox').check()
@@ -213,7 +214,7 @@ for (const port of [8080, 8081]) test.describe(`renommage WebDAV :${port}`, () =
       await expect(modal).toContainText('4 annotation(s) à renommer', { timeout: 90_000 })
       await modal.getByRole('checkbox').check()
       await modal.getByRole('button', { name: 'Confirmer le renommage global', exact: true }).click()
-      await expect(modal).toContainText('Lot WebDAV à reprendre', { timeout: 90_000 })
+      await expect(modal).toContainText('Changement de pseudonyme à terminer', { timeout: 90_000 })
       await expect(modal).toContainText('Relire l’original ne prouve pas un refus')
       const premier = await b.client.getTexte('entretiens/e1.json')
       const processus = app.process(); await app.close(); app = undefined
@@ -221,9 +222,9 @@ for (const port of [8080, 8081]) test.describe(`renommage WebDAV :${port}`, () =
       app = await lancer(b.profil, { preserverSettings: true }); await instrumenter(app, b.client.config.baseUrl)
       page = await app.firstWindow(); await connecter(page, b.client.config.baseUrl, false)
       modal = await ouvrirDialogue(page, 'Nouvelle')
-      await expect(modal).toContainText('Lot WebDAV à reprendre')
-      await modal.getByRole('button', { name: 'Recalculer la reprise', exact: true }).click()
-      await expect(modal.getByRole('alert')).toContainText('Un verrou reste tenu', { timeout: 90_000 })
+      await expect(modal).toContainText('Changement de pseudonyme à terminer')
+      await modal.getByRole('button', { name: 'Préparer la reprise', exact: true }).click()
+      await expect(modal.getByRole('alert')).toContainText(/réservé|en cours de modification/, { timeout: 90_000 })
       expect(await app.evaluate(() => (globalThis as unknown as { sondeRenommage: Sonde }).sondeRenommage.publies)).toEqual([])
       await page.screenshot({ path: info.outputPath('renommage-webdav-indetermine.png') })
       // Le processus synthétique d’origine est mort : la libération extérieure ne vient pas de l’application.
@@ -234,7 +235,7 @@ for (const port of [8080, 8081]) test.describe(`renommage WebDAV :${port}`, () =
         const entretien = await b.client.getTexteAvecEtag('verrous/e1.lock.json')
         await b.client.supprimer('verrous/e1.lock.json', entretien.etag!)
       }
-      await modal.getByRole('button', { name: 'Recalculer la reprise', exact: true }).click()
+      await modal.getByRole('button', { name: 'Préparer la reprise', exact: true }).click()
       await expect(modal).toContainText('2 annotation(s) à renommer', { timeout: 90_000 })
       const confirmer = modal.getByRole('button', { name: 'Confirmer le renommage global', exact: true })
       await expect(confirmer).toBeDisabled()

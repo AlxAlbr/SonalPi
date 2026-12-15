@@ -48,9 +48,13 @@ test('Lexico → source → cas → source se dépile avec les sélections, filt
     await page.getByRole('button', { name: /Revenir à Lexico/ }).click()
     await expect(lexico).toBeVisible()
     await expect(lexico.getByLabel('Rechercher une forme')).toHaveValue('a')
-    await expect(lexico.locator('tbody')).toHaveText(lignes, { useInnerText: true })
+    // Lignes et défilement sont lus dans le même instantané : juste après, Lexico se met à jour seul
+    // car l'entretien a changé, et les nouvelles formes peuvent décaler le tableau.
+    await expect.poll(() => lexico.evaluate((el) => ({
+      lignes: el.querySelector<HTMLElement>('tbody')!.innerText,
+      defilement: el.querySelector('.resultats')!.scrollTop,
+    }))).toEqual({ lignes, defilement })
     await expect(lexico.locator('tr.selectionnee')).toContainText('travail')
-    expect(await lexico.locator('.resultats').evaluate((el) => el.scrollTop)).toBe(defilement)
     await expect(page.locator('.retour-contexte')).toHaveCount(0)
     // Les sources ont changé : Lexico se met à jour seul avant de rouvrir une occurrence.
     await expect(lexico.locator('.concordance').first()).toBeEnabled()

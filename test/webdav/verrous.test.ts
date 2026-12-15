@@ -5,8 +5,8 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { ClientWebDAV } from '../../src/main/webdav/client'
-import { ProviderPutConditionnel, contenuVerrou } from '../../src/main/verrous/providerPutConditionnel'
+import { ClientWebDAV, retirerGuillemets } from '../../src/main/webdav/client'
+import { DELAIS_VERROU_RENDU_MS, ProviderPutConditionnel, contenuVerrou } from '../../src/main/verrous/providerPutConditionnel'
 import { MARGE_DERIVE_S, estPerime, type ContenuVerrou } from '../../src/main/verrous/types'
 import { ServeurWebDAVMemoire } from './serveurWebdavMemoire'
 
@@ -187,5 +187,90 @@ describe('Régression — acquérir → battre → libérer (leçon du contrat r
     // Sans mise à jour de la garde au battement, le DELETE échouait en 412 (avalé par l'idempotence),
     // et le verrou restait posé pour toujours.
     await expect(p.etat(CHEMIN)).resolves.toBeNull()
+  })
+})
+
+describe('Serveur aux lectures retardées', () => {
+  it('le battement ne se fie pas à une relecture périmée : la condition sur notre version suffit', async () => {
+    const serveur = new ServeurWebDAVMemoire()
+    let perime: string | null = null
+    const transport: typeof serveur.fetch = async (url, init) => {
+      if ((init?.method ?? 'GET') === 'GET' && perime) return new Response(perime, { status: 200, headers: { ETag: '"ancienne-gzip"' } })
+      return serveur.fetch(url, init)
+    }
+    const p = new ProviderPutConditionnel(new ClientWebDAV({ baseUrl: serveur.baseUrl, identifiants: serveur.identifiants }, transport), IDENTITE_MAX)
+    expect((await p.acquerir(CHEMIN)).ok).toBe(true)
+    // La lecture montre encore le verrou d'une session précédente.
+    perime = JSON.stringify(contenuVerrou(IDENTITE_OLIVIER()))
+    expect((await p.battre(CHEMIN)).ok).toBe(true)
+    perime = null
+    await p.liberer(CHEMIN)
+    await expect(p.etat(CHEMIN)).resolves.toBeNull()
+  })
+
+  it('un verrou réellement repris par une autre session fait échouer le battement', async () => {
+    const serveur = new ServeurWebDAVMemoire()
+    const pMax = providerSur(serveur), pOlivier = providerSur(serveur, IDENTITE_OLIVIER)
+    expect((await pMax.acquerir(CHEMIN)).ok).toBe(true)
+    await serveur.client().supprimer(CHEMIN)
+    expect((await pOlivier.acquerir(CHEMIN)).ok).toBe(true)
+    expect((await pMax.battre(CHEMIN)).ok).toBe(false)
+    expect(await pOlivier.etat(CHEMIN)).toMatchObject({ sessionId: 's-OLI' })
+  })
+
+  it('une version plus ancienne qu’un verrou déjà rendu est reconnue : on patiente au lieu de refuser', async () => {
+    const delais = [...DELAIS_VERROU_RENDU_MS]
+    DELAIS_VERROU_RENDU_MS.splice(0, DELAIS_VERROU_RENDU_MS.length, 10, 10, 10)
+    try {
+      const serveur = new ServeurWebDAVMemoire()
+      const identite = (sessionId: string) => () => ({ userId: 'max', machineId: 'portable-max', sessionId })
+      const premier = providerSur(serveur, identite('garde-1')), second = providerSur(serveur, identite('garde-2'))
+      expect((await premier.acquerir(CHEMIN)).ok).toBe(true)
+      const ancien = await serveur.client().getTexte(CHEMIN)
+      await premier.liberer(CHEMIN)
+      expect((await second.acquerir(CHEMIN)).ok).toBe(true)
+      await second.liberer(CHEMIN)
+      // Le serveur refuse encore deux fois la création et montre le premier verrou, plus ancien que le dernier rendu.
+      let refus = 2
+      const transport: typeof serveur.fetch = async (url, init) => {
+        const methode = init?.method ?? 'GET'
+        if (refus > 0 && methode === 'PUT') { refus--; return new Response(null, { status: 412 }) }
+        if (refus >= 0 && methode === 'GET' && refus < 2) return new Response(ancien, { status: 200, headers: { ETag: '"ancien-gzip"' } })
+        return serveur.fetch(url, init)
+      }
+      const troisieme = new ProviderPutConditionnel(new ClientWebDAV({ baseUrl: serveur.baseUrl, identifiants: serveur.identifiants }, transport), identite('garde-3'))
+      expect((await troisieme.acquerir(CHEMIN)).ok).toBe(true)
+    } finally { DELAIS_VERROU_RENDU_MS.splice(0, DELAIS_VERROU_RENDU_MS.length, ...delais) }
+  })
+
+  it('un verrou rendu n’est jamais supprimé : il est réécrit libre, puis repris sous condition', async () => {
+    const serveur = new ServeurWebDAVMemoire()
+    const methodes: string[] = []
+    const transport: typeof serveur.fetch = async (url, init) => {
+      const entetes = new Headers(init?.headers)
+      methodes.push(`${init?.method ?? 'GET'} ${entetes.get('If-Match') ? 'If-Match' : entetes.get('If-None-Match') ? 'If-None-Match' : ''}`.trim())
+      return serveur.fetch(url, init)
+    }
+    const client = new ClientWebDAV({ baseUrl: serveur.baseUrl, identifiants: serveur.identifiants }, transport)
+    const identite = (sessionId: string) => () => ({ userId: 'max', machineId: 'portable-max', sessionId })
+    const premier = new ProviderPutConditionnel(client, identite('garde-1')), second = new ProviderPutConditionnel(client, identite('garde-2'))
+    expect((await premier.acquerir(CHEMIN)).ok).toBe(true)
+    await premier.liberer(CHEMIN)
+    expect(serveur.contenuDe(CHEMIN)).toContain('"libre": true')
+    expect(serveur.reservationDe(CHEMIN)).toBeUndefined()
+    expect(await premier.etat(CHEMIN)).toBeNull()
+    expect((await second.acquerir(CHEMIN)).ok).toBe(true)
+    expect(JSON.parse(serveur.contenuDe(CHEMIN)!)).toMatchObject({ sessionId: 'garde-2' })
+    await second.liberer(CHEMIN)
+    expect((await new ProviderPutConditionnel(client, IDENTITE_OLIVIER).acquerir(CHEMIN)).ok).toBe(true)
+    expect(methodes).not.toContain('DELETE')
+    // Seule la toute première réservation crée le fichier.
+    expect(methodes.filter((m) => m === 'PUT If-None-Match')).toHaveLength(1)
+  })
+
+  it('l’ETag d’une réponse compressée par Apache redevient celui du fichier', () => {
+    expect(retirerGuillemets('"7aabd994b13649336cd83e0b05bd7f6d-gzip"')).toBe('7aabd994b13649336cd83e0b05bd7f6d')
+    expect(retirerGuillemets('"abc-br"')).toBe('abc')
+    expect(retirerGuillemets('"abc"')).toBe('abc')
   })
 })

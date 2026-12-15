@@ -1,3 +1,4 @@
+import type { OngletDroite } from '../entretien/ongletsEntretien'
 import type { Ref } from 'vue'
 import type { EntretienRef, Note } from '../../../shared/format'
 import type { TableauBord } from '../../../shared/corpus/tableaubord'
@@ -13,7 +14,7 @@ import type { VueApplication } from '../espaces'
 
 export interface DepsParcoursPreparation {
   vue: Ref<VueApplication>
-  ongletDroite: Ref<'themes' | 'locuteurs' | 'donnees' | 'journal' | 'anon' | 'notes' | 'commentaires'>
+  ongletDroite: Ref<OngletDroite>
   ouvertId: Ref<string | null>
   membership: Ref<Record<string, EntretienRef>>
   notes: Ref<Note[]>

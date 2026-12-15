@@ -15,6 +15,7 @@ import { defineConfig } from '@playwright/test'
 // touchent que le disque local restent pleinement parallèles.
 const PILE = [
   'e2e/audio-distant.e2e.ts',
+  'e2e/connexion-nextcloud-navigateur.e2e.ts',
   'e2e/multi-utilisateur.e2e.ts',
   'e2e/correspondances-webdav.e2e.ts',
   'e2e/renommage-webdav.e2e.ts',

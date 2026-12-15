@@ -84,3 +84,39 @@ export function snapBornes(
 ): { from: number; to: number } {
   return { from: versDebutMot(state, from), to: versFinMot(state, to) }
 }
+
+/** Ponctuation qui termine un passage, et celle qui l'ouvre.
+ *  Le guillemet droit sert aux deux : il n'est pris que s'il touche le texte. */
+const PONCTUATION_FIN = /[.,;:!?…»”)\]}]/
+const PONCTUATION_DEBUT = /[«“([{¿¡]/
+
+/**
+ *  Étend une plage à la ponctuation qui l'entoure, collée ou séparée par une espace :
+ *  « vraiment » devient « vraiment ? » et « bonjour » prend ses guillemets.
+ *  La plage ne sort jamais de ses paragraphes.
+ */
+export function avecPonctuation(
+  state: EditorState,
+  plage: { from: number; to: number },
+): { from: number; to: number } {
+  const $from = state.doc.resolve(plage.from)
+  const $to = state.doc.resolve(plage.to)
+  if (!$from.parent.isTextblock || !$to.parent.isTextblock) return plage
+
+  const avant = $from.parent.textBetween(0, $from.parentOffset, undefined, '\ufffc')
+  let debut = avant.length
+  while (debut > 0) {
+    if (PONCTUATION_DEBUT.test(avant[debut - 1]) || avant[debut - 1] === '"') debut--
+    else if (/\s/.test(avant[debut - 1]) && debut > 1 && PONCTUATION_DEBUT.test(avant[debut - 2])) debut -= 2
+    else break
+  }
+
+  const apres = $to.parent.textBetween($to.parentOffset, $to.parent.content.size, undefined, '\ufffc')
+  let fin = 0
+  while (fin < apres.length) {
+    if (PONCTUATION_FIN.test(apres[fin]) || apres[fin] === '"') fin++
+    else if (/\s/.test(apres[fin]) && fin + 1 < apres.length && PONCTUATION_FIN.test(apres[fin + 1])) fin += 2
+    else break
+  }
+  return { from: plage.from - (avant.length - debut), to: plage.to + fin }
+}

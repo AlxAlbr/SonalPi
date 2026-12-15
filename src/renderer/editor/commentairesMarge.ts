@@ -9,11 +9,10 @@ import { decorationsPluginKey } from './decorations'
 export const commentairesPluginKey = new PluginKey('sonal-commentaires-marge')
 
 /**
- *  Marge des commentaires : chaque PARAGRAPHE intersectant au moins un
- *  commentaire reçoit une colonne de cartes (décoration de nœud `p-commente` +
- *  UN widget par tour), empilées dans l'ordre du texte. Alignement AU TOUR PRÈS,
- *  pas au passage près : zéro mesure DOM, zéro collision — l'empilement est le
- *  flux normal de la colonne (même idiome que la gouttière locuteurs).
+ *  Marge des commentaires : chaque commentaire a UNE carte, même s'il couvre
+ *  plusieurs tours de parole. Elle est insérée au début du passage commenté et
+ *  flotte à droite du texte (voir editeur.css) : elle s'affiche donc à sa hauteur,
+ *  et les cartes proches s'empilent sans se recouvrir.
  *
  *  Le survol d’une plage repère sa carte par une méta de transaction.
  *  Le survol inverse reste un simple style CSS.
@@ -63,6 +62,16 @@ export function construireCarteCommentaire(
   return carte
 }
 
+/** Début du texte commenté. Une sélection partie de la toute fin d'un paragraphe
+ *  ne commente rien dans celui-ci : sa carte va au paragraphe suivant. */
+function debutPassage(state: EditorState, a: Annotation): number {
+  if (a.from > state.doc.content.size) return a.from
+  const $from = state.doc.resolve(a.from)
+  if (!$from.parent.isTextblock || $from.parentOffset < $from.parent.content.size) return a.from
+  const suivant = $from.after() + 1
+  return suivant < a.to ? suivant : a.from
+}
+
 interface EtatMarge {
   decos: DecorationSet
   /** Ids de commentaires actuellement survolés (souris sur carte ou plage). */
@@ -88,34 +97,19 @@ function construire(
     decos.push(Decoration.inline(a.from, a.to, { class: 'survol-commentaire' }))
   }
 
-  state.doc.forEach((node, offset) => {
-    if (node.type.name !== 'paragraph') return
-    const debutContenu = offset + 1
-    const finContenu = offset + node.nodeSize
-    const ici = commentaires
-      .filter((a) => a.from < finContenu && a.to > debutContenu)
-      // Empilement par POSITION DANS LE TEXTE, pas par ordre d'édition :
-      // éditer un commentaire ancien ne le fait pas sauter en fin de colonne.
-      .sort((a, b) => a.from - b.from || a.to - b.to)
-    if (ici.length === 0) return
-
-    decos.push(Decoration.node(offset, offset + node.nodeSize, { class: 'p-commente' }))
-    // La clé embarque contenu, texte ET état de survol :
-    // une édition comme un survol doivent reconstruire la colonne (sinon DOM périmé).
-    const cle = `c:${offset}:${survolSet.size}:${ici
-      .map((a) => `${a.id}:${a.auteur}:${a.texte}:${survolSet.has(a.id) ? 1 : 0}`)
-      .join('|')}`
+  // Empilement par position dans le texte, pas par ordre d'édition :
+  // modifier un commentaire ancien ne déplace pas sa carte.
+  for (const a of [...commentaires].sort((x, y) => x.from - y.from || x.to - y.to)) {
+    const survolee = survolSet.has(a.id)
     decos.push(
-      Decoration.widget(debutContenu, () => {
-        const col = document.createElement('div')
-        col.className = 'marge-commentaires'
-        col.contentEditable = 'false'
-        for (const a of ici)
-          col.appendChild(construireCarteCommentaire(a, editer, survolSet.has(a.id)))
-        return col
-      }, { side: -1, key: cle }),
+      Decoration.widget(debutPassage(state, a), () => construireCarteCommentaire(a, editer, survolee), {
+        // Après le nom du locuteur, qui occupe la même position en début de tour.
+        side: -0.5,
+        // Une modification comme un survol doivent redessiner la carte.
+        key: `c:${a.id}:${a.auteur}:${a.texte}:${survolee ? 1 : 0}`,
+      }),
     )
-  })
+  }
   return DecorationSet.create(state.doc, decos)
 }
 

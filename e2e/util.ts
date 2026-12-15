@@ -83,12 +83,25 @@ export async function entrerCorpus(page: Page): Promise<void> {
   await attendreCorpus(page)
 }
 
-/** Ouvre les détails secondaires sans masquer les interventions locales. */
-export async function ouvrirDetailsLocuteurs(page: Page): Promise<void> {
+/** Ouvre la liste des locuteurs du corpus. */
+export async function ouvrirLocuteursCorpus(page: Page): Promise<void> {
   await page.locator('.onglets-corpus').getByRole('button', { name: 'Locuteurs', exact: true }).click()
-  const details = page.getByRole('button', { name: 'Détails et vérifications…', exact: true })
-  if (await details.getAttribute('aria-expanded') !== 'true') await details.click()
-  await expect(page.locator('.details-locuteurs')).toBeVisible()
+  await expect(page.locator('.locuteurs-corpus .liste-locuteurs')).toBeVisible()
+}
+
+/** Depuis le corpus, ouvre l'entretien de ce titre par le crayon de sa carte. */
+export async function ouvrirEntretienParTitre(page: Page, titre: string): Promise<void> {
+  const onglets = page.locator('.onglets-corpus')
+  await onglets.getByRole('button', { name: 'Entretiens' }).click()
+  const carte = page.locator('.carte-ent', { hasText: titre })
+  if (await carte.count() === 0) {
+    // Entretien créé hors de l'interface par un test : on recharge le corpus pour le voir.
+    await page.reload()
+    await entrerCorpus(page)
+    await onglets.getByRole('button', { name: 'Entretiens' }).click()
+  }
+  await carte.locator('.crayon').click()
+  await expect(page.locator('.editeur')).toBeVisible({ timeout: 20_000 })
 }
 
 /** Vérifie une ancienne entrée dans son entretien, sans passer par une correction du corpus. */
@@ -96,7 +109,8 @@ export async function regulariserDansEntretien(page: Page, titre: string, nom: s
   await page.locator('.onglets-corpus').getByRole('button', { name: 'Locuteurs', exact: true }).click()
   const verification = page.locator('.verification-locuteurs')
   if (await verification.getAttribute('open') === null) await verification.locator('summary').click()
-  await verification.getByRole('button', { name: `Ouvrir les locuteurs de ${titre}`, exact: true }).click()
+  await expect(verification.getByText(titre, { exact: true })).toBeVisible()
+  await ouvrirEntretienParTitre(page, titre)
   await page.getByRole('button', { name: 'Modifier les locuteurs', exact: true }).click()
   const ligne = page.locator('.liste-loc li')
   const index = await ligne.locator('.nom-loc').evaluateAll((inputs, nom) => inputs.findIndex((input) => (input as HTMLInputElement).value === nom), nom)
@@ -106,6 +120,7 @@ export async function regulariserDansEntretien(page: Page, titre: string, nom: s
   await expect(ligne.nth(index).getByRole('button', { name: 'Enregistrer ce locuteur…', exact: true })).toHaveCount(0)
   await page.getByRole('button', { name: 'Fermer la gestion des locuteurs', exact: true }).click()
   await retourCorpus(page)
+  await page.locator('.onglets-corpus').getByRole('button', { name: 'Locuteurs', exact: true }).click()
 }
 
 /** Ouvre la préparation sans recliquer sur l'onglet déjà repris par la barre. */

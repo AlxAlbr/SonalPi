@@ -16,7 +16,7 @@
  *  effacés).
  */
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import { synchroniserDossier } from '../synchronisationDossier'
@@ -433,21 +433,47 @@ export class MiroirDistant {
     return erreur instanceof Error ? 'réseau' : 'erreur'
   }
 
-  /** Téléverse un fichier par le connecteur de la destination. */
-  televerserFichier(
+  /** Téléverse un fichier par le connecteur de la destination.
+   *  Un fichier local envoyé avec succès est aussi placé dans le miroir :
+   *  ce poste lit aussitôt la copie du serveur, sans la retélécharger. */
+  async televerserFichier(
     cheminCible: string,
     contenu: Uint8Array | string,
     contentType?: string,
     surProgression?: SurProgressionFichier,
   ): Promise<ResultatTeleversement> {
-    if (!this.transfert) {
-      return Promise.resolve({ ok: false, raison: 'indisponible' })
-    }
-    return this.transfert.televerserFichier(
+    if (!this.transfert) return { ok: false, raison: 'indisponible' }
+    const resultat = await this.transfert.televerserFichier(
       cheminCible,
       contenu,
       contentType,
       surProgression,
     )
+    if (resultat.ok && typeof contenu === 'string') await this.installerCopieTeleversee(cheminCible, contenu)
+    return resultat
+  }
+
+  /** Copie le fichier envoyé à son emplacement dans le miroir et note l'empreinte du serveur.
+   *  Un échec ici n'annule pas l'envoi : le prochain tirage téléchargera le fichier. */
+  private async installerCopieTeleversee(cheminCible: string, sourceLocale: string): Promise<void> {
+    if (!this.cheminSurEstSain(cheminCible)) return
+    const destination = join(this.dirLocal, cheminCible)
+    const temporaire = `${destination}.${randomUUID()}.tmp`
+    try {
+      mkdirSync(dirname(destination), { recursive: true })
+      copyFileSync(sourceLocale, temporaire)
+      renameSync(temporaire, destination)
+      synchroniserDossier(dirname(destination))
+    } catch (e) {
+      rmSync(temporaire, { force: true })
+      console.warn('[miroir] copie locale du fichier envoyé impossible :', e)
+      return
+    }
+    try {
+      const entree = await this.entreeDistanteFichier(await this.ouvrirLecture(), cheminCible)
+      if (entree?.empreinte) this.noterEmpreintePubliee(cheminCible, entree.empreinte)
+    } catch (e) {
+      console.warn('[miroir] empreinte du fichier envoyé non lue :', e)
+    }
   }
 }

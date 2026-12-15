@@ -8,7 +8,7 @@ import type { CorpusStore } from './corpusStore'
 import type { ResultatInstantaneCorpus } from '../shared/export/corpus'
 import { assemblerInstantaneCorpus } from '../shared/export/corpus'
 import { urlAudioLocal } from './exportEntretien'
-import { BrowserWindow, dialog } from 'electron'
+import { app, BrowserWindow, dialog } from 'electron'
 import type { IpcMainInvokeEvent } from 'electron'
 import { basename, dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -18,7 +18,7 @@ import type { DemandeExportDocxCorpus } from '../shared/format'
 import type { ResultatEcritureCorpus } from '../shared/export/corpus'
 import { nettoyerBaseNom } from '../shared/export/nomsFichiers'
 import { paragrapheDe, ecrireFichierAtomique, imprimerPdf } from './exportEntretien'
-import { ecrireProjetQualcoder } from './exportQualcoder'
+import { ecrireProjetQualcoder, nomProjetLibre } from './exportQualcoder'
 import type { QualcoderExportModel } from '../shared/export/qualcoder/modele'
 import { Document, Packer, Paragraph, TextRun, HeadingLevel } from 'docx'
 
@@ -66,6 +66,9 @@ export function assemblerInstantaneDistant(
  *  ici (basenames + nettoyage), le renderer ne fournit jamais un chemin libre. */
 const sessions = new Map<number, string>()
 
+/** Emplacement du dernier projet QualCoder exporté, où le suivant est proposé. */
+let dernierEmplacementProjet: string | null = null
+
 /** Sécurise un nom de fichier demandé par le renderer : basename imposé
  *  (aucun séparateur de chemin), base et extension nettoyées comme partout. */
 function securiserNomFichier(nom: string): string {
@@ -97,16 +100,20 @@ function echecEcriture(erreur: unknown, action: string): ResultatEcritureCorpus 
 export async function choisirDossierCorpus(
   e: IpcMainInvokeEvent,
   nomSuggere: string,
+  nouveauProjet = false,
 ): Promise<string | null> {
   const fenetre = BrowserWindow.fromWebContents(e.sender)
+  // Un projet QualCoder est un nouveau dossier : le nom proposé ne doit pas déjà exister.
+  const emplacement = nouveauProjet ? dernierEmplacementProjet ?? app.getPath('documents') : null
   const options = {
-    defaultPath: nomSuggere,
+    defaultPath: emplacement ? join(emplacement, nomProjetLibre(emplacement, nomSuggere)) : nomSuggere,
     properties: ['createDirectory'] as Array<'createDirectory'>,
   }
   const r = fenetre
     ? await dialog.showSaveDialog(fenetre, options)
     : await dialog.showSaveDialog(options)
   if (r.canceled || !r.filePath) return null
+  if (nouveauProjet) dernierEmplacementProjet = dirname(r.filePath)
   mkdirSync(r.filePath, { recursive: true })
   sessions.set(e.sender.id, r.filePath)
   return r.filePath
@@ -235,7 +242,7 @@ export function ecrireQualcoderCorpus(
   const dossier = dossierDe(e)
   if (!dossier) throw new Error('Aucun dossier de destination choisi.')
   if (existsSync(dossier) && readdirSync(dossier).length > 0) {
-    throw new Error('Le dossier de destination contient déjà des fichiers.')
+    throw new Error(`Un dossier « ${basename(dossier)} » existe déjà à cet endroit et contient des fichiers. Il n’a pas été modifié. Choisissez un autre nom pour exporter.`)
   }
   if (existsSync(dossier)) rmSync(dossier, { recursive: true })
   const parent = dirname(dossier)

@@ -1,4 +1,4 @@
-import { computed, ref, toRaw, watch, type Ref } from 'vue'
+import { computed, ref, shallowRef, toRaw, watch, type Ref } from 'vue'
 import type { Categorie, EntretienRef } from '../../../shared/format'
 import { calculerAnalyseCroisee } from '../../../shared/analysesCroisees/moteur'
 import type {
@@ -15,10 +15,10 @@ import {
 import type { ModeTextePassage, SourcePassagePreparee } from '../../editor/passages'
 import type { SourcesAnalyseCorpus } from './useSourcesAnalyseCorpus'
 
-/** Liste de sélection affichée dans la colonne de gauche de l'espace. */
-export type OngletSelectionAnalyse = 'themes' | 'entretiens'
+/** Section de critères de la colonne de gauche. */
+export type SectionSelectionAnalyse = 'themes' | 'entretiens'
 
-/** Porte une analyse calculée explicitement et conserve son résultat jusqu'à l'actualisation. */
+/** Porte la matrice thèmes × entretiens et la recalcule quand la sélection change. */
 export function useAnalysesCroisees(deps: {
   membership: Ref<Record<string, EntretienRef>>
   codebook: Ref<Categorie[]>
@@ -29,13 +29,20 @@ export function useAnalysesCroisees(deps: {
   const chargementAnalysesCroisees = ref(false)
   const themesAnalyseCroisee = ref<string[]>([])
   const entretiensAnalyseCroisee = ref<string[]>([])
-  /** Onglet de sélection courant ; état de vue, réinitialisé avec le corpus. */
-  const ongletSelectionAnalyse = ref<OngletSelectionAnalyse>('themes')
+  /** Sections de critères dépliées ; état de vue, réinitialisé avec le corpus. */
+  const sectionsOuvertesAnalyse = ref<SectionSelectionAnalyse[]>(['themes'])
+  function basculerSectionAnalyse(section: SectionSelectionAnalyse): void {
+    const ouvertes = sectionsOuvertesAnalyse.value
+    sectionsOuvertesAnalyse.value = ouvertes.includes(section)
+      ? ouvertes.filter((item) => item !== section)
+      : [...ouvertes, section]
+  }
   const mesureAnalyseCroisee = ref<MesureAnalyseCroisee>('passages')
   const afficherEntretiensSansResultatAnalyse = ref(true)
   const modeTexteAnalyseCroisee = ref<ModeTextePassage>('pseudonymise')
-  const resultatAnalyseCroisee = ref<ResultatAnalyseCroisee | null>(null)
-  const sourcesAnalyseCroisee = ref<Map<string, SourcePassagePreparee>>(new Map())
+  // Gros volumes : pas de réactivité en profondeur, seules les nouvelles valeurs comptent.
+  const resultatAnalyseCroisee = shallowRef<ResultatAnalyseCroisee | null>(null)
+  const sourcesAnalyseCroisee = shallowRef<Map<string, SourcePassagePreparee>>(new Map())
   const diagnosticsAnalyseCroisee = ref<DiagnosticAnalyseCroisee[]>([])
   const resultatPerimeAnalyseCroisee = ref(false)
   const calculeLeAnalyseCroisee = ref<Date | null>(null)
@@ -145,7 +152,7 @@ export function useAnalysesCroisees(deps: {
     chargementAnalysesCroisees.value = false
     themesAnalyseCroisee.value = []
     entretiensAnalyseCroisee.value = []
-    ongletSelectionAnalyse.value = 'themes'
+    sectionsOuvertesAnalyse.value = ['themes']
     mesureAnalyseCroisee.value = 'passages'
     afficherEntretiensSansResultatAnalyse.value = true
     modeTexteAnalyseCroisee.value = 'pseudonymise'
@@ -172,7 +179,7 @@ export function useAnalysesCroisees(deps: {
 
   return {
     chargementAnalysesCroisees, progressionAnalysesCroisees,
-    themesAnalyseCroisee, entretiensAnalyseCroisee, ongletSelectionAnalyse, mesureAnalyseCroisee,
+    themesAnalyseCroisee, entretiensAnalyseCroisee, sectionsOuvertesAnalyse, basculerSectionAnalyse, mesureAnalyseCroisee,
     afficherEntretiensSansResultatAnalyse, modeTexteAnalyseCroisee,
     resultatAnalyseCroisee, cellulesAnalyseCroisee, diagnosticsAnalyseCroisee, selectionAppliquee,
     resultatPerimeAnalyseCroisee, calculeLeAnalyseCroisee, selectionCelluleAnalyseCroisee,

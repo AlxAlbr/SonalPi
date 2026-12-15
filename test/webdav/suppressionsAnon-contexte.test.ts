@@ -29,11 +29,15 @@ async function banc(natif: boolean) {
   serveur.poser('corpus.crp', JSON.stringify(f.corpus))
   for (const s of f.sources) serveur.poser(`entretiens/${s.id}.json`, JSON.stringify(s.data))
   const dirLocal = mkdtempSync(join(tmpdir(), 'sonal-suppression-contexte-')); dossiers.push(dirLocal)
-  const puts: string[] = [], pieges = { avant: async (_p: string, _init?: RequestInit) => {}, apres: async (_p: string, _init?: RequestInit) => {} }
+  const puts: string[] = [], pieges = {
+    avant: async (_p: string, _init?: RequestInit) => {}, apres: async (_p: string, _init?: RequestInit) => {},
+    /** Permet à un test de répondre à la place du serveur, pour imiter un serveur réel. */
+    remplacer: async (_p: string, _init: RequestInit | undefined, _url: Parameters<ImplementationFetch>[0]): Promise<Response | undefined> => undefined,
+  }
   const transport: ImplementationFetch = async (url, init) => {
     const p = new URL(String(url)).pathname.replace(`${serveur.racineDav}/`, '')
     await pieges.avant(p, init)
-    const r = await serveur.fetch(url, init)
+    const r = (await pieges.remplacer(p, init, url)) ?? await serveur.fetch(url, init)
     if (r.ok && init?.method === 'PUT' && (p === 'corpus.crp' || p.startsWith('entretiens/'))) puts.push(p)
     await pieges.apres(p, init); return r
   }
@@ -134,6 +138,64 @@ for (const natif of [false, true]) describe(`assemblage suppression WebDAV : ${n
       expect(b.puts.filter((p) => p === 'entretiens/e1.json')).toHaveLength(1)
     } finally { await rendre() }
   })
+  test('reprise : une réservation du corpus abandonnée par ce poste, d’une autre nature, ne bloque pas la suppression', async () => {
+    const b = await banc(natif), rendre = await b.tenir('e2')
+    try {
+      const p = await b.preparer(), r = await b.contexte.supprimerRegleAnonPartout(p.token, true)
+      expect(r).toMatchObject({ statut: 'partiel' })
+      await b.contexte.fermer(); await rendre()
+      const ancienne = '2020-01-01T00:00:00.000Z'
+      b.serveur.poser('verrous/corpus.lock.json', JSON.stringify({
+        userId: 'max', machineId: 'poste-suppression', sessionId: 'session-ancienne', acquiredAt: ancienne, refreshedAt: ancienne, ttl: 300,
+      }))
+      const relance = await b.ouvrir(), reprise = await relance.preparerRepriseSuppressionAnon(r.operationId)
+      expect(await relance.supprimerRegleAnonPartout(reprise.token, true)).toMatchObject({ statut: 'termine' })
+    } finally { await rendre() }
+  })
+  test('serveur aux lectures retardées : la reprise ne bute pas sur sa propre réservation', async () => {
+    const b = await banc(natif), rendre = await b.tenir('e2')
+    try {
+      const p = await b.preparer(), r = await b.contexte.supprimerRegleAnonPartout(p.token, true)
+      expect(r).toMatchObject({ statut: 'partiel' })
+      await rendre()
+      // Comme certains serveurs en grappe : après la suppression du verrou du corpus,
+      // sa recréation est refusée quelques instants et la lecture montre encore l'ancienne version, suffixée « -gzip ».
+      let dernier: { contenu: string; etag: string } | null = null
+      let fantome: { contenu: string; etag: string; refus: number; lecture: number } | null = null
+      b.pieges.remplacer = async (chemin, init, url) => {
+        if (chemin !== 'verrous/corpus.lock.json') return undefined
+        const methode = init?.method ?? 'GET', maintenant = Date.now()
+        if (fantome && methode === 'PUT' && new Headers(init?.headers).get('If-None-Match') === '*' && maintenant < fantome.refus) {
+          return new Response(null, { status: 412 })
+        }
+        if (fantome && methode === 'GET' && maintenant < fantome.lecture) {
+          return new Response(fantome.contenu, { status: 200, headers: { ETag: `"${fantome.etag}-gzip"` } })
+        }
+        const reponse = await b.serveur.fetch(url, init)
+        if (reponse.ok && methode === 'PUT') dernier = { contenu: String(init?.body), etag: (reponse.headers.get('etag') ?? '').replace(/"/g, '') }
+        if (reponse.ok && methode === 'DELETE' && dernier) fantome = { ...dernier, refus: maintenant + 2500, lecture: maintenant + 6000 }
+        return reponse
+      }
+      const reprise = await b.contexte.preparerRepriseSuppressionAnon(r.operationId)
+      expect(await b.contexte.supprimerRegleAnonPartout(reprise.token, true)).toMatchObject({ statut: 'termine' })
+    } finally { await rendre() }
+  }, 30_000)
+  test('reprise : une réservation du corpus encore tenue ailleurs est nommée dans le refus', async () => {
+    const b = await banc(natif), rendre = await b.tenir('e2')
+    try {
+      const p = await b.preparer(), r = await b.contexte.supprimerRegleAnonPartout(p.token, true)
+      await b.contexte.fermer(); await rendre()
+      const maintenant = new Date().toISOString()
+      b.serveur.poser('verrous/corpus.lock.json', JSON.stringify({
+        userId: 'olivier', machineId: 'autre', sessionId: 'session-olivier', acquiredAt: maintenant, refreshedAt: maintenant, ttl: 300,
+      }))
+      const relance = await b.ouvrir()
+      const reprise = await relance.preparerRepriseSuppressionAnon(r.operationId)
+      const bilan = await relance.supprimerRegleAnonPartout(reprise.token, true)
+      expect(bilan).toMatchObject({ statut: 'partiel', regleRetiree: false })
+      expect('motif' in bilan && bilan.motif).toContain('en cours de modification par olivier')
+    } finally { await rendre() }
+  })
   test('session cible locale différée ; une sauvegarde portant l’ancien lien échoue sans fermeture forcée', async () => {
     const b = await banc(natif)
     await b.contexte.ouvrirEntretienPourEdition('e2')
@@ -200,7 +262,7 @@ for (const natif of [false, true]) describe(`assemblage suppression WebDAV : ${n
     const relance = await b.ouvrir()
     expect(relance.lireSuiviSuppressionAnon()).toMatchObject({ statut: 'indetermine', annotations: 0 })
     expect(readFileSync(join(b.dirLocal, 'entretiens/e1.json'), 'utf8')).toBe(miroir)
-    await expect(relance.relireSuiviSuppressionAnon(r.operationId)).rejects.toThrow('verrou reste tenu')
+    await expect(relance.relireSuiviSuppressionAnon(r.operationId)).rejects.toThrow(/réservé|en cours de modification/)
     expect(await b.client.getTexteAvecEtag('verrous/corpus.lock.json')).toEqual(bail)
     await b.contexte.transactions.relireSuiviSuppressionAnon(r.operationId)
     await relance.relireSuiviSuppressionAnon(r.operationId)

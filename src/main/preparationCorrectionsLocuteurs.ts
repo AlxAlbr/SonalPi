@@ -70,7 +70,7 @@ function genererId(): string { return `pers-${randomUUID()}` }
 function verifierInventaire(corpus: CorpusFichier, fichiers: FichierPreparation[], attendu: string) {
   const inventaire = { ...inventorierLocuteurs(corpus, fichiers), indisponibles: [] }
   if (JSON.stringify(inventaire) !== attendu) {
-    throw new Error('Les locuteurs ou les entretiens ont changé. Actualisez puis vérifiez à nouveau la correction.')
+    throw new Error('Les locuteurs ou les entretiens ont changé entre-temps. Rien n’a été modifié.')
   }
 }
 

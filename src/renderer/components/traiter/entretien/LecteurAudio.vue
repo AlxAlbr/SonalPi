@@ -22,6 +22,8 @@ const props = withDefaults(defineProps<{
 }>(), { empile: false, afficherLocuteurs: false, interventionActive: null })
 const {
   audio,
+  suiviLecture,
+  audioSuitClicTexte,
   blocsParole,
   locuteurs,
   entretien,
@@ -53,6 +55,8 @@ const {
   occurrencesRecherche,
   indexRecherche,
   allerOccurrence,
+  defilerVersTemps,
+  allerAProportion,
 } = utiliserSonal()
 const { url, waveformUrl, enLecture, duree, position, vitesse, ratio, erreur, basculer, decaler, changerVitesse, seek } =
   audio
@@ -144,13 +148,18 @@ function fmt(t: number): string {
   return (h > 0 ? h + ':' : '') + mm + ':' + String(s).padStart(2, '0')
 }
 
-/** Clic sur la bande = seek proportionnel au TEMPS : la bande est une image
- *  temporelle, pas un référentiel texte. */
+/** Clic sur la bande : la lecture et le texte vont à cet instant.
+ *  Sans audio, ou si le texte n'a pas de repères de temps,
+ *  la bande représente le texte lui-même et le clic mène à l'endroit correspondant. */
 function clicBande(e: MouseEvent) {
-  if (duree.value <= 0) return
   const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
   const r = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width))
-  seek(r * duree.value)
+  if (duree.value > 0) {
+    const t = r * duree.value
+    if (url.value && !erreur.value) seek(t)
+    if (defilerVersTemps(t)) return
+  }
+  allerAProportion(r)
 }
 </script>
 
@@ -171,6 +180,39 @@ function clicBande(e: MouseEvent) {
         </span>
         <button class="mini-lect" title="Reculer de 5 secondes" @click="decaler(-5)">−5s</button>
         <button class="mini-lect" title="Avancer de 5 secondes" @click="decaler(5)">+5s</button>
+        <button
+          class="mini-lect suivi-lecture"
+          :aria-pressed="suiviLecture"
+          :title="suiviLecture ? 'Désactiver le défilement automatique' : 'Activer le défilement automatique'"
+          :aria-label="suiviLecture ? 'Désactiver le défilement automatique' : 'Activer le défilement automatique'"
+          @click="suiviLecture = !suiviLecture"
+        >
+          <svg v-if="!suiviLecture" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="5.5" y="10" width="13" height="10" rx="2" />
+            <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+          </svg>
+          <svg v-else viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="9" y="10" width="13" height="10" rx="2" />
+            <path d="M11.5 10V7a4 4 0 0 0-8 0v2" />
+          </svg>
+        </button>
+        <button
+          class="mini-lect audio-clic-texte"
+          :aria-pressed="audioSuitClicTexte"
+          :title="audioSuitClicTexte ? 'Désactiver le déplacement de l’audio au clic dans le texte' : 'Activer le déplacement de l’audio au clic dans le texte'"
+          :aria-label="audioSuitClicTexte ? 'Désactiver le déplacement de l’audio au clic dans le texte' : 'Activer le déplacement de l’audio au clic dans le texte'"
+          @click="audioSuitClicTexte = !audioSuitClicTexte"
+        >
+          <svg v-if="audioSuitClicTexte" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M10 13a5 5 0 0 0 7.07 0l2-2a5 5 0 0 0-7.07-7.07l-1.29 1.29" />
+            <path d="M14 11a5 5 0 0 0-7.07 0l-2 2a5 5 0 0 0 7.07 7.07l1.29-1.29" />
+          </svg>
+          <svg v-else viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M10 13a5 5 0 0 0 7.07 0l2-2a5 5 0 0 0-7.07-7.07l-1.29 1.29" />
+            <path d="M14 11a5 5 0 0 0-7.07 0l-2 2a5 5 0 0 0 7.07 7.07l1.29-1.29" />
+            <path d="m3 3 18 18" />
+          </svg>
+        </button>
         <button
           v-if="mediaDistantDesigne && !lectureDistanteActive"
           class="mini-lect"
@@ -370,7 +412,7 @@ dès que les droits seront ouverts.
         <span v-else class="msg-sans-audio">Pas d’audio sur ce poste</span>
       </div>
     </div>
-    <div class="bande">
+    <div class="bande" title="Cliquer pour aller à cet endroit du texte" @click="clicBande">
       <div class="onde onde-vide"></div>
       <span
         v-for="(s, i) in resumeOuvert"
@@ -495,13 +537,24 @@ dès que les droits seront ouverts.
 .mini-lect:hover {
   border-color: #2e73d8;
 }
+.suivi-lecture,
+.audio-clic-texte {
+  width: 1.7rem;
+  padding: 0;
+}
+.suivi-lecture svg,
+.audio-clic-texte svg {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
 .lbl-vitesse {
   min-width: 3rem;
   font-family: monospace;
-}
-/* Sans audio, la bande n'est qu'un aperçu : aucun déplacement au clic. */
-.sans-audio .bande {
-  cursor: default;
 }
 .msg-sans-audio {
   font-size: 0.78rem;

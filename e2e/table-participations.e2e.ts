@@ -100,7 +100,7 @@ test('une participation native sans id est refusée sans réparation ni saisie p
     await expect(page.locator('.ligne-loc')).toHaveCount(0)
     await page.locator('.onglets-corpus').getByRole('button', { name: 'Locuteurs', exact: true }).click()
     await expect(page.locator('.sources-indisponibles')).toContainText('1 entretien indisponible')
-    await expect(page.locator('.locuteurs-corpus').getByRole('option')).toHaveCount(0)
+    await expect(page.locator('.locuteurs-corpus .liste-locuteurs').getByRole('checkbox')).toHaveCount(0)
     expect(readFileSync(fichier, 'utf8')).toBe(avant)
   } finally { await app.close(); rmSync(dir, { recursive: true, force: true }) }
 })

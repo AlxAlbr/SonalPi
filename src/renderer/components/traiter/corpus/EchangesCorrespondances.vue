@@ -3,8 +3,8 @@ import { computed, nextTick, onMounted, onUnmounted, reactive, ref, toRaw, watch
 import { OPTIONS_TABLE_DEFAUT, aplatirTableV1, type ApercuExportCorrespondance } from '../../../../shared/corpus/tablesCorrespondance'
 import type { CibleImportCorrespondance, ChoixCibleCorrespondance, EtatPseudoImporte } from '../../../../shared/corpus/importCorrespondancesEntretiens'
 import type { ApercuImportCorrespondance, ChoixImportCorrespondance, CorrectionCorrespondance, DocumentCorrespondance, BilanImportCorrespondance, SuiviImportCorrespondances } from '../../../../shared/corpus/importCorrespondances'
-const props = defineProps<{ mode: 'import' | 'export'; importDisponible: boolean }>()
-const emit = defineEmits<{ fermer: []; importe: [message: string]; activite: [enCours: boolean] }>()
+const props = defineProps<{ mode: 'import' | 'export'; importDisponible: boolean; repriseDisponible: boolean }>()
+const emit = defineEmits<{ fermer: []; importe: [message: string]; repris: []; activite: [enCours: boolean] }>()
 const options = reactive({ ...OPTIONS_TABLE_DEFAUT })
 const exportApercu = ref<ApercuExportCorrespondance | null>(null)
 const importApercu = ref<ApercuImportCorrespondance | null>(null)
@@ -148,11 +148,15 @@ async function actualiserSuivi() {
   try { await chargerSuivi() } finally { activite(false) }
 }
 async function reprendre() {
-  if (enCours.value || !props.importDisponible || !suivi.value || suiviIndisponible.value || !repriseConfirmee.value) return
+  if (enCours.value || !props.repriseDisponible || !suivi.value || suiviIndisponible.value || !repriseConfirmee.value) return
   const operationId = suivi.value.operationId
   repriseConfirmee.value = false
   activite(true); erreur.value = null
-  try { annoncerImport(await window.sonal.corpus.reprendreImportCorrespondances(operationId, true)) }
+  try {
+    const bilan = await window.sonal.corpus.reprendreImportCorrespondances(operationId, true)
+    if (vivant) emit('repris')
+    annoncerImport(bilan)
+  }
   catch (e) {
     if (vivant) { erreur.value = e instanceof Error ? e.message : 'Reprise impossible. Aucun succès acquis n’a été annulé.'; await chargerSuivi() }
   } finally { activite(false) }
@@ -195,13 +199,16 @@ onUnmounted(() => { generation++; vivant = false; emit('activite', false); if (f
         <section v-if="suivi" aria-labelledby="reprise-titre">
           <h4 id="reprise-titre">Import WebDAV à reprendre</h4>
           <p role="status">{{ suivi.confirmes }} fichier(s) confirmé(s), {{ suivi.restants }} à reprendre. <strong v-if="suivi.indeterminee">Un envoi reste indéterminé.</strong></p>
-          <p>Les succès acquis restent publiés. Aucun nouvel import ni autre écriture n’est autorisé avant la fin de cette reprise. Il n’y a pas de compensation automatique.</p>
+          <p>Les changements déjà enregistrés sont conservés. Terminez cet import pour pouvoir modifier à nouveau le corpus.</p>
           <p>Lot préparé : {{ suivi.bilanPrevu.entretiens?.definitionsLocales ?? 0 }} définition(s) locale(s), {{ suivi.bilanPrevu.entretiens?.locuteurs ?? 0 }} libellé(s) de locuteur ; {{ suivi.definitionsCorpus ? 'définitions corpus également modifiées' : 'définitions corpus inchangées' }}.</p>
           <ul><li v-for="c in suivi.cibles" :key="c.entretienId">{{ c.titre }} ({{ c.entretienId }}) — {{ etatsReprise[c.etat] }}</li></ul>
+          <details><summary>Informations pour l’assistance</summary>
           <p class="attention">Après un arrêt brutal, des verrous peuvent rester tenus. Vérifiez les autres postes et faites libérer les verrous par leur détenteur ou l’administrateur. Le même compte Nextcloud peut être actif ailleurs : aucun verrou natif n’est forcé ni libéré automatiquement.</p>
           <p>La reprise relit tout le lot et refuse un contenu modifié, même déjà confirmé. En cas de refus concurrent, conservez ce suivi et faites examiner le conflit ; n’écrasez pas le fichier pour contourner le contrôle.</p>
-          <label><input v-model="repriseConfirmee" type="checkbox" :disabled="enCours || suiviIndisponible || !importDisponible" /> Je confirme la reprise de ce lot préparé, sans rejouer les succès acquis.</label>
-          <button :disabled="enCours || suiviIndisponible || !importDisponible || !repriseConfirmee" @click="reprendre">Reprendre l’import WebDAV</button>
+          </details>
+          <p v-if="!importDisponible && repriseDisponible">Le serveur semblait injoignable. Vous pouvez tout de même tenter de terminer l’import ; s’il reste inaccessible, les étapes déjà enregistrées sont conservées.</p>
+          <label><input v-model="repriseConfirmee" type="checkbox" :disabled="enCours || suiviIndisponible || !repriseDisponible" /> Je souhaite terminer l’import. Les étapes déjà enregistrées ne seront pas répétées.</label>
+          <button :disabled="enCours || suiviIndisponible || !repriseDisponible || !repriseConfirmee" @click="reprendre">Reprendre l’import WebDAV</button>
         </section>
         <p v-if="suiviIndisponible && !enCours" role="status">Le suivi n’a pas pu être relu ; aucune application n’est autorisée.</p>
         <button v-if="suivi || suiviIndisponible" :disabled="enCours" @click="actualiserSuivi">Relire le suivi WebDAV</button>

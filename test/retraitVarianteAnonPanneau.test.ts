@@ -48,11 +48,11 @@ function apiDe(suivi: SuiviRetraitVarianteAnon) {
 
 test('suivi persistant visible sans préparation distante automatique, y compris politique fermée', async () => {
   const b = await monter(); b.modele.capacitesDisponibles.value = false; await rendu()
-  expect(document.body.textContent).toContain('Retrait de variante GitLab à reprendre')
+  expect(document.body.textContent).toContain('Retrait de variante à terminer')
   expect(document.body.textContent).toContain('3 choix remplacé(s) dans 1 entretien(s)')
-  bouton('Examiner le retrait de variante').click(); await rendu()
+  bouton('Voir le retrait').click(); await rendu()
   expect(document.querySelector('[role="dialog"]')).not.toBeNull()
-  expect(bouton('Recalculer la reprise').disabled).toBe(true)
+  expect(bouton('Préparer la reprise').disabled).toBe(true)
   expect(b.api.apercuRetraitVarianteAnon).not.toHaveBeenCalled(); expect(b.api.apercuRepriseRetraitVarianteAnon).not.toHaveBeenCalled()
 })
 test('retrait en cours prioritaire sur toute nouvelle édition ou renommage', async () => {
@@ -72,10 +72,10 @@ test('échec de lecture du suivi : nouvelle édition bloquée, aucun renommage d
 test('relecture reconnue complète : panneau actualisé, suivi retiré, aucun nouvel envoi', async () => {
   const b = await monter()
   b.api.relireSuiviRetraitVarianteAnon.mockResolvedValueOnce({ ...b.suivi, varianteRetiree: true, statut: 'termine', differes: [] })
-  bouton('Relire le suivi GitLab').click(); await rendu()
+  bouton('Vérifier l’état').click(); await rendu()
   expect(b.api.relireSuiviRetraitVarianteAnon).toHaveBeenCalledExactlyOnceWith(b.suivi.operationId)
   expect(document.body.textContent).toContain('Variante retirée')
-  expect(document.body.textContent).not.toContain('Retrait de variante GitLab à reprendre')
+  expect(document.body.textContent).not.toContain('Retrait de variante à terminer')
   expect(b.modele.perimerScanAnon).toHaveBeenCalledOnce()
   expect(b.api.retirerVarianteAnon).not.toHaveBeenCalled()
 })
@@ -83,7 +83,7 @@ test('réponse de suivi ancienne ignorée après changement de corpus', async ()
   let terminer!: (s: SuiviRetraitVarianteAnon | null) => void
   const b = await monter((api) => { api.suiviRetraitVarianteAnon.mockResolvedValue(null); api.suiviRetraitVarianteAnon.mockImplementationOnce(() => new Promise((r) => { terminer = r })) })
   b.modele.revisionCorpus.value++; await rendu(); terminer(b.suivi); await rendu()
-  expect(document.body.textContent).not.toContain('Retrait de variante GitLab à reprendre')
+  expect(document.body.textContent).not.toContain('Retrait de variante à terminer')
 })
 test('suivi précédemment connu devenu absent ne permet pas une nouvelle édition', async () => {
   vi.useFakeTimers()
@@ -97,9 +97,9 @@ test('relecture en attente : navigation gardée, tirage suspendu et résultat an
   const b = await monter(); let terminer!: (r: Awaited<ReturnType<typeof b.api.relireSuiviRetraitVarianteAnon>>) => void
   b.api.relireSuiviRetraitVarianteAnon.mockImplementationOnce(() => new Promise((r) => { terminer = r }))
   try {
-    bouton('Relire le suivi GitLab').click(); await rendu()
+    bouton('Vérifier l’état').click(); await rendu()
     expect(tirageAutomatiqueSuspendu.value).toBe(true)
-    expect(bouton('Examiner le retrait de variante').disabled).toBe(true)
+    expect(bouton('Voir le retrait').disabled).toBe(true)
     b.modele.revisionCorpus.value++; await rendu()
   } finally { terminer({ ...b.suivi, statut: 'termine', varianteRetiree: true }); await rendu() }
   expect(document.body.textContent).not.toContain('Variante retirée')
@@ -114,7 +114,7 @@ test('au repos : aucune lecture de suivi périodique, y compris après plusieurs
 test('changement vers local : suivi distant effacé, aucune nouvelle lecture distante périodique', async () => {
   vi.useFakeTimers()
   const b = await monter(); b.modele.fournisseurCourant.value = null; await rendu()
-  expect(document.body.textContent).not.toContain('Retrait de variante GitLab à reprendre')
+  expect(document.body.textContent).not.toContain('Retrait de variante à terminer')
   const lectures = b.api.suiviRetraitVarianteAnon.mock.calls.length
   await vi.advanceTimersByTimeAsync(2_001); await rendu()
   expect(b.api.suiviRetraitVarianteAnon).toHaveBeenCalledTimes(lectures)

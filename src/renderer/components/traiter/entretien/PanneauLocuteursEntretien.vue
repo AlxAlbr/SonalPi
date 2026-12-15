@@ -4,7 +4,6 @@ import type { ParticipationLocuteur } from '../../../../shared/format'
 import { couleurPourLocuteur, libelleRole, roleParticipation } from '../../../../shared/entretien/locuteurs'
 import { utiliserSonal } from '../../../composables/sonal'
 import RapprochementNommage from './RapprochementNommage.vue'
-import RenommageLocuteurOuvert from './RenommageLocuteurOuvert.vue'
 import StatistiquesLocuteurs from './StatistiquesLocuteurs.vue'
 
 const props = defineProps<{ actif: boolean; lectureSeule: boolean; statistiquesOuvertes: boolean }>()
@@ -20,9 +19,6 @@ const {
   attribuerLoc,
   renommerParticipation,
   regulariserLocuteur,
-  demandeRenommageGlobal,
-  erreurRenommageGlobal,
-  renommageGlobalOccupe,
   editionNomsSuspendue,
   renommageEnCours,
   messagePersonnes,
@@ -40,6 +36,30 @@ const {
   vue,
 } = utiliserSonal()
 const editionIndisponible = computed(() => props.lectureSeule || editionNomsSuspendue.value || renommageEnCours.value)
+/** Un nom est en cours d'envoi : l'édition attend la confirmation du serveur, sans que l'entretien devienne en lecture seule. */
+const envoiNomEnCours = computed(() => renommageEnCours.value)
+
+/** Nom affiché dans le champ : la saisie en cours, sinon le nom enregistré. */
+function nomAffiche(locuteur: ParticipationLocuteur): string {
+  return saisies.value[cleSaisie('nom', locuteur.id)] ?? locuteur.nom
+}
+
+/** Saisies en cours dans les champs nom et pseudo, par participation.
+ *  Le panneau est redessiné à chaque changement de l'entretien ou du serveur ;
+ *  sans cette mémoire, un redessin remettait l'ancienne valeur au milieu de la frappe. */
+const saisies = ref<Record<string, string>>({})
+const cleSaisie = (champ: 'nom' | 'pseudo', id: string) => `${champ}:${id}`
+function noterSaisie(champ: 'nom' | 'pseudo', locuteur: ParticipationLocuteur, event: Event) {
+  saisies.value[cleSaisie(champ, locuteur.id)] = (event.target as HTMLInputElement).value
+}
+function validerNom(locuteur: ParticipationLocuteur, event: Event) {
+  renommerParticipation({ entretienId: ouvertId.value ?? '', participationId: locuteur.id }, event)
+  delete saisies.value[cleSaisie('nom', locuteur.id)]
+}
+function validerPseudo(locuteur: ParticipationLocuteur, event: Event) {
+  setPseudoLoc({ entretienId: ouvertId.value ?? '', participationId: locuteur.id ?? '' }, (event.target as HTMLInputElement).value)
+  delete saisies.value[cleSaisie('pseudo', locuteur.id)]
+}
 
 function regulariser(locuteur: ParticipationLocuteur) {
   if (!window.confirm(`Enregistrer « ${locuteur.nom} » comme locuteur distinct dans le corpus ? Les paroles et informations seront conservées. Aucune ancienne association ne sera rétablie.`)) return
@@ -64,7 +84,7 @@ const boutonGestion = ref<HTMLButtonElement | null>(null)
 const aideOuverte = ref(false)
 const raccourcisOuverts = ref(false)
 const boutonFermerGestion = ref<HTMLButtonElement | null>(null)
-watch(ouvertId, () => { emit('update:statistiquesOuvertes', false) })
+watch(ouvertId, () => { emit('update:statistiquesOuvertes', false); saisies.value = {} })
 const nomsPersonnesLiees = ref<Record<string, string>>({})
 const liensPersonnesCharges = ref(false)
 const erreurLiensPersonnes = ref('')
@@ -172,11 +192,12 @@ watch(
       <div class="gabarit-actions">
         <button
           ref="boutonGestion"
-          v-if="!lectureSeule"
+          v-if="!lectureSeule || envoiNomEnCours"
           type="button"
           class="gabarit-action"
-          title="Modifier les locuteurs"
+          :title="envoiNomEnCours ? 'Enregistrement du nom en cours…' : 'Modifier les locuteurs'"
           aria-label="Modifier les locuteurs"
+          :disabled="envoiNomEnCours"
           @click="ouvrirGestion"
         >Modifier</button>
       </div>
@@ -192,15 +213,22 @@ watch(
         Pour sélectionner un long passage : cliquez au début, puis maintenez <kbd class="touche">⇧ Maj</kbd> et cliquez à la fin.
         Tout le texte entre les deux est sélectionné. Vous pouvez aussi étendre la sélection au clavier avec <kbd class="touche">⇧ Maj</kbd> + flèches.
       </p>
+      <p class="raccourci-separe">
+        Pour attribuer un locuteur sans passer par cet onglet, sélectionnez un passage dans le texte,
+        puis appuyez sur <kbd class="touche">Ctrl</kbd> + <kbd class="touche">1</kbd> pour le premier locuteur de la liste,
+        <kbd class="touche">Ctrl</kbd> + <kbd class="touche">2</kbd> pour le deuxième, et ainsi de suite.
+      </p>
     </div>
 
     <p v-if="editionNomsSuspendue && !renommageEnCours" role="alert">Les dernières paroles sont sauvegardées. Rouvrez le corpus avant de modifier à nouveau cet entretien.</p>
     <div class="attribuer">
       <div class="boutons-loc">
-        <div v-for="l in locuteurs" :key="l.index" class="choix-loc">
+        <div v-for="(l, rang) in locuteurs" :key="l.index" class="choix-loc">
           <button
             class="gabarit-ligne attr"
             :aria-label="l.nom"
+            :title="`Raccourci : Ctrl + ${[...String(rang + 1)].join(' + ')}`"
+            :aria-keyshortcuts="rang < 9 ? `Control+${rang + 1}` : undefined"
             :aria-describedby="`details-locuteur-${l.index}`"
             :disabled="editionIndisponible"
             @click="attribuerLoc(l.index)"
@@ -239,7 +267,6 @@ watch(
               @click="fermerGestion"
             >✕</button>
           </div>
-          <p v-if="renommageGlobalOccupe && !demandeRenommageGlobal?.confirmationRequise" role="status">Enregistrement du nom…</p>
           <div v-if="locuteurASupprimer" class="confirm-suppr">
             Supprimer « {{ locuteurASupprimer.nom }} » ? Ses
             <b>{{ locuteurASupprimer.nbBlocs }} bloc(s)</b> passent à « aucun » — <b>irréversible</b>.
@@ -289,20 +316,22 @@ watch(
                     class="nom-loc"
                     :data-participation-id="l.id"
                     :data-tour="i === 0 ? 'nom-locuteur' : undefined"
-                    :value="l.nom"
-                    :disabled="editionIndisponible || !l.id || renommageGlobalOccupe"
-                    @change="renommerParticipation({ entretienId: ouvertId ?? '', participationId: l.id }, $event)"
-                    @keydown.enter.prevent="renommerParticipation({ entretienId: ouvertId ?? '', participationId: l.id }, $event)"
+                    :value="nomAffiche(l)"
+                    :disabled="editionIndisponible || !l.id"
+                    @input="noterSaisie('nom', l, $event)"
+                    @change="validerNom(l, $event)"
+                    @keydown.enter.prevent="validerNom(l, $event)"
                   />
                 </div>
                 <div class="pseudo-cell">
                   <input
                     class="pseudo-loc"
-                    :value="l.pseudo ?? ''"
+                    :value="saisies[cleSaisie('pseudo', l.id)] ?? l.pseudo ?? ''"
                     placeholder="pseudo…"
                     title="Pseudonymise les étiquettes de ce locuteur (Nom̶ [pseudo])"
                     :disabled="editionIndisponible"
-                    @change="setPseudoLoc({ entretienId: ouvertId ?? '', participationId: l.id ?? '' }, ($event.target as HTMLInputElement).value)"
+                    @input="noterSaisie('pseudo', l, $event)"
+                    @change="validerPseudo(l, $event)"
                   />
                 </div>
                 <select
@@ -327,7 +356,7 @@ watch(
                 >✕</button>
                 <span v-if="!l.locuteurRef || l.associationRetiree || (liensPersonnesCharges && !nomsPersonnesLiees[l.locuteurRef])" class="lien-personne-loc reference-personne-absente">
                   {{ l.nom.trim() ? 'Ce locuteur n’est pas encore disponible dans le corpus.' : 'Renseignez un nom pour enregistrer ce locuteur.' }}
-                  <button v-if="!lectureSeule && l.nom.trim()" type="button" :disabled="renommageGlobalOccupe || rapprochementOccupe || editionIndisponible" @click="regulariser(l)">Enregistrer ce locuteur…</button>
+                  <button v-if="!lectureSeule && l.nom.trim()" type="button" :disabled="rapprochementOccupe || editionIndisponible" @click="regulariser(l)">Enregistrer ce locuteur…</button>
                 </span>
                 <span v-else-if="l.locuteurRef && !liensPersonnesCharges" class="lien-personne-loc">
                   Association à « {{ l.locuteurRef }} » en cours de vérification.
@@ -338,7 +367,6 @@ watch(
         </section>
       </div>
     </Teleport>
-    <RenommageLocuteurOuvert v-if="demandeRenommageGlobal && (demandeRenommageGlobal.confirmationRequise || erreurRenommageGlobal)" />
     <details
       class="statistiques-locuteurs"
       :open="statistiquesOuvertes"
@@ -351,6 +379,9 @@ watch(
 </template>
 
 <style scoped>
+.raccourci-separe {
+  margin-top: 0.6rem;
+}
 .locuteurs {
   border: 1px solid #ddd;
   border-radius: 8px;

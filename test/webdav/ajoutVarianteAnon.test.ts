@@ -42,14 +42,14 @@ async function banc() {
 describe('ajout de variante WebDAV : publication corpus uniquement', () => {
   test('seule la règle change, entretien tenu et sources inchangés ; aucun accès aux entretiens', async () => {
     const b = await banc(); expect((await b.autre.acquerir('verrous/e1.lock.json')).ok).toBe(true)
-    const avant = b.f.sources.map((s) => b.serveur.contenuDe(`entretiens/${s.id}.json`)), verrou = b.serveur.contenuDe('verrous/e1.lock.json')
+    const avant = b.f.sources.map((s) => b.serveur.contenuDe(`entretiens/${s.id}.json`)), verrou = b.serveur.reservationDe('verrous/e1.lock.json')
     expect(await b.moteur.appliquer(b.demande)).toMatchObject({ ajoute: true, regle: { pseudos: ['Claire', 'Rebecca'] } })
     const attendu = structuredClone(b.f.corpus); attendu.reglesAnon.personne.pseudos.push('Rebecca')
     expect(b.lire()).toEqual(attendu); expect(b.f.sources.map((s) => b.serveur.contenuDe(`entretiens/${s.id}.json`))).toEqual(avant)
-    expect(b.serveur.contenuDe('verrous/e1.lock.json')).toBe(verrou)
+    expect(b.serveur.reservationDe('verrous/e1.lock.json')).toBe(verrou)
     expect(b.requetes.some((r) => r.chemin.startsWith('entretiens/'))).toBe(false)
     expect(b.publies()).toHaveLength(1); expect(b.publies()[0].headers.get('if-match')).toBeTruthy()
-    expect(b.miroir.map((c) => JSON.parse(c))).toEqual([attendu]); expect(b.journal.lire()).toBeNull(); expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+    expect(b.miroir.map((c) => JSON.parse(c))).toEqual([attendu]); expect(b.journal.lire()).toBeNull(); expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
   })
   test.each(['Claire', ' claire ', 'CLAIRE'])('doublon %s : aucune intention ni publication', async (pseudo) => {
     const b = await banc(); const avant = b.serveur.contenuDe('corpus.crp')
@@ -66,9 +66,9 @@ describe('ajout de variante WebDAV : publication corpus uniquement', () => {
   })
   test('corpus tenu et deux ajouts concurrents : aucun droit sur les entretiens', async () => {
     const b = await banc(); expect((await b.autre.acquerir('verrous/corpus.lock.json')).ok).toBe(true)
-    const verrou = b.serveur.contenuDe('verrous/corpus.lock.json')
+    const verrou = b.serveur.reservationDe('verrous/corpus.lock.json')
     await expect(b.moteur.appliquer(b.demande)).rejects.toThrow('ailleurs')
-    expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBe(verrou)
+    expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBe(verrou)
     await b.autre.liberer('verrous/corpus.lock.json')
     const issues = await Promise.allSettled([b.moteur.appliquer(b.demande), b.service().appliquer(b.demande)])
     expect(issues.filter((r) => r.status === 'fulfilled')).toHaveLength(1); expect(b.publies()).toHaveLength(1)
@@ -108,7 +108,7 @@ describe('ajout de variante WebDAV : publication corpus uniquement', () => {
     })
     try { await expect(b.moteur.appliquer(b.demande)).rejects.toThrow('expirer') } finally { spy.mockRestore() }
     expect(b.publies()).toHaveLength(0); expect(b.journal.lire()).toBeNull()
-    expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBeTruthy()
+    expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeTruthy()
   })
   test('marge épuisée par la dernière lecture : aucun PUT', async () => {
     const b = await banc(); let lectures = 0
@@ -119,11 +119,12 @@ describe('ajout de variante WebDAV : publication corpus uniquement', () => {
   test('droit perdu entre intention et transport : aucun PUT', async () => {
     const b = await banc(); let lectures = 0
     b.pieges.apres = async (p, init, r) => {
-      if (p === 'verrous/corpus.lock.json' && (init?.method ?? 'GET') === 'GET' && ++lectures === 1) b.serveur.poser(p, JSON.stringify({ userId: 'autre', machineId: 'autre', sessionId: 'autre', acquiredAt: new Date().toISOString(), refreshedAt: new Date().toISOString(), ttl: 300 }))
+      // La première lecture est celle de la réservation elle-même ; la perte survient juste après.
+      if (p === 'verrous/corpus.lock.json' && (init?.method ?? 'GET') === 'GET' && ++lectures === 2) b.serveur.poser(p, JSON.stringify({ userId: 'autre', machineId: 'autre', sessionId: 'autre', acquiredAt: new Date().toISOString(), refreshedAt: new Date().toISOString(), ttl: 300 }))
       return r
     }
     await expect(b.moteur.appliquer(b.demande)).rejects.toThrow('perdu'); expect(b.publies()).toHaveLength(0)
-    expect(JSON.parse(b.serveur.contenuDe('verrous/corpus.lock.json')!).userId).toBe('autre')
+    expect(JSON.parse(b.serveur.reservationDe('verrous/corpus.lock.json')!).userId).toBe('autre')
   })
 })
 describe('ajout de variante WebDAV : issue durable sans répétition', () => {
@@ -132,30 +133,30 @@ describe('ajout de variante WebDAV : issue durable sans répétition', () => {
     b.pieges.apres = async (p, init, r) => { if (p === 'corpus.crp' && init?.method === 'PUT' && r.ok) throw new Error('Réponse perdue'); return r }
     await expect(b.moteur.appliquer(b.demande)).rejects.toThrow('perdue')
     expect(b.journal.lire()?.etat).toBe('envoi'); if (process.platform !== 'win32') expect(statSync(b.journal.chemin).mode & 0o777).toBe(0o600)
-    expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBeTruthy()
+    expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeTruthy()
     await expect(b.moteur.appliquer(b.demande)).rejects.toThrow('vérifier')
     await b.moteur.reconcilier(); expect(b.publies()).toHaveLength(1); expect(b.journal.lire()).toBeNull()
-    expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+    expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
   })
   test('original seul et autres changements : aucune preuve, aucun rejeu ni libération', async () => {
     const b = await banc()
     b.pieges.avant = async (p, init) => { if (p === 'corpus.crp' && init?.method === 'PUT') throw new Error('Issue inconnue') }
     await expect(b.moteur.appliquer(b.demande)).rejects.toThrow('inconnue')
-    const droit = b.serveur.contenuDe('verrous/corpus.lock.json')
+    const droit = b.serveur.reservationDe('verrous/corpus.lock.json')
     await expect(b.moteur.reconcilier()).rejects.toThrow('original')
     const nouveau = b.service(); await expect(nouveau.reconcilier()).rejects.toThrow('original')
-    expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBe(droit); expect(b.publies()).toHaveLength(1)
+    expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBe(droit); expect(b.publies()).toHaveLength(1)
   })
   test('nouvelle instance : preuve acceptée, aucun héritage ni DELETE du droit persistant', async () => {
     const b = await banc()
     b.pieges.apres = async (p, init, r) => { if (p === 'corpus.crp' && init?.method === 'PUT' && r.ok) throw new Error('Réponse perdue'); return r }
     await expect(b.moteur.appliquer(b.demande)).rejects.toThrow('perdue')
-    const droit = b.serveur.contenuDe('verrous/corpus.lock.json'), nouveau = b.service(); b.requetes.length = 0
+    const droit = b.serveur.reservationDe('verrous/corpus.lock.json'), nouveau = b.service(); b.requetes.length = 0
     await nouveau.reconcilier(); expect(b.requetes.every((r) => r.methode === 'GET' && r.chemin === 'corpus.crp')).toBe(true)
-    expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBe(droit)
+    expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBe(droit)
     const c = b.lire(); c.reglesAnon.autre = { id: 'autre', entite: ['Autre identité'], pseudos: ['Paul'] }; b.serveur.poser('corpus.crp', JSON.stringify(c))
     await expect(nouveau.appliquer({ regleAvant: c.reglesAnon.autre, pseudo: 'Jacques' })).rejects.toThrow('ailleurs')
-    expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBe(droit)
+    expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBe(droit)
   })
   test('publication certaine, miroir défaillant : rouvrir installe la source courante, pas le candidat historique', async () => {
     const b = await banc(); b.erreurs.miroir = true
@@ -183,7 +184,7 @@ describe('ajout de variante WebDAV : issue durable sans répétition', () => {
     })
     try { await expect(b.moteur.appliquer(b.demande)).rejects.toThrow('locale perdue') } finally { spy.mockRestore() }
     expect(b.journal.lire()?.etat).toBe('confirme')
-    await b.moteur.reconcilier(); expect(b.publies()).toHaveLength(1); expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBeUndefined()
+    await b.moteur.reconcilier(); expect(b.publies()).toHaveLength(1); expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
   })
   test('publication inconnue puis édition extérieure : aucun remplacement historique', async () => {
     const b = await banc()

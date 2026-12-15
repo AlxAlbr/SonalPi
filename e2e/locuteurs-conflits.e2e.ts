@@ -31,15 +31,14 @@ test('des données source modifiées bloquent la reprise et gardent l’identit�
   const { app, page } = await ouvrir('sonal-conflit-source-donnees-')
   try {
     const [id] = await sources(page), { dialogue, cible } = await nommer(page)
-    await dialogue.getByRole('radio').check()
-    await expect(dialogue.getByRole('checkbox', { name: /Reprendre les informations disponibles/ })).toBeChecked()
+    await expect(dialogue.getByRole('checkbox', { name: /Reprendre aussi son pseudo et son rôle/ })).toBeChecked()
     await page.evaluate(async (id) => {
       const api = window.sonal.corpus, r = await api.lireEntretien(id)
       if (!r.ok) throw new Error('Source absente')
       const { formatVersion: _v, lastModified: _d, ...payload } = r.data
       payload.participations[0].pseudo = 'Alice modifiée'; await api.ecrireEntretien(id, payload)
     }, id)
-    await dialogue.getByRole('button', { name: 'Confirmer', exact: true }).click()
+    await dialogue.getByRole('button', { name: 'Oui, c’est le même', exact: true }).click()
     await expect(dialogue.getByRole('alert')).toContainText('ont changé')
     const vue = await page.evaluate(() => window.sonal.corpus.inventaireIdentitesLocuteurs())
     expect(vue.participations.find((p) => p.entretienId === 'e1' && p.participationId === cible.participationId)).toEqual(cible)
@@ -52,11 +51,10 @@ test('une source liée pendant le dialogue bloque la réunion sans modifier l’
   const { app, page } = await ouvrir('sonal-conflit-source-liee-')
   try {
     const [id] = await sources(page), { dialogue, cible } = await nommer(page)
-    await dialogue.getByRole('radio').check()
     const dir = (await page.evaluate(() => window.sonal.corpus.dossierCourant())).dir
     const sourceId = creerLocuteurFixture(dir, 'Marie Dupont', [{ entretienId: id, participationId: 'local' }])
-    await dialogue.getByRole('button', { name: 'Confirmer', exact: true }).click()
-    await expect(dialogue.getByRole('alert')).toContainText('ont changé')
+    await dialogue.getByRole('button', { name: 'Oui, c’est le même', exact: true }).click()
+    await expect(dialogue.getByRole('alert')).toContainText('a changé')
     const vue = await page.evaluate(() => window.sonal.corpus.inventaireIdentitesLocuteurs())
     expect(vue.participations.find((p) => p.entretienId === 'e1' && p.participationId === cible.participationId)).toEqual(cible)
     expect(cible.locuteurRef).not.toBe(sourceId); expect(vue.locuteurs).toHaveLength(2)
@@ -70,7 +68,7 @@ test('des propositions modifiées empêchent un refus en masse sans supprimer l�
     await expect(dialogue.getByRole('radio')).toHaveCount(2)
     const dir = (await page.evaluate(() => window.sonal.corpus.dossierCourant())).dir
     creerLocuteurFixture(dir, 'Marie Dupont', [{ entretienId: ids[0], participationId: 'local' }])
-    await dialogue.getByRole('button', { name: 'Aucun de ces locuteurs', exact: true }).click()
+    await dialogue.getByRole('button', { name: 'Aucun', exact: true }).click()
     await expect(dialogue.getByRole('alert')).toContainText('ont changé')
     const vue = await page.evaluate(() => window.sonal.corpus.inventaireIdentitesLocuteurs())
     expect(vue.participations.find((p) => p.entretienId === 'e1' && p.participationId === cible.participationId)).toEqual(cible)

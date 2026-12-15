@@ -29,7 +29,7 @@ export function useTableauBordCorpus(deps: { tableaubord: Ref<TableauBord | null
       deps.tableaubord.value = lis(corpus)
     } catch (erreur) {
       etatSauvegardeTableau.value = 'conflit'
-      messageTableau.value = erreur instanceof Error ? erreur.message : String(erreur)
+      messageTableau.value = `Modification non enregistrée : ${erreur instanceof Error ? erreur.message : String(erreur)}`
       try {
         const corpus = await window.sonal.corpus.ouvrir()
         deps.tableaubord.value = lis(corpus)

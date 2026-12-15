@@ -44,6 +44,7 @@ import type {
 } from '../shared/format'
 import type { ApiGitLab } from '../shared/gitlab'
 import type { ApiWebDAV } from '../shared/webdav'
+import type { ApiConversionCorpus, ProgressionConversion } from '../shared/conversionCorpus'
 import type { MemoireNavigationProjet, NavigationProjet } from '../shared/navigationProjet'
 import type {
   InventaireDossierDocsCadre,
@@ -52,6 +53,7 @@ import type {
   SourceDocumentCadre,
 } from '../shared/docsCadre'
 import type { ScanRegle } from '../shared/corpus/scanAnon'
+import type { BilanImportThemes, ThemeEchange } from '../shared/corpus/echangeThemes'
 import type {
   ApercuOperationTheme,
   DemandeOperationTheme,
@@ -89,6 +91,9 @@ import type { DemandeOuvertureExterne, PontOuvertureFichier } from '../shared/ou
 import type { DossierFichiersExercice, EtatExemples, InstallationExemple, TravailExemple } from '../shared/exemples'
 import type { ApiMigrationGitLab, ProgressionMigrationGitLab } from '../shared/corpus/migrationGitLab'
 import { CORPUS_SUPPRIME } from '../shared/format'
+import type { OperationAterminer } from '../shared/corpus/operationsAterminer'
+import type { ApiTranscription, FinTranscription, ProgressionInstallation, ProgressionTranscription } from '../shared/transcription'
+import { doitRelireSuivi } from './operationsAvecSuivi'
 
 // Invocation IPC avec garde « corpus courant supprimé » :
 // tout appel qui échoue avec la sentinelle CORPUS_SUPPRIME déclenche une bascule.
@@ -96,14 +101,24 @@ import { CORPUS_SUPPRIME } from '../shared/format'
 // prévient les abonnés (surSuppressionCourant), puis LAISSE PASSER l'erreur ;
 // l'opération visait l'ancien corpus, elle ne doit pas s'exécuter sur le nouveau.
 const ecoutesSuppression: ((r: OuvertureCorpus | null) => void)[] = []
+const ecoutesFinOperationCorpus = new Set<() => void>()
+let suiviOperationConnu = false
 function invoquer<T>(canal: string, ...args: unknown[]): Promise<T> {
+  let echec = false
   return ipcRenderer.invoke(canal, ...args).catch((err: unknown) => {
+    echec = true
     const message = err instanceof Error ? err.message : String(err)
     if (!message.includes(CORPUS_SUPPRIME)) throw err
     return ipcRenderer.invoke('corpus:apresSuppression').then((suivant) => {
       for (const cb of [...ecoutesSuppression]) cb(suivant as OuvertureCorpus | null)
       throw err
     })
+  }).finally(() => {
+    if (doitRelireSuivi(canal, echec, suiviOperationConnu)) {
+      for (const cb of ecoutesFinOperationCorpus) {
+        try { cb() } catch (e) { console.error(e) }
+      }
+    }
   }) as Promise<T>
 }
 
@@ -213,6 +228,14 @@ contextBridge.exposeInMainWorld('sonal', {
     },
   } satisfies PontOuvertureFichier,
   corpus: {
+    operationsAterminer: (): Promise<OperationAterminer[]> => invoquer<OperationAterminer[]>('corpus:operationsAterminer').then((operations) => {
+      suiviOperationConnu = Array.isArray(operations) && operations.length > 0
+      return operations
+    }),
+    surFinOperation: (cb: () => void): (() => void) => {
+      ecoutesFinOperationCorpus.add(cb)
+      return () => { ecoutesFinOperationCorpus.delete(cb) }
+    },
     /** S'abonner aux bascules « corpus courant supprimé sur disque ».
      *  Le paramètre est le nouveau courant (`OuvertureCorpus`), ou null si
      *  aucun récent vivant — l'UI repart d'un état vide. Renvoie le désabonnement. */
@@ -264,6 +287,12 @@ contextBridge.exposeInMainWorld('sonal', {
      *  la copie locale a été mise de côté, JAMAIS écrasée. */
     publierEntretien: (id: string): Promise<{ ok: boolean; raison?: string }> =>
       invoquer('distant:publierEntretien', id),
+    versionServeurConflit: (id: string): Promise<EntretienFichier | null> =>
+      invoquer('distant:versionServeurConflit', id),
+    garderMaVersion: (id: string): Promise<{ ok: boolean; raison?: string }> =>
+      invoquer('distant:garderMaVersion', id),
+    prendreVersionServeur: (id: string): Promise<EntretienFichier> =>
+      invoquer('distant:prendreVersionServeur', id),
     ecrireEntretien: (id: string, p: PayloadEntretien): Promise<string> =>
       invoquer('corpus:ecrireEntretien', id, p),
     preserverEntretienDegrade: (id: string, p: PayloadEntretien): Promise<boolean> =>
@@ -297,6 +326,8 @@ contextBridge.exposeInMainWorld('sonal', {
       invoquer('corpus:ajouterCategorie', nom, parent),
     modifierCategorie: (id: string, patch: PatchCategorie): Promise<CorpusFichier> =>
       invoquer('corpus:modifierCategorie', id, patch),
+    importerThemes: (themes: ThemeEchange[]): Promise<BilanImportThemes & { corpus: CorpusFichier }> =>
+      invoquer('corpus:importerThemes', themes),
     deplacerCategorie: (id: string, sens: -1 | 1): Promise<CorpusFichier> =>
       invoquer('corpus:deplacerCategorie', id, sens),
     migrerCategorie: (id: string, nouveauParent: string | null): Promise<CorpusFichier> =>
@@ -371,6 +402,8 @@ contextBridge.exposeInMainWorld('sonal', {
       invoquer('corpus:rapprocherLocuteurDepuisEntretien', demande),
     inventaireLocuteursDepuisEntretien: (reference: ReferenceParticipation): Promise<InventaireIdentitesLocuteurs> =>
       invoquer('corpus:inventaireLocuteursDepuisEntretien', reference),
+    propositionsLocuteursDepuisEntretien: (): Promise<InventaireIdentitesLocuteurs> =>
+      invoquer('corpus:propositionsLocuteursDepuisEntretien'),
     apercuRenommageLocuteurDepuisEntretien: (reference: ReferenceParticipation): Promise<InventaireIdentitesLocuteurs> =>
       invoquer('corpus:apercuRenommageLocuteurDepuisEntretien', reference),
     renommerLocuteurDepuisEntretien: (reference: ReferenceParticipation, commande: CommandeRenommageLocuteur): Promise<EntretienFichier> =>
@@ -405,6 +438,7 @@ contextBridge.exposeInMainWorld('sonal', {
     supprimerRegleAnonPartout: (token: string, confirmee: boolean): Promise<BilanSuppressionAnon | BilanSuppressionDistant> => invoquer('corpus:supprimerRegleAnonPartout', token, confirmee),
     suiviSuppressionAnon: (): Promise<SuiviSuppressionAnon | null> => invoquer('corpus:suiviSuppressionAnon'),
     relireSuiviSuppressionAnon: (operationId: string): Promise<BilanSuppressionDistant> => invoquer('corpus:relireSuiviSuppressionAnon', operationId),
+    abandonnerSuppressionAnon: (operationId: string): Promise<void> => invoquer('corpus:abandonnerSuppressionAnon', operationId),
     apercuRepriseSuppressionAnon: (operationId: string): Promise<ApercuSuppressionAnon> => invoquer('corpus:apercuRepriseSuppressionAnon', operationId),
     apercuDissociationAnon: (demande: DemandeDissociationAnon): Promise<ApercuDissociationAnon> => invoquer('corpus:apercuDissociationAnon', demande),
     dissocierRegleAnon: (token: string, confirmee: boolean): Promise<BilanDissociationAnon | BilanDissociationDistant> => invoquer('corpus:dissocierRegleAnon', token, confirmee),
@@ -505,12 +539,34 @@ contextBridge.exposeInMainWorld('sonal', {
     oublierDestination: (id) => invoquer('gitlab:oublierDestination', id),
   } satisfies ApiGitLab,
   webdav: {
+    serveursConnus: () => invoquer('webdav:serveursConnus'),
+    detecterServeur: (saisie) => invoquer('webdav:detecterServeur', saisie),
+    demarrerConnexion: (urlServeur, autreCompte) =>
+      invoquer('webdav:demarrerConnexion', urlServeur, autreCompte),
+    attendreConnexion: (tentativeId) => invoquer('webdav:attendreConnexion', tentativeId),
+    annulerConnexion: (tentativeId) => invoquer('webdav:annulerConnexion', tentativeId),
+    parcourir: (sessionId, chemin) => invoquer('webdav:parcourir', sessionId, chemin),
+    choisirCorpus: (sessionId, chemin) => invoquer('webdav:choisirCorpus', sessionId, chemin),
+    creerCorpusDans: (sessionId, cheminParent, nomCorpus) =>
+      invoquer('webdav:creerCorpusDans', sessionId, cheminParent, nomCorpus),
     lister: () => invoquer('webdav:lister'),
     connecter: (demande) => invoquer('webdav:connecter', demande),
     creer: (demande) => invoquer('webdav:creer', demande),
     ouvrir: (id, motDePasse) => invoquer('webdav:ouvrir', id, motDePasse),
     oublier: (id) => invoquer('webdav:oublier', id),
   } satisfies ApiWebDAV,
+  conversion: {
+    versNextcloud: (sessionId, cheminParent, nomCorpus) =>
+      invoquer('conversion:versNextcloud', sessionId, cheminParent, nomCorpus),
+    versGitLab: (demande, nomCorpus, dossierMedias) =>
+      invoquer('conversion:versGitLab', demande, nomCorpus, dossierMedias),
+    versLocal: (dossierParent, nomCorpus) => invoquer('conversion:versLocal', dossierParent, nomCorpus),
+    surProgression: (cb: (progression: ProgressionConversion) => void): (() => void) => {
+      const ecouteur = (_e: Electron.IpcRendererEvent, progression: ProgressionConversion): void => cb(progression)
+      ipcRenderer.on('conversion:progression', ecouteur)
+      return () => ipcRenderer.removeListener('conversion:progression', ecouteur)
+    },
+  } satisfies ApiConversionCorpus,
   distant: {
     stockageSecuriseDisponible: () => invoquer('distant:stockageSecuriseDisponible'),
     tirer: () => invoquer('distant:tirer'),
@@ -583,9 +639,9 @@ contextBridge.exposeInMainWorld('sonal', {
       invoquer('dialog:choisirDossier', kind, proposition),
     choisirExport: (nomSuggere: string, contenu: string, encodage?: 'utf8' | 'windows-1252'): Promise<string | null> =>
       invoquer('dialog:choisirExport', nomSuggere, contenu, encodage),
-    /** Choisir un modèle de modalités au format JSON. */
-    choisirJson: (defaultPath?: string): Promise<{ nom: string; contenu: string } | null> =>
-      invoquer('dialog:choisirJson', defaultPath),
+    /** Choisir un fichier JSON ; `libelle` nomme le filtre (modèle de modalités par défaut). */
+    choisirJson: (defaultPath?: string, libelle?: string): Promise<{ nom: string; contenu: string } | null> =>
+      invoquer('dialog:choisirJson', defaultPath, libelle),
   },
   /** Exports d'entretien dont le BUFFER est construit côté main (DOCX, PDF). */
   export: {
@@ -606,8 +662,8 @@ contextBridge.exposeInMainWorld('sonal', {
     /** Session d'écriture d'un LOT de corpus : dossier choisi une fois, puis
      *  écritures atomiques limitées à ce dossier (noms re-sécurisés au main). */
     corpus: {
-      choisirDossier: (nomSuggere: string): Promise<string | null> =>
-        invoquer('export:corpusChoisirDossier', nomSuggere),
+      choisirDossier: (nomSuggere: string, nouveauProjet?: boolean): Promise<string | null> =>
+        invoquer('export:corpusChoisirDossier', nomSuggere, nouveauProjet),
       lister: (): Promise<string[]> => invoquer('export:corpusLister'),
       ecrireTexte: (nom: string, contenu: string): Promise<ResultatEcritureCorpus> =>
         invoquer('export:corpusEcrireTexte', nom, contenu),
@@ -628,6 +684,31 @@ contextBridge.exposeInMainWorld('sonal', {
     /** Ajoute (ou remplace, par nom insensible à la casse) un modèle IMPORTÉ. */
     ajouter: (modele: ModeleEAV): Promise<ModeleEAV[]> => invoquer('modeles:ajouter', modele),
   },
+  transcription: {
+    etat: () => invoquer('transcription:etat'),
+    localiser: () => invoquer('transcription:localiser'),
+    ouvrirPageInstallation: () => invoquer('transcription:ouvrirPageInstallation'),
+    versions: () => invoquer('transcription:versions'),
+    installer: (id) => invoquer('transcription:installer', id),
+    annulerInstallation: () => invoquer('transcription:annulerInstallation'),
+    surInstallation: (cb) => {
+      const ecouteur = (_e: Electron.IpcRendererEvent, p: ProgressionInstallation | null): void => cb(p)
+      ipcRenderer.on('transcription:installation', ecouteur)
+      return () => ipcRenderer.removeListener('transcription:installation', ecouteur)
+    },
+    lancer: (entretienId, cheminAudio) => invoquer('transcription:lancer', entretienId, cheminAudio),
+    annuler: (entretienId) => invoquer('transcription:annuler', entretienId),
+    surProgression: (cb) => {
+      const ecouteur = (_e: Electron.IpcRendererEvent, p: ProgressionTranscription): void => cb(p)
+      ipcRenderer.on('transcription:progression', ecouteur)
+      return () => ipcRenderer.removeListener('transcription:progression', ecouteur)
+    },
+    surFin: (cb) => {
+      const ecouteur = (_e: Electron.IpcRendererEvent, f: FinTranscription): void => cb(f)
+      ipcRenderer.on('transcription:fin', ecouteur)
+      return () => ipcRenderer.removeListener('transcription:fin', ecouteur)
+    },
+  } satisfies ApiTranscription,
   fichier: {
     extraireTexteEntretien: (nom: string, octets: Uint8Array): Promise<string> =>
       invoquer('fichier:extraireTexteEntretien', nom, octets),

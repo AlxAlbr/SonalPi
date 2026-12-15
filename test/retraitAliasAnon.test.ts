@@ -101,8 +101,8 @@ describe('service local', () => {
       expect(JSON.parse(readFileSync(join(dir, 'entretiens/e1.json'), 'utf8')).annotations.map((a: { id: string }) => a.id)).toEqual(['a0', 'a3'])
     } finally { rmSync(dir, { recursive: true, force: true }) }
   })
-  test('corpus distant : refusé', () => {
+  test('corpus non local : refusé', () => {
     const service = new RetraitsAliasAnon({ store: () => { throw new Error('non lu') }, local: () => false })
-    expect(() => service.preparer(fixture().demande('retirer'))).toThrow('corpus distant')
+    expect(() => service.preparer(fixture().demande('retirer'))).toThrow('Le retrait d’un alias n’est pas disponible pour ce corpus.')
   })
 })

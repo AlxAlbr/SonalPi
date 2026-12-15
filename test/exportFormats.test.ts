@@ -606,3 +606,27 @@ describe('matrice d options par format', () => {
     expect(CONFIG_OPTIONS.sonal).toEqual({ anon: { activee: true, defaut: false } })
   })
 })
+
+describe('temps d’un passage coupé en deux paragraphes', () => {
+  /** Une phrase de 0 à 15 s, dont le milieu a été confié à un autre locuteur. */
+  function entreeCoupee(): EntreeExport {
+    const paragraphe = (loc: number, text: string) => ({ type: 'paragraph', attrs: { loc }, content: [{ type: 'text', text }] })
+    return {
+      ...entreeTeste(),
+      corpsTexte: { type: 'doc', content: [paragraphe(1, 'AAAAA'), paragraphe(2, 'BBBBB'), paragraphe(1, 'CCCCC')] },
+      annotations: [],
+      ancres: [{ pos: 1, t: 0 }, { pos: 20, t: 15 }],
+    }
+  }
+
+  test('SRT et VTT gardent tous les morceaux, avec des temps qui se suivent', () => {
+    const entree = entreeCoupee()
+    const ctx: ContexteExport = { ...contexte(), entree }
+    const srt = genererSrt(ctx, { ...OPTIONS_RIEN })
+    expect(srt).toContain('00:00:00,000 --> 00:00:05,000\nAAAAA')
+    expect(srt).toContain('00:00:05,000 --> 00:00:10,000\nBBBBB')
+    expect(srt).toContain('00:00:10,000 --> 00:00:15,000\nCCCCC')
+    const vtt = genererVtt(ctx, { ...OPTIONS_RIEN })
+    for (const texte of ['AAAAA', 'BBBBB', 'CCCCC']) expect(vtt).toContain(texte)
+  })
+})

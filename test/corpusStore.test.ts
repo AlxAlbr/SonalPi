@@ -2,7 +2,7 @@ import { describe, test, expect } from 'vitest'
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { CorpusStore } from '../src/main/corpusStore'
+import { CorpusStore, existeAudio, oublierRacinesLentes } from '../src/main/corpusStore'
 import { fusionnerReglesAnon } from '../src/shared/corpus/import'
 import { mapperDefinitions } from '../src/shared/corpus/migrationCrp'
 import { analyserCrp } from '../src/shared/corpus/migrationCrp'
@@ -536,6 +536,37 @@ describe('CorpusStore — audio par référence', () => {
     const fs = require('node:fs')
     fs.unlinkSync(source2)
     expect(store.verifierAudios()[id2]).toBe('manquant')
+  })
+
+  test('un lecteur qui tarde à répondre n’est plus interrogé pour chacun de ses audios', () => {
+    const { dir } = storeNeuf()
+    const present = audioExterne(dir, 'present.wav')
+    let horloge = 0
+    const lente = () => (horloge += 2000)
+    try {
+      expect(existeAudio(join(dir, 'sources', 'absent.wav'), lente)).toBe(false)
+      // La racine a tardé : un fichier pourtant présent sur ce même lecteur n'est pas vérifié.
+      expect(existeAudio(present, lente)).toBe(false)
+      horloge += 5 * 60 * 1000
+      expect(existeAudio(present)).toBe(true)
+    } finally {
+      oublierRacinesLentes()
+    }
+  })
+
+  test('une désignation distante écrite hors du store est prise en compte sans relire le corpus à chaque appel', () => {
+    const { store, dir } = storeNeuf()
+    store.ouvrir()
+    const { id } = store.creerEntretienVide('Ent')
+    expect(store.audios()[id]).toBeUndefined()
+    // Écriture extérieure, comme le tirage d'un miroir.
+    const fichier = join(dir, 'entretiens', `${id}.json`)
+    const data = JSON.parse(readFileSync(fichier, 'utf8')) as EntretienFichier
+    data.meta.audioDistant = { chemin: 'medias/voix.wav' } as never
+    writeFileSync(fichier, JSON.stringify(data, null, 2), 'utf8')
+    mkdirSync(join(dir, 'medias'), { recursive: true })
+    writeFileSync(join(dir, 'medias', 'voix.wav'), 'x', 'utf8')
+    expect(store.audios()[id]?.audio).toBe(join(dir, 'medias', 'voix.wav'))
   })
 })
 

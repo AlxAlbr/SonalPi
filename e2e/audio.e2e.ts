@@ -101,10 +101,23 @@ test('import SRT+audio en un geste → copie dans le corpus, forme d’onde, lec
 
   // --- Synchro (itération 1) : caler la lecture au milieu du cue 2 → SON bloc est surligné.
   await page.evaluate(() => {
+    document.body.dataset.defilementsAudio = '0'
+    HTMLElement.prototype.scrollIntoView = function () {
+      if (this.closest('.editeur')) {
+        document.body.dataset.defilementsAudio = String(Number(document.body.dataset.defilementsAudio) + 1)
+      }
+    }
+  })
+  const suiviLecture = page.locator('.suivi-lecture')
+  await expect(suiviLecture).toHaveAttribute('aria-pressed', 'true')
+  await expect(suiviLecture).toHaveAttribute('title', 'Désactiver le défilement automatique')
+  await expect(suiviLecture.locator('svg path').last()).toHaveAttribute('d', 'M11.5 10V7a4 4 0 0 0-8 0v2')
+  await page.evaluate(() => {
     ;(document.querySelector('audio') as HTMLAudioElement).currentTime = 1.8
   })
   await expect(page.locator('.editeur .plage-lue')).toHaveCount(1)
   await expect(page.locator('.editeur .plage-lue')).toContainText('Deuxième segment')
+  await expect.poll(() => page.locator('body').getAttribute('data-defilements-audio')).toBe('1')
 
   // --- S7 : CLIC dans le texte → la tête de lecture se cale au temps interpolé
   // à cet endroit (comme SonalPi1) — cliquer DANS LE TEXTE du cue 2 (pas au
@@ -116,6 +129,24 @@ test('import SRT+audio en un geste → copie dans le corpus, forme d’onde, lec
   expect(tClic).toBeLessThanOrEqual(2.5)
   await expect(page.locator('.editeur .plage-lue')).toContainText('Deuxième segment')
 
+  // Le lien de clic au texte est indépendant du défilement automatique.
+  const audioClicTexte = page.locator('.audio-clic-texte')
+  await expect(audioClicTexte).toHaveAttribute('aria-pressed', 'true')
+  await audioClicTexte.click()
+  await expect(audioClicTexte).toHaveAttribute('aria-pressed', 'false')
+  await page.evaluate(() => {
+    ;(document.querySelector('audio') as HTMLAudioElement).currentTime = 0
+  })
+  await page.locator('.editeur p').first().click({ position: { x: 30, y: 14 } })
+  expect(await page.evaluate(() => (document.querySelector('audio') as HTMLAudioElement).currentTime)).toBe(0)
+  await audioClicTexte.click()
+  await expect(audioClicTexte).toHaveAttribute('aria-pressed', 'true')
+  await page.waitForTimeout(600)
+  await page.locator('.editeur p').nth(1).click({ position: { x: 30, y: 14 } })
+  await expect
+    .poll(() => page.evaluate(() => (document.querySelector('audio') as HTMLAudioElement).currentTime))
+    .toBeGreaterThan(1)
+
   // --- S7 : ÉDITER pendant la lecture — les ancres sont remappées comme les
   //  annotations, le surlignage reste sur le MÊME texte (une seule décoration).
 //  Le caret va en FIN de ligne avant la frappe (le clic ci-dessus l'a posé
@@ -126,11 +157,36 @@ test('import SRT+audio en un geste → copie dans le corpus, forme d’onde, lec
   await expect(page.locator('.editeur .plage-lue')).toHaveCount(1)
   await expect(page.locator('.editeur .plage-lue')).toContainText('Deuxième segment')
 
-  // Avancer dans le cue 3 → le surlignage suit.
+  // Le surlignage continue de suivre la lecture sans déplacer le texte.
+  await suiviLecture.click()
+  await expect(suiviLecture).toHaveAttribute('aria-pressed', 'false')
+  await expect(suiviLecture.locator('svg path').last()).toHaveAttribute('d', 'M8 10V7a4 4 0 0 1 8 0v3')
   await page.evaluate(() => {
+    document.body.dataset.defilementsAudio = '0'
     ;(document.querySelector('audio') as HTMLAudioElement).currentTime = 3.0
   })
   await expect(page.locator('.editeur .plage-lue')).toContainText('Troisième')
+  await expect.poll(() => page.locator('body').getAttribute('data-defilements-audio')).toBe('0')
+
+  // Réactiver le suivi rejoint immédiatement le passage en cours.
+  await suiviLecture.click()
+  await expect(suiviLecture).toHaveAttribute('aria-pressed', 'true')
+  await expect(suiviLecture).toHaveAttribute('title', 'Désactiver le défilement automatique')
+  await expect.poll(() => page.locator('body').getAttribute('data-defilements-audio')).toBe('1')
+
+  // Parcourir le texte audio à l'arrêt ne coupe pas le suivi.
+  await page.locator('.editeur').dispatchEvent('wheel', { deltaY: 300 })
+  await expect(suiviLecture).toHaveAttribute('aria-pressed', 'true')
+
+  // Pendant la lecture, un petit mouvement ne coupe pas le suivi ; un déplacement net le désactive.
+  await page.evaluate(() => document.querySelector('audio')!.dispatchEvent(new Event('play')))
+  await page.waitForTimeout(300)
+  await page.locator('.editeur').dispatchEvent('wheel', { deltaY: 20 })
+  await expect(suiviLecture).toHaveAttribute('aria-pressed', 'true')
+  await page.locator('.editeur').dispatchEvent('wheel', { deltaY: 48 })
+  await expect(suiviLecture).toHaveAttribute('aria-pressed', 'false')
+  await expect(suiviLecture).toHaveAttribute('title', 'Activer le défilement automatique')
+  await page.evaluate(() => document.querySelector('audio')!.dispatchEvent(new Event('pause')))
 
   // --- Clic-tour : la gouttière du 1er bloc cale le lecteur au deb du tour (0 s).
   await page.locator('.editeur .gouttiere-loc').first().click()
@@ -141,7 +197,9 @@ test('import SRT+audio en un geste → copie dans le corpus, forme d’onde, lec
   // --- Clic sur la BANDE : seek TEMPOREL proportionnel (au milieu ≈ durée/2).
   const bande = page.locator('.lecteur-audio .bande')
   const box = (await bande.boundingBox())!
+  await page.evaluate(() => { document.body.dataset.defilementsAudio = '0' })
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await expect.poll(() => page.locator('body').getAttribute('data-defilements-audio')).toBe('1')
   const t = await page.evaluate(() => (document.querySelector('audio') as HTMLAudioElement).currentTime)
   expect(t).toBeGreaterThan(1.5)
   expect(t).toBeLessThan(2.5)
@@ -156,6 +214,142 @@ test('import SRT+audio en un geste → copie dans le corpus, forme d’onde, lec
   await expect(segBande).toHaveAttribute('style', /left:\s*0%/)
   await expect(segBande).toHaveAttribute('style', /width:\s*1[34]\./)
   await expect(segBande).toHaveAttribute('style', /linear-gradient/)
+
+  await app.close()
+})
+
+test('lecture : le texte ne défile qu’au changement de locuteur ou près du bas de la zone visible', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sonal-suivi-'))
+  const srt = join(dir, 'suivi.srt')
+  const wav = join(dir, 'suivi.wav')
+  // Alice parle sans interruption, sauf une courte réponse de Bob au passage 20.
+  const passages = 60
+  const temps = (s: number) => `00:${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')},000`
+  writeFileSync(srt, Array.from({ length: passages }, (_, i) =>
+    `${i + 1}\n${temps(i)} --> ${temps(i + 1)}\n${i === 20 ? 'Bob' : 'Alice'}: Passage numéro ${i} ${'de cet entretien assez long pour occuper plusieurs lignes '.repeat(4)}.\n`).join('\n'))
+  ecrireWav(wav, passages)
+
+  const app = await lancer(dir)
+  const page = await app.firstWindow()
+  await entrerCorpus(page)
+  await app.evaluate(({ dialog }, args) => {
+    const fichiers = [args.srt, args.wav]
+    let i = 0
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [fichiers[Math.min(i++, fichiers.length - 1)]] })
+  }, { srt, wav })
+  await ajouterParModale(page, ['texte', 'audio'])
+  await expect(page.locator('.editeur')).toContainText('Passage numéro 59', { timeout: 10_000 })
+  await expect
+    .poll(() => page.evaluate(() => (document.querySelector('audio') as HTMLAudioElement).duration))
+    .toBeGreaterThan(passages - 1)
+
+  // Les défilements sont comptés et rendus immédiats, pour mesurer la position d'arrivée.
+  await page.evaluate(() => {
+    document.body.dataset.defilementsAudio = '0'
+    const original = HTMLElement.prototype.scrollIntoView
+    HTMLElement.prototype.scrollIntoView = function () {
+      if (this.closest('.editeur')) {
+        document.body.dataset.defilementsAudio = String(Number(document.body.dataset.defilementsAudio) + 1)
+      }
+      original.call(this, { block: 'center', behavior: 'instant' })
+    }
+  })
+  const lire = async (i: number) => {
+    await page.evaluate((t) => {
+      document.body.dataset.defilementsAudio = '0'
+      ;(document.querySelector('audio') as HTMLAudioElement).currentTime = t
+    }, i + 0.5)
+    await expect(page.locator('.editeur .plage-lue')).toContainText(`Passage numéro ${i} `)
+    return page.evaluate(() => {
+      const passage = document.querySelector('.editeur .plage-lue')!.getBoundingClientRect()
+      const haut = document.querySelector('.entete-editeur')!.getBoundingClientRect().bottom
+      return {
+        defilements: Number(document.body.dataset.defilementsAudio),
+        visible: passage.top >= haut,
+        hauteur: (passage.bottom - haut) / (window.innerHeight - haut),
+      }
+    })
+  }
+
+  const defiles: number[] = []
+  for (let i = 0; i < 40; i++) {
+    const { defilements, visible, hauteur } = await lire(i)
+    if (defilements) defiles.push(i)
+    expect(visible, `passage ${i} caché`).toBe(true)
+    expect(hauteur, `passage ${i} trop bas`).toBeLessThanOrEqual(0.75)
+  }
+  // Début de lecture, réponse de Bob, puis reprise d'Alice.
+  expect(defiles).toEqual(expect.arrayContaining([0, 20, 21]))
+  // Le texte reste immobile pour la plupart des passages, mais suit aussi un long tour.
+  expect(defiles.length).toBeLessThan(20)
+  expect(defiles.filter((i) => i > 0 && i < 20).length).toBeGreaterThan(0)
+
+  // Revenir à un passage sorti par le haut le ramène à l'écran.
+  expect((await lire(2)).defilements).toBe(1)
+
+  await app.close()
+})
+
+test('corriger le passage lu ne déplace pas la lecture ; cliquer ailleurs y amène', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sonal-correction-'))
+  const srt = join(dir, 'correction.srt')
+  const wav = join(dir, 'correction.wav')
+  writeFileSync(srt, `1
+00:00:00,000 --> 00:00:20,000
+Premier passage à corriger pendant son écoute.
+
+2
+00:00:20,000 --> 00:00:40,000
+Second passage écouté plus tard.
+`)
+  ecrireWav(wav, 40)
+
+  const app = await lancer(dir)
+  const page = await app.firstWindow()
+  await entrerCorpus(page)
+  await app.evaluate(({ dialog }, args) => {
+    const fichiers = [args.srt, args.wav]
+    let i = 0
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [fichiers[Math.min(i++, fichiers.length - 1)]] })
+  }, { srt, wav })
+  await ajouterParModale(page, ['texte', 'audio'])
+  await expect(page.locator('.editeur')).toContainText('Second passage', { timeout: 10_000 })
+  await expect
+    .poll(() => page.evaluate(() => (document.querySelector('audio') as HTMLAudioElement).duration))
+    .toBeGreaterThan(39)
+
+  // Chaque déplacement de la lecture est compté.
+  await page.evaluate(async () => {
+    const audio = document.querySelector('audio') as HTMLAudioElement
+    audio.currentTime = 2
+    await audio.play()
+    await new Promise((r) => setTimeout(r, 300))
+    document.body.dataset.sauts = '0'
+    audio.addEventListener('seeking', () => { document.body.dataset.sauts = String(Number(document.body.dataset.sauts) + 1) })
+  })
+  const sauts = () => page.evaluate(() => Number(document.body.dataset.sauts))
+  const etat = () => page.evaluate(() => {
+    const audio = document.querySelector('audio') as HTMLAudioElement
+    return { t: audio.currentTime, pause: audio.paused }
+  })
+  const lu = page.locator('.editeur .plage-lue')
+  await expect(lu.first()).toContainText('Premier passage')
+
+  // Clic vers la fin du passage lu, puis correction au clavier.
+  const boite = (await lu.first().boundingBox())!
+  await page.mouse.click(boite.x + boite.width * 0.8, boite.y + boite.height / 2)
+  await page.keyboard.type('xyz', { delay: 40 })
+  await page.keyboard.press('Backspace')
+  await expect(page.locator('.editeur')).toContainText('xy')
+  expect(await sauts()).toBe(0)
+  expect((await etat()).pause).toBe(false)
+  expect((await etat()).t).toBeLessThan(12)
+  await expect(lu.first()).toContainText('Premier passage')
+
+  // Un clic dans un autre passage y amène la lecture.
+  await page.locator('.editeur').getByText('Second passage').click()
+  await expect.poll(async () => (await etat()).t).toBeGreaterThanOrEqual(20)
+  expect((await etat()).pause).toBe(false)
 
   await app.close()
 })

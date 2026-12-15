@@ -20,7 +20,7 @@ async function calculerMatrice(page: Page) {
   await page.locator('[data-tour="vider-themes-analyse"]').click()
   await page.locator('[data-tour="theme-analyse-cat_009"] input').check()
   await page.locator('[data-tour="theme-analyse-cat_019"] input').check()
-  await page.locator('[data-tour="calculer-analyse"]').click()
+  // La matrice se recalcule seule après la sélection.
   await expect(page.locator('.panneau-analyses .cellule')).toHaveCount(8)
 }
 

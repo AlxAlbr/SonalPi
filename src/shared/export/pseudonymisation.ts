@@ -90,7 +90,7 @@ export function etablirRapportPseudonymisation(
   demande: OptionsRapportPseudonymisation,
 ): RapportPseudonymisationExport {
   const options = optionsEfficaces(demande.format, demande.options)
-  const segments = segmentsInclus(demande.format, projeterSegments(e))
+  const segments = segmentsInclus(demande.format, projeterSegments(e, { completerTemps: demande.format !== 'sonal' }))
   const decisions = decisionsAnonVisibles(segments)
   const remplacees = decisions.filter(
     (decision) => decision.etat !== 'exception' && (decision.pseudo?.trim() ?? '') !== '',

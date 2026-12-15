@@ -29,7 +29,7 @@ import { scinderNomDescriptionTheme } from '../corpus/categories'
  *  posée (libellés de locuteurs retirés — pas de fuite du vrai nom dans le
  *  fichier produit). */
 function segmentsExport(e: EntreeExport, anon: boolean): SegmentProjete[] {
-  const segments = projeterSegments(e)
+  const segments = projeterSegments(e, { completerTemps: true })
   return anon ? appliquerAnonymisation(segments, { garderLibelles: false }) : segments
 }
 

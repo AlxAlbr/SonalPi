@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test'
 import { creerLocuteurFixture } from '../test/fixtures/identitesLocuteurs'
 import { ouvrir } from './util'
 
-test('un nom proche est proposé avec une raison distincte', async () => {
+test('un nom proche est proposé par une question directe', async () => {
   const { app, page } = await ouvrir('sonal-personnes-proche-')
   try {
     await page.evaluate(async () => {
@@ -19,8 +19,8 @@ test('un nom proche est proposé avec une raison distincte', async () => {
     await nom.fill('Marie Dupont')
     await nom.press('Tab')
     const dialogue = page.getByRole('dialog', { name: 'Est-ce le même locuteur ?' })
-    await expect(dialogue).toContainText('Une ou plusieurs graphies proches ont été trouvées.')
-    await expect(dialogue.getByRole('radio')).toHaveAccessibleName(/Maria Dupont.*une lettre différente/)
+    await expect(dialogue).toContainText('« Marie Dupont » de cet entretien est-il le même locuteur que « Maria Dupont » de l’entretien « Source Maria » ?')
+    await expect(dialogue.getByRole('radio')).toHaveCount(0)
     await dialogue.getByRole('button', { name: 'Plus tard' }).click()
     await expect(dialogue).toHaveCount(0)
   } finally {
@@ -51,13 +51,11 @@ test('une identité déjà rapprochée est présentée sur une seule ligne avec 
     await nom.fill('Marie Dupont')
     await nom.press('Tab')
     const dialogue = page.getByRole('dialog', { name: 'Est-ce le même locuteur ?' })
-    const propositions = dialogue.locator('.proposition-personne')
-    await expect(propositions).toHaveCount(1)
-    await expect(propositions).toContainText('Locuteur déjà associé à 2 entretiens : Source A, Source B.')
-    await propositions.getByRole('radio').check()
-    await expect(dialogue).toContainText('Les informations disponibles sont identiques dans ces entretiens : pseudonyme « non renseigné » et statut à préciser.')
-    await expect(dialogue.getByRole('group', { name: /Les informations diffèrent/ })).toHaveCount(0)
-    await expect(dialogue.getByRole('button', { name: 'Confirmer', exact: true })).toBeEnabled()
+    await expect(dialogue).toContainText('est-il le même locuteur que « Marie Dupont » des entretiens « Source A » et « Source B » ?')
+    await expect(dialogue.getByRole('radio')).toHaveCount(0)
+    await expect(dialogue).toContainText('Reprendre aussi son pseudo et son rôle (aucun pseudo, rôle à préciser)')
+    await expect(dialogue.getByRole('group', { name: /Ils diffèrent selon l’entretien/ })).toHaveCount(0)
+    await expect(dialogue.getByRole('button', { name: 'Oui, c’est le même', exact: true })).toBeEnabled()
     await dialogue.getByRole('button', { name: 'Plus tard' }).click()
   } finally {
     await app.close()
@@ -116,7 +114,7 @@ test('deux renommages immédiats ne créent que le locuteur du nom final', async
   }
 })
 
-test('le nommage propose une identité et lie sans écraser la session', async () => {
+test('le nommage propose une identité, lie sans écraser la session, puis renomme dans cet entretien seulement', async () => {
   const { app, page } = await ouvrir('sonal-personnes-dialogue-')
   try {
     await page.evaluate(async () => {
@@ -135,24 +133,20 @@ test('le nommage propose une identité et lie sans écraser la session', async (
     const dialogue = page.getByRole('dialog', { name: 'Est-ce le même locuteur ?' })
     await expect(dialogue).toBeVisible()
     await expect(dialogue.getByRole('button', { name: 'Plus tard' })).toBeFocused()
-    await expect(dialogue.getByRole('radio')).not.toBeChecked()
-    await dialogue.getByRole('radio').check()
-    await expect(dialogue).toContainText('Un locuteur porte déjà ce nom.')
-    await expect(dialogue.getByRole('checkbox', { name: /Reprendre les informations disponibles/ })).toBeChecked()
-    await dialogue.getByRole('button', { name: 'Confirmer', exact: true }).click()
+    await expect(dialogue.getByRole('checkbox', { name: /Reprendre aussi son pseudo et son rôle/ })).toBeChecked()
+    await dialogue.getByRole('button', { name: 'Oui, c’est le même', exact: true }).click()
     await expect(dialogue).toHaveCount(0)
+    // Le nouveau nom ne concerne que cet entretien : aucune fenêtre ne s'ouvre.
     await nom.fill('Mme Dupont')
     await nom.press('Enter')
-    const renommage = page.getByRole('dialog', { name: 'Renommer ce locuteur dans les entretiens', exact: true })
-    await renommage.getByRole('button', { name: 'Renommer dans tous les entretiens', exact: true }).click()
-    await expect(renommage).toHaveCount(0)
+    await expect(page.getByRole('dialog', { name: 'Est-ce le même locuteur ?' })).toHaveCount(0)
     await page.getByRole('button', { name: 'Fermer la gestion des locuteurs' }).click()
     // Retour au corpus par le fil d'Ariane (pas de bouton « ← Corpus » dans la barre).
   await page.locator('.fil .lien-nav', { hasText: 'Corpus' }).click()
     const vue = await page.evaluate(async () => (window as any).sonal.corpus.inventaireIdentitesLocuteurs())
     const source = vue.participations.find((l: any) => l.participationId === 'marie-source')
     const cible = vue.participations.find((l: any) => l.entretienId === 'e1' && l.nom === 'Mme Dupont')
-    expect(source.nom).toBe('Mme Dupont')
+    expect(source.nom).toBe('Marie Dupont')
     expect(cible.locuteurRef).toBeTruthy()
     expect(cible.locuteurRef).toBe(source.locuteurRef)
     expect(cible.pseudo).toBe('Alice')

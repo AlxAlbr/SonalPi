@@ -29,12 +29,14 @@ interface EffetsLocuteurs {
   retirerLocuteurDesNotes: (id: string) => void
 }
 
+/** Début des messages d'échec d'une association, affichés aussi dans la fenêtre de proposition. */
+export const PREFIXE_ERREUR_RAPPROCHEMENT = 'L’association n’a pas été enregistrée : '
+
 type RapprochementNommage = {
   entretienId: string
   locuteurId: string
   nom: string
   locuteurRef: string | null
-  attendu: string
   cible: ParticipationLocuteur
   sources: VueParticipationLocuteur[]
   candidats: VueParticipationLocuteur[]
@@ -50,8 +52,6 @@ export function useLocuteursEntretien(deps: {
   identifier?: (reference: ReferenceParticipation, nom: string, regulariser?: DemandeIdentificationLocuteur['regulariser']) => Promise<void>
   renommerLocal?: (reference: ReferenceParticipation, nom: string) => Promise<void>
   rapprocher?: (demande: DemandeRapprochementNommage, inventaire: InventaireIdentitesLocuteurs) => Promise<void>
-  renommageGlobalPossible?: () => boolean
-  demanderRenommageGlobal?: (reference: ReferenceParticipation, nom: string) => void
   effets: EffetsLocuteurs
 }) {
   const selectionVide = ref(true)
@@ -157,14 +157,17 @@ export function useLocuteursEntretien(deps: {
     rapprochementOccupe.value = true
     try {
       await deps.effets.viderSauvegarde()
-      const inventaire = await window.sonal.corpus.inventaireLocuteursDepuisEntretien({ entretienId: demande.entretienId, participationId: demande.locuteurId })
-      if (inventaire.indisponibles.length || JSON.stringify(inventaire) !== demande.attendu) throw new Error('Les propositions ou leurs données ont changé. Rouvrez le dialogue avant de confirmer.')
+      // Seule la réunion touche le corpus : elle relit l'état à jour. Écarter une proposition ne concerne que cet entretien.
+      const inventaire = decision === 'lier'
+        ? await window.sonal.corpus.inventaireLocuteursDepuisEntretien({ entretienId: demande.entretienId, participationId: demande.locuteurId })
+        : await window.sonal.corpus.propositionsLocuteursDepuisEntretien()
+      if (decision === 'lier' && inventaire.indisponibles.length) throw new Error('Certains entretiens sont momentanément illisibles. Réessayez plus tard.')
       const source = inventaire.participations.find(
         (locuteur) =>
           locuteur.participationId === sourceId && locuteur.entretienId === sourceEntretienId,
       )
       if (!source || courant() !== cibleInitiale) {
-        throw new Error('Le locuteur a changé. Relancez le rapprochement depuis les locuteurs.')
+        throw new Error('Ce locuteur a changé entre-temps. Retapez son nom pour revoir les propositions.')
       }
       const sourceApercu = demande.sources.find(
         (locuteur) =>
@@ -174,10 +177,10 @@ export function useLocuteursEntretien(deps: {
         decision === 'lier' &&
         (!sourceApercu || source.locuteurRef !== sourceApercu.locuteurRef)
       ) {
-        throw new Error('Le locuteur sélectionné a changé. Rouvrez le dialogue pour vérifier l’association.')
+        throw new Error('Le locuteur proposé a changé entre-temps. Retapez le nom pour revoir les propositions.')
       }
       if (reprise && (!sourceApercu || signatureDonnees(source) !== signatureDonnees(sourceApercu))) {
-        throw new Error('Les données source ont changé. Rouvrez le dialogue pour vérifier la reprise.')
+        throw new Error('Les informations du locuteur proposé ont changé entre-temps. Retapez le nom pour revoir les propositions.')
       }
       if (decision === 'refuser' || decision === 'refuserTous') {
         const refuses =
@@ -193,7 +196,7 @@ export function useLocuteursEntretien(deps: {
                   frais.locuteurRef !== candidat.locuteurRef ||
                   frais.nom !== candidat.nom
                 ) {
-                  throw new Error('Les propositions ont changé. Rouvrez le dialogue avant de les écarter.')
+                  throw new Error('Les propositions ont changé entre-temps. Retapez le nom pour les revoir.')
                 }
                 return frais
               })
@@ -205,18 +208,16 @@ export function useLocuteursEntretien(deps: {
         deps.effets.planifierSauvegarde()
         messagePersonnes.value =
           natureNomLocuteur(demande.nom) === 'role'
-            ? 'Propositions écartées. Vous pouvez choisir un nom ou pseudonyme spécifique pour distinguer ces locuteurs.'
-            : 'Propositions écartées. Vous pourrez revenir sur ce choix dans les détails des locuteurs du corpus.'
+            ? 'C’est noté : ce sont des locuteurs différents. Un nom plus précis aidera à les distinguer.'
+            : 'C’est noté : ce sont des locuteurs différents.'
       } else {
-        if (!deps.rapprocher || !deps.identificationPossible?.()) throw new Error('Ce rapprochement n’est pas disponible dans cet entretien.')
-        if (reprise && signatureDonnees(cibleInitiale) !== signatureDonnees(demande.cible)) throw new Error('Les données locales ont changé. Rouvrez le dialogue avant de confirmer leur reprise.')
+        if (!deps.rapprocher || !deps.identificationPossible?.()) throw new Error('Cette association n’est pas disponible dans cet entretien.')
+        if (reprise && signatureDonnees(cibleInitiale) !== signatureDonnees(demande.cible)) throw new Error('Les informations de ce locuteur ont changé entre-temps. Retapez son nom pour revoir les propositions.')
         await deps.rapprocher({ entretienId: demande.entretienId, participationId: demande.locuteurId,
           source: { entretienId: source.entretienId, participationId: source.participationId },
           attendu: JSON.stringify(inventaire), ...(reprise ? { reprise } : {}) }, inventaire)
         if (generation !== jeton || deps.ouvertId.value !== demande.entretienId || !deps.locuteurs.value.includes(cibleInitiale)) return
-        messagePersonnes.value = reprise
-          ? 'Locuteurs réunis avec reprise des informations disponibles.'
-          : 'Locuteurs réunis. Les noms et les données locales sont conservés.'
+        messagePersonnes.value = `« ${demande.nom} » est maintenant le même locuteur que « ${source.nom} » de l’entretien « ${source.entretienTitre} ».`
       }
       if (
         deps.ouvertId.value === demande.entretienId &&
@@ -229,7 +230,7 @@ export function useLocuteursEntretien(deps: {
       }
       if (generation === jeton) rapprochementNommage.value = null
     } catch (erreur) {
-      if (generation === jeton && deps.ouvertId.value === demande.entretienId) messagePersonnes.value = `Rapprochement non terminé : ${erreur instanceof Error ? erreur.message : String(erreur)}`
+      if (generation === jeton && deps.ouvertId.value === demande.entretienId) messagePersonnes.value = `${PREFIXE_ERREUR_RAPPROCHEMENT}${erreur instanceof Error ? erreur.message : String(erreur)}`
     } finally {
       if (generation === jeton) rapprochementOccupe.value = false
     }
@@ -265,17 +266,11 @@ export function useLocuteursEntretien(deps: {
         if (!proposer) return
         await deps.effets.viderSauvegarde()
         if (!courant()) return
+        // Les propositions ne sont qu'une aide : elles lisent la copie de cet ordinateur, sans solliciter le serveur.
         let inventaire: InventaireIdentitesLocuteurs
-        try { inventaire = await window.sonal.corpus.inventaireLocuteursDepuisEntretien({ entretienId: idEntretien, participationId: idLocuteur }) }
-        catch (e) {
-          if (courant() && proposition === revisionPropositions) messagePersonnes.value = `Les rapprochements ne peuvent pas être vérifiés pour le moment. ${e instanceof Error ? e.message : String(e)}`
-          return
-        }
+        try { inventaire = await window.sonal.corpus.propositionsLocuteursDepuisEntretien() }
+        catch { return }
         if (!courant() || proposition !== revisionPropositions) return
-        if (inventaire.indisponibles.length) {
-          messagePersonnes.value = 'Les propositions sont différées : certains entretiens sont indisponibles.'
-          return
-        }
         const locuteurRef = courant()!.locuteurRef
         const candidats = suggestionsLocuteurs(
           { entretienId: idEntretien, participation: courant()! },
@@ -290,7 +285,6 @@ export function useLocuteursEntretien(deps: {
             locuteurId: idLocuteur,
             nom,
             locuteurRef,
-            attendu: JSON.stringify(inventaire),
             cible: JSON.parse(JSON.stringify(courant()!)),
             sources: inventaire.participations,
             candidats: inventaire.participations.filter((source) =>
@@ -301,12 +295,11 @@ export function useLocuteursEntretien(deps: {
               ),
             ),
           }
-          messagePersonnes.value = `Un rapprochement est proposé pour « ${nom} ». Il reste aussi disponible dans les détails des locuteurs du corpus.`
           return
         }
       } catch (erreur) {
         if (courant()) {
-          messagePersonnes.value = `${nomLocal === undefined ? 'Identification non terminée' : 'Renommage non terminé'} : ${erreur instanceof Error ? erreur.message : String(erreur)}`
+          messagePersonnes.value = `${nomLocal === undefined ? 'Le locuteur n’a pas pu être enregistré dans le corpus' : 'Le nom n’a pas pu être enregistré'} : ${erreur instanceof Error ? erreur.message : String(erreur)}`
         }
       }
     })
@@ -318,7 +311,8 @@ export function useLocuteursEntretien(deps: {
     enregistrerLocuteur(reference, { regulariser: { locuteurRef: locuteur.locuteurRef, associationRetiree: !!locuteur.associationRetiree } })
   }
 
-  function renommerParticipation(reference: ReferenceParticipation, event: Event | string, portee: 'corpus' | 'entretien' = 'corpus') {
+  /** Le nom saisi ne concerne que cet entretien ; le renommage dans tous les entretiens se fait depuis le corpus. */
+  function renommerParticipation(reference: ReferenceParticipation, event: Event | string) {
     const cible = participationCourante(reference)
     if (!cible) return
     const champ = typeof event === 'string' ? null : event.target as HTMLInputElement
@@ -329,14 +323,11 @@ export function useLocuteursEntretien(deps: {
       messagePersonnes.value = 'Le nom ne peut pas être vide.'
       return
     }
-    if (cible.locuteurRef && portee === 'entretien' && deps.renommerLocal && ancien !== nouveau) {
+    if (cible.locuteurRef && deps.renommerLocal && deps.identificationPossible?.() && ancien !== nouveau) {
       if (champ) champ.value = ancien
+      // Les propositions encore en préparation portent sur l'ancien nom : elles sont abandonnées.
+      revisionPropositions++
       enregistrerLocuteur(reference, { proposer: true, nomLocal: nouveau })
-      return
-    }
-    if (cible.locuteurRef && portee === 'corpus' && deps.renommageGlobalPossible?.() && deps.demanderRenommageGlobal && ancien !== nouveau) {
-      if (champ) champ.value = ancien
-      deps.demanderRenommageGlobal(reference, nouveau)
       return
     }
     renommerNomParticipation(deps.locuteurs.value, reference.participationId, nouveau)

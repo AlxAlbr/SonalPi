@@ -5,10 +5,12 @@ import EditionThemes from '../partages/themes/EditionThemes.vue'
 import MenuTheme from '../partages/themes/MenuTheme.vue'
 import PseudonymisationCorpus from './PseudonymisationCorpus.vue'
 import ThemesOpsCorpus from './ThemesOpsCorpus.vue'
+import ImportExportThemes from '../partages/themes/ImportExportThemes.vue'
 import { operationGlobaleEnCours } from '../../../operationGlobaleCorpus'
 import LocuteursCorpus from './LocuteursCorpus.vue'
 import CadreOndeCorpus from './CadreOndeCorpus.vue'
 import BandeResumeThematique from './BandeResumeThematique.vue'
+import SuiviTranscriptionAuto from '../partages/SuiviTranscriptionAuto.vue'
 import ZoomEntretiens from '../../app/ZoomEntretiens.vue'
 import NotesCorpus from './NotesCorpus.vue'
 import CommentairesCorpus from './CommentairesCorpus.vue'
@@ -95,6 +97,9 @@ const {
   renommagePossible,
   suppressionPossible,
   presencesSur,
+  transcriptionEnCours,
+  transcriptionPossible,
+  demanderTranscription,
 } = utiliserSonal()
 
 // Le bandeau des médias introuvables peut être fermé ;
@@ -454,6 +459,7 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
         aide="Le codebook du corpus. Le codage se fait dans les entretiens ; ici, on réorganise les codages."
       >
         <button v-if="!lectureSeule" class="editer-themes" :disabled="operationGlobaleEnCours" @click="editerThemes = true">✏️ Éditer les thèmes</button>
+        <ImportExportThemes />
       </BarreOngletCorpus>
 
       <BarreOngletCorpus
@@ -514,14 +520,23 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
               Assigner un audio…
             </button>
             <!-- Tant qu'aucun SRT n'est assigné, on peut en importer un ;
-                 une confirmation précède le remplacement d'un texte existant. -->
-            <button
-              v-if="corpusSelMeta && !corpusSelMeta.srt"
-              class="mini assigner-srt"
-              :disabled="!metaEditables(corpusSelId)"
-              :title="titreChampMeta(corpusSelId)"
-              @click="demanderSrt"
-            >Assigner un SRT…</button>
+                 une confirmation précède le remplacement d'un texte existant.
+                 Sans aucun texte, l'audio peut aussi être transcrit automatiquement. -->
+            <div v-if="corpusSelMeta && !corpusSelMeta.srt" class="srt-actions">
+              <button
+                class="mini assigner-srt"
+                :disabled="!metaEditables(corpusSelId) || transcriptionEnCours(corpusSelId)"
+                :title="transcriptionEnCours(corpusSelId) ? 'Une transcription automatique est en cours' : titreChampMeta(corpusSelId)"
+                @click="demanderSrt"
+              >Assigner un SRT…</button>
+              <button
+                v-if="!corpusSelMeta.texte && !pasAPas && transcriptionPossible(corpusSelId)"
+                class="mini transcrire-audio"
+                :disabled="!metaEditables(corpusSelId)"
+                title="Transcrire automatiquement l’audio avec Transcrimoi"
+                @click="demanderTranscription(corpusSelId)"
+              >Transcrire l’audio</button>
+            </div>
             <p v-if="srtMessage" class="srt-err">{{ srtMessage }}</p>
             <div v-if="srtASurEcrire" class="confirm-suppr srt-confirm">
               L'éditeur contient déjà du texte : assigner un SRT remplacera le contenu existant.
@@ -796,6 +811,8 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
                       :title="'Afficher le passage dans le transcript — « ' + requeteLancee + ' »'"
                       @click.stop="afficherTranscript(e.id, m.pos)"
                     ></span>
+                    <!-- Transcription automatique en cours ou à valider, posée sur l'onde. -->
+                    <SuiviTranscriptionAuto :entretien-id="e.id" :titre="e.titre" emplacement="carte" />
                   </CadreOndeCorpus>
               </li>
               <!-- Transcript déplié sous la carte : texte simple, occurrences surlignées. -->
@@ -1357,11 +1374,14 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
   color: #b3261e;
   font-size: 0.78rem;
 }
-/* Bouton « Assigner un SRT… » : même gabarit que l'audio, monté de 0.6rem
-   comme les autres gestes du panneau. */
-.assigner-srt {
+/* Ligne « texte » du panneau : importer un SRT ou transcrire l'audio. */
+.srt-actions {
+  display: flex;
+  gap: 0.4rem;
   margin-top: 0.6rem;
-  width: 100%;
+}
+.srt-actions .mini {
+  flex: 1;
 }
 .carte-actions {
   display: flex;

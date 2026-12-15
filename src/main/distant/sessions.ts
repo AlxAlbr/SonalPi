@@ -23,9 +23,10 @@ import { ClientWebDAV, ErreurHttp, retirerGuillemets } from '../webdav/client'
 import {
   PERIODE_BATTEMENT_MS,
   PERIODE_PUBLICATION_MS,
+  estVerrouLibre,
   type ContenuVerrou,
 } from '../verrous/types'
-import { ProviderPutConditionnel, abandonneParCePoste } from '../verrous/providerPutConditionnel'
+import { ProviderPutConditionnel, abandonneParCePoste, analyserContenu, rendreVerrouLibre } from '../verrous/providerPutConditionnel'
 import { ecrireFichierDurable } from '../synchronisationDossier'
 import { ProviderFilesLock } from '../verrous/providerFilesLock'
 import type { GardePseudosWebDAV } from './gardePseudosWebDAV'
@@ -72,6 +73,8 @@ interface SessionInterne {
   revisionPubliee: number
   /** Vrai si la copie locale ne diffère du contenu publié que par sa date d'enregistrement. */
   copieIdentique?: boolean
+  /** Version du serveur modifiée ailleurs pendant l'ouverture : rien n'est envoyé avant le choix de l'utilisateur. */
+  conflitDistant?: { etag: string; contenu: string; depuis: string }
   dernierPubli: string | null
   /** Limite locale au-delà de laquelle une panne de renouvellement suspend l'édition. */
   droitValideJusqua: number
@@ -86,6 +89,22 @@ const CHEMIN_ENTRETIEN = (id: string) => `entretiens/${id}.json`
 const DELAI_VERROU_ILLISIBLE_MS = 30 * 60_000
 const dossierDe = (chemin: string) => chemin.slice(0, chemin.lastIndexOf('/'))
 const nomDe = (chemin: string) => chemin.slice(chemin.lastIndexOf('/') + 1)
+
+/** Retire les champs vides (null, chaîne vide, liste ou objet vide) des objets ;
+ *  les éléments des listes sont conservés. */
+function sansChampsVides(valeur: unknown): unknown {
+  if (Array.isArray(valeur)) return valeur.map(sansChampsVides)
+  if (!valeur || typeof valeur !== 'object') return valeur
+  const resultat: Record<string, unknown> = {}
+  for (const [cle, v] of Object.entries(valeur)) {
+    const nettoye = sansChampsVides(v)
+    const vide = nettoye === null || nettoye === undefined || nettoye === ''
+      || (Array.isArray(nettoye) && nettoye.length === 0)
+      || (typeof nettoye === 'object' && !Array.isArray(nettoye) && Object.keys(nettoye as object).length === 0)
+    if (!vide) resultat[cle] = nettoye
+  }
+  return resultat
+}
 
 /** Id d'entretien porté par un chemin VERROUILLÉ — les deux conventions de
  *  variante (`entretiens/<id>.json` en A, `verrous/<id>.lock.json` en B). */
@@ -122,6 +141,8 @@ export class SessionsDEntretien {
   /** File par entretien : acquisition, battement, publication et fermeture ne
    *  se chevauchent jamais. */
   private readonly operations = new Map<string, Promise<void>>()
+  /** Dernier contenu lu de chaque fichier de réservation, par version, pour les badges. */
+  private readonly verrousPublicsLus = new Map<string, { etag: string; texte: string }>()
   private minuteur: ReturnType<typeof setInterval> | null = null
   private fermetureGlobale = false
   private termine = false
@@ -184,6 +205,7 @@ export class SessionsDEntretien {
         etat: 'a-nous',
         dernierPubli: existante.dernierPubli,
         sale: existante.revision > existante.revisionPubliee && !existante.copieIdentique,
+        ...(existante.conflitDistant ? { conflitDistant: existante.conflitDistant.depuis } : {}),
       }
     }
 
@@ -270,13 +292,14 @@ export class SessionsDEntretien {
     }
   }
 
-  /** Vrai si deux versions d'un entretien ne diffèrent que par leur date d'enregistrement. */
+  /** Vrai si deux versions d'un entretien ne diffèrent que par leur date d'enregistrement.
+   *  Un champ absent et le même champ vide, que l'éditeur ajoute à l'enregistrement, sont équivalents. */
   private identiqueA(texte: string, reference: string | null): boolean {
     if (reference === null) return false
     try {
       const contenu = (t: string) => {
         const { lastModified: _date, ...reste } = JSON.parse(t) as Record<string, unknown>
-        return signaturePayloadEntretien(reste)
+        return signaturePayloadEntretien(sansChampsVides(reste))
       }
       return contenu(texte) === contenu(reference)
     } catch {
@@ -296,33 +319,80 @@ export class SessionsDEntretien {
     this.publiesALaSuspension.delete(id)
   }
 
-  /** Vrai si l'entretien ouvert a été modifié ailleurs, par exemple sur le site Nextcloud.
-   *  Une simple requête sur la version suffit d'ordinaire ; le contenu n'est relu que si elle a changé. */
-  private async modifieAilleurs(id: string, s: SessionInterne): Promise<boolean> {
-    if (!s.etagServeur || s.contenuPublie === null || s.envoiIncertain) return false
+  /** Regarde si l'entretien ouvert a été modifié ailleurs, par exemple sur le site Nextcloud.
+   *  Une simple requête sur la version suffit d'ordinaire ; le contenu n'est relu que si elle a changé.
+   *  Une modification réelle est seulement notée : l'entretien ouvert n'est jamais remplacé sans choix de l'utilisateur. */
+  private async verifierVersionDistante(id: string, s: SessionInterne): Promise<void> {
+    if (s.conflitDistant || !s.etagServeur || s.contenuPublie === null || s.envoiIncertain) return
     let etag: string | null
     try {
       etag = (await this.client.informationFichier(CHEMIN_ENTRETIEN(id))).etag
     } catch {
-      return false // serveur muet : la vérification reprendra au tic suivant
+      return // serveur muet : la vérification reprendra au tic suivant
     }
-    if (!etag || retirerGuillemets(etag) === retirerGuillemets(s.etagServeur)) return false
+    if (!etag || retirerGuillemets(etag) === retirerGuillemets(s.etagServeur)) return
     try {
-      if (await this.versionRenommeeSeulement(id, s)) return false
+      await this.comparerVersionServeur(id, s)
     } catch {
-      return false
+      /* serveur muet : la vérification reprendra au tic suivant */
     }
-    console.warn('[session] entretien modifié ailleurs pendant son ouverture :', id)
-    return true
   }
 
-  /** Relit l'entretien sur le serveur : s'il porte toujours notre dernière publication,
-   *  seule sa version a changé ; on retient la nouvelle et on renvoie vrai. */
-  private async versionRenommeeSeulement(id: string, s: SessionInterne): Promise<boolean> {
+  /** Relit l'entretien sur le serveur. S'il porte toujours notre dernière publication, seule sa version a changé :
+   *  on la retient et on renvoie vrai. Sinon il a été modifié ailleurs : on note le conflit et on renvoie faux. */
+  private async comparerVersionServeur(id: string, s: SessionInterne): Promise<boolean> {
     const source = await this.client.getTexteAvecEtag(CHEMIN_ENTRETIEN(id))
-    if (!source.etag || source.contenu !== s.contenuPublie) return false
-    s.etagServeur = source.etag
-    return true
+    if (source.etag && source.contenu === s.contenuPublie) {
+      s.etagServeur = source.etag
+      return true
+    }
+    if (source.etag && !s.conflitDistant) {
+      console.warn('[session] entretien modifié ailleurs pendant son ouverture :', id)
+      s.conflitDistant = { etag: source.etag, contenu: source.contenu, depuis: new Date(this.maintenant()).toISOString() }
+    }
+    return false
+  }
+
+  /** Version du serveur d'un entretien modifié ailleurs pendant son ouverture, pour la montrer à l'utilisateur. */
+  versionServeurEnConflit(id: string): EntretienFichier | null {
+    const conflit = this.sessions.get(id)?.conflitDistant
+    if (!conflit) return null
+    try { return JSON.parse(conflit.contenu) as EntretienFichier } catch { return null }
+  }
+
+  /** Choix de l'utilisateur : sa version remplace celle modifiée ailleurs, puis est envoyée aussitôt. */
+  async garderMaVersion(id: string): Promise<{ ok: boolean; raison?: string }> {
+    return this.serialiser(id, async () => {
+      const s = this.sessions.get(id)
+      const conflit = s?.conflitDistant
+      if (!s || !conflit || s.degrade) return { ok: false, raison: 'aucun conflit' }
+      s.etagServeur = conflit.etag
+      s.contenuPublie = conflit.contenu
+      delete s.conflitDistant
+      s.copieIdentique = false
+      if (s.revision <= s.revisionPubliee) s.revision = s.revisionPubliee + 1
+      return this.publierInterne(id)
+    })
+  }
+
+  /** Choix de l'utilisateur : la version du serveur remplace la sienne sur ce poste.
+   *  Renvoie cette version pour que l'écran l'affiche. */
+  async prendreVersionServeur(id: string): Promise<EntretienFichier> {
+    return this.serialiser(id, async () => {
+      const s = this.sessions.get(id)
+      const conflit = s?.conflitDistant
+      if (!s || !conflit || s.degrade) throw new Error('Cet entretien n’attend plus de choix de version.')
+      const version = JSON.parse(conflit.contenu) as EntretienFichier
+      const chemin = CHEMIN_ENTRETIEN(id)
+      this.ecrireLocalFichier(join(this.miroir.dirLocal, chemin), conflit.contenu)
+      this.miroir.noterEtagPublie(chemin, conflit.etag)
+      s.etagServeur = conflit.etag
+      s.contenuPublie = conflit.contenu
+      s.revisionPubliee = s.revision
+      s.copieIdentique = false
+      delete s.conflitDistant
+      return version
+    })
   }
 
   async lireCandidatLocuteurs(id: string) {
@@ -395,7 +465,7 @@ export class SessionsDEntretien {
       const chemin = this.cheminVerrouDe(id)
       try {
         const source = await this.client.getTexteAvecEtag(chemin), verrou = JSON.parse(source.contenu) as IdentiteSession
-        if (source.etag && verrou.userId === session.userId && verrou.machineId === session.machineId && verrou.sessionId === session.sessionId) await this.client.supprimer(chemin, source.etag)
+        if (source.etag && verrou.userId === session.userId && verrou.machineId === session.machineId && verrou.sessionId === session.sessionId) await rendreVerrouLibre(this.client, chemin, source.etag)
       } catch (e) { if (!(e instanceof ErreurHttp && [404, 412].includes(e.statut))) throw e }
     }
     // Un verrou natif ne permet pas de distinguer deux postes du même compte.
@@ -417,6 +487,8 @@ export class SessionsDEntretien {
     if (!s) return { ok: false, raison: 'aucune session' }
     await this.options.gardePseudos?.reconcilier()
     if (s.degrade) return { ok: false, raison: 'divergence' }
+    // Entretien modifié ailleurs : rien n'est envoyé avant le choix de l'utilisateur.
+    if (s.conflitDistant) return { ok: false, raison: 'conflit-distant' }
     if (this.maintenant() > s.droitValideJusqua) {
       await this.degraderInterne(id)
       return { ok: false, raison: 'droit-expire' }
@@ -427,13 +499,11 @@ export class SessionsDEntretien {
     let contenu = readFileSync(join(this.miroir.dirLocal, cheminFichier), 'utf8')
     // Revenir exactement à la base publiée ne remet aucun ancien lien sur le serveur.
     if (contenu === s.contenuPublie) {
-      const source = await this.client.getTexteAvecEtag(cheminFichier)
-      if (!source.etag || source.contenu !== contenu) {
+      if (!(await this.comparerVersionServeur(id, s))) {
+        if (s.conflitDistant) return { ok: false, raison: 'conflit-distant' }
         await this.degraderInterne(id, false, 'conflit')
         return { ok: false, raison: 'divergence' }
       }
-      // Même contenu sous une autre version : le serveur a seulement renommé sa version.
-      s.etagServeur = source.etag
       if (s.degrade || this.maintenant() > s.droitValideJusqua) return { ok: false, raison: 'droit-expire' }
       s.revisionPubliee = Math.max(s.revisionPubliee, revisionPubliee)
       return { ok: true }
@@ -481,9 +551,10 @@ export class SessionsDEntretien {
         delete s.envoiIncertain
         // Certains serveurs changent la version annoncée sans que le contenu change :
         // si le serveur porte toujours notre dernière publication, on renvoie sur sa version actuelle.
-        if (!nouvelleVersion && await this.versionRenommeeSeulement(id, s).catch(() => false)) {
-          return this.publierContenu(id, s, contenu, revisionPubliee, garantir, true)
-        }
+        const memeContenu = await this.comparerVersionServeur(id, s).catch(() => false)
+        if (memeContenu && !nouvelleVersion) return this.publierContenu(id, s, contenu, revisionPubliee, garantir, true)
+        // Modifié ailleurs : la version locale est gardée et l'utilisateur choisira.
+        if (s.conflitDistant) return { ok: false, raison: 'conflit-distant' }
         await this.degraderInterne(id, false, 'conflit')
         return { ok: false, raison: 'divergence' }
       }
@@ -599,6 +670,7 @@ export class SessionsDEntretien {
       etat: 'a-nous',
       dernierPubli: s.dernierPubli,
       sale: s.revision > s.revisionPubliee && !s.copieIdentique,
+      ...(s.conflitDistant ? { conflitDistant: s.conflitDistant.depuis } : {}),
     }
   }
 
@@ -748,10 +820,7 @@ export class SessionsDEntretien {
           }
           return
         }
-        if (await this.modifieAilleurs(id, s)) {
-          await this.degraderInterne(id, false, 'conflit')
-          return
-        }
+        await this.verifierVersionDistante(id, s)
         if (
           s.revision > s.revisionPubliee &&
           s.dernierPubli !== null &&
@@ -890,8 +959,9 @@ export class SessionsDEntretien {
     if (!this.REGEX_DIVERGENCE.test(chemin)) return
     try {
       unlinkSync(join(this.miroir.dirLocal, chemin))
-    } catch {
-      /* déjà partie : idempotent */
+    } catch (e) {
+      // Déjà partie : idempotent. Tout autre échec est signalé, pour que la copie ne revienne pas sans explication.
+      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
     }
   }
 
@@ -911,7 +981,9 @@ export class SessionsDEntretien {
       const liste = await this.client.propfind('verrous')
       for (const e of liste.filter((x) => !x.dossier && x.chemin.endsWith('.lock.json'))) {
         try {
-          const v = await this.lireVerrou(`verrous/${e.chemin}`)
+          const brut = await this.client.getTexte(`verrous/${e.chemin}`)
+          if (estVerrouLibre(brut)) continue
+          const v = analyserContenu(brut)
           if (!v) {
             console.warn('[verrou] illisible, ignoré dans la liste des sessions interrompues :', e.chemin)
             continue
@@ -986,9 +1058,9 @@ export class SessionsDEntretien {
     return new ProviderPutConditionnel(this.client, this.identite).etat(chemin)
   }
 
-  /** Supprime le verrou des définitions laissé par un plantage de ce poste.
+  /** Rend libre le verrou des définitions laissé par un plantage de ce poste.
    *  Seulement s'il est périmé ou posé avant le lancement actuel : personne ne s'en sert alors plus.
-   *  La suppression est conditionnée à la version lue, pour ne jamais effacer un verrou repris entre-temps.
+   *  La réécriture est conditionnée à la version lue, pour ne jamais libérer un verrou repris entre-temps.
    *  L'appelant vérifie au préalable qu'aucune opération locale n'est à reprendre.
    */
   async libererVerrouCorpusPerime(): Promise<boolean> {
@@ -1012,7 +1084,7 @@ export class SessionsDEntretien {
       || v.machineId !== this.identite().machineId || v.sessionId === this.identite().sessionId
       || !abandonneParCePoste(v as ContenuVerrou)) return false
     try {
-      await this.client.supprimer(chemin, lu.etag)
+      await rendreVerrouLibre(this.client, chemin, lu.etag)
     } catch (e) {
       if (e instanceof ErreurHttp && (e.statut === 404 || e.statut === 412)) return false
       throw e
@@ -1022,7 +1094,7 @@ export class SessionsDEntretien {
 
   /** Un verrou que le serveur ne sait plus relire (fichier abîmé par un plantage) ne dit pas qui le tient.
    *  Son âge suffit : un détenteur vivant le réécrit au moins chaque minute.
-   *  Il est donc supprimé s'il n'a pas changé depuis longtemps, toujours sous condition de la version observée. */
+   *  Il est donc rendu libre s'il n'a pas changé depuis longtemps, toujours sous condition de la version observée. */
   private async libererVerrouCorpusIllisible(chemin: string): Promise<boolean> {
     const entree = (await this.client.propfind(dossierDe(chemin))).find((e) => e.chemin === nomDe(chemin))
     console.info('[verrou corpus] illisible, observé :', JSON.stringify(entree ?? null))
@@ -1030,7 +1102,7 @@ export class SessionsDEntretien {
     const age = Date.now() - Date.parse(entree.dernierModifie)
     if (!(age > DELAI_VERROU_ILLISIBLE_MS)) return false
     try {
-      await this.client.supprimer(chemin, entree.etag)
+      await rendreVerrouLibre(this.client, chemin, entree.etag)
     } catch (e) {
       if (e instanceof ErreurHttp && (e.statut === 404 || e.statut === 412)) return false
       throw e
@@ -1094,7 +1166,7 @@ export class SessionsDEntretien {
   }
 
   /** Libération d'un verrou orphelin, selon la variante du chemin : UNLOCK
-   *  natif (A) ou DELETE conditionnel du fichier annexe (B). Purge ensuite le
+   *  natif (A) ou réécriture « libre » conditionnelle du fichier annexe (B). Purge ensuite le
    *  journal local si l'id y figure (variante A).
    */
   private async libererVerrouOrphelin(cheminVerrou: string): Promise<void> {
@@ -1117,7 +1189,7 @@ export class SessionsDEntretien {
         || typeof verrou.sessionId !== 'string' || verrou.sessionId === this.identite().sessionId) {
         throw new Error('La réservation ne peut plus être libérée par ce poste. Actualisez le corpus pour vérifier sa situation.')
       }
-      await this.client.supprimer(cheminVerrou, lu.etag)
+      await rendreVerrouLibre(this.client, cheminVerrou, lu.etag)
     } catch (e) {
       if (e instanceof ErreurHttp && e.statut === 412) {
         throw new Error('La réservation a changé ou le serveur refuse sa libération. Rien n’a été supprimé ; actualisez le corpus puis réessayez.')
@@ -1189,7 +1261,11 @@ export class SessionsDEntretien {
     const out: EntreeVerrouPublic[] = []
     for (const { chemin, etag } of chemins) {
       let contenu: EntreeVerrouPublic['contenu'] = null
-      const texte = await this.client.getTexte(chemin)
+      // Les fichiers de réservation restent en place une fois libres : une version déjà lue n'est pas relue.
+      const connu = etag ? this.verrousPublicsLus.get(chemin) : undefined
+      const texte = connu?.etag === etag ? connu!.texte : await this.client.getTexte(chemin)
+      if (etag) this.verrousPublicsLus.set(chemin, { etag, texte })
+      if (estVerrouLibre(texte)) continue
       try {
         const v = JSON.parse(texte) as Partial<ContenuVerrou>
         if (

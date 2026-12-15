@@ -10,7 +10,6 @@ const emit = defineEmits<{ fermer: []; termine: [bilan: BilanSuppressionAnon]; p
 const apercu = ref<ApercuSuppressionAnon | null>(null), confirme = ref(false), enCours = ref(false)
 const erreur = ref<string | null>(null), diagnostic = ref<string | null>(null), incertain = ref(props.suivi?.statut === 'indetermine'), boite = ref<HTMLDivElement | null>(null)
 const distant = computed(() => props.fournisseur === 'gitlab' || props.fournisseur === 'webdav')
-const nomFournisseur = computed(() => props.fournisseur === 'webdav' ? 'WebDAV' : 'GitLab')
 const suivi = ref<SuiviSuppressionAnon | null>(props.suivi ?? null), suiviIndisponible = ref(false), suiviAbsent = ref(false)
 const plafondEntretiens = computed(() => /limitée à (\d+) entretiens/.exec(apercu.value?.motifIndisponible ?? '')?.[1])
 let vivant = true, generation = 0, focusAvant: HTMLElement | null = null, reprendreTirage: (() => void) | null = null
@@ -61,7 +60,7 @@ async function appliquer() {
     if (vivant && g === generation) {
       incertain.value = true
       erreur.value = distant.value
-        ? `La suppression n’a pas pu être terminée. Cliquez sur « Relire le suivi ${nomFournisseur.value} » pour vérifier ce qui a été enregistré avant de continuer.`
+        ? `La suppression n’a pas pu être terminée. Cliquez sur « Vérifier l’état » pour vérifier ce qui a été enregistré avant de continuer.`
         : 'La suppression n’a pas pu être terminée. Fermez cette fenêtre puis rouvrez le corpus pour vérifier ce qui a été enregistré, avant toute nouvelle suppression.'
       diagnostic.value = nettoyerMessage(e)
     }
@@ -130,9 +129,9 @@ onUnmounted(() => { vivant = false; generation++; reprendreTirage?.(); reprendre
       <p>La règle sera supprimée du corpus, ainsi que les pseudonymisations et les exceptions qui en dépendent dans les entretiens.</p>
       <p>Les autres règles, vos choix indépendants, les noms et pseudonymes enregistrés dans chaque entretien et les locuteurs sont conservés. Le texte d’origine n’est pas modifié. Certains passages peuvent rester pseudonymisés par un autre choix.</p>
       <p><strong>Cette suppression ne peut pas être annulée depuis le Journal.</strong></p>
-      <p v-if="distant">Sur {{ nomFournisseur }}, les entretiens sont mis à jour l’un après l’autre. Si l’opération s’arrête, les suppressions déjà enregistrées sont conservées. Le suivi permet de vérifier l’avancement avant de continuer.</p>
+      <p v-if="distant">Sur un corpus en ligne, les entretiens sont mis à jour l’un après l’autre. Si l’opération s’arrête, les suppressions déjà enregistrées sont conservées. Le suivi permet de vérifier l’avancement avant de continuer.</p>
       <section v-if="suivi" role="status">
-        <h3>Lot {{ nomFournisseur }} de suppression à reprendre</h3>
+        <h3>Suppression de règle à terminer</h3>
         <p>{{ suivi.annotations }} choix retiré(s) dans {{ suivi.entretiens }} entretien(s). {{ suivi.regleRetiree ? 'La règle a été retirée ; il reste à actualiser votre copie du corpus.' : 'La suppression de la règle n’est pas encore terminée.' }}</p>
         <p v-if="suivi.statut === 'indetermine'">Le serveur n’a pas confirmé le résultat. Relisez le suivi avant de continuer.</p>
         <p v-if="suivi.miroirIncomplet && !suivi.regleRetiree">Des suppressions sont enregistrées ; il reste à actualiser votre copie du corpus avant de continuer.</p>
@@ -144,10 +143,10 @@ onUnmounted(() => { vivant = false; generation++; reprendreTirage?.(); reprendre
           <p v-if="suivi.nouvellesCibles.length">{{ suivi.nouvellesCibles.join(', ') }}</p>
         </details>
       </section>
-      <button v-if="distant" :disabled="enCours" @click="relireSuivi">Relire le suivi {{ nomFournisseur }}</button>
+      <button v-if="distant" :disabled="enCours" @click="relireSuivi">Vérifier l’état</button>
       <p v-if="suiviIndisponible && !suiviAbsent" role="alert">L’avancement ne peut pas être vérifié pour le moment. Réessayez la lecture du suivi avant de continuer.</p>
       <p v-if="enCours" role="status">Veuillez patienter…</p>
-      <button v-if="distant || (!apercu && !enCours)" :disabled="!disponible || enCours || incertain || suiviIndisponible || !!suivi?.regleRetiree || !!suivi?.miroirIncomplet" @click="preparer">{{ suivi ? 'Recalculer la reprise' : distant ? 'Préparer la suppression globale' : 'Actualiser le bilan' }}</button>
+      <button v-if="distant || (!apercu && !enCours)" :disabled="!disponible || enCours || incertain || suiviIndisponible || !!suivi?.regleRetiree || !!suivi?.miroirIncomplet" @click="preparer">{{ suivi ? 'Préparer la reprise' : distant ? 'Préparer la suppression globale' : 'Actualiser le bilan' }}</button>
       <template v-if="apercu">
         <p><strong>{{ apercu.bilan.annotations }} passage(s) concerné(s) dans {{ apercu.bilan.entretiens }} entretien(s).</strong> Dont {{ apercu.bilan.exceptions }} exception(s), où vous aviez choisi de laisser le texte en clair.</p>
         <p v-if="apercu.bilan.inclusesRevelees">{{ apercu.bilan.inclusesRevelees }} choix indépendant(s), jusqu’ici masqué(s) par cette règle, redeviendront visibles et seront conservés.</p>

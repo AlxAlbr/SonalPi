@@ -7,7 +7,7 @@ import type { CelluleAnalyseCroisee } from '../src/shared/analysesCroisees/types
 
 function exercice() {
   const deps: DepsParcoursAnalyse = {
-    vue: ref('analyser'), sousEspaceAnalyse: ref('lexico'), panneauAnalyseVisible: ref(true),
+    vue: ref('analyser'), sousEspaceAnalyse: ref('lexico'),
     membership: ref(Object.fromEntries(['1Coordinatrice', '2RetraiteAnticipee', '3Cuisinier', '4Etudiants']
       .map((titre, index) => [`e${index}`, { titre, date: null, lastModified: '2026-01-01' }]))),
     synthese: {
@@ -20,7 +20,7 @@ function exercice() {
       resultatsPerimesLexico: ref(false), chargementLexico: ref(false), diagnosticsLexico: ref([]),
     },
     croisees: {
-      themesAnalyseCroisee: ref([]), entretiensAnalyseCroisee: ref([]), ongletSelectionAnalyse: ref('themes'),
+      themesAnalyseCroisee: ref([]), entretiensAnalyseCroisee: ref([]), sectionsOuvertesAnalyse: ref(['themes']),
       selectionAppliquee: ref(null), calculeLeAnalyseCroisee: ref(null), resultatPerimeAnalyseCroisee: ref(false),
       chargementAnalysesCroisees: ref(false), diagnosticsAnalyseCroisee: ref([]), mesureAnalyseCroisee: ref('passages'),
       celluleSelectionneeAnalyseCroisee: ref<CelluleAnalyseCroisee | null>(null),
@@ -88,7 +88,6 @@ describe('parcours d’analyse du corpus annoté', () => {
     deps.synthese.sectionsOuvertesSynthese.value = []
     expect(parcours.etapes[0].cible()).toBe('[data-tour="section-themes-synthese"]')
     deps.synthese.filtresSynthese.value.themes = { mode: 'choix', ids: [THEME_UTILITE] }
-    deps.panneauAnalyseVisible.value = false
     expect(parcours.etapes[0].cible()).toBe('[data-tour="resultats-synthese"]')
   })
 
@@ -109,7 +108,7 @@ describe('parcours d’analyse du corpus annoté', () => {
     const occurrence: OccurrenceLexico = { id: 'o1', forme: 'enfants', texte: 'enfants',
       entretienId: 'e0', titreEntretien: '1Coordinatrice', from: 1, to: 8, participationIndex: 1,
       locuteurId: null, interviewer: false, valeursEntretien: {}, valeursParticipation: {}, themeIds: [],
-      avant: 'aider les', apres: 'à apprendre', pseudonyme: false }
+      pseudonyme: false }
     deps.lexico.lignesLexico.value = [{ forme: 'enfants', occurrences: 1, entretiens: 1, details: [occurrence] }]
     expect(parcours.etapes[1].fait()).toBe(false)
     deps.lexico.formeSelectionneeLexico.value = 'enfants'

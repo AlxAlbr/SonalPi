@@ -298,6 +298,7 @@ describe('portée des gestes du corpus', () => {
       suppressionAnonGlobale: true,
       ajoutVarianteAnon: true,
       retraitVarianteAnon: true,
+      retraitAliasAnon: true,
       transfertThemes: true,
       divisionThemes: true,
       fusionThemes: true,
@@ -326,6 +327,14 @@ describe('portée des gestes du corpus', () => {
     expect(() => exigerGeste('webdav', 'anon.retirer-variante')).not.toThrow()
     expect(matriceCapacites('gitlab').retraitVarianteAnon).toBe(true)
     expect(matriceCapacites('webdav').retraitVarianteAnon).toBe(true)
+  })
+
+  test('retrait d’alias : local, GitLab et WebDAV qualifiés séparément', () => {
+    expect(() => exigerGeste('local', 'anon.retirer-alias')).not.toThrow()
+    expect(() => exigerGeste('gitlab', 'anon.retirer-alias')).not.toThrow()
+    expect(() => exigerGeste('webdav', 'anon.retirer-alias')).not.toThrow()
+    expect(matriceCapacites('gitlab').retraitAliasAnon).toBe(true)
+    expect(matriceCapacites('webdav').retraitAliasAnon).toBe(true)
   })
 
   test('les parcours déjà acquis ne régressent pas', () => {

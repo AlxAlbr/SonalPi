@@ -9,12 +9,15 @@ import { validerMemoireLocale } from '../../shared/entretien/anon/definitionsLoc
 import { JournalSuppressionAnonWebDAV, barriereSuppressionWebDAV, egauxSuppressionWebDAV as egaux, type LotSuppressionWebDAV, type EnvoiSuppressionWebDAV } from './journalSuppressionAnonWebDAV'
 import { etagImportWebDAVFort, idImportWebDAVSain } from './journalCorrespondancesWebDAV'
 import { empreinteCorrespondance } from '../tablesCorrespondance'
+import { messageRefusOperation } from './messagesVerrou'
 
 interface Lecture { contenu: string; etag: string }
 type Verrou = { provider: VerrouProvider; chemin: string; echeance?: number }
 interface Dependances {
   client: ClientWebDAV; dirLocal: string; sessionsLocales: () => string[]
   verrouCorpus: () => Verrou; verrouEntretien: (id: string) => Verrou
+  /** Identifiant de ce poste, pour dire si un verrou refusé vient de lui. */
+  machineId?: () => string
   miroir: (chemin: string, contenu: string, etag: string) => void; maintenant?: () => number
 }
 interface Instantane {
@@ -29,6 +32,9 @@ export class SuppressionsAnonWebDAV {
   private readonly journal: JournalSuppressionAnonWebDAV
   private readonly destination: string
   private readonly retenus = new Map<string, Verrou>()
+  /** Pendant une application, la réservation du corpus est gardée d'une étape à l'autre.
+   *  La rendre puis la reprendre aussitôt échoue sur certains serveurs, qui montrent encore le verrou supprimé. */
+  private corpusGarde: { actif: boolean; verrou?: Verrou } = { actif: false }
   private readonly cache = new Map<string, { expire: number; instantane: Instantane; plan: ReturnType<typeof preparerSuppressionAnon>; reprise?: string }>()
   private enCours = false
   private miroirIncomplet = false
@@ -115,7 +121,7 @@ export class SuppressionsAnonWebDAV {
     let j = p.reprise ? this.exigerLot(p.reprise) : null
     if (j?.envoi) throw new Error('La publication reste indéterminée. Aucun rejeu autorisé.')
     if (!j && this.lireSuivi()) throw new Error('Un lot de suppression reste à reprendre.')
-    this.enCours = true
+    this.enCours = true; this.corpusGarde = { actif: true }
     try {
       await this.avecVerrous([], async (maintenir, garantir) => {
         const frais = await this.lireInventaire(maintenir)
@@ -186,7 +192,7 @@ export class SuppressionsAnonWebDAV {
         : j.envoi ? 'Une publication reste indéterminée. Aucun rejeu ni libération automatique des verrous.'
           : e instanceof Error ? e.message : 'La suppression reste incomplète.'
       this.journal.ecrire(j); return this.bilan(j)
-    } finally { this.enCours = false }
+    } finally { this.enCours = false; await this.rendreCorpusGarde() }
   }
   async relireSuivi(operationId: string): Promise<BilanSuppressionDistant> {
     if (this.enCours) throw new Error('Attendez la fin de la suppression avant de relire son suivi.')
@@ -211,6 +217,42 @@ export class SuppressionsAnonWebDAV {
         delete j.motif; this.journal.ecrire(j)
       }
       return this.bilan(j)
+    } finally { this.enCours = false }
+  }
+  /** Abandonne une suppression restée à terminer. La barrière qui bloque les autres opérations
+   *  est retirée du corpus publié ; la règle reste en place et les entretiens déjà traités ne sont pas rétablis.
+   *  Refusé tant qu'un envoi reste à vérifier ; un abandon interrompu peut être redemandé. */
+  async abandonner(operationId: string): Promise<void> {
+    if (this.enCours) throw new Error('Attendez la fin de la suppression en cours.')
+    const j = this.exigerLot(operationId)
+    if (j.envoi) throw new Error('Le résultat du dernier envoi reste à vérifier. Cliquez sur « Vérifier l’état » avant d’abandonner.')
+    this.enCours = true
+    try {
+      if (j.barriereConfirmee) {
+        await this.avecVerrous([], async (maintenir, garantir) => {
+          await maintenir()
+          const source = await this.lire('corpus.crp'), corpus = this.corpus(source.contenu)
+          if (corpus.suppressionAnon === undefined) return
+          if (!egaux(lireBarriereSuppressionAnon(corpus), barriereSuppressionWebDAV(j))) {
+            throw new Error('Une autre suppression est en attente sur le serveur. Rien n’a été modifié.')
+          }
+          const apres = structuredClone(corpus)
+          delete apres.suppressionAnon
+          const contenu = this.serialiser(apres, source.contenu)
+          garantir()
+          try {
+            await this.deps.client.putTexte('corpus.crp', contenu, { ifMatch: source.etag })
+          } catch (e) {
+            if (e instanceof ErreurHttp && e.statut === 412) throw new Error('Le corpus vient d’être modifié. Réessayez.')
+            throw e
+          }
+          const relu = await this.lire('corpus.crp')
+          if (this.corpus(relu.contenu).suppressionAnon !== undefined) throw new Error('Le serveur n’a pas confirmé l’abandon. Réessayez.')
+          this.deps.miroir('corpus.crp', relu.contenu, relu.etag)
+        })
+      }
+      this.journal.effacer()
+      this.miroirIncomplet = false
     } finally { this.enCours = false }
   }
   private installerActuels(j: LotSuppressionWebDAV, s: Instantane) {
@@ -283,6 +325,12 @@ export class SuppressionsAnonWebDAV {
   }
   private sessionPresente(id: string) { return this.deps.sessionsLocales().some((s) => s === id || s === `entretiens/${id}.json` || s.endsWith(`:${id}`)) }
   private exigerSansSession(ids: string[]) { if (ids.some((id) => this.sessionPresente(id))) throw new Error('Fermez la session locale ou récupérable de cette cible puis recalculez la reprise.') }
+  /** Rend la réservation du corpus gardée pendant l'application, sauf si un envoi reste à vérifier. */
+  private async rendreCorpusGarde() {
+    const v = this.corpusGarde.verrou; this.corpusGarde = { actif: false }
+    if (!v || this.journal.lire()?.envoi) return
+    this.retenus.delete(v.chemin); await v.provider.liberer(v.chemin).catch(() => {})
+  }
   private async avecVerrous<T>(ids: string[], action: (maintenir: () => Promise<void>, garantir: () => void) => Promise<T>): Promise<T> {
     this.exigerSansSession(ids)
     const verrous: Verrou[] = []
@@ -292,7 +340,7 @@ export class SuppressionsAnonWebDAV {
         const existant = this.retenus.get(demande.chemin), v = existant ?? demande
         if (!existant) {
           const debut = this.maintenant(), acquisition = await v.provider.acquerir(v.chemin)
-          if (!acquisition.ok) throw new Error('Un verrou reste tenu. Aucune libération ni reprise forcée autorisée.')
+          if (!acquisition.ok) throw new Error(messageRefusOperation(v.chemin, acquisition.tenuPar, this.deps.machineId?.()))
           v.echeance = debut + acquisition.dureeGarantieMs
         }
         verrous.push(v)
@@ -312,8 +360,10 @@ export class SuppressionsAnonWebDAV {
       await maintenir(); garantir(); return await action(maintenir, garantir)
     } finally {
       const incertain = !!this.journal.lire()?.envoi
+      const corpus = verrous[0]
       for (const v of verrous.reverse()) {
         if (incertain) this.retenus.set(v.chemin, v)
+        else if (this.corpusGarde.actif && v === corpus) { this.retenus.set(v.chemin, v); this.corpusGarde.verrou = v }
         else { this.retenus.delete(v.chemin); await v.provider.liberer(v.chemin).catch(() => {}) }
       }
     }

@@ -20,6 +20,7 @@ import BoutonInfo from '../../app/BoutonInfo.vue'
 import SuppressionRegleAnon from './SuppressionRegleAnon.vue'
 import type { BilanSuppressionAnon, SuiviSuppressionAnon } from '../../../../shared/corpus/suppressionAnon'
 import { suspendreTirageAutomatique } from '../../../tirageAutomatique'
+import { nettoyerMessage } from '../../../erreurs'
 import type { BilanDissociationAnon, SuiviDissociationAnon } from '../../../../shared/corpus/dissociationAnon'
 import type { RegleAnon } from '../../../../shared/format'
 import type { BilanRenommageAnon } from '../../../../shared/corpus/renommageAnon'
@@ -39,8 +40,8 @@ const {
   membership, reglesAnon, scanAnon, rafraichirScanAnon, perimerScanAnon, rafraichirReglesAnon,
   scanAnonCharge, scanAnonPerime, scanAnonEnCours, scanAnonErreur,
   paramsAnon, majParamsAnon, lectureSeule, badgeVerrou,
-  pseudonymisationLigneEditable, gesteDisponible, vue, dernierTirage, fournisseurCourant,
-  demandeDissociationAnon, demandeEditionRegleAnon, revisionCorpus,
+  pseudonymisationLigneEditable, gesteDisponible, repriseImportPossible, signalerServeurJoignable, vue, dernierTirage, fournisseurCourant,
+  demandeDissociationAnon, demandeEditionRegleAnon, demandeSuiviOperation, revisionCorpus,
 } = utiliserSonal()
 const selectedRegleId = ref<string | null>(null)
 const messagePseudo = ref<string | null>(null)
@@ -273,12 +274,12 @@ async function apresImport(message: string) {
 }
 
 const ajoutVariante = ref<RegleAnon | null>(null), ajoutVarianteEnCours = ref(false)
+const voletEdition = ref<'alias' | 'pseudo'>('pseudo')
 const ajoutVarianteDisponible = computed(() => !lectureSeule.value && gesteDisponible('ajoutVarianteAnon'))
 const retraitVarianteDisponible = computed(() => !lectureSeule.value && gesteDisponible('retraitVarianteAnon'))
 const retraitVariante = ref<DemandeRetraitVarianteAnon | null>(null), retraitVarianteEnCours = ref(false)
 const suiviRetraitVariante = ref<SuiviRetraitVarianteAnon | null>(null), erreurSuiviRetraitVariante = ref<string | null>(null)
 const fournisseurRetraitDistant = computed(() => fournisseurCourant?.value === 'gitlab' || fournisseurCourant?.value === 'webdav')
-const libelleFournisseurRetrait = computed(() => fournisseurCourant?.value === 'webdav' ? 'WebDAV' : 'GitLab')
 let generationSuiviRetrait = 0
 async function lireSuiviRetraitVariante() {
   const g = ++generationSuiviRetrait, revision = revisionCorpus.value
@@ -332,7 +333,7 @@ async function apresRetraitVariante(bilan: BilanRetraitVarianteAnon) {
 }
 let editionVivante = true
 onUnmounted(() => { editionVivante = false })
-async function ouvrirEditionPseudos(id: string) {
+async function ouvrirEditionPseudos(id: string, volet: 'alias' | 'pseudo') {
   if ((!ajoutVarianteDisponible.value && !renommageDisponible.value && !retraitVarianteDisponible.value && !suiviRetraitVariante.value) || !(await autoriserSortie())) return
   const revision = revisionCorpus.value
   ajoutVarianteEnCours.value = true
@@ -356,7 +357,10 @@ async function ouvrirEditionPseudos(id: string) {
     if (!regle) return
     if (suivi) {
       if (renommageDisponible.value) renommage.value = { regle: JSON.parse(JSON.stringify(regle)) as RegleAnon, pseudo: suivi.demande.ancienPseudo }
-    } else if (ajoutVarianteDisponible.value || renommageDisponible.value || retraitVarianteDisponible.value) ajoutVariante.value = JSON.parse(JSON.stringify(regle)) as RegleAnon
+    } else if (ajoutVarianteDisponible.value || renommageDisponible.value || retraitVarianteDisponible.value) {
+      voletEdition.value = volet
+      ajoutVariante.value = JSON.parse(JSON.stringify(regle)) as RegleAnon
+    }
   } catch {
     if (editionVivante && revision === revisionCorpus.value) messagePseudo.value = 'Impossible de vérifier le suivi des pseudonymes. Actualisez le corpus avant de les modifier.'
   } finally { if (editionVivante && revision === revisionCorpus.value) ajoutVarianteEnCours.value = false }
@@ -375,9 +379,9 @@ async function apresAjoutVariante(resultat: ResultatAjoutVarianteAnon, nature: '
 const renommage = ref<{ regle: RegleAnon; pseudo: string; nouveau?: string } | null>(null)
 const renommageEnCours = ref(false)
 const renommageDisponible = computed(() => !lectureSeule.value && gesteDisponible('pseudonymisationGlobale'))
-// Retrait d'un alias : bilan puis confirmation, pour un corpus local uniquement.
+// Retrait d’un alias : bilan puis confirmation.
 const retraitAlias = ref<{ regle: RegleAnon; alias: string } | null>(null), retraitAliasEnCours = ref(false)
-const retraitAliasDisponible = computed(() => !lectureSeule.value && !['gitlab', 'webdav'].includes(fournisseurCourant?.value ?? ''))
+const retraitAliasDisponible = computed(() => !lectureSeule.value && gesteDisponible('retraitAliasAnon'))
 function retirerAliasDepuisEdition(alias: string) {
   if (!retraitAliasDisponible.value || !ajoutVariante.value || ajoutVarianteEnCours.value) return
   retraitAlias.value = { regle: JSON.parse(JSON.stringify(ajoutVariante.value)) as RegleAnon, alias }
@@ -412,8 +416,11 @@ async function apresRenommage(bilan: BilanRenommageAnon) {
 
 const suppression = ref<RegleAnon | null>(null), suppressionEnCours = ref(false)
 const suppressionDisponible = computed(() => !lectureSeule.value && gesteDisponible('suppressionAnonGlobale'))
-const fournisseurSuppression = computed(() => fournisseurCourant?.value === 'webdav' ? 'WebDAV' : 'GitLab')
 const suiviSuppression = ref<SuiviSuppressionAnon | null>(null), erreurSuiviSuppression = ref<string | null>(null)
+/** Échec de la dernière vérification ou du dernier abandon ; contrairement à un suivi illisible, il n'empêche pas de reprendre. */
+const alerteSuppression = ref<string | null>(null), confirmationAbandonSuppression = ref(false)
+const abandonSuppressionPossible = computed(() => fournisseurCourant?.value === 'webdav' && !!suiviSuppression.value
+  && suiviSuppression.value.statut !== 'indetermine' && !suiviSuppression.value.regleRetiree)
 let generationSuiviSuppression = 0, suiviSuppressionVivant = true
 async function lireSuiviSuppression() {
   const g = ++generationSuiviSuppression, revision = revisionCorpus.value
@@ -435,15 +442,38 @@ async function relireSuiviSuppression() {
   if (!suiviSuppression.value) { await lireSuiviSuppression(); return }
   const g = ++generationSuiviSuppression, revision = revisionCorpus.value, demande = suiviSuppression.value.demande
   const reprendreTirage = suspendreTirageAutomatique()
-  suppressionEnCours.value = true
+  suppressionEnCours.value = true; alerteSuppression.value = null
   try {
     const bilan = await window.sonal.corpus.relireSuiviSuppressionAnon(suiviSuppression.value.operationId)
     if (!suiviSuppressionVivant || g !== generationSuiviSuppression || revision !== revisionCorpus.value || !props.actif) return
     erreurSuiviSuppression.value = null
     if (bilan.statut === 'termine') await apresSuppression(bilan)
-    else memoriserSuiviSuppression({ ...bilan, demande })
-  } catch {
-    if (suiviSuppressionVivant && g === generationSuiviSuppression && revision === revisionCorpus.value && props.actif) erreurSuiviSuppression.value = 'Impossible de vérifier l’avancement. Réessayez la lecture du suivi avant de continuer.'
+    else {
+      memoriserSuiviSuppression({ ...bilan, demande })
+      alerteSuppression.value = `Vérifié à ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} : la suppression reste à terminer.`
+    }
+  } catch (e) {
+    if (suiviSuppressionVivant && g === generationSuiviSuppression && revision === revisionCorpus.value && props.actif) alerteSuppression.value = `La vérification n’a pas abouti : ${nettoyerMessage(e)}`
+  } finally { suppressionEnCours.value = false; reprendreTirage() }
+}
+/** Abandonne la suppression restée à terminer : la règle est conservée et le corpus redevient libre. */
+async function abandonnerSuppression() {
+  const s = suiviSuppression.value
+  if (!s || suppressionEnCours.value || suppression.value) return
+  const reprendreTirage = suspendreTirageAutomatique()
+  suppressionEnCours.value = true; alerteSuppression.value = null
+  try {
+    await window.sonal.corpus.abandonnerSuppressionAnon(s.operationId)
+    confirmationAbandonSuppression.value = false
+    generationSuiviSuppression++; suiviSuppression.value = null; erreurSuiviSuppression.value = null
+    messagePseudo.value = s.entretiens
+      ? `Suppression abandonnée : la règle est conservée. Les choix déjà retirés dans ${s.entretiens} entretien(s) ne sont pas rétablis.`
+      : 'Suppression abandonnée : la règle est conservée.'
+    perimerScanAnon()
+    await nextTick()
+    try { await charger(true) } catch { /* La liste sera relue à la prochaine actualisation. */ }
+  } catch (e) {
+    alerteSuppression.value = `L’abandon n’a pas abouti : ${nettoyerMessage(e)}`
   } finally { suppressionEnCours.value = false; reprendreTirage() }
 }
 async function ouvrirRepriseSuppression() {
@@ -459,7 +489,7 @@ async function ouvrirSuppression(id: string) {
 }
 async function apresSuppression(bilan: BilanSuppressionAnon) {
   suppression.value = null; suppressionEnCours.value = false
-  generationSuiviSuppression++; suiviSuppression.value = null; erreurSuiviSuppression.value = null
+  generationSuiviSuppression++; suiviSuppression.value = null; erreurSuiviSuppression.value = null; alerteSuppression.value = null
   messagePseudo.value = `Suppression effectuée : ${bilan.annotations} décision(s) retirée(s), dont ${bilan.exceptions} exception(s), dans ${bilan.entretiens} entretien(s). ${bilan.inclusesRevelees} décision(s) indépendante(s) révélée(s). Mémoires et locuteurs conservés.`
   perimerScanAnon()
   await nextTick()
@@ -469,7 +499,6 @@ async function apresSuppression(bilan: BilanSuppressionAnon) {
 const dissociation = ref<RegleAnon | null>(null)
 const dissociationEnCours = ref(false)
 const dissociationDisponible = computed(() => !lectureSeule.value && gesteDisponible('dissociationGlobale'))
-const fournisseurDissociation = computed(() => fournisseurCourant?.value === 'webdav' ? 'WebDAV' : 'GitLab')
 const suiviDissociation = ref<SuiviDissociationAnon | null>(null)
 const erreurSuiviDissociation = ref<string | null>(null)
 let generationSuiviDissociation = 0
@@ -762,6 +791,26 @@ async function charger(force = false) {
   await nextTick()
   bornerLargeur()
 }
+// Le bandeau du corpus mène au suivi, sans appliquer de nouvelle modification.
+watch(() => [props.actif, demandeSuiviOperation?.value], async () => {
+  const demande = demandeSuiviOperation?.value, revision = revisionCorpus.value
+  if (!props.actif || !demande) return
+  demandeSuiviOperation.value = null
+  await nextTick()
+  if (!props.actif || revision !== revisionCorpus.value) return
+  if (demande === 'import') { await ouvrirEchanges('import'); return }
+  try {
+    const suivi = await window.sonal.corpus.suiviRenommageAnon()
+    if (!props.actif || revision !== revisionCorpus.value || !suivi || !(await autoriserSortie())) return
+    await rafraichirReglesAnon(false)
+    if (!props.actif || revision !== revisionCorpus.value) return
+    const regle = reglesAnon.value.find((r) => r.id === suivi.demande.regleId)
+    if (!regle) throw new Error('Règle absente')
+    renommage.value = { regle: JSON.parse(JSON.stringify(regle)) as RegleAnon, pseudo: suivi.demande.ancienPseudo }
+  } catch {
+    if (props.actif && revision === revisionCorpus.value) messagePseudo.value = 'Impossible d’ouvrir le changement de pseudonyme. Actualisez le corpus, puis réessayez.'
+  }
+}, { immediate: true })
 // Modification demandée depuis un entretien : le bilan correspondant s'ouvre déjà rempli.
 watch(() => [props.actif, demandeEditionRegleAnon?.value], async () => {
   const demande = demandeEditionRegleAnon?.value
@@ -793,7 +842,7 @@ watch(() => [props.actif, revisionCorpus.value, fournisseurCourant?.value], () =
   void lireSuiviRetraitVariante()
   ajoutVariante.value = null; ajoutVarianteEnCours.value = false
   generationSuiviSuppression++
-  suiviSuppression.value = null; erreurSuiviSuppression.value = null; suppression.value = null
+  suiviSuppression.value = null; erreurSuiviSuppression.value = null; alerteSuppression.value = null; confirmationAbandonSuppression.value = false; suppression.value = null
   void lireSuiviSuppression()
   generationSuiviDissociation++
   suiviDissociation.value = null; erreurSuiviDissociation.value = null
@@ -919,29 +968,47 @@ onUnmounted(() => {
           </div>
           <p v-if="scanAnonPerime && scanAnonCharge" class="pseudo-hint" role="status">Résultat périmé : actualisez avant de vous fier aux compteurs.</p>
           <p v-if="scanAnonErreur && scanAnonCharge" class="pseudo-erreur" role="alert">{{ scanAnonErreur }} Le dernier résultat lisible reste affiché et peut ne plus être à jour.</p>
-          <section v-if="suiviRetraitVariante || erreurSuiviRetraitVariante" class="pseudo-hint" role="status">
-            <strong>Retrait de variante {{ libelleFournisseurRetrait }} à reprendre</strong>
+          <section v-if="suiviRetraitVariante || erreurSuiviRetraitVariante" class="pseudo-suivi" role="status">
+            <h3>Retrait de variante à terminer</h3>
             <p v-if="suiviRetraitVariante">{{ suiviRetraitVariante.annotations }} choix remplacé(s) dans {{ suiviRetraitVariante.entretiens }} entretien(s). {{ suiviRetraitVariante.varianteRetiree || suiviRetraitVariante.miroirIncomplet ? 'Les remplacements sont enregistrés ; il reste à actualiser votre copie du corpus.' : 'Le retrait de la variante n’est pas encore terminé.' }}</p>
-            <p v-if="suiviRetraitVariante?.statut === 'indetermine'">Le serveur n’a pas confirmé le résultat. Relisez le suivi avant de continuer.</p>
+            <p v-if="suiviRetraitVariante?.statut === 'indetermine'">Le serveur n’a pas confirmé le résultat. Vérifiez l’état avant de continuer.</p>
             <p v-if="erreurSuiviRetraitVariante" role="alert">{{ erreurSuiviRetraitVariante }}</p>
-            <button :disabled="retraitVarianteEnCours || !!retraitVariante || ajoutVarianteEnCours" @click="relireSuiviRetraitVariante">Relire le suivi {{ libelleFournisseurRetrait }}</button>
-            <button v-if="suiviRetraitVariante" :disabled="retraitVarianteEnCours || !!retraitVariante || ajoutVarianteEnCours" @click="ouvrirSuiviRetraitVariante">Examiner le retrait de variante</button>
+            <div class="pseudo-suivi-actions">
+              <button :disabled="retraitVarianteEnCours || !!retraitVariante || ajoutVarianteEnCours" @click="relireSuiviRetraitVariante">Vérifier l’état</button>
+              <button v-if="suiviRetraitVariante" :disabled="retraitVarianteEnCours || !!retraitVariante || ajoutVarianteEnCours" @click="ouvrirSuiviRetraitVariante">Voir le retrait</button>
+            </div>
           </section>
-          <section v-if="suiviSuppression || erreurSuiviSuppression" class="pseudo-hint" role="status">
-            <h3>Lot {{ fournisseurSuppression }} de suppression à reprendre</h3>
-            <p v-if="suiviSuppression">{{ suiviSuppression.annotations }} choix retiré(s) dans {{ suiviSuppression.entretiens }} entretien(s). {{ suiviSuppression.regleRetiree || suiviSuppression.miroirIncomplet ? 'Les suppressions sont enregistrées ; il reste à actualiser votre copie du corpus.' : 'La suppression de la règle n’est pas encore terminée.' }}</p>
-            <p v-if="suiviSuppression?.statut === 'indetermine'">Le serveur n’a pas confirmé le résultat. Relisez le suivi avant de continuer.</p>
+          <section v-if="suiviSuppression || erreurSuiviSuppression" class="pseudo-suivi" role="status">
+            <h3>Suppression de règle à terminer</h3>
+            <p v-if="suiviSuppression">{{ suiviSuppression.annotations }} choix retiré(s) dans {{ suiviSuppression.entretiens }} entretien(s). {{ suiviSuppression.regleRetiree || suiviSuppression.miroirIncomplet ? 'Les suppressions sont enregistrées ; il reste à actualiser votre copie du corpus.' : 'La règle n’est pas encore supprimée.' }}</p>
+            <p v-if="suiviSuppression?.statut === 'indetermine'">Le serveur n’a pas confirmé le résultat. Vérifiez l’état avant de continuer.</p>
             <p v-if="erreurSuiviSuppression" role="alert">{{ erreurSuiviSuppression }}</p>
-            <button :disabled="suppressionEnCours || !!suppression" @click="relireSuiviSuppression">Relire le suivi {{ fournisseurSuppression }}</button>
-            <button v-if="suiviSuppression" :disabled="!suppressionDisponible || suppressionEnCours || !!suppression || !!erreurSuiviSuppression || suiviSuppression.statut === 'indetermine' || suiviSuppression.regleRetiree || suiviSuppression.miroirIncomplet" @click="ouvrirRepriseSuppression">Recalculer la reprise</button>
+            <p v-if="alerteSuppression" role="alert">{{ alerteSuppression }}</p>
+            <div v-if="confirmationAbandonSuppression && suiviSuppression" class="pseudo-suivi-confirmation" role="alert">
+              <p>
+                La règle sera conservée et le corpus redeviendra disponible pour les autres modifications.
+                <template v-if="suiviSuppression.entretiens">Les choix déjà retirés dans {{ suiviSuppression.entretiens }} entretien(s) ne seront pas rétablis.</template>
+              </p>
+              <div class="pseudo-suivi-actions">
+                <button class="danger" :disabled="suppressionEnCours" @click="abandonnerSuppression">Abandonner la suppression</button>
+                <button :disabled="suppressionEnCours" @click="confirmationAbandonSuppression = false">Annuler</button>
+              </div>
+            </div>
+            <div v-else class="pseudo-suivi-actions">
+              <button :disabled="suppressionEnCours || !!suppression" @click="relireSuiviSuppression">Vérifier l’état</button>
+              <button v-if="suiviSuppression" :disabled="!suppressionDisponible || suppressionEnCours || !!suppression || !!erreurSuiviSuppression || suiviSuppression.statut === 'indetermine' || suiviSuppression.regleRetiree || suiviSuppression.miroirIncomplet" @click="ouvrirRepriseSuppression">Reprendre la suppression</button>
+              <button v-if="abandonSuppressionPossible" :disabled="suppressionEnCours || !!suppression" @click="confirmationAbandonSuppression = true">Abandonner…</button>
+            </div>
           </section>
-          <section v-if="suiviDissociation || erreurSuiviDissociation" class="pseudo-hint" role="status">
-            <h3>Lot {{ fournisseurDissociation }} de dissociation à reprendre</h3>
-            <p v-if="suiviDissociation">{{ suiviDissociation.annotations }} décision(s) acquise(s) dans {{ suiviDissociation.entretiens }} entretien(s). {{ suiviDissociation.regleRetiree ? 'Retrait acquis ; miroir à relire.' : 'Retrait de la définition non confirmé.' }}</p>
-            <p v-if="suiviDissociation?.statut === 'indetermine'">Publication indéterminée : aucune reprise avant reconnaissance de son issue.</p>
+          <section v-if="suiviDissociation || erreurSuiviDissociation" class="pseudo-suivi" role="status">
+            <h3>Séparation des pseudonymes à terminer</h3>
+            <p v-if="suiviDissociation">{{ suiviDissociation.entretiens }} entretien(s) mis à jour. {{ suiviDissociation.regleRetiree ? 'Les changements sont enregistrés ; il reste à actualiser votre copie du corpus.' : 'La modification n’est pas encore terminée.' }}</p>
+            <p v-if="suiviDissociation?.statut === 'indetermine'">Le résultat du dernier enregistrement reste à vérifier avant de continuer.</p>
             <p v-if="erreurSuiviDissociation" role="alert">{{ erreurSuiviDissociation }}</p>
-            <button :disabled="dissociationEnCours || !!dissociation" @click="relireSuiviDissociation">Relire le suivi {{ fournisseurDissociation }}</button>
-            <button v-if="suiviDissociation" :disabled="!dissociationDisponible || dissociationEnCours || !!dissociation || !!erreurSuiviDissociation || suiviDissociation.statut === 'indetermine' || suiviDissociation.regleRetiree" @click="ouvrirRepriseDissociation">Recalculer la reprise</button>
+            <div class="pseudo-suivi-actions">
+              <button :disabled="dissociationEnCours || !!dissociation" @click="relireSuiviDissociation">Vérifier l’état</button>
+              <button v-if="suiviDissociation" :disabled="!dissociationDisponible || dissociationEnCours || !!dissociation || !!erreurSuiviDissociation || suiviDissociation.statut === 'indetermine' || suiviDissociation.regleRetiree" @click="ouvrirRepriseDissociation">Reprendre la séparation</button>
+            </div>
           </section>
         </div>
           <div v-if="scanAnonEnCours && !scanAnonCharge && !reglesAnon.length" class="pseudo-vide" role="status">Analyse du corpus…</div>
@@ -1118,11 +1185,11 @@ onUnmounted(() => {
       </section>
       <SuppressionRegleAnon v-if="suppression" :regle="suppression" :disponible="suppressionDisponible && !erreurSuiviSuppression" :contexte="revisionCorpus" :fournisseur="fournisseurCourant" :suivi="suiviSuppression" @fermer="suppression = null" @activite="suppressionEnCours = $event" @partiel="memoriserSuiviSuppression" @termine="apresSuppression" />
       <DissociationRegleAnon v-if="dissociation" :regle="dissociation" :disponible="dissociationDisponible" :fournisseur="fournisseurCourant" :suivi="suiviDissociation" @fermer="dissociation = null" @activite="dissociationEnCours = $event" @partiel="suiviDissociation = $event" @termine="apresDissociation" />
-      <EditionPseudosAnon v-if="ajoutVariante" :regle="ajoutVariante" :ajout-disponible="ajoutVarianteDisponible" :renommage-disponible="renommageDisponible" :retrait-disponible="retraitVarianteDisponible" :retrait-alias-disponible="retraitAliasDisponible" :contexte="revisionCorpus" @fermer="ajoutVariante = null" @activite="ajoutVarianteEnCours = $event" @termine="apresAjoutVariante" @renommer="renommerDepuisEdition" @retirer="retirerDepuisEdition" @retirer-alias="retirerAliasDepuisEdition" />
+      <EditionPseudosAnon v-if="ajoutVariante" :volet="voletEdition" :regle="ajoutVariante" :ajout-disponible="ajoutVarianteDisponible" :renommage-disponible="renommageDisponible" :retrait-disponible="retraitVarianteDisponible" :retrait-alias-disponible="retraitAliasDisponible" :contexte="revisionCorpus" @fermer="ajoutVariante = null" @activite="ajoutVarianteEnCours = $event" @termine="apresAjoutVariante" @renommer="renommerDepuisEdition" @retirer="retirerDepuisEdition" @retirer-alias="retirerAliasDepuisEdition" />
       <RetraitAliasAnon v-if="retraitAlias" :regle="retraitAlias.regle" :alias="retraitAlias.alias" :disponible="retraitAliasDisponible" :contexte="revisionCorpus" @fermer="retraitAlias = null" @activite="retraitAliasEnCours = $event" @termine="apresRetraitAlias" />
       <RetraitVarianteAnon v-if="retraitVariante" :demande="retraitVariante" :disponible="retraitVarianteDisponible" :contexte="revisionCorpus" :fournisseur="fournisseurCourant" :suivi="suiviRetraitVariante" @fermer="retraitVariante = null" @activite="retraitVarianteEnCours = $event" @partiel="memoriserSuiviRetraitVariante" @termine="apresRetraitVariante" />
       <RenommageVarianteAnon v-if="renommage" :regle="renommage.regle" :ancien-pseudo="renommage.pseudo" :nouveau-pseudo="renommage.nouveau" :disponible="renommageDisponible" :fournisseur="fournisseurCourant ?? 'local'" @fermer="renommage = null" @activite="renommageEnCours = $event" @termine="apresRenommage" />
-      <EchangesCorrespondances v-if="echangesMode" :mode="echangesMode" :import-disponible="creationDisponible" @fermer="echangesMode = null" @activite="echangesEnCours = $event" @importe="apresImport" />
+      <EchangesCorrespondances v-if="echangesMode" :mode="echangesMode" :import-disponible="creationDisponible" :reprise-disponible="!!repriseImportPossible?.()" @fermer="echangesMode = null" @repris="signalerServeurJoignable?.()" @activite="echangesEnCours = $event" @importe="apresImport" />
       <FormulaireRegleAnon v-if="creationOuverte" :categories="thematiquesListe" :en-cours="creationEnCours" :erreur="erreurCreation" @creer="creerDefinition" @fermer="creationOuverte = false" />
       <div v-if="gardeOuverte" class="garde-fond" role="dialog" aria-modal="true" aria-labelledby="garde-anon-titre">
         <div class="garde-dialogue">
@@ -1486,6 +1553,13 @@ onUnmounted(() => {
 }
 .pseudo-vide { color: #666; font-size: 0.9rem; }
 .pseudo-hint { color: #999; font-size: 0.78rem; margin-top: 0.4rem; }
+/* Opération restée à terminer : texte lisible et boutons à leur couleur normale. */
+.pseudo-suivi { margin: 0.6rem 0; padding: 0.6rem 0.8rem; border: 1px solid #c89735; border-radius: 6px; background: #fff8e8; color: #49320b; font-size: 0.85rem; }
+.pseudo-suivi h3 { margin: 0 0 0.3rem; font-size: 0.9rem; }
+.pseudo-suivi p { margin: 0.3rem 0; }
+.pseudo-suivi-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.4rem; }
+.pseudo-suivi-confirmation { margin-top: 0.4rem; padding-top: 0.4rem; border-top: 1px solid #e3c98f; }
+.pseudo-suivi button.danger { background: #b3261e; border-color: #b3261e; color: #fff; }
 .pseudo-table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
 .pseudo-table th, .pseudo-table td {
   border: 1px solid #e0e0e0;

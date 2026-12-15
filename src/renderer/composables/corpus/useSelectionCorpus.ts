@@ -1,4 +1,5 @@
 import { ref, type Ref } from 'vue'
+import { texteDuCorps } from '../../../shared/entretien/entretien'
 import type { EntretienFichier, LectureEntretien, Variable } from '../../../shared/format'
 import {
   detailsVariablesEntretien,
@@ -11,6 +12,8 @@ export interface DetailsSelectionCorpus {
   nbValeurs: number
   audio: boolean
   srt: boolean
+  /** Vrai si l'entretien contient déjà du texte. */
+  texte: boolean
   generales: LigneValeur[]
   parParticipation: BlocParticipation[]
 }
@@ -33,6 +36,7 @@ export function useSelectionCorpus(deps: {
       nbValeurs,
       audio: data.meta.audioRef != null,
       srt: (data.ancres?.length ?? 0) > 0,
+      texte: texteDuCorps(data.corpsTexte).trim() !== '',
       generales: details.generales,
       parParticipation: details.parParticipation,
     }

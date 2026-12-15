@@ -1,9 +1,11 @@
 import type { Locuteur, ParticipationLocuteur, ReferenceParticipation } from '../locuteurs'
 import { blocsParoleDepuisDocument, statistiquesLocuteurs } from '../entretien/statistiquesLocuteurs'
+import { projeterNomsLocuteurs } from './nomsLocuteurs'
 
 export interface ParticipationRepertoireLocuteurs extends ReferenceParticipation {
   entretienTitre: string
   nom: string
+  informations?: Pick<ParticipationLocuteur, 'interviewer' | 'pseudo' | 'pseudoEtat' | 'valeursLoc'>
 }
 
 /** Ligne calculée pour la consultation, jamais enregistrée comme identité. */
@@ -43,7 +45,8 @@ export interface SourceRepertoireLocuteurs {
   id: string
   titre: string
   corpsTexte: unknown
-  participations: readonly Pick<ParticipationLocuteur, 'id' | 'index' | 'nom' | 'locuteurRef' | 'interviewer' | 'associationRetiree'>[]
+  participations: readonly (Pick<ParticipationLocuteur, 'id' | 'index' | 'nom' | 'locuteurRef' | 'interviewer' | 'associationRetiree'>
+    & Partial<Pick<ParticipationLocuteur, 'pseudo' | 'pseudoEtat' | 'valeursLoc'>>)[]
 }
 
 function projeterEntretien(locuteurs: Readonly<Record<string, Locuteur>>, entretien: SourceRepertoireLocuteurs) {
@@ -70,6 +73,9 @@ function projeterEntretien(locuteurs: Readonly<Record<string, Locuteur>>, entret
     }
     groupe.participations.push({
       entretienId: entretien.id, entretienTitre: entretien.titre, participationId: participation.id, nom: participation.nom,
+      ...(participation.valeursLoc !== undefined || participation.interviewer !== undefined || participation.pseudo !== undefined || participation.pseudoEtat !== undefined
+        ? { informations: { interviewer: participation.interviewer, pseudo: participation.pseudo, pseudoEtat: participation.pseudoEtat, valeursLoc: { ...participation.valeursLoc } } }
+        : {}),
     })
     parIndex.set(participation.index, groupe)
   }
@@ -92,15 +98,17 @@ function projeterEntretien(locuteurs: Readonly<Record<string, Locuteur>>, entret
   return { groupes, aVerifier, entretien: { id: entretien.id, titre: entretien.titre, mots: bilan.totalMots, tours } }
 }
 
-/** Réunit les participations connues sans transporter les transcriptions ni modifier les sources. */
+/** Réunit les participations dans l’ordre des entretiens, sans transporter les transcriptions. */
 export function projeterRepertoireLocuteurs(
   locuteurs: Readonly<Record<string, Locuteur>>,
   entretiens: readonly SourceRepertoireLocuteurs[],
+  sourcesIndisponibles: VueLocuteursCorpus['indisponibles'] = [],
 ): VueLocuteursCorpus {
   const groupes = new Map<string, LigneRepertoireLocuteurs>()
   const resultats: EntretienLocuteursCorpus[] = []
   const aVerifier: ParticipationRepertoireLocuteurs[] = []
-  const indisponibles: VueLocuteursCorpus['indisponibles'] = []
+  const sourcesNoms: (Pick<ParticipationLocuteur, 'nom' | 'locuteurRef' | 'associationRetiree'> & { entretienId: string })[] = []
+  const indisponibles = [...sourcesIndisponibles]
   for (const entree of entretiens) {
     try {
       const projection = projeterEntretien(locuteurs, entree)
@@ -115,15 +123,24 @@ export function projeterRepertoireLocuteurs(
       }
       resultats.push(projection.entretien)
       aVerifier.push(...projection.aVerifier)
+      for (const p of entree.participations) sourcesNoms.push({
+        entretienId: entree.id, nom: p.nom, locuteurRef: p.locuteurRef, associationRetiree: p.associationRetiree,
+      })
     } catch (e) {
       indisponibles.push({ id: entree.id, titre: entree.titre, raison: e instanceof Error ? e.message : String(e) })
     }
   }
+  const noms = new Map(projeterNomsLocuteurs({
+    locuteurs: Object.values(locuteurs), indisponibles, participations: sourcesNoms,
+  }).map((l) => [l.id, l.nom]))
+  for (const groupe of groupes.values()) {
+    if (groupe.locuteurId) groupe.nom = noms.get(groupe.locuteurId)!
+  }
+  for (const tour of resultats.flatMap((entretien) => entretien.tours)) {
+    if (tour.cle) tour.nom = groupes.get(tour.cle)?.nom ?? tour.nom
+  }
   return {
-    locuteurs: [...groupes.values()].sort((a, b) =>
-      a.nom.localeCompare(b.nom, 'fr', { numeric: true })
-      || a.participations[0].entretienTitre.localeCompare(b.participations[0].entretienTitre, 'fr')
-      || a.cle.localeCompare(b.cle)),
+    locuteurs: [...groupes.values()],
     entretiens: resultats,
     aVerifier,
     indisponibles,

@@ -1,4 +1,6 @@
 import { ref, toRaw } from 'vue'
+import { avecAttente } from '../attente'
+import { nettoyerMessage } from '../erreurs'
 import type { EntretienRef } from '../../shared/format'
 import type { Recueil } from '../../shared/corpus/recueils'
 import type { Cas, FamilleCas } from '../../shared/corpus/cas'
@@ -66,10 +68,6 @@ export function useCorpus(opts: { flush: () => Promise<void>; revision?: () => n
     return window.sonal.corpus.detailsLocuteursInventaire(pourCorrection)
   }
 
-  async function lireApercuLocuteurs() {
-    return (await lireDetailsLocuteurs(true)).inventaire
-  }
-
   async function lireLocuteursCorpus() {
     await opts.flush()
     return window.sonal.corpus.locuteursInventaire()
@@ -80,7 +78,7 @@ export function useCorpus(opts: { flush: () => Promise<void>; revision?: () => n
     await opts.flush()
     if (revision !== opts.revision?.()) throw new Error('Le corpus a changé. Vérifiez votre sélection dans le corpus courant.')
     try {
-      const id = await window.sonal.corpus.corrigerLocuteurs(toRaw(commande))
+      const id = await avecAttente('Enregistrement des locuteurs…', () => window.sonal.corpus.corrigerLocuteurs(toRaw(commande)))
       if (revision === opts.revision?.()) {
         journal.revisionLocuteursCorpus.value++
         variables.reinitialiserMatrice()
@@ -96,7 +94,7 @@ export function useCorpus(opts: { flush: () => Promise<void>; revision?: () => n
       if (revision !== opts.revision?.() || jeton !== lectureSuivi) return
       suiviLocuteurs.value = resultat; erreurSuiviLocuteurs.value = ''; suiviLocuteursCharge.value = true
     } catch (e) {
-      if (revision === opts.revision?.() && jeton === lectureSuivi) { erreurSuiviLocuteurs.value = e instanceof Error ? e.message : String(e); suiviLocuteursCharge.value = true }
+      if (revision === opts.revision?.() && jeton === lectureSuivi) { erreurSuiviLocuteurs.value = nettoyerMessage(e); suiviLocuteursCharge.value = true }
     }
   }
 
@@ -107,8 +105,9 @@ export function useCorpus(opts: { flush: () => Promise<void>; revision?: () => n
   async function agirSurCorrectionLocuteurs(id: string, action: 'verifier' | 'reprendre' | 'arreter') {
     const revision = opts.revision?.()
     try {
-      const resultat = await (action === 'verifier' ? window.sonal.corpus.verifierCorrectionLocuteurs(id)
-        : action === 'arreter' ? window.sonal.corpus.arreterCorrectionLocuteurs(id) : window.sonal.corpus.reprendreCorrectionLocuteurs(id))
+      const resultat = await avecAttente(action === 'verifier' ? 'Vérification des modifications…' : 'Mise à jour des locuteurs…', () => (
+        action === 'verifier' ? window.sonal.corpus.verifierCorrectionLocuteurs(id)
+          : action === 'arreter' ? window.sonal.corpus.arreterCorrectionLocuteurs(id) : window.sonal.corpus.reprendreCorrectionLocuteurs(id)))
       if (revision === opts.revision?.()) { journal.revisionLocuteursCorpus.value++; variables.reinitialiserMatrice() }
       return resultat
     } finally { if (revision === opts.revision?.()) revisionSuiviLocuteurs.value++ }
@@ -196,7 +195,6 @@ export function useCorpus(opts: { flush: () => Promise<void>; revision?: () => n
     commanderNotes,
     lireIdentitesLocuteurs,
     lireDetailsLocuteurs,
-    lireApercuLocuteurs,
     lireLocuteursCorpus,
     corrigerLocuteurs,
     // variables/modalités

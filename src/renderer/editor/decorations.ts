@@ -5,6 +5,7 @@ import { toRaw } from 'vue'
 import { estOrpheline } from '../../shared/entretien/annotation'
 import type { Entretien } from '../../shared/entretien/entretien'
 import type { Annotation } from '../../shared/entretien/annotation'
+import { jointuresProches } from '../../shared/entretien/fusionCodages'
 
 export const decorationsPluginKey = new PluginKey('sonal-annotations-decorations')
 
@@ -275,7 +276,8 @@ function construireDecorations(
       .filter((a) => a.type === 'codage')
       .map((a) => tailleDe?.(a.code ?? ''))
       .filter((t): t is number => t != null)
-    const police = tailles.length ? `font-size:${Math.max(...tailles)}px;font-weight:bold;` : ''
+    // Elle suit la taille choisie pour l'ensemble du texte.
+    const police = tailles.length ? `font-size:calc(${Math.max(...tailles)}px * var(--echelle-texte, 1));font-weight:bold;` : ''
     // Occurrences anon couvrant ce segment.
     // Le [pseudo] ne s'affiche qu'à la BORNE DE FIN de l'occurrence, jamais sur toute sa plage.
     // Si une borne interne (ex. un codage sur « York » dans « New York ») découpe l'occurrence,
@@ -314,6 +316,9 @@ function construireDecorations(
       .join(';')
     decos.push(
       Decoration.inline(segFrom, segTo, {
+        // Son propre élément : sinon, quand une autre surbrillance (lecture, recherche) coupe le segment,
+        // ProseMirror peut reporter la classe et sa marge basse sur le span des soulignés, qui descendrait.
+        nodeName: 'span',
         class: exceptionSeule
           ? 'annot anon-exception'
           : anonymiseIci
@@ -363,6 +368,33 @@ function construireDecorations(
         }, { side: -1, key: `anon-pseudo|${texte}|${stylePseudo}` }),
       )
     }
+  }
+  // Jointure entre deux passages proches d'un même thème : soulignée en transparence,
+  // elle propose leur fusion au survol (voir pluginJointures).
+  const texteEntre = (from: number, to: number) => state.doc.textBetween(from, to, '\n')
+  for (const { avant, apres } of jointuresProches(codages, texteEntre)) {
+    const code = avant.code ?? ''
+    const couleur = `color-mix(in srgb, ${resoudre(code)} calc(var(--opacite-themes, 1) * 40%), transparent)`
+    // La ligne prolonge celle du passage : même barre, à la même hauteur, quand plusieurs thèmes s'empilent.
+    const ip = paragraphes.findIndex((p) => p.debut <= avant.to && avant.to <= p.fin)
+    const nbBarres = ip >= 0 ? paragraphes[ip].maxCodages : 1
+    const k = nbBarres - 1 - (etages[ip]?.get(avant.id) ?? 0)
+    const style = nbBarres > 1
+      ? `background-image:linear-gradient(to top, transparent ${3 * k}px, ${couleur} ${3 * k}px ${3 * k + 2}px, transparent ${3 * k + 2}px);` +
+        `padding-bottom:${4 + 3 * (nbBarres - 1)}px`
+      : `background-image:linear-gradient(to top, ${couleur} 0 2px, transparent 2px)`
+    decos.push(
+      Decoration.inline(avant.to, apres.from, {
+        nodeName: 'span',
+        class: 'jointure-codage',
+        style,
+        'data-jointure': `${avant.id} ${apres.id}`,
+        'data-theme': nomDe?.(code) || code,
+        'data-couleur': resoudre(code),
+        'data-de': String(avant.to),
+        'data-a': String(apres.from),
+      }),
+    )
   }
   return DecorationSet.create(state.doc, decos)
 }

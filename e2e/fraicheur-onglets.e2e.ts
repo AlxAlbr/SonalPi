@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import { mkdtempSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ecrireSeedDemo, entrerCorpus, lancer, ouvrirDetailsLocuteurs } from './util'
+import { ecrireSeedDemo, entrerCorpus, lancer, ouvrirLocuteursCorpus } from './util'
 
 test('les projections gardent leur dernier résultat et replient les entretiens indisponibles', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'sonal-fraicheur-'))
@@ -63,7 +63,7 @@ test('les projections gardent leur dernier résultat et replient les entretiens 
     }
     writeFileSync(cheminCorpus, JSON.stringify(corpus, null, 2), 'utf8')
 
-    await ouvrirDetailsLocuteurs(page)
+    await ouvrirLocuteursCorpus(page)
     const personnes = page.locator('.locuteurs-corpus')
     const detailPersonnes = personnes.locator('details.sources-indisponibles')
     await expect(detailPersonnes.locator('summary')).toContainText('1 entretien indisponible')

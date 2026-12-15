@@ -468,6 +468,18 @@ export class ContexteGitLab {
     }
   }
 
+  retirerAlias(commande: import('../retraitAliasDistant').CommandeRetraitAliasDistant) {
+    exigerGeste('gitlab', 'anon.retirer-alias')
+    if (!this.transactions) throw new Error('Retrait indisponible pour ce corpus.')
+    return this.transactions.retirerAlias(commande, (cibles) => {
+      if (this.termine) throw new Error('Le corpus a changé.')
+      this.exigerSansDissociation()
+      if (this.renommageEnCours || this.renommages?.lireSuivi() || this.operationsThemes?.lireSuivi() || this.importsCibles.size || this.suppressions.size) throw new Error('Terminez les autres opérations du corpus avant de retirer cet alias.')
+      const chemins = new Set(cibles?.map((id) => `entretiens/${id}.json`))
+      if (this.cheminsRecuperables.some((p) => chemins.has(p)) || [...this.sessions.values()].some((s) => s.protege && chemins.has(s.chemin))) throw new Error('Enregistrez et fermez les entretiens concernés avant de retirer cet alias.')
+    })
+  }
+
   lireDetailsLocuteursCorrection() {
     if (this.termine || !this.transactions) throw new Error('La préparation des corrections est indisponible pour ce corpus.')
     return this.transactions.lireDetailsLocuteurs()

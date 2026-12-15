@@ -18,7 +18,7 @@ export class RetraitsAliasAnon {
   constructor(private readonly deps: { store: () => CorpusStore; local: () => boolean; maintenant?: () => number }) {}
   private maintenant() { return (this.deps.maintenant ?? Date.now)() }
   private exigerLocal() {
-    if (!this.deps.local()) throw new Error('Le retrait d’un alias n’est pas encore disponible pour un corpus distant.')
+    if (!this.deps.local()) throw new Error('Le retrait d’un alias n’est pas disponible pour ce corpus.')
   }
   preparer(demande: DemandeRetraitAliasAnon): ApercuRetraitAliasAnon {
     this.exigerLocal()

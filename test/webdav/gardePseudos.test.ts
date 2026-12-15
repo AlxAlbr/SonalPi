@@ -56,7 +56,7 @@ for (const natif of [false, true]) describe(`garde des nouveaux choix WebDAV —
       expect(await b.sessions.publier('e1')).toMatchObject({ ok: false })
       expect(b.serveur.contenuDe('entretiens/e1.json')).toBe(original)
       expect(b.garde.lireEnvoi()).toBeNull()
-      expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBeFalsy()
+      expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeFalsy()
     } finally { horloge = depart; b.pieges.corpus = () => {} }
   })
   test('expiration corpus après journal mais avant transport : intention effacée, pas de faux PUT indéterminé', async () => {
@@ -68,7 +68,7 @@ for (const natif of [false, true]) describe(`garde des nouveaux choix WebDAV —
       }, 'entretiens/e1.json')).rejects.toThrow('va expirer')
       expect(transports).toBe(0)
       expect(b.garde.lireEnvoi()).toBeNull()
-      expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBeFalsy()
+      expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeFalsy()
     } finally { horloge.mockRestore() }
   })
   test('choix anciens inchangés, indépendants et exception restent publiables', async () => {
@@ -122,7 +122,7 @@ for (const natif of [false, true]) describe(`garde des nouveaux choix WebDAV —
     await expect(premier).resolves.toBeUndefined()
     await expect(second).resolves.toBeUndefined()
     expect(ordre).toEqual(['premier-debut', 'premier-fin', 'second'])
-    expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBeFalsy()
+    expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeFalsy()
   })
   test('contournement direct : changement de définition entre validation et garde finale refuse', async () => {
     const b = await banc(); let lectures = 0; let envois = 0

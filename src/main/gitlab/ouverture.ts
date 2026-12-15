@@ -65,6 +65,7 @@ export function destinationGitLabPublique(
     authentification: compte.authentification,
     projetId: destination.projetId,
     nomProjet: destination.nomProjet,
+    nom: (destination.nomProjet || `Projet ${destination.projetId}`) + (destination.racine ? ` / ${destination.racine}` : ''),
     branche: destination.branche,
     racine: destination.racine,
     connexionDisponible: connexionDisponible(compte.id),
@@ -169,6 +170,12 @@ export class ServiceOuvertureGitLab {
     const identification = await this.identifier(this.candidatDestination(demande, compte.id))
     if (identification.type === 'migration') return identification
     return this.ouvrirNouvelleDestination(demande)
+  }
+
+  /** Ouvre un corpus que Sonal vient de copier dans un projet vierge.
+   *  Le dossier des médias où ses audios ont été copiés est déclaré avec la destination. */
+  async ouvrirCopie(demande: DemandeOuvertureGitLab, baseMedia?: BaseMediaVerifiee): Promise<OuvertureDistante> {
+    return this.ouvrirNouvelleDestination(demande, baseMedia)
   }
 
   /** N'installe une migration qu'après vérification de tous les médias du dépôt. */

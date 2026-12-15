@@ -83,7 +83,8 @@ export class PublieurCorpus {
     for (let i = existant; i < segments.length; i++) {
       // Parent sans barre finale même au premier segment (sinon double slash).
       const parent = [url.origin, ...segments.slice(0, i)].join('/')
-      await this.client(parent).creerDossier(segments[i])
+      // Le segment vient d'une adresse déjà encodée : le client l'encode lui-même.
+      await this.client(parent).creerDossier(decodeURIComponent(segments[i]))
     }
     return { feuilleCreee }
   }

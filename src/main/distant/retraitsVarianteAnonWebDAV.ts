@@ -9,6 +9,7 @@ import { verifierBarriereDissociationWebDAV } from '../../shared/corpus/barriere
 import { JournalRetraitVarianteAnonWebDAV, barriereRetraitVarianteWebDAV, egauxRetraitVarianteWebDAV as egaux, type LotRetraitVarianteWebDAV, type EnvoiRetraitVarianteWebDAV } from './journalRetraitVarianteAnonWebDAV'
 import { etagImportWebDAVFort, idImportWebDAVSain } from './journalCorrespondancesWebDAV'
 import { empreinteCorrespondance } from '../tablesCorrespondance'
+import { messageRefusOperation } from './messagesVerrou'
 
 interface Lecture { contenu: string; etag: string }
 type Verrou = { provider: VerrouProvider; chemin: string; echeance?: number; preuve?: ContenuVerrou }
@@ -16,6 +17,8 @@ export type EtapeRetraitVarianteWebDAV = 'preparation' | 'application' | 'suivi'
 interface Dependances {
   client: ClientWebDAV; dirLocal: string; utilisateur: () => string; sessionsLocales: () => string[]
   verrouCorpus: () => Verrou; verrouEntretien: (id: string) => Verrou
+  /** Identifiant de ce poste, pour dire si un verrou refusé vient de lui. */
+  machineId?: () => string
   miroir: (chemin: string, contenu: string, etag: string) => void; maintenant?: () => number
   verifierContexte?: (etape: EtapeRetraitVarianteWebDAV) => void
 }
@@ -336,7 +339,7 @@ export class RetraitsVarianteAnonWebDAV {
         const v = this.retenus.get(demande.chemin) ?? demande
         if (!this.retenus.has(v.chemin)) {
           const debut = this.maintenant(), acquisition = await v.provider.acquerir(v.chemin)
-          if (!acquisition.ok) throw new Error('Un verrou reste tenu. Aucune libération ni reprise forcée autorisée.')
+          if (!acquisition.ok) throw new Error(messageRefusOperation(v.chemin, acquisition.tenuPar, this.deps.machineId?.()))
           v.echeance = debut + acquisition.dureeGarantieMs
           verrous.push(v)
           const preuve = await this.preuveDroit(v)

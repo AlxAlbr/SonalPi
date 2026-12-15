@@ -19,7 +19,8 @@ test('le nommage crée une identité distincte puis les changements de nom s’e
     await expect(dialogue).toHaveCount(0)
     await page.getByRole('button', { name: 'Fermer la gestion des locuteurs' }).click(); await retourCorpus(page)
     const apres = await page.evaluate(() => window.sonal.corpus.inventaireIdentitesLocuteurs())
-    expect(apres.locuteurs).toEqual([{ id: avant.locuteurs[0].id, nom: 'Mme Dupont' }])
+    // Le nom commun du corpus n'est pas touché : seul l'entretien change.
+    expect(apres.locuteurs).toEqual([{ id: avant.locuteurs[0].id, nom: 'Marie Dupont' }])
     expect(apres.participations.find((p) => p.entretienId === 'e1' && p.participationId === cible.participationId)).toEqual({ ...cible, nom: 'Mme Dupont' })
   } finally { await app.close() }
 })

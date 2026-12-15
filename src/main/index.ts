@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, powerMonitor, protocol, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, net, powerMonitor, protocol, shell } from 'electron'
 import type {
   IpcMainInvokeEvent,
   OpenDialogOptions,
@@ -7,6 +7,7 @@ import type {
   SaveDialogReturnValue,
 } from 'electron'
 import { join, basename, extname, dirname } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { readFileSync, writeFileSync, createReadStream, statSync, existsSync, readdirSync, copyFileSync, mkdirSync } from 'node:fs'
 import { Readable } from 'node:stream'
 import {
@@ -29,6 +30,7 @@ import { MigrationV1, proposerDestinationMigration } from './migrationV1'
 import { inspecterSourcesMigration } from './sourcesMigrationV1'
 import type { DemandePreparationMigration, DemandeVerificationMigration } from '../shared/migrationV1'
 import type { CibleOuvertureFichier } from '../shared/ouvertureFichier'
+import type { ProgressionInstallation } from '../shared/transcription'
 import { NOM_FICHIER_CORPUS } from '../shared/fichiersCorpus'
 import { validerCommandeCorrectionLocuteurs, validerReferenceLocuteurOuvert, validerRenommageParticipation, type CommandeRenommageLocuteur, type DemandeRenommageParticipation, type DemandeIdentificationLocuteur, type DemandeRapprochementNommage } from '../shared/corpus/contratsLocuteurs'
 import type { ReferenceParticipation } from '../shared/locuteurs'
@@ -38,8 +40,29 @@ import { encoderWindows1252, type EncodageTexte } from '../shared/export/encodag
 import { ExemplesLocaux } from './exemples'
 import type { DossierFichiersExercice, ExempleId, MemoireExemples, InstallationExemple } from '../shared/exemples'
 import { preferencesRenderer, securiserNavigation } from './securiteFenetre'
-import { ClientWebDAV, ErreurHttp } from './webdav/client'
+import { ClientWebDAV, ErreurHttp, verifierTransportWebDAV } from './webdav/client'
 import { profilerServeur, sonderFilesLock } from './webdav/sondes'
+import {
+  ErreurConnexionNextcloud,
+  demarrerConnexionNextcloud,
+  estNextcloud,
+  lireIdentifiantFichiers,
+  normaliserAdresseServeur,
+  type TentativeConnexionNextcloud,
+} from './webdav/connexionNavigateur'
+import {
+  SessionsNextcloud,
+  adresseDossier,
+  listerContenuNextcloud,
+  nomDossierDepuisCorpus,
+  normaliserCheminNextcloud,
+  type SessionNextcloud,
+} from './webdav/parcoursNextcloud'
+import {
+  ServeursNextcloud,
+  identifiantFichiersDepuisAdresseDav,
+  siteDepuisAdresseDav,
+} from './webdav/serveursNextcloud'
 import {
   coffreReel,
   type ConfigCorpusDistant,
@@ -47,6 +70,9 @@ import {
 import { poserValeurLotLocal, appliquerRegleLotLocal } from './distant/transactions'
 import { preparerContexteNextcloud, ContexteCorpusDistant } from './distant/contexte'
 import { ContexteGitLab } from './gitlab/contexte'
+import { DepotCommitsGitLabClient } from './gitlab/bailGitLab'
+import { LecteurGitLab } from './gitlab/lecture'
+import { TransfertGitLab } from './gitlab/transfert'
 import { ServiceAuthentificationGitLab } from './gitlab/authentification'
 import { InstancesGitLab } from './gitlab/oauth/instances'
 import {
@@ -77,6 +103,7 @@ import { RetraitsVarianteAnon } from './retraitsVarianteAnon'
 import { CommandesRetraitVarianteAnon } from './commandesRetraitVarianteAnon'
 import type { DemandeRetraitVarianteAnon } from '../shared/corpus/retraitVarianteAnon'
 import { SuppressionsAnon } from './suppressionsAnon'
+import { ApercusRetraitAliasDistants } from './retraitAliasDistant'
 import { RetraitsAliasAnon } from './retraitsAliasAnon'
 import type { DemandeRetraitAliasAnon } from '../shared/corpus/retraitAliasAnon'
 import type { DemandeSuppressionAnon } from '../shared/corpus/suppressionAnon'
@@ -97,6 +124,7 @@ import type { CommandeTraitementsLexico } from '../shared/lexico/traitements'
 import type { ImpactSuppressionEntretien } from '../shared/corpus/suppressionEntretien'
 import { executerCommandeCas, deduireSourcesCas } from './casOrchestration'
 import { creerHandlersOperationsThemes } from './ipcOperationsThemes'
+import { lireOperationsAterminer } from './distant/operationsAterminer'
 import type { DemandeOperationTheme, OptionsExecutionOperationTheme } from '../shared/corpus/themes'
 import type {
   Categorie,
@@ -130,10 +158,14 @@ import type {
   ResultatPreparationLectureMedia,
 } from '../shared/distant'
 import type {
+  ConnexionNextcloudPublique,
   DemandeConnexionWebDAV,
   DemandeCreationWebDAV,
+  DemarrageConnexionNextcloud,
   DestinationWebDAVPublic,
+  ResultatAttenteConnexionNextcloud,
   ResultatConnexionWebDAV,
+  ResultatDetectionServeur,
 } from '../shared/webdav'
 import type {
   DemandeConfigurationBaseMedia,
@@ -143,6 +175,31 @@ import type {
   DestinationGitLabPublic,
 } from '../shared/gitlab'
 import { PublieurCorpus, ErreurDejaCorpus } from './distant/publication'
+import {
+  ErreurDossierExistant,
+  copierVersLocal,
+  copierVersNextcloud,
+  dossierDistantExiste,
+  lireSourceConversion,
+  type AccesCorpusDistant,
+} from './conversionCorpus'
+import {
+  ErreurProjetNonVierge,
+  copierVersGitLab,
+  nettoyerConversionGitLab,
+  verifierProjetVierge,
+  type DossierMediasConversion,
+  type TraceConversionGitLab,
+} from './conversionGitLab'
+import type {
+  BilanConversion,
+  DossierMediasNextcloud,
+  ProgressionConversion,
+  RefusConversion,
+  ResultatConversionGitLab,
+  ResultatConversionLocale,
+  ResultatConversionNextcloud,
+} from '../shared/conversionCorpus'
 import { EXT_AUDIO, EXT_MEDIA, extensionDe } from '../shared/media'
 import type { MemoireNavigationProjet, NavigationProjet } from '../shared/navigationProjet'
 import {
@@ -172,9 +229,9 @@ import type {
   ResultatMutationDocsCadre,
   SourceDocumentCadre,
 } from '../shared/docsCadre'
-import { estCheminDocsCadre } from '../shared/docsCadre'
+import { DOSSIER_DOCS_PROJET, estCheminDocsCadre } from '../shared/docsCadre'
 import { rendreReperesOrphelins } from '../shared/entretien/reperesPassages'
-import { enregistrerBaseMediaVerifiee, resoudreBaseMedia } from './medias/baseMedia'
+import { enregistrerBaseMediaVerifiee, preparerBaseMediaVerifiee, resoudreBaseMedia, type BaseMediaVerifiee } from './medias/baseMedia'
 import { CapacitePlagesBase } from './medias/capacite'
 import {
   listerDossierMedia,
@@ -185,7 +242,10 @@ import { RelaisMediaDistant } from './medias/lectureDistante'
 import { ErreurLectureMedia, informationMedia } from './webdav/lectureMedia'
 import { appliquerMenu } from './menuApplication'
 import { MENU_ACCUEIL, type EtatMenuApplication } from '../shared/menuApplication'
-import { ouvrirDocumentation, ouvrirKitPedagogique } from './documentation'
+import { ouvrirDocumentation, ouvrirKitPedagogique, ouvrirPageTranscrimoi } from './documentation'
+import { InstallationTranscrimoi } from './transcription/installation'
+import { ServiceTranscription } from './transcription/service'
+import { VERSIONS_TRANSCRIMOI, lireVersions } from './transcription/versions'
 import { extraireTexteEntretien, lireFichierEntretien } from './importEntretien'
 import { EXT_TEXTE_ENTRETIEN } from '../shared/importEntretien'
 
@@ -255,6 +315,8 @@ interface Settings {
   modelesUtilisateur?: ModeleEAV[]
   /** Zoom de la liste des entretiens du corpus, de 0 (très compact) à 2 (aéré). */
   zoomEntretiens?: number
+  /** Exécutable de Transcrimoi indiqué par l'utilisateur pour la transcription automatique. */
+  transcrimoi?: string
 }
 function fichierSettings(): string {
   return join(app.getPath('userData'), 'settings.json')
@@ -328,6 +390,7 @@ function lireSettings(): Settings {
       signataire: typeof s.signataire === 'string' ? s.signataire : undefined,
       modelesUtilisateur: estListeModeles(s.modelesUtilisateur) ? s.modelesUtilisateur : undefined,
       zoomEntretiens: estZoomEntretiens(s.zoomEntretiens) ? s.zoomEntretiens : undefined,
+      transcrimoi: typeof s.transcrimoi === 'string' && s.transcrimoi !== '' ? s.transcrimoi : undefined,
     }
   } catch {
     return { recents: [] }
@@ -363,6 +426,29 @@ function retirerRecent(dir: string): void {
   ecrireSettings(s)
   majMenu()
 }
+/** Nom d'un corpus distant : celui de sa copie locale, sinon le nom de repli. */
+function nomCorpusDistant(id: string, repli: string): string {
+  try {
+    const miroirCorpus = JSON.parse(
+      readFileSync(join(app.getPath('userData'), 'miroirs', id, 'corpus.crp'), 'utf8'),
+    ) as { nom?: string }
+    if (miroirCorpus.nom) return miroirCorpus.nom
+  } catch {
+    /* Le nom de repli reste affiché tant que la copie locale est absente. */
+  }
+  return repli
+}
+
+/** Dernier dossier d'une adresse WebDAV, lisible (« Mon corpus » plutôt que « Mon%20corpus »). */
+function nomDepuisAdresse(adresse: string): string {
+  const dossier = basename(adresse.replace(/\/+$/, ''))
+  try {
+    return decodeURIComponent(dossier)
+  } catch {
+    return dossier
+  }
+}
+
 /** Mémorise l'ouverture d'un corpus distant dans les récents (id de compte). */
 function ajouterRecentDistant(id: string): void {
   const s = lireSettings()
@@ -420,7 +506,8 @@ app.on('open-file', (evenement, chemin) => {
   evenement.preventDefault()
   recevoirFichiers([chemin])
 })
-const instancePrincipale = app.requestSingleInstanceLock()
+// En développement, chaque lancement ouvre sa propre fenêtre.
+const instancePrincipale = app.isPackaged ? app.requestSingleInstanceLock() : true
 if (!instancePrincipale) app.exit(0)
 else {
   ouvertureInitiale.retenir(demandeDepuisFichiers(fichiersDesArguments(process.argv, process.cwd(), !app.isPackaged)))
@@ -810,17 +897,12 @@ function enregistrerIpcCorpus(): () => Promise<void> {
         const compteGitLab = destinationGitLab
           ? comptesGitLab.get(destinationGitLab.compteId)
           : undefined
-        let nom = compteWebDAV
-          ? basename(compteWebDAV.urlServeur)
-          : destinationGitLab?.nomProjet || `Projet ${destinationGitLab?.projetId}`
-        try {
-          const miroirCorpus = JSON.parse(
-            readFileSync(join(app.getPath('userData'), 'miroirs', id, 'corpus.crp'), 'utf8'),
-          ) as { nom?: string }
-          if (miroirCorpus.nom) nom = miroirCorpus.nom
-        } catch {
-          /* Le nom configuré reste affiché tant que le miroir est absent. */
-        }
+        const nom = nomCorpusDistant(
+          id,
+          compteWebDAV
+            ? nomDepuisAdresse(compteWebDAV.urlServeur)
+            : destinationGitLab?.nomProjet || `Projet ${destinationGitLab?.projetId}`,
+        )
         return {
           type: 'distant',
           id,
@@ -1267,6 +1349,9 @@ function enregistrerIpcCorpus(): () => Promise<void> {
   ipcMain.handle('corpus:modifierCategorie', (_e, id: string, patch: PatchCategorie) =>
     executerDefinitions('theme.modifier', (cible) => cible.modifierCategorie(id, patch)),
   )
+  ipcMain.handle('corpus:importerThemes', (_e, themes: unknown) =>
+    executerDefinitions('theme.creer', (cible) => cible.importerThemes(themes)),
+  )
   ipcMain.handle('corpus:deplacerCategorie', (_e, id: string, sens: -1 | 1) =>
     executerDefinitions('theme.deplacer', (cible) => cible.deplacerCategorie(id, sens)),
   )
@@ -1509,6 +1594,22 @@ function enregistrerIpcCorpus(): () => Promise<void> {
     if (!resultat.courant) throw new Error('Le corpus a changé pendant la correction. Actualisez sa liste de locuteurs.')
     return resultat.valeur
   })
+  ipcMain.handle('corpus:operationsAterminer', () => {
+    const contexte = contextesDistants.actuel
+    if (!contexte) return []
+    const webdav = estContexteNextcloud(contexte) ? contexte : null
+    return lireOperationsAterminer({
+      locuteurs: webdav ? () => webdav.lireSuiviCorrectionLocuteurs() : undefined,
+      themes: () => contexte.lireSuiviOperationTheme(),
+      import: webdav ? () => webdav.lireSuiviImportCorrespondances() : undefined,
+      renommage: () => contexte.lireSuiviRenommageAnon(),
+      dissociation: () => contexte.lireSuiviDissociationAnon(),
+      suppression: () => contexte.lireSuiviSuppressionAnon(),
+      retrait: () => contexte.lireSuiviRetraitVarianteAnon(),
+      'ajout-variante': webdav ? () => webdav.transactions.lireAjoutVariante() : undefined,
+      publication: webdav ? () => webdav.transactions.lirePublicationEntretien() : undefined,
+    })
+  })
   ipcMain.handle('corpus:suiviCorrectionLocuteurs', async () => {
     const execution = executerContexteCommun(async (contexte) => estContexteNextcloud(contexte) ? contexte.lireSuiviCorrectionLocuteurs() : null)
     if (!execution) return null
@@ -1548,6 +1649,12 @@ function enregistrerIpcCorpus(): () => Promise<void> {
     if (contextesDistants.actuel) return executerSelonFournisseur((c) => c.inventaireLocuteursDepuisEntretien(reference), (c) => c.inventaireLocuteursDepuisEntretien(reference))
     return store.inventaireIdentitesLocuteurs()
   })
+  // Les propositions lisent la copie de cet ordinateur : ni le serveur ni le verrou du corpus ne sont sollicités.
+  // La confirmation d'un rapprochement relit, elle, l'état à jour.
+  ipcMain.handle('corpus:propositionsLocuteursDepuisEntretien', () => {
+    exigerGeste(fournisseurCourant(), 'locuteurs.identifier-au-nommage')
+    return store.inventaireIdentitesLocuteurs()
+  })
   ipcMain.handle('corpus:apercuRenommageLocuteurDepuisEntretien', (_e, reference: ReferenceParticipation) => {
     exigerGeste(fournisseurCourant(), 'locuteurs.renommer-depuis-entretien')
     validerReferenceLocuteurOuvert(reference)
@@ -1560,11 +1667,22 @@ function enregistrerIpcCorpus(): () => Promise<void> {
     if (contextesDistants.actuel) return executerSelonFournisseur((c) => c.renommerLocuteurDepuisEntretien(reference, commande), (c) => c.renommerLocuteurDepuisEntretien(reference, commande))
     return store.renommerLocuteurDepuisEntretien(reference, commande)
   })
-  ipcMain.handle('corpus:renommerParticipationDepuisEntretien', (_e, demande: DemandeRenommageParticipation) => {
+  // Le nom saisi dans un entretien ne concerne que cet entretien : il suit le chemin d'une sauvegarde ordinaire.
+  ipcMain.handle('corpus:renommerParticipationDepuisEntretien', async (_e, demande: DemandeRenommageParticipation) => {
     exigerGeste(fournisseurCourant(), 'locuteurs.renommer-participation')
     validerRenommageParticipation(demande)
-    if (contextesDistants.actuel) return executerSelonFournisseur((c) => c.renommerParticipationDepuisEntretien(demande), (c) => c.renommerParticipationDepuisEntretien(demande))
-    return store.renommerParticipationDepuisEntretien(demande)
+    const id = demande.entretienId, contexte = contextesDistants.actuel
+    if (contexte instanceof ContexteGitLab) {
+      if (contexte.etatSession(contexte.ressourceEntretien(id)).etat !== 'edition') throw new Error('La session GitLab ne permet pas cette écriture.')
+      const fichier = store.renommerParticipationLocale(demande)
+      await contexte.marquerSessionSale(contexte.ressourceEntretien(id))
+      return fichier
+    }
+    if (!contexte) store.exigerSessionLocaleEcriture(id)
+    if (estContexteNextcloud(contexte)) contexte.exigerEcritureEntretien(id)
+    const fichier = store.renommerParticipationLocale(demande)
+    if (estContexteNextcloud(contexte)) contexte.sessions.noterSale(id)
+    return fichier
   })
   ipcMain.handle('corpus:journalLister', () => store.journalCorpusLister())
   ipcMain.handle('corpus:journalAnnuler', (_e, id: string) => {
@@ -1634,10 +1752,30 @@ function enregistrerIpcCorpus(): () => Promise<void> {
   ipcMain.handle('corpus:apercuRepriseRetraitVarianteAnon', (_e, operationId: string) => commandesRetrait.preparerReprise(operationId))
   ipcMain.handle('corpus:retirerVarianteAnon', (_e, token: string, confirmee: boolean) => commandesRetrait.appliquer(token, confirmee))
 
-  // Retrait d'un alias : disponible pour un corpus local uniquement.
+  const apercusAliasDistants = new ApercusRetraitAliasDistants<NonNullable<typeof contextesDistants.actuel>>()
   const retraitsAliasAnon = new RetraitsAliasAnon({ store: () => store, local: () => !contextesDistants.actuel })
-  ipcMain.handle('corpus:apercuRetraitAliasAnon', (_e, demande: DemandeRetraitAliasAnon) => retraitsAliasAnon.preparer(demande))
-  ipcMain.handle('corpus:retirerAliasAnon', (_e, token: string, confirmee: boolean) => retraitsAliasAnon.appliquer(token, confirmee))
+  ipcMain.handle('corpus:apercuRetraitAliasAnon', async (_e, demande: DemandeRetraitAliasAnon) => {
+    exigerGeste(fournisseurCourant(), 'anon.retirer-alias')
+    const origine = capturerCorpusCourant(), contexte = origine.contexte
+    if (!contexte) return retraitsAliasAnon.preparer(demande)
+    const instantane = await contexte.instantaneCorrespondances()
+    verifierCorpusCourant(origine)
+    return apercusAliasDistants.preparer(contexte, instantane, demande)
+  })
+  ipcMain.handle('corpus:retirerAliasAnon', async (_e, token: string, confirmee: boolean) => {
+    exigerGeste(fournisseurCourant(), 'anon.retirer-alias')
+    const origine = capturerCorpusCourant(), contexte = origine.contexte
+    if (!contexte) return retraitsAliasAnon.appliquer(token, confirmee)
+    const p = apercusAliasDistants.consommer(contexte, token, confirmee)
+    const resultat = await executerContexteCommun(async (courant) => {
+      verifierCorpusCourant(origine)
+      if (courant !== contexte) throw new Error('Le corpus a changé. Recalculez le bilan.')
+      await courant.retirerAlias(p.commande)
+      return p.bilan
+    })
+    if (!resultat?.courant) throw new Error('Le corpus a changé. Vérifiez le résultat dans le corpus d’origine.')
+    return resultat.valeur
+  })
 
   const suppressionsAnon = new SuppressionsAnon({ store: () => store, local: () => !contextesDistants.actuel,
     exiger: () => exigerGeste(fournisseurCourant(), 'anon.supprimer-partout') })
@@ -1663,6 +1801,11 @@ function enregistrerIpcCorpus(): () => Promise<void> {
     const bilan = await contexte.relireSuiviSuppressionAnon(operationId)
     if (contextesDistants.actuel !== contexte) throw new Error('Le corpus a changé. Rouvrez le corpus cible.')
     return bilan
+  })
+  ipcMain.handle('corpus:abandonnerSuppressionAnon', async (_e, operationId: string) => {
+    const contexte = contextesDistants.actuel
+    if (!estContexteNextcloud(contexte)) throw new Error('L’abandon n’est proposé que pour un corpus Nextcloud.')
+    await contexte.abandonnerSuppressionAnon(operationId)
   })
   ipcMain.handle('corpus:apercuRepriseSuppressionAnon', async (_e, operationId: string) => {
     exigerGeste(fournisseurCourant(), 'anon.supprimer-partout')
@@ -2216,6 +2359,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
     id: config.id,
     urlServeur: config.urlServeur,
     utilisateur: config.utilisateur,
+    nom: nomCorpusDistant(config.id, nomDepuisAdresse(config.urlServeur)),
     motDePasseDisponible: coffre.motDePasseDisponible(config.id),
   })
 
@@ -2227,6 +2371,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
         (compteId) => authentificationGitLab.aConnecte(compteId),
       ))
       .filter((destination): destination is DestinationGitLabPublic => destination !== null)
+      .map((destination) => ({ ...destination, nom: nomCorpusDistant(destination.id, destination.nom) }))
 
   /** Nettoyage best effort après refus de création : supprime la FEUILLE que nous venons de créer.
    *  (Dossiers vides sans corpus, jamais un dossier préexistant de l'utilisateur.) */
@@ -2235,7 +2380,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
       const u = new URL(baseUrl)
       const segments = u.pathname.split('/').filter(Boolean)
       const parent = [u.origin, ...segments.slice(0, -1)].join('/')
-      await new ClientWebDAV({ baseUrl: parent, identifiants }).supprimer(segments[segments.length - 1])
+      await new ClientWebDAV({ baseUrl: parent, identifiants }).supprimer(decodeURIComponent(segments[segments.length - 1]))
     } catch {
       /* best effort : des dossiers vides restants sont sans danger */
     }
@@ -2297,7 +2442,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
     })),
   )
 
-  ipcMain.handle('webdav:connecter', async (_e, params: DemandeConnexionWebDAV): Promise<ResultatConnexionWebDAV> => {
+  const connecterWebDAV = async (params: DemandeConnexionWebDAV): Promise<ResultatConnexionWebDAV> => {
     const client = new ClientWebDAV({
       baseUrl: params.urlServeur.replace(/\/+$/, ''),
       identifiants: { utilisateur: params.utilisateur, motDePasse: params.motDePasse },
@@ -2321,12 +2466,13 @@ function enregistrerIpcCorpus(): () => Promise<void> {
       compte: sansSecret(config),
       profil: { preconditions: profil.preconditions, filesLock: profil.filesLock },
     }
-  })
+  }
+  ipcMain.handle('webdav:connecter', (_e, params: DemandeConnexionWebDAV) => connecterWebDAV(params))
 
   /** Crée un corpus WebDAV sans écraser un corpus existant.
    *  La destination est enregistrée après publication ; le renderer enchaîne sur l'ouverture.
    */
-  ipcMain.handle('webdav:creer', async (_e, params: DemandeCreationWebDAV): Promise<ResultatConnexionWebDAV> => {
+  const creerWebDAV = async (params: DemandeCreationWebDAV): Promise<ResultatConnexionWebDAV> => {
     const baseUrl = params.urlServeur.trim().replace(/\/+$/, '')
     const identifiants = { utilisateur: params.utilisateur.trim(), motDePasse: params.motDePasse }
     try {
@@ -2361,7 +2507,365 @@ function enregistrerIpcCorpus(): () => Promise<void> {
       }
       throw e
     }
+  }
+  ipcMain.handle('webdav:creer', (_e, params: DemandeCreationWebDAV) => creerWebDAV(params))
+
+  /** Connexion à Nextcloud par le navigateur, puis choix du dossier dans l'application. */
+  const sessionsNextcloud = new SessionsNextcloud()
+  const serveursNextcloud = new ServeursNextcloud(
+    join(app.getPath('userData'), 'serveurs-nextcloud.json'),
+    () => coffre.lister().map((compte) => compte.urlServeur),
+  )
+  const tentativesNextcloud = new Map<string, TentativeConnexionNextcloud>()
+  const connexionPublique = (session: SessionNextcloud): ConnexionNextcloudPublique => ({
+    sessionId: session.id,
+    urlServeur: session.urlServeur,
+    utilisateur: session.utilisateur,
   })
+  const messageParcours = (e: unknown): Error => {
+    if (e instanceof ErreurHttp) {
+      if (e.statut === 401 || e.statut === 403) {
+        return new Error('Le serveur refuse ce compte. Connectez-vous de nouveau.')
+      }
+      if (e.statut === 404) return new Error('Ce dossier est introuvable sur le serveur.')
+    }
+    return e instanceof Error ? e : new Error('Le serveur ne répond pas.')
+  }
+
+  ipcMain.handle('webdav:serveursConnus', () => serveursNextcloud.lister())
+
+  ipcMain.handle('webdav:detecterServeur', async (_e, saisie: string): Promise<ResultatDetectionServeur> => {
+    const urlServeur = normaliserAdresseServeur(String(saisie))
+    if (!urlServeur) {
+      return { ok: false, note: 'Saisissez le nom de domaine de votre Nextcloud, par exemple nuage.exemple.org.' }
+    }
+    try {
+      verifierTransportWebDAV(urlServeur)
+    } catch (e) {
+      return { ok: false, note: e instanceof Error ? e.message : 'Adresse de serveur invalide.' }
+    }
+    if (!(await estNextcloud(urlServeur))) {
+      return { ok: false, note: 'Ce serveur n’a pas été reconnu comme un Nextcloud.' }
+    }
+    return { ok: true, serveur: { urlServeur, nom: new URL(urlServeur).host, origine: 'poste' } }
+  })
+
+  ipcMain.handle(
+    'webdav:demarrerConnexion',
+    async (_e, saisie: string, autreCompte?: boolean): Promise<DemarrageConnexionNextcloud> => {
+      const urlServeur = normaliserAdresseServeur(String(saisie))
+      if (!urlServeur) return { etat: 'echec', note: 'Adresse de serveur invalide.' }
+      if (!autreCompte) {
+        // Un compte déjà enregistré sur ce serveur évite de repasser par le navigateur.
+        const existant = coffre.lister().find(
+          (compte) => siteDepuisAdresseDav(compte.urlServeur) === urlServeur && coffre.motDePasseDisponible(compte.id),
+        )
+        const identifiantFichiers = existant ? identifiantFichiersDepuisAdresseDav(existant.urlServeur) : null
+        const motDePasse = existant ? coffre.motDePasse(existant.id) : null
+        if (existant && identifiantFichiers && motDePasse) {
+          const session = sessionsNextcloud.creer({
+            urlServeur,
+            identifiantFichiers,
+            utilisateur: existant.utilisateur,
+            motDePasse,
+          })
+          return { etat: 'connecte', connexion: connexionPublique(session) }
+        }
+      }
+      try {
+        const tentative = await demarrerConnexionNextcloud(urlServeur)
+        const tentativeId = randomUUID()
+        tentativesNextcloud.set(tentativeId, tentative)
+        // L'adresse reste affichée dans l'interface si le navigateur ne s'ouvre pas.
+        shell.openExternal(tentative.lien).catch(() => undefined)
+        return { etat: 'attente', tentativeId, lien: tentative.lien }
+      } catch (e) {
+        if (e instanceof ErreurConnexionNextcloud) return { etat: 'echec', note: e.message }
+        throw e
+      }
+    },
+  )
+
+  ipcMain.handle(
+    'webdav:attendreConnexion',
+    async (_e, tentativeId: string): Promise<ResultatAttenteConnexionNextcloud> => {
+      const tentative = tentativesNextcloud.get(tentativeId)
+      if (!tentative) return { ok: false, annulee: false, note: 'Cette connexion n’est plus en cours.' }
+      try {
+        const acces = await tentative.attendre()
+        const identifiantFichiers = await lireIdentifiantFichiers(acces)
+        const session = sessionsNextcloud.creer({
+          urlServeur: acces.urlServeur,
+          identifiantFichiers,
+          utilisateur: acces.identifiantConnexion,
+          motDePasse: acces.motDePasseApplication,
+        })
+        serveursNextcloud.retenir(acces.urlServeur)
+        return { ok: true, connexion: connexionPublique(session) }
+      } catch (e) {
+        if (e instanceof ErreurConnexionNextcloud) {
+          return { ok: false, annulee: e.motif === 'annulee', note: e.message }
+        }
+        throw e
+      } finally {
+        tentativesNextcloud.delete(tentativeId)
+      }
+    },
+  )
+
+  ipcMain.handle('webdav:annulerConnexion', (_e, tentativeId: string) => {
+    tentativesNextcloud.get(tentativeId)?.annuler()
+  })
+
+  ipcMain.handle('webdav:parcourir', async (_e, sessionId: string, chemin: string) => {
+    try {
+      return await listerContenuNextcloud(sessionsNextcloud.obtenir(sessionId), chemin)
+    } catch (e) {
+      throw messageParcours(e)
+    }
+  })
+
+  ipcMain.handle(
+    'webdav:choisirCorpus',
+    async (_e, sessionId: string, chemin: string): Promise<ResultatConnexionWebDAV> => {
+      const session = sessionsNextcloud.obtenir(sessionId)
+      try {
+        const contenu = await listerContenuNextcloud(session, chemin)
+        if (!contenu.contientCorpus) {
+          return { ok: false as const, note: 'Ce dossier ne contient pas de corpus Sonal.' }
+        }
+      } catch (e) {
+        throw messageParcours(e)
+      }
+      return connecterWebDAV({
+        urlServeur: adresseDossier(session, chemin),
+        utilisateur: session.utilisateur,
+        motDePasse: session.motDePasse,
+      })
+    },
+  )
+
+  ipcMain.handle(
+    'webdav:creerCorpusDans',
+    async (_e, sessionId: string, cheminParent: string, nomCorpus: string): Promise<ResultatConnexionWebDAV> => {
+      const session = sessionsNextcloud.obtenir(sessionId)
+      let chemin: string
+      try {
+        const parent = normaliserCheminNextcloud(cheminParent)
+        const dossier = nomDossierDepuisCorpus(nomCorpus)
+        chemin = parent ? `${parent}/${dossier}` : dossier
+      } catch (e) {
+        return { ok: false as const, note: e instanceof Error ? e.message : 'Nom de corpus invalide.' }
+      }
+      return creerWebDAV({
+        urlServeur: adresseDossier(session, chemin),
+        utilisateur: session.utilisateur,
+        motDePasse: session.motDePasse,
+        nomCorpus,
+      })
+    },
+  )
+
+  /* ── Conversion entre corpus local et corpus Nextcloud ─────────────────
+   *  Convertir crée une copie dans un nouveau dossier, sans toucher l'original.
+   *  Le renderer ouvre ensuite la copie par le parcours d'ouverture habituel.
+   * ─────────────────────────────────────────────────────────────────────── */
+  const signalerConversion = (message: string): void => {
+    for (const w of BrowserWindow.getAllWindows()) {
+      w.webContents.send('conversion:progression', { message } satisfies ProgressionConversion)
+    }
+  }
+  const refusConversion = (e: unknown): RefusConversion => {
+    if (e instanceof ErreurDossierExistant) return { ok: false, raison: 'dossier-existant', dossier: e.dossier }
+    if (e instanceof ErreurProjetNonVierge) return { ok: false, raison: 'projet-non-vierge', note: e.message }
+    if (e instanceof ErreurHttp) {
+      const notes: Record<number, string> = {
+        401: 'Le serveur refuse ce compte. Connectez-vous de nouveau.',
+        403: 'Votre compte n’a pas le droit d’écrire à cet emplacement.',
+        413: 'Le serveur refuse un fichier de cette taille.',
+        507: 'L’espace de stockage du serveur est plein.',
+      }
+      return { ok: false, raison: 'refus', note: `${notes[e.statut] ?? 'Le serveur n’a pas accepté la copie.'} Le corpus n’a pas été converti.` }
+    }
+    const code = (e as NodeJS.ErrnoException | null)?.code
+    if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') {
+      return { ok: false, raison: 'refus', note: 'Impossible d’écrire à cet emplacement. Choisissez un autre dossier.' }
+    }
+    if (code === 'ENOSPC') return { ok: false, raison: 'refus', note: 'Le disque est plein. Le corpus n’a pas été converti.' }
+    return { ok: false, raison: 'refus', note: e instanceof Error ? e.message : 'La conversion a échoué.' }
+  }
+
+  ipcMain.handle(
+    'conversion:versNextcloud',
+    async (_e, sessionId: string, cheminParent: string, nomCorpus: string): Promise<ResultatConversionNextcloud> => {
+      if (!contexteCharge || contextesDistants.actuel) {
+        return { ok: false, raison: 'refus', note: 'Ouvrez d’abord le corpus local à convertir.' }
+      }
+      let baseUrl: string | null = null
+      let identifiants = { utilisateur: '', motDePasse: '' }
+      let racineCreee = false
+      try {
+        const session = sessionsNextcloud.obtenir(sessionId)
+        identifiants = { utilisateur: session.utilisateur, motDePasse: session.motDePasse }
+        const parent = normaliserCheminNextcloud(cheminParent)
+        const dossier = nomDossierDepuisCorpus(nomCorpus)
+        const clientParent = new ClientWebDAV({ baseUrl: adresseDossier(session, parent), identifiants })
+        if (await dossierDistantExiste(clientParent, dossier)) {
+          return { ok: false, raison: 'dossier-existant', dossier }
+        }
+        const source = lireSourceConversion(store, dossierCourant)
+        baseUrl = adresseDossier(session, parent ? `${parent}/${dossier}` : dossier)
+        racineCreee = (await new PublieurCorpus({ baseUrl, identifiants }).preparerRacine()).feuilleCreee
+        const client = new ClientWebDAV({ baseUrl, identifiants })
+        if (!(await profilerServeur(client)).preconditions) {
+          throw new Error('Ce serveur ne protège pas les fichiers contre les écrasements entre collègues. Le corpus n’a pas été converti.')
+        }
+        const bilan = await copierVersNextcloud({
+          source,
+          dossierDocs: join(dossierCourant, DOSSIER_DOCS_PROJET),
+          client,
+          nom: nomCorpus,
+          signaler: signalerConversion,
+        })
+        const config = coffre.enregistrer({ urlServeur: baseUrl, ...identifiants })
+        return { ok: true, compte: sansSecret(config), bilan }
+      } catch (e) {
+        // Seul le dossier créé par cette conversion est retiré, avec ce qui a déjà été envoyé.
+        if (racineCreee && baseUrl) await publierNettoyage(baseUrl, identifiants)
+        return refusConversion(e)
+      }
+    },
+  )
+
+  /** Accès aux audios et documents du corpus distant ouvert, pour une copie sur le poste. */
+  function accesCorpusDistant(contexte: ContexteDistantActif): AccesCorpusDistant {
+    if (estContexteNextcloud(contexte)) {
+      const client = contexte.miroir.accesClient()
+      return {
+        documents: client,
+        telechargerAudio: async (reference, destination) => {
+          if (reference.fournisseur === 'gitlab') throw new Error('Audio hors du corpus.')
+          await client.getBinaireFichier(reference.chemin, destination)
+        },
+      }
+    }
+    return {
+      telechargerAudio: async (reference, destination) => {
+        if (reference.fournisseur === 'gitlab') {
+          // Audio du dépôt absent de la copie de travail : lu à la version courante de la branche.
+          const config = coffre.listerDestinationsGitLab().find((d) => d.id === contexte.id)
+          if (!config) throw new Error('Destination GitLab inconnue.')
+          const client = await authentificationGitLab.client(config.compteId, config.projetId)
+          const transfert = new TransfertGitLab(
+            client,
+            async () => (await LecteurGitLab.depuisBranche(client, config.branche)).commit,
+            config.racine,
+          )
+          await transfert.telechargerFichier(reference.chemin, destination)
+          return
+        }
+        const base = resoudreBaseMedia(coffre, contexte.id)
+        if (!base.ok) throw new Error('Dossier des médias indisponible.')
+        await base.client.getBinaireFichier(reference.chemin, destination)
+      },
+    }
+  }
+
+  ipcMain.handle(
+    'conversion:versLocal',
+    async (_e, dossierParent: string, nomCorpus: string): Promise<ResultatConversionLocale> => {
+      const contexte = contextesDistants.actuel
+      if (!contexte) {
+        return { ok: false, raison: 'refus', note: 'Ouvrez d’abord le corpus en ligne à convertir.' }
+      }
+      try {
+        if (!existsSync(dossierParent)) throw new Error('L’emplacement choisi est introuvable.')
+        const dir = join(dossierParent, nomDossierDepuisCorpus(nomCorpus))
+        verifierCibleLocale(dir)
+        if (existsSync(dir)) return { ok: false, raison: 'dossier-existant', dossier: basename(dir) }
+        const source = lireSourceConversion(store, dossierCourant)
+        const bilan = await copierVersLocal({
+          source,
+          acces: accesCorpusDistant(contexte),
+          dirCible: dir,
+          nom: nomCorpus,
+          signaler: signalerConversion,
+        })
+        return { ok: true, dir, bilan }
+      } catch (e) {
+        return refusConversion(e)
+      }
+    },
+  )
+
+  ipcMain.handle(
+    'conversion:versGitLab',
+    async (
+      _e,
+      demande: DemandeOuvertureGitLab,
+      nomCorpus: string,
+      dossierMedias: DossierMediasNextcloud | null,
+    ): Promise<ResultatConversionGitLab> => {
+      if (!contexteCharge || contextesDistants.actuel) {
+        return { ok: false, raison: 'refus', note: 'Ouvrez d’abord le corpus local à convertir.' }
+      }
+      const trace: TraceConversionGitLab = { fichiers: [], medias: [] }
+      let depot: DepotCommitsGitLabClient | null = null
+      let clientMedias: ClientWebDAV | null = null
+      let bilan: BilanConversion
+      let baseMedia: BaseMediaVerifiee | undefined
+      try {
+        const nom = nomCorpus.trim()
+        if (!nom) throw new Error('Le nom du corpus est invalide.')
+        const compte = coffre.listerComptesGitLab().find((c) => c.id === demande.compteId)
+        if (!compte) throw new Error('Compte GitLab inconnu. Reconnectez-vous à GitLab.')
+        const client = await authentificationGitLab.client(compte.id, demande.projetId)
+        await verifierProjetVierge(client, demande.branche)
+        const source = lireSourceConversion(store, dossierCourant)
+        let medias: DossierMediasConversion | null = null
+        if (dossierMedias) {
+          const session = sessionsNextcloud.obtenir(dossierMedias.sessionId)
+          const preparation = await preparerBaseMediaVerifiee({
+            urlBase: adresseDossier(session, normaliserCheminNextcloud(dossierMedias.chemin)),
+            utilisateur: session.utilisateur,
+            motDePasse: session.motDePasse,
+          })
+          if (!preparation.ok) throw new Error('Le dossier Nextcloud des audios ne répond pas ou refuse ce compte.')
+          baseMedia = preparation.base
+          clientMedias = new ClientWebDAV({
+            baseUrl: baseMedia.urlBase,
+            identifiants: { utilisateur: baseMedia.utilisateur, motDePasse: baseMedia.motDePasse },
+          })
+          medias = { client: clientMedias, sousDossier: nomDossierDepuisCorpus(nom) }
+        }
+        depot = new DepotCommitsGitLabClient(client)
+        bilan = await copierVersGitLab({
+          source,
+          depot,
+          branche: demande.branche,
+          medias,
+          dossierDocs: join(dossierCourant, DOSSIER_DOCS_PROJET),
+          nom,
+          trace,
+          signaler: signalerConversion,
+        })
+      } catch (e) {
+        if (depot) await nettoyerConversionGitLab({ depot, branche: demande.branche, medias: clientMedias, trace })
+        return refusConversion(e)
+      }
+      try {
+        // Les audios n'étant pas dans le dépôt, le dossier Nextcloud est déclaré avec la destination.
+        const ouverture = await transitionner(() => ouvertureGitLab.ouvrirCopie(demande, bilan.audios > 0 ? baseMedia : undefined))
+        return { ok: true, ouverture, bilan }
+      } catch (e) {
+        return {
+          ok: false,
+          raison: 'refus',
+          note: `Le corpus a été copié sur GitLab, mais il n’a pas pu être ouvert : ${e instanceof Error ? e.message : 'erreur inconnue'}. Ouvrez-le depuis « Ouvrir un corpus distant ».`,
+        }
+      }
+    },
+  )
 
   /** Prépare entièrement un corpus distant avant de fermer l'ancien contexte,
    *  puis effectue une bascule atomique. */
@@ -2707,6 +3211,25 @@ function enregistrerIpcCorpus(): () => Promise<void> {
     return resultat.courant
       ? resultat.valeur
       : { ok: false as const, raison: 'contexte-remplace' }
+  })
+
+  // Entretien modifié ailleurs pendant son ouverture : consultation et choix de l'utilisateur.
+  ipcMain.handle('distant:versionServeurConflit', (_e, id: string) => {
+    const contexte = contextesDistants.actuel
+    return estContexteNextcloud(contexte) ? contexte.versionServeurEnConflit(id) : null
+  })
+  ipcMain.handle('distant:garderMaVersion', async (_e, id: string) => {
+    const execution = executerContexteDistant((courant) => courant.garderMaVersion(id))
+    if (!execution) return { ok: false as const, raison: 'aucune session' }
+    const resultat = await execution
+    return resultat.courant ? resultat.valeur : { ok: false as const, raison: 'contexte-remplace' }
+  })
+  ipcMain.handle('distant:prendreVersionServeur', async (_e, id: string) => {
+    const execution = executerContexteDistant((courant) => courant.prendreVersionServeur(id))
+    if (!execution) throw new Error('Aucun corpus en ligne ouvert.')
+    const resultat = await execution
+    if (!resultat.courant) throw new Error('Le corpus a changé pendant la commande.')
+    return resultat.valeur
   })
 
   /** Orphelins détectables après un crash. */
@@ -3057,8 +3580,8 @@ function enregistrerIpcCorpus(): () => Promise<void> {
   )
   // Session d'écriture d'un lot de corpus : dossier choisi UNE fois, puis
   // écritures atomiques limitées à ce dossier (noms re-sécurisés au main).
-  ipcMain.handle('export:corpusChoisirDossier', (e, nomSuggere: string) =>
-    choisirDossierCorpus(e, nomSuggere),
+  ipcMain.handle('export:corpusChoisirDossier', (e, nomSuggere: string, nouveauProjet?: boolean) =>
+    choisirDossierCorpus(e, nomSuggere, nouveauProjet === true),
   )
   ipcMain.handle('export:corpusLister', (e) => listerDossierCorpus(e))
   ipcMain.handle('export:corpusEcrireTexte', (e, nom: string, contenu: string) =>
@@ -3090,11 +3613,11 @@ function enregistrerIpcCorpus(): () => Promise<void> {
   // Import d'un MODÈLE de modalités (« Importer un modèle… » dans l'éditeur de variables) :
   //  le dialogue n'accepte qu'un JSON, lu ici (même gabarit que dialog:choisirTexte) ;
   //  la validation du contenu se fait côté renderer.
-  ipcMain.handle('dialog:choisirJson', async (e, defaultPath?: string) => {
+  ipcMain.handle('dialog:choisirJson', async (e, defaultPath?: string, libelle?: string) => {
     const r = await montrerOuvrir(e, {
       defaultPath,
       properties: ['openFile'],
-      filters: [{ name: 'Modèle de modalités (JSON)', extensions: ['json'] }],
+      filters: [{ name: `${typeof libelle === 'string' && libelle ? libelle : 'Modèle de modalités'} (JSON)`, extensions: ['json'] }],
     })
     if (r.canceled || r.filePaths.length === 0) return null
     return { nom: basename(r.filePaths[0]), contenu: readFileSync(r.filePaths[0], 'utf8') }
@@ -3180,15 +3703,80 @@ function enregistrerIpcMigration(): void {
   })
 }
 
+const transcriptions = new ServiceTranscription({
+  lireChemin: () => lireSettings().transcrimoi,
+  memoriserChemin: (chemin) => {
+    const s = lireSettings()
+    s.transcrimoi = chemin
+    ecrireSettings(s)
+  },
+  dossierTravail: join(app.getPath('userData'), 'transcriptions'),
+})
+
+// En développement, une liste de versions à essayer peut remplacer celle de l'application.
+const versionsAEssayer = app.isPackaged ? undefined : process.env.SONALPI_VERSIONS_TRANSCRIMOI
+const installationTranscrimoi = new InstallationTranscrimoi({
+  dossier: join(app.getPath('userData'), 'transcrimoi'),
+  versions: versionsAEssayer ? lireVersions(versionsAEssayer) : VERSIONS_TRANSCRIMOI,
+  // Passe par le réseau de Chromium, qui respecte le proxy du poste.
+  telecharger: (url, options) => net.fetch(url, options),
+})
+
+// Transcription automatique par Transcrimoi, installé à part sur le poste.
+function enregistrerIpcTranscription(): void {
+  ipcMain.handle('transcription:etat', () => transcriptions.etat())
+  ipcMain.handle('transcription:localiser', async (e) => {
+    const r = await montrerOuvrir(e, {
+      title: 'Où se trouve Transcrimoi ?',
+      properties: ['openFile'],
+      filters: process.platform === 'win32' ? [{ name: 'Transcrimoi', extensions: ['exe'] }] : [],
+    })
+    if (r.canceled || r.filePaths.length === 0) return null
+    return transcriptions.adopter(r.filePaths[0])
+  })
+  ipcMain.handle('transcription:ouvrirPageInstallation', () => ouvrirPageTranscrimoi())
+  ipcMain.handle('transcription:versions', () => installationTranscrimoi.proposees(lireSettings().transcrimoi))
+  ipcMain.handle('transcription:installer', async (e, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('Version de Transcrimoi invalide.')
+    const envoyer = (p: ProgressionInstallation | null): void => {
+      if (!e.sender.isDestroyed()) e.sender.send('transcription:installation', p)
+    }
+    const executable = await installationTranscrimoi.installer(id, envoyer).finally(() => envoyer(null))
+    return executable ? transcriptions.adopter(executable) : null
+  })
+  ipcMain.handle('transcription:annulerInstallation', () => installationTranscrimoi.annuler())
+  // L'avancement et l'issue ne sont envoyés qu'à la fenêtre qui a lancé la transcription.
+  ipcMain.handle('transcription:lancer', (e, entretienId: unknown, cheminAudio: unknown) => {
+    if (typeof entretienId !== 'string' || entretienId === '' || typeof cheminAudio !== 'string' || cheminAudio === '') {
+      throw new Error('Demande de transcription invalide.')
+    }
+    const envoyer = (canal: string, donnee: unknown): void => {
+      if (!e.sender.isDestroyed()) e.sender.send(canal, donnee)
+    }
+    return transcriptions.lancer(entretienId, cheminAudio, {
+      progression: (p) => envoyer('transcription:progression', p),
+      fin: (f) => envoyer('transcription:fin', f),
+    })
+  })
+  ipcMain.handle('transcription:annuler', (_e, entretienId: unknown) => {
+    if (typeof entretienId === 'string') transcriptions.annuler(entretienId)
+  })
+}
+
 let nettoyerAvantQuit: (() => Promise<void>) | null = null
 let fermetureAutorisee = false
 let fermetureEnCours = false
 
 app.whenReady().then(() => {
   if (!instancePrincipale) return
-  nettoyerAvantQuit = enregistrerIpcCorpus()
+  const nettoyerCorpus = enregistrerIpcCorpus()
+  nettoyerAvantQuit = async () => {
+    await Promise.all([transcriptions.toutAnnuler(), installationTranscrimoi.suspendre()])
+    await nettoyerCorpus()
+  }
   enregistrerIpcExemples()
   enregistrerIpcMigration()
+  enregistrerIpcTranscription()
   majMenu()
   createWindow()
   app.on('activate', () => {

@@ -40,6 +40,26 @@ function banc() {
   return { serveur, requetes, interception, provider, verifierConditions }
 }
 
+describe('réservations — refus passager du serveur', () => {
+  it('une création refusée en 423 juste après une libération est redemandée', async () => {
+    DELAIS_REESSAI_VERROU_MS.fill(0)
+    const b = banc()
+    let refus = 2
+    b.interception.avant = (r) => r.method === 'PUT' && refus-- > 0 ? new Response('verrouillé', { status: 423 }) : undefined
+    expect((await b.provider().acquerir(CHEMIN)).ok).toBe(true)
+    expect(b.requetes.filter((r) => r.method === 'PUT')).toHaveLength(3)
+    b.verifierConditions()
+  })
+
+  it('un 423 persistant reste une erreur', async () => {
+    DELAIS_REESSAI_VERROU_MS.fill(0)
+    const b = banc()
+    b.interception.avant = (r) => r.method === 'PUT' ? new Response('verrouillé', { status: 423 }) : undefined
+    await expect(b.provider().acquerir(CHEMIN)).rejects.toMatchObject({ statut: 423 })
+    expect(b.serveur.reservationDe(CHEMIN)).toBeUndefined()
+  })
+})
+
 describe('réservations — changements entre vérification et action', () => {
   it.each(['avant', 'apres'] as const)('un battement ne remplace pas le concurrent arrivé %s la relecture', async (moment) => {
     const b = banc()
@@ -48,7 +68,8 @@ describe('réservations — changements entre vérification et action', () => {
     b.serveur.poser(CHEMIN, b.serveur.contenuDe(CHEMIN)!)
     let lectures = 0
     b.interception[moment] = (r) => {
-      if (r.method === 'GET' && ++lectures === 2) b.serveur.poser(CHEMIN, AUTRE)
+      // Le battement ne relit qu'après le refus de son écriture : la première lecture est la relecture.
+      if (r.method === 'GET' && ++lectures === 1) b.serveur.poser(CHEMIN, AUTRE)
     }
     expect((await p.battre(CHEMIN)).ok).toBe(false)
     expect(b.serveur.contenuDe(CHEMIN)).toBe(AUTRE)
@@ -73,7 +94,7 @@ describe('réservations — changements entre vérification et action', () => {
     const b = banc()
     const p = b.provider()
     await p.acquerir(CHEMIN)
-    b.interception.avant = (r) => r.method === 'DELETE' ? new Response('panne', { status: 503 }) : undefined
+    b.interception.avant = (r) => r.method === 'PUT' && r.headers.has('If-Match') ? new Response('panne', { status: 503 }) : undefined
     await expect(p.liberer(CHEMIN)).rejects.toThrow()
     b.interception.avant = null
     let lectures = 0
@@ -120,7 +141,7 @@ describe('réservations — changements entre vérification et action', () => {
     expect((await p.acquerir(CHEMIN)).ok).toBe(true)
     expect((await p.battre(CHEMIN)).ok).toBe(true)
     await p.liberer(CHEMIN)
-    expect(b.serveur.contenuDe(CHEMIN)).toBeUndefined()
+    expect(b.serveur.reservationDe(CHEMIN)).toBeUndefined()
     b.verifierConditions()
   })
 

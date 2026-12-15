@@ -79,7 +79,8 @@ export class GardePseudosWebDAV {
     const debut = Date.now()
     const acquisition = await provider.acquerir(cheminCorpus)
     if (!acquisition.ok) {
-      throw new Error(`${messageRefusDefinitions(acquisition.tenuPar, this.identite().machineId)} Votre travail est conservé sur ce poste.`)
+      // L'interface rappelle elle-même que le travail reste sur ce poste.
+      throw new Error(messageRefusDefinitions(acquisition.tenuPar, this.identite().machineId))
     }
     // Le verrou vient d'être posé : sa durée garantie suffit, sans le relire tout de suite.
     const droitFrais = { debut, dureeGarantieMs: acquisition.dureeGarantieMs }

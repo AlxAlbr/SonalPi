@@ -1,3 +1,4 @@
+import type { OngletDroite } from '../entretien/ongletsEntretien'
 import { ref, type Ref } from 'vue'
 import { importerFichier } from '../../formatSonal/sas'
 import { avecAttente } from '../../attente'
@@ -71,7 +72,7 @@ interface CorpusOperations {
 
 interface EntretienOperations {
   ouvertId: Ref<string | null>
-  ongletDroite: Ref<'themes' | 'locuteurs' | 'donnees' | 'journal' | 'anon' | 'notes' | 'commentaires'>
+  ongletDroite: Ref<OngletDroite>
   editeurDisponible: () => boolean
   sauver: () => Promise<void>
   donneesExport: () => Omit<EntreeExport, 'codebook' | 'variables' | 'reglesAnon'> & {
@@ -81,7 +82,7 @@ interface EntretienOperations {
   }
   fusionPossible: (copie: EntretienFichier) => boolean
   absorberFusion: (copie: EntretienFichier) => Promise<unknown>
-  remplacerParCopie: (copie: EntretienFichier) => Promise<void>
+  remplacerParCopie: (copie: EntretienFichier, enregistrer?: boolean) => Promise<void>
   allerAuTexte: (pos: number) => void
 }
 
@@ -113,6 +114,8 @@ export function useOperationsCorpus(deps: {
     genererOnde: (id: string, audioRef: string) => Promise<void>
     rafraichirAudios: () => Promise<void>
     regenererOndesManquantes: () => Promise<void>
+    /** Sur un corpus en ligne, envoie l'audio importé sur le serveur et le relie à l'entretien. */
+    partagerAudio?: (id: string, source: string) => Promise<void>
   }
   distant: {
     idCourant: Ref<string | null>
@@ -232,7 +235,8 @@ export function useOperationsCorpus(deps: {
     divergenceProposee.value = null
   }
 
-  function plusTardDivergence(): void {
+  /** Ferme le dialogue sans choisir, quand l'entretien est en lecture seule ; la copie reste sur ce poste. */
+  function fermerDivergence(): void {
     divergenceProposee.value = null
   }
 
@@ -275,7 +279,10 @@ export function useOperationsCorpus(deps: {
     }
     if (audioChemin) {
       const audio = await window.sonal.corpus.assignerAudio(id, audioChemin)
-      if (audio) await deps.medias.genererOnde(id, audio.audioRef)
+      if (audio) {
+        void deps.medias.partagerAudio?.(id, audioChemin)
+        await deps.medias.genererOnde(id, audio.audioRef)
+      }
       await deps.medias.rafraichirAudios()
     }
     if (options.ouvrir !== false) await deps.cycle.ouvrirEntretien(id)
@@ -434,7 +441,7 @@ export function useOperationsCorpus(deps: {
         casSelectionnes,
         owner: 'SonalPi',
       })
-      const dossier = await window.sonal.export.corpus.choisirDossier(`${modele.nom}_qualcoder.qda`)
+      const dossier = await window.sonal.export.corpus.choisirDossier(`${modele.nom}_qualcoder.qda`, true)
       if (!dossier) return { etat: 'annule' }
       try {
         await window.sonal.export.corpus.ecrireQualcoder(modele)
@@ -523,7 +530,7 @@ export function useOperationsCorpus(deps: {
 
   async function ouvrirOnglet(
     id: string,
-    onglet: 'locuteurs' | 'notes' | 'donnees',
+    onglet: 'notes' | 'donnees',
   ): Promise<void> {
     await deps.cycle.ouvrirEntretien(id)
     if (deps.entretien.ouvertId.value === id) deps.entretien.ongletDroite.value = onglet
@@ -568,7 +575,7 @@ export function useOperationsCorpus(deps: {
     confirmerFusion,
     jeterDivergence,
     garderMaVersion,
-    plusTardDivergence,
+    fermerDivergence,
     ajouterEntretien,
     exportOuvert,
     ouvrirExport,
@@ -587,7 +594,6 @@ export function useOperationsCorpus(deps: {
     supprimer,
     ouvrirAuSegment,
     allerSaisieDonnees: (id: string) => ouvrirOnglet(id, 'donnees'),
-    allerLocuteurs: (id: string) => ouvrirOnglet(id, 'locuteurs'),
     allerNotes: (id: string) => ouvrirOnglet(id, 'notes'),
     demanderSuppressionEntretien,
     confirmerSuppressionEntretien,

@@ -10,26 +10,30 @@ import { pluginGouttiere, gouttierePluginKey } from '../editor/locuteursGutter'
 import { pluginLecture } from '../editor/lecture'
 import { pluginMenuContexte } from '../editor/menuContexte'
 import { pluginCopiePseudonymisee } from '../editor/copiePseudonymisee'
+import { pluginSelectionAffichee } from '../editor/selectionAffichee'
+import { pluginJointures } from '../editor/jointures'
 import { pluginCommentairesMarge } from '../editor/commentairesMarge'
-import { pluginReperage } from '../editor/reperage'
+import { pluginReperage, reperagePluginKey } from '../editor/reperage'
 import { pluginRecherche } from '../editor/recherche'
 import { pluginRemapJournal } from '../editor/journalRemap'
 import { reinitialiserHistoriqueFrappe, traiterRaccourciAnnulation } from '../editor/historiqueFrappe'
 import { creerDetectionDoubleAlt, estToucheAlt, SEUIL_DOUBLE_APPUI } from '../editor/raccourcisLecture'
+import { creerSaisieRaccourciLocuteur } from '../editor/raccourcisLocuteurs'
 import { libelleGouttiere, nomDeLocuteur } from '../../shared/entretien/locuteurs'
 import { estOrpheline, type Annotation } from '../../shared/entretien/annotation'
 import type { Entretien } from '../../shared/entretien/entretien'
 import type { Ancre } from '../../shared/entretien/audio'
-import { bornesTour, formaterTemps, toursHorodates, type BlocHorodatage } from '../../shared/entretien/horodatage'
+import { bornesTour, completerAncresTours, formaterTemps, toursHorodates, type BlocHorodatage } from '../../shared/entretien/horodatage'
 import type { BlocParole } from '../../shared/entretien/statistiquesLocuteurs'
 import { useSynchroAudio } from './useSynchroAudio'
 import { useRechercheEntretien } from './entretien/useRechercheEntretien'
 import { useJournalEntretien } from './entretien/useJournalEntretien'
 import { useValeursEntretien } from './entretien/useValeursEntretien'
 import { useNotesEntretien } from './entretien/useNotesEntretien'
+import { ORDRE_ONGLETS, ongletsAffiches, type OngletDroite } from './entretien/ongletsEntretien'
 import { useLocuteursEntretien } from './entretien/useLocuteursEntretien'
-import { useRenommageLocuteurOuvert } from './entretien/useRenommageLocuteurOuvert'
-import { verifierRelectureRenommage, verifierRelectureRenommageParticipation, signaturePayloadEntretien } from '../../shared/entretien/renommageGlobal'
+import { verifierRelectureRenommageParticipation, signaturePayloadEntretien } from '../../shared/entretien/renommageGlobal'
+import { avecAttente } from '../attente'
 import { payloadApresRapprochement, verifierPayloadRelecture, verifierRelectureIdentification } from '../../shared/entretien/identificationLocuteurs'
 import type { DemandeRapprochementNommage } from '../../shared/corpus/contratsLocuteurs'
 import type { InventaireIdentitesLocuteurs } from '../../shared/corpus/inventaireLocuteurs'
@@ -44,6 +48,7 @@ import { fusionnerEntretiens, corpsIdentiques } from '../../shared/entretien/fus
 import { creerReperePassage } from '../../shared/entretien/reperesPassages'
 import type { ReperePassage } from '../../shared/entretien/reperesPassages'
 import { snapToWord } from '../editor/snap'
+import { passageTraite } from '../editor/passageTraite'
 import type { LegacyBlobs } from '../formatSonal/importSonal'
 
 type Extrait = { id: string; texte: string; locuteurs: string[] }
@@ -192,9 +197,8 @@ export function useEntretien(deps: {
   /** L'entretien ouvert est-il éditable ? (corpus local : toujours ; distant :
    *  seulement si NOUS tenons son verrou — état renvoyé par lireEntretien.) */
   entretienEditable?: () => boolean
-  renommageGlobalPossible?: () => boolean
   identificationLocuteursPossible?: () => boolean
-  apresRenommageGlobal?: () => void
+  apresCorrectionLocuteurs?: () => void
 }) {
   const auteur = 'moi'
   const genId = () => 'a-' + Math.random().toString(36).slice(2, 9)
@@ -252,8 +256,8 @@ export function useEntretien(deps: {
     valeursGen: {},
     audioRef: null,
   })
-  // L'entretien s'ouvre sur le premier onglet de travail.
-  const ongletDroite = ref<'themes' | 'locuteurs' | 'donnees' | 'journal' | 'anon' | 'notes' | 'commentaires'>('locuteurs')
+  // L'entretien s'ouvre sur le premier onglet de travail affiché.
+  const ongletDroite = ref<OngletDroite>(ongletsAffiches.value[0] ?? ORDRE_ONGLETS[0])
   // Sélection courante pour l'onglet Anon (texte + plage snappée au mot) :
   // c'est elle qui peuple le « Nom » de la ligne de saisie. REQUÊTE, jamais
   // stockée — recalculée au moindre déplacement du curseur.
@@ -379,16 +383,6 @@ export function useEntretien(deps: {
     reinitialiserJournal,
   } = journalEntretien
 
-  const renommageOuvert = useRenommageLocuteurOuvert({
-    participations: locuteurs, ouvertId,
-    disponible: () => !!deps.renommageGlobalPossible?.() && !deps.lectureSeule?.(),
-    sauver: async () => { await locuteursEntretien.attendreNommages(); await viderSauvegarde() },
-    suspendre: () => suspendrePourCorrectionLocuteurs(true),
-    appliquer: appliquerNomsRenommes,
-    terminer: terminerRenommage,
-    apresCorrection: () => deps.apresRenommageGlobal?.(),
-    apresValidation: (reference) => locuteursEntretien.proposerRapprochement(reference),
-  })
   const locuteursEntretien = useLocuteursEntretien({
     locuteurs,
     ouvertId,
@@ -411,8 +405,6 @@ export function useEntretien(deps: {
         }, false)
     },
     rapprocher: (demande, inventaire) => rapprocherAuNommage(demande, inventaire),
-    renommageGlobalPossible: deps.renommageGlobalPossible,
-    demanderRenommageGlobal: (reference, nom) => { void demanderRenommageGlobal(reference, nom) },
     effets: {
       enregistrerAction,
       rafraichirJournal,
@@ -473,9 +465,12 @@ export function useEntretien(deps: {
   })
   const {
     hintCodage,
+    modePipette,
     menuContextuel,
     editionCommentaire,
     coderAvec,
+    basculerPipette,
+    traiterClicPipette,
     retirerCodagesDuCode,
     fermerMenu,
     commenterPlage,
@@ -494,6 +489,7 @@ export function useEntretien(deps: {
   // --- État de persistance de l'entretien ouvert ---
   const refusFormat = ref<string | null>(null)
   const etatSauvegarde = ref<'à jour' | 'modifié' | 'sauvegarde…'>('à jour')
+  const audioSuitClicTexte = ref(true)
   let chargement = false
 
   // --- Éditeur TipTap + plugins (moteur POC vendoré) ---
@@ -508,8 +504,10 @@ export function useEntretien(deps: {
         pluginLecture(),
         pluginReperage(),
         pluginRecherche(),
-        pluginMenuContexte(entretien, annotationsEntretien.ouvrirMenuContexte),
+        pluginMenuContexte(entretien, annotationsEntretien.ouvrirMenuContexte, deps.estCodeActif),
         pluginCopiePseudonymisee(entretien),
+        pluginSelectionAffichee(),
+        pluginJointures(annotationsEntretien.fusionnerJointure),
         pluginCommentairesMarge(entretien, editerCommentaire),
       ]
     },
@@ -517,6 +515,12 @@ export function useEntretien(deps: {
   // Le double appui sur Espace contrôle la lecture sans ajouter de texte.
   let derniereEspace = 0
   const doubleAlt = creerDetectionDoubleAlt()
+  const saisieLocuteur = creerSaisieRaccourciLocuteur()
+  /** Attribue le locuteur de ce numéro dans la liste, s'il existe. */
+  function attribuerLocuteurNumero(editable: boolean, numero: number) {
+    const locuteur = locuteurs.value[numero - 1]
+    if (locuteur && editable) attribuerLoc(locuteur.index)
+  }
   /** Verrou tenu par autrui sur l'entretien OUVERT (null sinon) — alimente le
    *  bandeau « tenu par X depuis HH:MM ». */
   const verrouAutrui = ref<{ userId: string; machineId: string; acquiredAt: string } | null>(null)
@@ -526,16 +530,23 @@ export function useEntretien(deps: {
     extensions: [StarterKit, BlocAttributs, MoteurExtension],
     editorProps: {
       attributes: { class: 'editeur' },
-      // Un CLIC (pas un drag de sélection) → seek audio à cet endroit.
-      // On ne consomme pas l'événement : le curseur se place normalement.
+      // Un clic, sans glisser, cale l'audio à cet endroit si l'option est active.
+      // L'événement reste libre pour placer normalement le curseur.
       handleClick: (_view, pos) => {
-        deps.clicTexte?.(pos)
+        traiterClicPipette(pos)
+        if (audioSuitClicTexte.value) deps.clicTexte?.(pos)
         return false
       },
       handleDOMEvents: {
         blur: () => {
           derniereEspace = 0
           doubleAlt.reinitialiser()
+          saisieLocuteur.reinitialiser()
+          return false
+        },
+        keyup: (view, event) => {
+          const numero = saisieLocuteur.relache(event)
+          if (numero !== null) attribuerLocuteurNumero(view.editable, numero)
           return false
         },
       },
@@ -543,6 +554,13 @@ export function useEntretien(deps: {
       // Pour le double Espace, la première espace insérée est retirée.
       handleKeyDown: (view, event) => {
         if (traiterRaccourciAnnulation(view, event)) return true
+        // Ctrl suivi du numéro d'un locuteur l'attribue,
+        // même quand l'onglet Locuteurs n'est pas affiché.
+        const raccourciLocuteur = saisieLocuteur.appui(event, locuteurs.value.length)
+        if (raccourciLocuteur.consomme) {
+          if (raccourciLocuteur.numero !== null) attribuerLocuteurNumero(view.editable, raccourciLocuteur.numero)
+          return true
+        }
         const decalage = doubleAlt.appui(event)
         if (estToucheAlt(event)) {
           derniereEspace = 0
@@ -619,19 +637,57 @@ export function useEntretien(deps: {
   let tourCurseurPrec: number | null = null
   let entretienBarre: string | null = null
 
-  /** Tours du document et le tour contenant le curseur, pour la barre. */
-  function analyserTours(): { tours: TourBarre[]; tourCurseur: number | null } {
-    const ed = editor.value
-    if (!ed) return { tours: [], tourCurseur: null }
+  /** Paragraphes du document vus par l'horodatage, et la position de chacun. */
+  function lireBlocs(ed: Editor): { blocs: BlocHorodatage[]; offsets: number[] } {
     const blocs: BlocHorodatage[] = []
     const offsets: number[] = []
     ed.state.doc.forEach((node, offset) => {
       if (node.type.name !== 'paragraph') return
-      blocs.push({ pos: offset + 1, longueur: node.content.size, loc: (node.attrs.loc ?? null) as number | null })
+      const debut = node.firstChild?.text ?? ''
+      const fin = node.lastChild?.text ?? ''
+      blocs.push({
+        pos: offset + 1,
+        longueur: node.content.size,
+        loc: (node.attrs.loc ?? null) as number | null,
+        blancsDebut: debut.trim() ? debut.length - debut.trimStart().length : 0,
+        blancsFin: fin.trim() ? fin.length - fin.trimEnd().length : 0,
+      })
       offsets.push(offset)
     })
+    return { blocs, offsets }
+  }
+
+  /** Dernier calcul des ancres complétées, gardé tant que ni le texte ni les ancres ne changent. */
+  let ancresCompletes: { doc: unknown; source: Ancre[]; nombre: number; ancres: Ancre[] } | null = null
+  /** Ancres de l'entretien, avec une borne estimée là où un changement de locuteur a coupé un passage.
+   *  À lire seulement : `remplacerAncres` enregistre une modification. */
+  function ancresDesTours(ed: Editor, blocs: BlocHorodatage[]): Ancre[] {
     // Lecture hors réactivité : recalculé à chaque frappe, sur des milliers d'ancres.
-    const ancres = toRaw(entretien.ancres)
+    const source = toRaw(entretien.ancres)
+    const doc = ed.state.doc
+    if (ancresCompletes?.doc !== doc || ancresCompletes.source !== source || ancresCompletes.nombre !== source.length) {
+      ancresCompletes = { doc, source, nombre: source.length, ancres: completerAncresTours(blocs, source) }
+    }
+    return ancresCompletes.ancres
+  }
+
+  /** Enregistre de nouveaux temps : le tableau du modèle est conservé, son contenu est remplacé. */
+  function remplacerAncres(ancres: Ancre[]) {
+    entretien.ancres.splice(0, entretien.ancres.length)
+    for (const a of ancres) entretien.ancres.push(a)
+    ancresCompletes = null
+    oublierProjection()
+    rafraichir()
+    rafraichirGouttiere()
+    planifierSauvegarde()
+  }
+
+  /** Tours du document, leurs ancres et le tour contenant le curseur. */
+  function analyserTours(): { tours: TourBarre[]; tourCurseur: number | null; ancres: Ancre[] } {
+    const ed = editor.value
+    if (!ed) return { tours: [], tourCurseur: null, ancres: [] }
+    const { blocs, offsets } = lireBlocs(ed)
+    const ancres = ancresDesTours(ed, blocs)
     const tours: TourBarre[] = toursHorodates(blocs, ancres).map((t) => ({
       posBloc: offsets[t.premierBloc],
       loc: blocs[t.premierBloc].loc,
@@ -648,7 +704,7 @@ export function useEntretien(deps: {
       if (offset < curseur) bloc = i
     })
     const tour = tours.find((t) => bloc >= t.premierBloc && bloc <= t.dernierBloc)
-    return { tours, tourCurseur: tour?.posBloc ?? null }
+    return { tours, tourCurseur: tour?.posBloc ?? null, ancres }
   }
 
   /** Couleur du locuteur d'un tour (celle des libellés et de la barre). */
@@ -689,7 +745,15 @@ export function useEntretien(deps: {
     }
   }
 
-  /** Passe au tour précédent ou suivant (flèches de la barre) sans déplacer le curseur. */
+  /** Fait défiler le texte jusqu'au tour, sans déplacer le curseur d'écriture. */
+  function defilerVersTour(posBloc: number) {
+    const element = editor.value?.view.nodeDOM(posBloc)
+    if (element instanceof HTMLElement) element.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }
+
+  /** Passe au tour précédent ou suivant (flèches de la barre) :
+   *  le texte défile jusqu'à ce tour et la lecture audio se cale sur son début.
+   *  Le curseur d'écriture ne bouge pas. */
   function allerTourVoisin(sens: 1 | -1) {
     const { tours } = analyserTours()
     const rang = tours.findIndex((t) => t.posBloc === tourAffiche)
@@ -697,6 +761,8 @@ export function useEntretien(deps: {
     if (!voisin) return
     tourAffiche = voisin.posBloc
     rafraichirBarreTour()
+    defilerVersTour(voisin.posBloc)
+    deps.clicTour?.(voisin.posBloc)
   }
 
   function rafraichir() {
@@ -748,42 +814,35 @@ export function useEntretien(deps: {
   }
 
   // --- Synchro audio (ancres temporelles) : scope dédié — le pont temps ↔ texte ---
-  const { majPlageLue, eteindre: eteindrePlageLue, allerAuTexte, tempsAuTexte, tempsDuBloc, oublierProjection } =
+  const { majPlageLue, eteindre: eteindrePlageLue, estDansPlageLue, allerAuTexte, tempsAuTexte, tempsDuBloc, defilerVersTemps, defilerVersPosition, oublierProjection, suiviLecture, enteteEditeur } =
     useSynchroAudio({ editor, ancres: entretien.ancres })
 
   // --- Horodatage d'un tour : lecture et modification des temps de ses ancres ---
   function tourAuBloc(posBloc: number) {
     const ed = editor.value
     if (!ed) return null
-    const blocs: BlocHorodatage[] = []
-    const offsets: number[] = []
-    ed.state.doc.forEach((node, offset) => {
-      if (node.type.name !== 'paragraph') return
-      blocs.push({ pos: offset + 1, longueur: node.content.size, loc: (node.attrs.loc ?? null) as number | null })
-      offsets.push(offset)
-    })
-    const tour = toursHorodates(blocs, entretien.ancres).find((t) => offsets[t.premierBloc] === posBloc)
-    return tour ? { tour, loc: blocs[tour.premierBloc].loc } : null
+    const { blocs, offsets } = lireBlocs(ed)
+    const ancres = ancresDesTours(ed, blocs)
+    const tour = toursHorodates(blocs, ancres).find((t) => offsets[t.premierBloc] === posBloc)
+    return tour ? { tour, loc: blocs[tour.premierBloc].loc, ancres } : null
   }
 
-  /** Ce que la fenêtre d'horodatage affiche pour le tour qui commence au bloc `posBloc`. */
   /** Début du dernier passage du tour qui a du texte (null s'il n'en a pas). */
-  function debutDernierPassage(tour: TourBarre): number | null {
+  function debutDernierPassage(tour: TourBarre, ancres: Ancre[]): number | null {
     const ed = editor.value
     if (!ed) return null
-    const ancres = entretien.ancres
     for (let i = tour.derniereAncre - 1; i >= tour.premiereAncre; i--) {
       if (ed.state.doc.textBetween(ancres[i].pos, ancres[i + 1].pos, ' ').trim()) return ancres[i].t
     }
     return null
   }
 
+  /** Ce que la fenêtre d'horodatage affiche pour le tour qui commence au bloc `posBloc`. */
   function lireHorodatageTour(posBloc: number): HorodatageTour | null {
     const ed = editor.value
     const trouve = tourAuBloc(posBloc)
     if (!ed || !trouve) return null
-    const { tour, loc } = trouve
-    const ancres = entretien.ancres
+    const { tour, loc, ancres } = trouve
     const temps: number[] = []
     const passages: HorodatageTour['passages'] = []
     if (tour.derniereAncre - tour.premiereAncre >= 1) {
@@ -816,7 +875,7 @@ export function useEntretien(deps: {
             fin: avant.derniereAncre - avant.premiereAncre >= 1 ? ancres[avant.derniereAncre].t : null,
             debutDernierPassage:
               avant.derniereAncre - avant.premiereAncre >= 1
-                ? (debutDernierPassage(avant) ?? ancres[avant.premiereAncre].t)
+                ? (debutDernierPassage(avant, ancres) ?? ancres[avant.premiereAncre].t)
                 : null,
           }
         : null,
@@ -852,7 +911,7 @@ export function useEntretien(deps: {
     const trouve = tourAuBloc(posBloc)
     if (!trouve) return false
     const { tour } = trouve
-    const ancres = entretien.ancres
+    const ancres = trouve.ancres.map((a) => ({ ...a }))
     // Le début du tour suivant est écrit avant les ancres du tour : leur insertion ne le décale pas.
     if (debutSuivant != null) {
       const { tours } = analyserTours()
@@ -880,10 +939,7 @@ export function useEntretien(deps: {
         { pos: tour.fin, t: temps[1] },
       )
     }
-    oublierProjection()
-    rafraichir()
-    rafraichirGouttiere()
-    planifierSauvegarde()
+    remplacerAncres(ancres)
     return true
   }
 
@@ -894,11 +950,11 @@ export function useEntretien(deps: {
    */
   function enregistrerTempsTour(posBloc: number, debut: number, fin: number): string | null {
     if (!(debut < fin)) return 'Le début doit être avant la fin du tour.'
-    const { tours } = analyserTours()
+    const { tours, ancres: ancresActuelles } = analyserTours()
     const rang = tours.findIndex((t) => t.posBloc === posBloc)
     if (rang < 0) return 'Ce tour n’est plus dans l’entretien.'
     const tour = tours[rang]
-    const ancres = entretien.ancres
+    const ancres = ancresActuelles.map((a) => ({ ...a }))
     if (tour.derniereAncre - tour.premiereAncre < 1) {
       return 'Ce tour n’a pas encore de temps : utilisez « Affiner… » pour le régler.'
     }
@@ -928,10 +984,7 @@ export function useEntretien(deps: {
     }
     ancres[tour.premiereAncre].t = debut
     ancres[tour.derniereAncre].t = fin
-    oublierProjection()
-    rafraichir()
-    rafraichirGouttiere()
-    planifierSauvegarde()
+    remplacerAncres(ancres)
     return null
   }
 
@@ -942,6 +995,39 @@ export function useEntretien(deps: {
     if (!tour || tour.posBloc === tourAffiche) return
     tourAffiche = tour.posBloc
     rafraichirBarreTour()
+  }
+
+  let finReperageBande: ReturnType<typeof setTimeout> | undefined
+  /** Va au texte placé à cette proportion de l'entretien (0 = début, 1 = fin) :
+   *  la phrase s'affiche au centre, brièvement surlignée, et la barre montre son tour.
+   *  Le curseur d'écriture ne bouge pas. */
+  function allerAProportion(proportion: number) {
+    const ed = editor.value
+    const blocs = blocsParole.value.filter((bloc) => bloc.longueur > 0)
+    if (!ed || !blocs.length) return
+    let reste = Math.min(1, Math.max(0, proportion)) * blocs.reduce((total, bloc) => total + bloc.longueur, 0)
+    let k = 0
+    while (k < blocs.length - 1 && reste >= blocs[k].longueur) reste -= blocs[k++].longueur
+    const { pos, longueur, texte } = blocs[k]
+    const ici = Math.min(longueur - 1, Math.floor(reste))
+    const avant = texte.slice(0, ici).match(/[^.!?…]*$/)![0].trimStart().length
+    const apres = texte.slice(ici).match(/^[^.!?…]*[.!?…]*/)![0].length
+    const phrase = { de: pos + ici - avant, a: pos + ici + apres }
+
+    const { tours } = analyserTours()
+    tourAffiche = tours.findLast((t) => t.posBloc < pos)?.posBloc ?? tourAffiche
+    rafraichirBarreTour()
+    ed.view.dispatch(ed.state.tr.setMeta(reperagePluginKey, phrase))
+    defilerVersPosition(phrase.de)
+    clearTimeout(finReperageBande)
+    finReperageBande = setTimeout(() => {
+      const courant = editor.value
+      // Un autre repérage a pu prendre la place entre-temps.
+      const plage = courant && reperagePluginKey.getState(courant.state)
+      if (plage?.de === phrase.de && plage.a === phrase.a) {
+        courant!.view.dispatch(courant!.state.tr.setMeta(reperagePluginKey, null))
+      }
+    }, 2000)
   }
 
   // --- Autosave (débounce) + persistance de l'entretien ouvert ---
@@ -1001,17 +1087,6 @@ export function useEntretien(deps: {
     tid = undefined
     await sauvegardes
   }
-  function demanderRenommageGlobal(reference: ReferenceParticipation, nom?: string) {
-    locuteursEntretien.reporterRapprochement()
-    locuteursEntretien.messagePersonnes.value = ''
-    return renommageOuvert.preparer(reference, nom)
-  }
-  function confirmerRenommageLocal() {
-    const demande = renommageOuvert.demande.value
-    if (!demande?.localPossible || !demande.nom.trim() || renommageOuvert.occupe.value) return
-    renommageOuvert.annuler()
-    locuteursEntretien.renommerParticipation(demande.reference, demande.nom, 'entretien')
-  }
   async function suspendrePourCorrectionLocuteurs(attendreNommages: boolean): Promise<PayloadEntretien> {
     const id = ouvertId.value, editeur = editor.value
     if (!id || !editeur || editionNomsSuspendue.value) throw new Error('Rouvrez cet entretien avant de renommer le locuteur.')
@@ -1028,22 +1103,6 @@ export function useEntretien(deps: {
       if (ouvertId.value === id) terminerRenommage()
       throw e
     }
-  }
-  function appliquerNomsRenommes(avant: PayloadEntretien, apres: EntretienFichier, locuteurId: string) {
-    verifierRelectureRenommage(avant, apres, locuteurId)
-    verifierRelectureRenommage(avant, { formatVersion: FORMAT_VERSION, lastModified: '', ...payloadCourant() }, locuteurId)
-    const ids = new Set<string>()
-    for (const participation of locuteurs.value) {
-      if (participation.locuteurRef !== locuteurId) continue
-      participation.nom = apres.participations.find((p) => p.id === participation.id)!.nom
-      ids.add(participation.id)
-    }
-    journal.entrees = journal.entrees.filter((e) => e.inverse.type !== 'renommerParticipation' || !ids.has(e.inverse.reference.participationId))
-    editionNomsSuspendue.value = false
-    locuteursEntretien.messagePersonnes.value = ''
-    locuteursEntretien.rapprochementNommage.value = null
-    etatSauvegarde.value = 'à jour'
-    rafraichir(); rafraichirDecorations(); rafraichirGouttiere()
   }
   async function rapprocherAuNommage(demande: DemandeRapprochementNommage, inventaire: InventaireIdentitesLocuteurs) {
     const requete = JSON.parse(JSON.stringify(demande)) as DemandeRapprochementNommage
@@ -1074,7 +1133,7 @@ export function useEntretien(deps: {
       avant = await suspendrePourCorrectionLocuteurs(attendreNommages)
       if (!courant()) throw new Error('L’entretien a changé. Rouvrez le corpus pour vérifier les locuteurs.')
       let apres: EntretienFichier, erreurInitiale: unknown
-      try { apres = await executer() }
+      try { apres = await avecAttente('Enregistrement des locuteurs…', executer) }
       catch (e) {
         erreurInitiale = e
         const relu = await window.sonal.corpus.ouvrirEntretienPourEdition(reference.entretienId)
@@ -1102,7 +1161,7 @@ export function useEntretien(deps: {
       editionNomsSuspendue.value = false
       etatSauvegarde.value = 'à jour'
       rafraichir(); rafraichirDecorations(); rafraichirGouttiere()
-      deps.apresRenommageGlobal?.()
+      deps.apresCorrectionLocuteurs?.()
       const { formatVersion: _v, lastModified: _d, ...payload } = apres
       if (erreurInitiale !== undefined && signaturePayloadEntretien(avant) === signaturePayloadEntretien(payload)) throw erreurInitiale
     } catch (e) {
@@ -1160,7 +1219,6 @@ export function useEntretien(deps: {
     refusFormat.value = null
     chargement = true
     editionNomsSuspendue.value = false; renommageEnCours.value = false
-    renommageOuvert.reinitialiser()
     recherche.reinitialiser()
     chargerContenu(ed, res.data)
     ouvertId.value = id
@@ -1213,9 +1271,9 @@ export function useEntretien(deps: {
     legacyCourant.value = (data.legacy as LegacyBlobs | undefined) ?? { tabAnon: null, notes: '' }
   }
 
-  /** Remplace l'entretien ouvert par une version gardée sur ce poste, puis l'enregistre.
-   *  Sert à garder sa propre version quand l'entretien a été modifié ailleurs entre-temps. */
-  async function remplacerParCopie(copie: EntretienFichier): Promise<void> {
+  /** Remplace l'entretien ouvert par une autre version, puis l'enregistre si demandé.
+   *  Sert à reprendre sa propre version mise de côté, ou à afficher celle du serveur choisie par l'utilisateur. */
+  async function remplacerParCopie(copie: EntretienFichier, enregistrer = true): Promise<void> {
     const ed = editor.value
     if (!ed || !ouvertId.value) return
     annulerSaisiesValeurs()
@@ -1227,7 +1285,8 @@ export function useEntretien(deps: {
     rafraichirGouttiere()
     annotationsEntretien.reinitialiser()
     selectionPassage.value = selectionPassageCourante()
-    planifierSauvegarde()
+    if (enregistrer) planifierSauvegarde()
+    else etatSauvegarde.value = 'à jour'
   }
 
   /** Réinitialise à vide (changement de corpus / suppression de l'entretien ouvert). */
@@ -1236,7 +1295,6 @@ export function useEntretien(deps: {
     ouvertId.value = null
     clearTimeout(tid); tid = undefined
     editionNomsSuspendue.value = false; renommageEnCours.value = false
-    renommageOuvert.reinitialiser()
     selectionPassage.value = null
     recherche.reinitialiser()
     locuteursEntretien.reinitialiser()
@@ -1331,7 +1389,21 @@ export function useEntretien(deps: {
     }
   }
 
-  /** Crée puis enregistre un repère autonome sur la sélection libre courante. */
+  /** Passage visé par un nouveau traitement : la sélection ou, sans sélection,
+   *  le passage déjà traité où se trouve le curseur. */
+  function passageATraiter(): ReturnType<typeof selectionPassageCourante> {
+    const editeur = editor.value
+    if (!editeur || !ouvertId.value) return null
+    if (!editeur.state.selection.empty) return selectionPassageCourante()
+    const plage = passageTraite(entretien.annotations, editeur.state.selection.from, deps.estCodeActif)
+    return plage && {
+      entretienId: ouvertId.value,
+      ...plage,
+      texte: editeur.state.doc.textBetween(plage.from, plage.to, ' '),
+    }
+  }
+
+  /** Crée puis enregistre un repère autonome sur le passage visé. */
   async function enregistrerRepereSelection(attendu?: {
     entretienId: string
     from: number
@@ -1340,7 +1412,7 @@ export function useEntretien(deps: {
     const editeur = editor.value
     if (!editeur || !ouvertId.value) throw new Error("Aucun entretien n'est ouvert.")
     if (!editeur.isEditable) throw new Error("L'entretien est ouvert en lecture seule.")
-    const selection = selectionPassageCourante()
+    const selection = passageATraiter()
     if (!selection) throw new Error('Sélectionnez un passage avant de le référencer.')
     if (attendu && (attendu.entretienId !== selection.entretienId
       || attendu.from !== selection.from || attendu.to !== selection.to)) {
@@ -1396,7 +1468,6 @@ export function useEntretien(deps: {
 
   onBeforeUnmount(() => {
     clearTimeout(tid)
-    renommageOuvert.reinitialiser()
     editor.value?.destroy()
   })
 
@@ -1448,25 +1519,21 @@ export function useEntretien(deps: {
     enregistrerHorodatageTour,
     enregistrerTempsTour,
     suivreTempsLecture,
+    allerAProportion,
+    estDansPlageLue,
     verrouAutrui, // état du verrou de l'entretien ouvert (bandeau lecture seule)
     entreesJournal,
     annulerEntree,
     // gestes
     coderAvec,
+    modePipette,
+    basculerPipette,
     retirerCodagesDuCode,
     attribuerLoc,
     renommerParticipation,
     regulariserLocuteur,
     editionNomsSuspendue,
     renommageEnCours,
-    demandeRenommageGlobal: renommageOuvert.demande,
-    erreurRenommageGlobal: renommageOuvert.erreur,
-    renommageGlobalOccupe: renommageOuvert.occupe,
-    enregistrementRenommageGlobal: renommageOuvert.enregistrement,
-    demanderRenommageGlobal,
-    confirmerRenommageGlobal: renommageOuvert.confirmer,
-    confirmerRenommageLocal,
-    annulerRenommageGlobal: renommageOuvert.annuler,
     messagePersonnes,
     rapprochementNommage,
     rapprochementOccupe,
@@ -1559,7 +1626,7 @@ export function useEntretien(deps: {
     preserverEtAnnulerSauvegarde,
     annulerEtAttendreSauvegarde,
     donneesExport,
-    selectionPassageCourante,
+    passageATraiter,
     selectionPassage,
     enregistrerRepereSelection,
     donneesSourceOuverte,
@@ -1569,6 +1636,10 @@ export function useEntretien(deps: {
     resumeOuvert,
     // synchro audio
     majPlageLue,
+    defilerVersTemps,
+    suiviLecture,
+    enteteEditeur,
+    audioSuitClicTexte,
     allerAuTexte,
     tempsDuBloc,
     tempsAuTexte,

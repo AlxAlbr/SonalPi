@@ -4,12 +4,14 @@ import { utiliserSonal } from '../../../composables/sonal'
 import { EXT_MEDIA } from '../../../../shared/media'
 import { EXT_TEXTE_ENTRETIEN as EXT_TEXTE } from '../../../../shared/importEntretien'
 import { nettoyerMessage } from '../../../erreurs'
+import ChoixTranscrimoi from './ChoixTranscrimoi.vue'
 
 /**
  * « + Ajouter un entretien » — LE point d'entrée unique : une modale à DEUX
  * zones (fichier d'entretien / fichier son), chacune cliquable (dialogue
  * filtré) ou en glisser-déposer. Texte seul = import ; texte+audio = import
- * avec assignation ; audio seul = entretien à transcrire ; sans fichier =
+ * avec assignation ; audio seul = entretien à transcrire, à la main ou
+ * automatiquement avec Transcrimoi ; sans fichier =
  * entretien vide pour commencer à prendre des notes.
  */
 const {
@@ -25,6 +27,10 @@ const {
   creerEntretienVideDistant,
   ouvrirDesignationAudio,
   demandeAjoutEntretien,
+  pasAPas,
+  etatTranscrimoi,
+  actualiserEtatTranscrimoi,
+  lancerTranscription,
 } = utiliserSonal()
 
 // Ouverture depuis le menu applicatif (« Entretiens → Ajouter un entretien ») :
@@ -57,6 +63,14 @@ const erreurLecture = ref(false)
 const titreVide = ref('Nouvel entretien')
 /** Titre du nouvel entretien créé avant le choix de son média distant. */
 const titreDistant = ref('')
+const transcrire = ref(false)
+
+// La transcription automatique est proposée pour un audio arrivé sans texte.
+// Le parcours guidé garde son propre scénario, où la transcription arrive plus tard.
+const transcriptionProposee = computed(() => Boolean(audioChemin.value) && !texte.value && !pasAPas.value)
+const transcriptionChoisie = computed(() => transcriptionProposee.value && transcrire.value)
+const transcrimoiPret = computed(() => etatTranscrimoi.value?.etat === 'pret')
+const transcriptionBloquante = computed(() => transcriptionChoisie.value && !transcrimoiPret.value)
 
 const creationAvecMediaDistantDisponible = computed(() =>
   fournisseurCourant.value === 'webdav' ||
@@ -107,7 +121,12 @@ function ouvrir() {
   titreVide.value = titreVideParDefaut()
   titreDistant.value = ''
   enCours.value = false
+  transcrire.value = false
   ouverte.value = true
+  // La case est cochée d'office quand Transcrimoi est déjà prêt sur ce poste.
+  void actualiserEtatTranscrimoi()
+    .then((etat) => { transcrire.value = etat.etat === 'pret' })
+    .catch(() => undefined)
 }
 function fermer() {
   if (enCours.value || lectureEnCours.value) return
@@ -144,11 +163,29 @@ async function choisirAudio() {
   }
 }
 
+/** Le texte viendra de l'audio : on demande l'audio s'il n'est pas encore choisi. */
+async function choisirTranscription() {
+  if (enCours.value || lectureEnCours.value) return
+  if (!audioChemin.value) await choisirAudio()
+  if (audioChemin.value) activerTranscription()
+}
+function activerTranscription() {
+  transcrire.value = true
+  erreurLecture.value = false
+  message.value = null
+}
+
 async function deposerTexte(e: DragEvent) {
   survolTexte.value = false
   if (enCours.value || lectureEnCours.value) return
   const f = e.dataTransfer?.files[0]
   if (!f) return
+  // Un audio déposé à la place du texte est un audio à transcrire.
+  if (!texte.value && !pasAPas.value && EXT_AUDIO.includes(ext(f.name))) {
+    deposerAudio(e)
+    activerTranscription()
+    return
+  }
   if (!EXT_TEXTE.includes(ext(f.name))) {
     message.value = `« ${f.name} » n'est pas un fichier d'entretien (${EXT_TEXTE.map((x) => '.' + x).join(', ')}).`
     return
@@ -184,7 +221,7 @@ function deposerAudio(e: DragEvent) {
 }
 
 async function valider() {
-  if (enCours.value || lectureEnCours.value || erreurLecture.value) return
+  if (enCours.value || lectureEnCours.value || erreurLecture.value || transcriptionBloquante.value) return
   // Garde pas-à-pas (étape « Charger un entretien ») : tant que l'étape active
   // n'est pas validée, seuls srt/1Coordinatrice.srt + audio/1Coordinatrice.mp3
   // sont acceptés — la suite du parcours (notes à chaud, renommer, coder) est
@@ -212,11 +249,15 @@ async function valider() {
       : audioChemin.value
         ? audioChemin.value.replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '')
         : titreVide.value.trim()
-    const id = await ajouterEntretien(texte.value, audioChemin.value, {
+    const transcrireAudio = transcriptionChoisie.value && transcrimoiPret.value
+    const audio = audioChemin.value
+    const id = await ajouterEntretien(texte.value, audio, {
       ouvrir: ouvrirApresImport(),
       titreVide: titreVide.value.trim(),
     })
     if (id) enregistrerEntretienCree(id, titre)
+    // La transcription continue en arrière-plan ; son avancement s'affiche sur la carte de l'entretien.
+    if (id && audio && transcrireAudio) void lancerTranscription(id, audio)
     ouverte.value = false
   } catch (err) {
     message.value = err instanceof Error ? err.message : String(err)
@@ -237,7 +278,7 @@ async function valider() {
         <div
           class="zone zone-texte"
           data-tour="zone-texte"
-          :class="{ pleine: texte, survol: survolTexte }"
+          :class="{ pleine: texte || transcriptionChoisie, survol: survolTexte }"
           @click="choisirTexte"
           @dragover.prevent="survolTexte = true"
           @dragleave.prevent="survolTexte = false"
@@ -247,6 +288,13 @@ async function valider() {
           <div class="zone-titre">Fichier d'entretien</div>
           <div class="zone-aide">.sonal, .srt, .vtt, .txt, .docx, .pdf — cliquer ou glisser-déposer</div>
           <div v-if="texte" class="zone-fichier">{{ texte.nom }}</div>
+          <div v-else-if="transcriptionChoisie" class="zone-fichier">Transcription de « {{ audioNom }} » avec Transcrimoi</div>
+          <div v-else-if="!pasAPas" class="zone-ou">
+            <span>ou</span>
+            <button type="button" class="transcrire-avec" @click.stop="choisirTranscription">
+              {{ audioChemin ? 'Transcrire l’audio choisi avec Transcrimoi' : 'Transcrire un audio avec Transcrimoi' }}
+            </button>
+          </div>
         </div>
 
         <div
@@ -264,6 +312,20 @@ async function valider() {
           <div v-if="audioNom" class="zone-fichier">{{ audioNom }}</div>
         </div>
 
+        <div v-if="transcriptionProposee" class="bloc-transcription">
+          <label class="choix-transcription">
+            <input v-model="transcrire" type="checkbox" data-tour="transcrire-audio" />
+            <span>Transcrire automatiquement cet audio</span>
+          </label>
+          <template v-if="transcrire">
+            <p v-if="transcrimoiPret" class="aide-transcription">
+              Le texte apparaîtra dans l'entretien une fois la transcription terminée. Elle peut prendre un moment ;
+              vous pouvez continuer à travailler pendant ce temps. Tout se passe sur cet ordinateur : l'audio n'est envoyé nulle part.
+            </p>
+            <ChoixTranscrimoi />
+          </template>
+        </div>
+
         <label v-if="!texte && !audioChemin" class="titre-vide">
           <span>Titre du nouvel entretien</span>
           <input v-model="titreVide" data-tour="titre-entretien-vide" autofocus @keyup.enter="valider" />
@@ -271,7 +333,7 @@ async function valider() {
         <p class="aide-ajout">
           Sans fichier : commencez par les notes. Vous pourrez assigner l'audio et la transcription plus tard.
         </p>
-        <p v-if="audioChemin" class="note-ref-audio">
+        <p v-if="audioChemin && !fournisseurCourant" class="note-ref-audio">
           L'audio est <strong>référencé, pas copié</strong> : le fichier d'origine doit rester à cet endroit.
         </p>
         <p v-if="lectureEnCours" role="status">Lecture du fichier…</p>
@@ -303,7 +365,8 @@ async function valider() {
           <button
             class="valider"
             data-tour="valider"
-            :disabled="(!texte && !audioChemin && !titreVide.trim()) || enCours || lectureEnCours || erreurLecture"
+            :disabled="(!texte && !audioChemin && !titreVide.trim()) || enCours || lectureEnCours || erreurLecture || transcriptionBloquante"
+            :title="transcriptionBloquante ? 'Installez Transcrimoi, ou décochez la transcription automatique.' : undefined"
             @click="valider"
           >
             {{ enCours ? 'Ajout…' : 'Valider' }}
@@ -326,6 +389,8 @@ async function valider() {
 }
 .modale-ajout {
   width: min(520px, 92vw);
+  max-height: calc(100vh - 4rem);
+  overflow-y: auto;
   background: #fff;
   border-radius: 10px;
   padding: 1.1rem 1.2rem;
@@ -377,6 +442,27 @@ async function valider() {
   background: #e3f2fd;
   border-radius: 5px;
   padding: 0.25rem 0.4rem;
+}
+.zone-ou {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  font-size: 0.78rem;
+  color: #777;
+}
+.transcrire-avec {
+  border: 1px solid #c9d8ef;
+  border-radius: 6px;
+  background: #fff;
+  color: #2b4a75;
+  padding: 0.3rem 0.7rem;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+.transcrire-avec:hover {
+  border-color: #2e73d8;
 }
 .titre-vide {
   display: flex;
@@ -437,6 +523,24 @@ async function valider() {
   border: 1px solid #ffe082;
   border-radius: 6px;
   padding: 0.35rem 0.5rem;
+}
+/* Transcription automatique de l'audio. */
+.bloc-transcription {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.choix-transcription {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.aide-transcription {
+  margin: 0;
+  font-size: 0.72rem;
+  color: #2b4a75;
 }
 .msg-ajout {
   white-space: pre-line;

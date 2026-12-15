@@ -39,7 +39,7 @@ async function banc(port: number, sansAssociation = false, invalidite?: 'retrait
     const cl = tiers ? new ClientWebDAV({ baseUrl: `http://localhost:${port}/remote.php/dav/files/olivier/MonCorpus/${dossier}`, identifiants: { utilisateur: 'olivier', motDePasse: 'olivier-olivier-5678' } }) : client
     const identite = () => ({ userId: compte, machineId: 'autre-poste', sessionId: randomUUID() })
     const provider = natif ? new ProviderFilesLock(cl, identite) : new ProviderPutConditionnel(cl, identite)
-    return { provider, chemin: natif ? 'entretiens/B.json' : 'verrous/B.lock.json' }
+    return { client: cl, provider, chemin: natif ? 'entretiens/B.json' : 'verrous/B.lock.json' }
   }
   return { c, client, lire, autre, perdre: () => { perdre = true }, putsA: () => putsA,
     nettoyer: async () => { await c.fermer().catch(() => {}); await parent.supprimer(dossier).catch(() => {}); rmSync(dir, { recursive: true, force: true }) } }
@@ -48,6 +48,25 @@ async function banc(port: number, sansAssociation = false, invalidite?: 'retrait
 for (const port of [8080, 8081]) {
   const pret = await fetch(`http://localhost:${port}/status.php`, { signal: AbortSignal.timeout(800) }).then((r) => r.ok).catch(() => false)
   describe.skipIf(!pret)(`locuteurs depuis une session Nextcloud réel :${port}`, () => {
+    test('un renommage local préserve la modification concurrente du corpus', { timeout: 120_000 }, async () => {
+      const b = await banc(port), tiers = b.autre(true).client
+      try {
+        await b.c.ouvrirEntretienPourEdition('A')
+        const source = await tiers.getTexteAvecEtag('corpus.crp')
+        const contenu = JSON.stringify({ ...JSON.parse(source.contenu), nom: 'Modification du second compte' })
+        await tiers.putTexte('corpus.crp', contenu, { ifMatch: source.etag! })
+        const concurrent = await tiers.getTexteAvecEtag('corpus.crp')
+        expect(concurrent.contenu).toBe(contenu)
+        expect(concurrent.etag).toBeTruthy()
+        b.c.exigerEcritureEntretien('A')
+        b.c.store.renommerParticipationLocale({ ...reference, locuteurId: 'a', nomAvant: 'Alice A', nom: 'Mme Dupont' })
+        b.c.sessions.noterSale('A')
+        expect(await b.c.publierEntretien('A')).toEqual({ ok: true })
+        expect(JSON.parse(await tiers.getTexte('entretiens/A.json')).participations[0].nom).toBe('Mme Dupont')
+        expect(await tiers.getTexteAvecEtag('corpus.crp')).toEqual(concurrent)
+      } finally { await b.nettoyer() }
+    })
+
     test('un nom local conserve les autres noms et les droits, y compris après une réponse perdue', { timeout: 150_000 }, async () => {
       const b = await banc(port), autre = b.autre(false)
       try {

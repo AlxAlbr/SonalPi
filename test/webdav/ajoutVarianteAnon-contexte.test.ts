@@ -81,11 +81,11 @@ for (const natif of [false, true]) describe(`ajout de variante : contexte ${nati
     const b = await banc(natif)
     b.pieges.apres = async (p, init) => { if (p === 'corpus.crp' && init?.method === 'PUT') throw new Error('Réponse perdue') }
     await expect(b.contexte.ajouterVarianteAnon(b.demande)).rejects.toThrow('perdue')
-    const droit = b.serveur.contenuDe('verrous/corpus.lock.json'), nouveau = await b.ouvrir()
+    const droit = b.serveur.reservationDe('verrous/corpus.lock.json'), nouveau = await b.ouvrir()
     expect(nouveau.store.ouvrir().reglesAnon.personne.pseudos).toEqual(['Claire', 'Rebecca'])
-    expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBe(droit); expect(b.puts).toHaveLength(1)
+    expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBe(droit); expect(b.puts).toHaveLength(1)
     await expect(nouveau.ajouterVarianteAnon({ regleAvant: nouveau.store.ouvrir().reglesAnon.autre, pseudo: 'Supplément' })).rejects.toThrow('ailleurs')
-    expect(b.serveur.contenuDe('verrous/corpus.lock.json')).toBe(droit)
+    expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBe(droit)
   })
   test('original seul : relance refusée sans tirage, migration ni replay', async () => {
     const b = await banc(natif)

@@ -9,7 +9,7 @@ afterEach(() => { apps.splice(0).forEach((app) => app.unmount()); document.body.
 
 test.each(['local', 'gitlab', 'webdav'] as const)('icônes V1 et noms accessibles, sans changer les capacités : %s', (fournisseur) => {
   for (const lectureSeule of [false, true]) {
-    const capacites = matriceCapacites(fournisseur), dissocier = vi.fn(), supprimer = vi.fn(), modifier = vi.fn()
+    const capacites = matriceCapacites(fournisseur), dissocier = vi.fn(), supprimer = vi.fn(), modifier = vi.fn(), consulter = vi.fn()
     const host = document.createElement('div'); document.body.append(host)
     const app = createApp({ render: () => h(TableReglesAnon, {
       lignes: [{ regle: { id: "personne", entite: ['Karine'], pseudos: ['Claire'] } }],
@@ -18,18 +18,25 @@ test.each(['local', 'gitlab', 'webdav'] as const)('icônes V1 et noms accessible
       dissociationDisponible: capacites.dissociationGlobale,
       suppressionDisponible: capacites.suppressionAnonGlobale,
       ajoutVarianteDisponible: capacites.ajoutVarianteAnon, renommageDisponible: capacites.pseudonymisationGlobale,
-      onDissocier: dissocier, onSupprimerPartout: supprimer, onModifierPseudos: modifier,
+      onSelectionner: consulter, onDissocier: dissocier, onSupprimerPartout: supprimer, onModifierPseudos: modifier,
     }) })
     apps.push(app); app.mount(host)
     const fichier = host.querySelector<HTMLButtonElement>('[aria-label="Dissocier globalement Karine"]')!
     const croix = host.querySelector<HTMLButtonElement>('[aria-label="Supprimer partout Karine"]')!
     const variante = host.querySelector<HTMLButtonElement>('[aria-label="Modifier les pseudonymes de Karine"]')!
     expect(host.textContent).not.toContain('+ Variante')
-    expect(variante.textContent).toBe('Claire')
+    const alias = host.querySelector<HTMLButtonElement>('[aria-label="Gérer les alias de Karine"]')!
+    expect(variante.textContent).toBe('✎'); expect(alias.textContent).toBe('⋯')
+    host.querySelector<HTMLElement>('.cell-entite span')!.click()
+    expect(consulter).toHaveBeenCalledExactlyOnceWith('personne')
     expect(variante.disabled).toBe(lectureSeule || !(capacites.ajoutVarianteAnon || capacites.pseudonymisationGlobale))
     variante.click()
     if (variante.disabled) expect(modifier).not.toHaveBeenCalled()
-    else expect(modifier).toHaveBeenCalledExactlyOnceWith('personne')
+    else expect(modifier).toHaveBeenCalledExactlyOnceWith('personne', 'pseudo')
+    alias.click()
+    if (lectureSeule) expect(modifier).not.toHaveBeenCalled()
+    else expect(modifier).toHaveBeenLastCalledWith('personne', 'alias')
+    expect(consulter).toHaveBeenCalledTimes(1)
     expect(fichier.textContent).toBe('📄'); expect(croix.textContent).toBe('✖')
     expect(fichier.firstElementChild!.getAttribute('aria-hidden')).toBe('true')
     expect(croix.firstElementChild!.getAttribute('aria-hidden')).toBe('true')

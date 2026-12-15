@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import {
   bornesTour,
+  completerAncresTours,
   formaterDuree,
   formaterTemps,
   lireTemps,
@@ -54,5 +55,73 @@ describe('horodatage des tours', () => {
     expect(lireTemps('1:02:03.4')).toBeCloseTo(3723.4)
     expect(lireTemps('1:75')).toBeNull()
     expect(lireTemps('abc')).toBeNull()
+  })
+})
+
+describe('temps d’un tour créé en changeant le locuteur d’un passage', () => {
+  /** Blocs du document : le texte et le locuteur de chacun, avec les espaces de bord. */
+  function doc(...textes: Array<[string, number | null]>): BlocHorodatage[] {
+    let pos = 1
+    return textes.map(([texte, loc]) => {
+      const bloc = {
+        pos, longueur: texte.length, loc,
+        blancsDebut: texte.trim() ? texte.length - texte.trimStart().length : 0,
+        blancsFin: texte.trim() ? texte.length - texte.trimEnd().length : 0,
+      }
+      pos += texte.length + 2
+      return bloc
+    })
+  }
+  const bornes = (blocs: BlocHorodatage[], ancres: Array<{ pos: number; t: number }>) => {
+    const completes = completerAncresTours(blocs, ancres)
+    return toursHorodates(blocs, completes).map((t) => bornesTour(t, completes))
+  }
+
+  test('un passage coupé en son milieu reçoit des temps estimés au prorata du texte', () => {
+    const blocs = doc(['AAAAA', 1], ['BBBBB', 2], ['CCCCC', 1])
+    // Un seul passage de 0 à 15 s : le début est resté en tête, la fin en queue.
+    expect(bornes(blocs, [{ pos: 1, t: 0 }, { pos: 20, t: 15 }])).toEqual([
+      { debut: 0, fin: 5 }, { debut: 5, fin: 10 }, { debut: 10, fin: 15 },
+    ])
+  })
+
+  test('une phrase entière reprend ses temps mesurés, silences compris', () => {
+    const blocs = doc(['AAAAA', 1], ['BBBBB', 2], ['CCCCC', 1])
+    // À la coupe, les repères de fin et de début sont tous restés à la fin du tour précédent.
+    const ancres = [
+      { pos: 1, t: 0 }, { pos: 6, t: 4 }, { pos: 6, t: 5 },
+      { pos: 13, t: 9 }, { pos: 13, t: 10 }, { pos: 20, t: 15 },
+    ]
+    expect(bornes(blocs, ancres)).toEqual([
+      { debut: 0, fin: 4 }, { debut: 5, fin: 9 }, { debut: 10, fin: 15 },
+    ])
+  })
+
+  test('les espaces autour de la coupe ne décalent pas les temps mesurés', () => {
+    // Les phrases commencent par une espace, que la sélection n'a pas prise.
+    const blocs = doc(['AAAAA ', 1], ['BBBBB', 2], [' CCCCC', 1])
+    const ancres = [{ pos: 1, t: 0 }, { pos: 6, t: 5 }, { pos: 14, t: 10 }, { pos: 22, t: 15 }]
+    expect(bornes(blocs, ancres)).toEqual([
+      { debut: 0, fin: 5 }, { debut: 5, fin: 10 }, { debut: 10, fin: 15 },
+    ])
+    const avecSilences = [
+      { pos: 1, t: 0 }, { pos: 6, t: 4 }, { pos: 6, t: 5 },
+      { pos: 17, t: 9 }, { pos: 17, t: 10 }, { pos: 22, t: 15 },
+    ]
+    expect(bornes(blocs, avecSilences)).toEqual([
+      { debut: 0, fin: 4 }, { debut: 5, fin: 9 }, { debut: 10, fin: 15 },
+    ])
+  })
+
+  test('un tour déjà borné et un texte sans temps restent tels quels', () => {
+    expect(completerAncresTours(blocs, ancres)).toBe(ancres)
+    const sansSuite = ancres.slice(0, 4)
+    expect(completerAncresTours(blocs, sansSuite)).toBe(sansSuite)
+  })
+
+  test('un paragraphe ajouté entre deux tours jointifs reste sans temps', () => {
+    const ajout = doc(['AAAAA', 1], ['ajout', 3], ['CCCCC', 2])
+    const jointifs = [{ pos: 1, t: 0 }, { pos: 6, t: 5 }, { pos: 15, t: 5 }, { pos: 20, t: 9 }]
+    expect(bornes(ajout, jointifs)[1]).toBeNull()
   })
 })
