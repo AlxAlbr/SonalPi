@@ -56,10 +56,10 @@ test('le volet Notes coexiste avec les onglets et conserve le brouillon', async 
   const panneauNotes = page.locator('.panneau.notes')
   const voletNotes = page.locator('.volet-notes')
 
-  // Volet fermé : il ne prend aucune place, le texte occupe toute la largeur.
+  // Sans outil ouvert, le volet garde sa place et propose l'affichage du texte.
   await expect(voletNotes).not.toHaveClass(/ouvert/)
   await expect(panneauNotes).toBeHidden()
-  await expect.poll(async () => Math.round((await voletNotes.boundingBox())?.width ?? 0)).toBe(0)
+  await expect(voletNotes.getByRole('region', { name: 'Affichage du texte' })).toBeVisible()
   const largeurFermee = (await transcription.boundingBox())!.width
 
   // Ouverture depuis la barre au-dessus du texte : les onglets de gauche restent en place.
@@ -67,7 +67,9 @@ test('le volet Notes coexiste avec les onglets et conserve le brouillon', async 
   await expect(boutonNotes).toHaveAttribute('aria-expanded', 'true')
   await expect(panneauNotes.locator('.notes-outils')).toBeVisible()
   await expect(page.locator('.onglets button[data-onglet="locuteurs"]')).toHaveClass(/actif/)
-  await expect.poll(async () => (await transcription.boundingBox())!.width).toBeLessThan(largeurFermee)
+  // Ouvrir un outil ne déplace pas le texte.
+  await expect(voletNotes.getByRole('region', { name: 'Affichage du texte' })).toBeHidden()
+  await expect.poll(async () => Math.abs((await transcription.boundingBox())!.width - largeurFermee)).toBeLessThan(2)
   const largeurAttendue = await page.evaluate(() => Math.round(Math.min(360, window.innerWidth * 0.34)))
   await expect.poll(async () => Math.round((await panneauNotes.boundingBox())!.width)).toBe(largeurAttendue)
   // Une fois l'ouverture animée terminée, le texte est séparé du volet comme des onglets.

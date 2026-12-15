@@ -2,7 +2,7 @@
 import { describe, test, expect, afterEach } from 'vitest'
 import { Editor } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
-import { snapToWord } from '../src/renderer/editor/snap'
+import { avecPonctuation, snapToWord } from '../src/renderer/editor/snap'
 import { BlocAttributs } from '../src/renderer/editor/schema'
 
 let editor: Editor | null = null
@@ -64,5 +64,24 @@ describe('snapToWord — la sélection « mot + espace » ne doit pas avaler le 
     const e = ed('Thomas Bonjour.')
     const sel = snapToWord(e.state, 4, 4)
     expect(texteDe(sel.from, sel.to, e)).toBe('Thomas')
+  })
+})
+
+describe('avecPonctuation — un passage codé prend la ponctuation qui l’entoure', () => {
+  test.each([
+    ['collée', 'Il part. Elle reste.', 'part', 'part.'],
+    ['séparée par une espace', 'Il part ? Elle reste.', 'part', 'part ?'],
+    ['séparée par une espace insécable', 'Il part\u00a0! Elle reste.', 'part', 'part\u00a0!'],
+    ['plusieurs signes', 'Il dit « je pars ! ». Puis rien.', 'je pars', '« je pars ! ».'],
+    ['guillemets droits', 'Il dit "oui" puis "non" encore.', 'oui', '"oui"'],
+    ['guillemet droit du mot suivant laissé', 'Il dit "non" encore.', 'dit', 'dit'],
+    ['parenthèse du mot suivant laissée', 'Il part (vite) ce soir.', 'part', 'part'],
+    ['point de la phrase précédente laissé', 'Il part. Elle reste là.', 'Elle', 'Elle'],
+    ['aucune ponctuation', 'Il part demain.', 'part', 'part'],
+  ])('%s', (_cas, texte, mots, attendu) => {
+    const e = ed(texte)
+    const from = texte.indexOf(mots) + 1
+    const plage = avecPonctuation(e.state, { from, to: from + mots.length })
+    expect(texteDe(plage.from, plage.to, e)).toBe(attendu)
   })
 })

@@ -5,6 +5,7 @@ import {
   CATALOGUE_ONGLETS, CATALOGUE_OUTILS_VOLET, ONGLETS_PAR_ZONE, ORDRE_ONGLETS, barreTourAffichee, choixOngletsDemande, ongletsAffiches,
   outilsVoletAffiches,
 } from '../../../composables/entretien/ongletsEntretien'
+import { styleTexte } from '../../../composables/entretien/affichageTexte'
 import { EditorContent } from '@tiptap/vue-3'
 import LecteurAudio from './LecteurAudio.vue'
 import FenetreHorodatageTour from './FenetreHorodatageTour.vue'
@@ -12,6 +13,7 @@ import BarreTourEntretien from './BarreTourEntretien.vue'
 import VideoPanel from './VideoPanel.vue'
 import MenuContexte from './MenuContexte.vue'
 import EditionCommentaire from './EditionCommentaire.vue'
+import PanneauAffichageTexte from './PanneauAffichageTexte.vue'
 import PanneauAnonymisationEntretien from './PanneauAnonymisationEntretien.vue'
 import PanneauDonneesEntretien from './PanneauDonneesEntretien.vue'
 import PanneauCommentairesEntretien from './PanneauCommentairesEntretien.vue'
@@ -197,6 +199,7 @@ function cibleOutil(id: OngletEntretien) {
   return `#${idPanneaux}-${ongletsBas.value.includes(id) ? 'bas' : 'haut'}`
 }
 // Volet de droite : un seul contenu à la fois, choisi dans la barre au-dessus du texte.
+// Sans outil ouvert, il garde sa place et propose les réglages d'affichage du texte.
 const ongletLateral = ref<OngletLateral>('notes')
 const voletNotesOuvert = ref(false)
 const libellesFermeture: Record<OngletLateral, string> = {
@@ -744,7 +747,7 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
         <!-- Colonne DROITE : éditeur en audio ; en vidéo, zone média épinglée
              (lecteur + waveform EMPILÉS à gauche ‖ panneau vidéo à droite)
              puis éditeur pleine largeur dessous. -->
-        <div class="colonne-droite" :class="classesColonneDroite">
+        <div class="colonne-droite" :class="classesColonneDroite" :style="styleTexte">
           <div ref="enteteEditeur" class="entete-editeur">
             <div v-if="estVideo" class="zone-media">
               <div class="tele">
@@ -826,7 +829,7 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
           />
         </div>
 
-        <aside class="volet-notes" :class="{ ouvert: voletNotesOuvert }" :inert="!voletNotesOuvert">
+        <aside class="volet-notes" :class="{ ouvert: voletNotesOuvert }">
           <div
             class="poignee-volet"
             role="separator"
@@ -841,14 +844,15 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
             @keydown="ajusterLargeurNotesAuClavier"
           ></div>
           <div class="cadre-notes">
+            <PanneauAffichageTexte v-if="!voletNotesOuvert" />
             <PanneauDonneesEntretien
               id="panneau-donnees-entretien"
-              v-show="ongletLateral === 'donnees'"
+              v-show="voletNotesOuvert && ongletLateral === 'donnees'"
               :lecture-seule="roEntretien"
             />
             <PanneauNotesEntretien
               id="panneau-notes-entretien"
-              v-show="ongletLateral === 'notes'"
+              v-show="voletNotesOuvert && ongletLateral === 'notes'"
               :lecture-seule="roEntretien"
             />
             <!-- Recherche et remplacement : Entrée passe à l'occurrence suivante, Échap ferme.
@@ -962,7 +966,7 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
 <style scoped>
 .grille-ent {
   display: grid;
-  /* Largeur du volet de droite une fois ouvert ; fermé, sa colonne est nulle. */
+  /* Largeur du volet de droite : il garde sa place sans outil ouvert, et le texte reste au centre. */
   --volet-notes-largeur: min(360px, 34vw);
   --volet-notes-largeur-ajustee: min(var(--volet-notes-largeur-personnalisee, var(--volet-notes-largeur)), 85vw);
   --panneaux-decalage: 1rem;
@@ -972,7 +976,7 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
      Réglable via la poignée à droite du panneau (valeur personnalisée en pixels).
      Elle ne suit pas la largeur de la fenêtre et ne descend jamais sous 280px. */
   --largeur-outils: max(280px, var(--largeur-outils-personnalisee, 23.25rem));
-  grid-template-columns: var(--largeur-outils) minmax(auto, 1fr) 0px;
+  grid-template-columns: var(--largeur-outils) minmax(auto, 1fr) var(--volet-notes-largeur-ajustee);
   gap: var(--ecart-haut-panneaux) 1rem;
   align-items: start;
   grid-template-areas:
@@ -984,9 +988,6 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
 }
 .grille-ent.mode-audio {
   --barre-h: calc(3rem + var(--panneaux-decalage));
-}
-.grille-ent.notes-ouvert {
-  grid-template-columns: var(--largeur-outils) minmax(auto, 1fr) var(--volet-notes-largeur-ajustee);
 }
 .grille-ent.sans-outils {
   --largeur-outils: 0px;
@@ -1131,6 +1132,8 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
 }
 /* Hôte <EditorContent> (le contenteditable ProseMirror est stylé dans editeur.css). */
 .cadre {
+  /* Une carte de commentaire posée en fin de texte agrandit le cadre au lieu d'en sortir. */
+  display: flow-root;
   border: 1px solid #ddd;
   border-top: none;
   border-radius: 0 0 8px 8px;
@@ -1378,17 +1381,13 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
   /* Jamais plus étroit que sa barre de boutons (mesurée au montage). */
   min-width: var(--largeur-min-transcript, 0px);
   /* Le transcript s'étend dans les gouttières de la grille,
-     pour ne laisser que cet écart avec les panneaux voisins.
-     Volet de droite fermé, il occupe toute la largeur restante. */
+     pour ne laisser que cet écart avec les panneaux voisins. */
   --ecart-panneaux: 0.5rem;
   margin-left: calc(var(--ecart-panneaux) - var(--panneaux-decalage));
-  margin-right: calc(-1 * var(--panneaux-decalage));
+  margin-right: calc(var(--ecart-panneaux) - var(--panneaux-decalage));
   transition: margin-right 220ms ease;
   /* En fin de défilement, le bas du transcript laisse la même marge que les panneaux voisins. */
   margin-bottom: 1rem;
-}
-.notes-ouvert .colonne-droite {
-  margin-right: calc(var(--ecart-panneaux) - var(--panneaux-decalage));
 }
 .volet-notes {
   grid-area: volet;
@@ -1403,8 +1402,17 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
   max-height: calc(100vh - var(--entete-h) - var(--barre-h) - var(--ecart-haut-panneaux) - 1rem);
   box-sizing: border-box;
 }
-.volet-notes:not(.ouvert) {
-  visibility: hidden;
+/* Fenêtre étroite : le volet ne prend sa place que pour afficher un outil. */
+@media (max-width: 1100px) {
+  .grille-ent:not(.notes-ouvert) {
+    grid-template-columns: var(--largeur-outils) minmax(auto, 1fr) 0px;
+  }
+  .grille-ent:not(.notes-ouvert) .colonne-droite {
+    margin-right: calc(-1 * var(--panneaux-decalage));
+  }
+  .volet-notes:not(.ouvert) {
+    visibility: hidden;
+  }
 }
 /* Le contenu garde sa largeur pendant l'ouverture : le volet le dévoile sans le recomposer. */
 .cadre-notes {

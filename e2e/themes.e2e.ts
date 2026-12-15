@@ -111,7 +111,7 @@ test('poser une taille de police sur un thème → les passages codés la porten
   // Taille + GRAS, indissociables (parité SonalPi1 : son CSS généré pose les deux).
   // L'effet ne s'applique QU'AU marquage dans le texte ; le nom du thème dans
   // l'onglet reste en taille uniforme (décision utilisateur).
-  await expect(page.locator('.editeur .annot')).toHaveAttribute('style', /font-size:\s*24px/)
+  await expect(page.locator('.editeur .annot')).toHaveCSS('font-size', '24px')
   await expect(page.locator('.editeur .annot')).toHaveAttribute('style', /font-weight:\s*bold/)
   await expect(page.locator('.theme-coder .theme-nom', { hasText: 'Famille' })).not.toHaveAttribute(
     'style',

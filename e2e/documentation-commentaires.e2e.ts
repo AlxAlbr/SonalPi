@@ -12,8 +12,12 @@ const commentaireInitial = 'Vérifier la date dans le carnet de terrain.'
 const commentaireCorrige = 'Vérifier la date et la source dans le carnet de terrain.'
 
 async function selectionnerVisible(page: Page, texte: string) {
-  await page.locator('.editeur p').filter({ hasText: texte }).first().scrollIntoViewIfNeeded()
   await selectionner(page, texte)
+  // Un long paragraphe peut dépasser l'écran : c'est le passage lui-même qui doit être visible.
+  await page.evaluate(() => {
+    const rect = window.getSelection()!.getRangeAt(0).getBoundingClientRect()
+    window.scrollBy({ top: rect.top - window.innerHeight / 2, behavior: 'instant' })
+  })
 }
 
 async function clicDroitSelection(page: Page) {

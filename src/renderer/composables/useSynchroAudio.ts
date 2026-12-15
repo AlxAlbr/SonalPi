@@ -82,13 +82,41 @@ export function useSynchroAudio(deps: {
       ?.scrollIntoView({ behavior: 'smooth', block: 'center' })
   }
 
-  function defilerVersTemps(t: number) {
+  /** Amène une position du texte au milieu de l'écran. */
+  function defilerVersPosition(pos: number) {
     const ed = deps.editor.value
-    const idx = plageCourante(ancresTexte(), t)
-    if (!ed || idx == null) return
-    const dom = ed.view.domAtPos(deps.ancres[idx.g].pos).node
+    if (!ed) return
+    const dom = ed.view.domAtPos(pos).node
     const el = dom instanceof HTMLElement ? dom : dom.parentElement
-    el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    if (!el) return
+    if (el.getBoundingClientRect().height < window.innerHeight / 2) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      return
+    }
+    // Long tour de parole : centrer le paragraphe pourrait laisser la ligne cherchée hors de l'écran.
+    window.scrollBy({ top: ed.view.coordsAtPos(pos).top - window.innerHeight / 2, behavior: 'smooth' })
+  }
+
+  /** Fait défiler jusqu'au texte dit à l'instant `t` ; faux si le texte n'a pas de repères de temps. */
+  function defilerVersTemps(t: number): boolean {
+    const reperes = ancresTexte()
+    if (!deps.editor.value || reperes.length < 2) return false
+    const idx = plageCourante(reperes, t)
+    if (idx == null) {
+      defilerVersPosition(deps.ancres[t < reperes[0].t ? 0 : reperes.length - 1].pos)
+      return true
+    }
+    const g = deps.ancres[idx.g]
+    const d = deps.ancres[idx.d]
+    const part = d.t > g.t ? Math.min(1, (t - g.t) / (d.t - g.t)) : 0
+    defilerVersPosition(Math.round(g.pos + (d.pos - g.pos) * part))
+    return true
+  }
+
+  /** Vrai si la position est dans le passage surligné par la lecture. */
+  function estDansPlageLue(pos: number): boolean {
+    const plage = deps.editor.value && lecturePluginKey.getState(deps.editor.value.state)
+    return !!plage && plage.de <= pos && pos <= plage.a
   }
 
   watch(suiviLecture, (actif) => {
@@ -189,5 +217,5 @@ export function useSynchroAudio(deps: {
     projection = null
   }
 
-  return { majPlageLue, eteindre, allerAuTexte, tempsAuTexte, tempsDuBloc, defilerVersTemps, oublierProjection, suiviLecture, enteteEditeur }
+  return { majPlageLue, eteindre, allerAuTexte, tempsAuTexte, tempsDuBloc, defilerVersTemps, defilerVersPosition, estDansPlageLue, oublierProjection, suiviLecture, enteteEditeur }
 }

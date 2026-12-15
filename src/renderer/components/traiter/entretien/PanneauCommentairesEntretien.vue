@@ -6,7 +6,7 @@ defineProps<{ lectureSeule: boolean }>()
 
 const {
   commentairesPourLiaison,
-  selectionPassage,
+  passageATraiter,
   commenterPlage,
   allerAuCommentaire,
 } = utiliserSonal()
@@ -15,7 +15,7 @@ const {
 // d'origine est retirée) ; avec une sélection, la modale s'ouvre.
 const hintCommentaire = ref<string | null>(null)
 function commenterSelection() {
-  const selection = selectionPassage.value
+  const selection = passageATraiter()
   if (!selection) {
     hintCommentaire.value = 'Sélectionnez du texte, puis cliquez sur « Commentaire ».'
     return

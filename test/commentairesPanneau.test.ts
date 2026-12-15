@@ -20,7 +20,7 @@ async function monter() {
   const allerAuCommentaire = vi.fn()
   const editerCommentaire = vi.fn()
   const lectureSeule = ref(false)
-  injection.contexte = { selectionPassage, commentairesPourLiaison: commentaires, commenterPlage, allerAuCommentaire, editerCommentaire }
+  injection.contexte = { selectionPassage, passageATraiter: () => selectionPassage.value, commentairesPourLiaison: commentaires, commenterPlage, allerAuCommentaire, editerCommentaire }
   const host = document.createElement('div')
   document.body.append(host)
   const app = createApp({ render: () => h(PanneauCommentairesEntretien, { lectureSeule: lectureSeule.value }) })

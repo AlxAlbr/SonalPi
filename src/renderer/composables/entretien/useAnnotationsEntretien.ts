@@ -1,7 +1,8 @@
 import { ref } from 'vue'
 import type { Editor } from '@tiptap/core'
 import type { CibleMenuContexte } from '../../editor/menuContexte'
-import { snapToWord } from '../../editor/snap'
+import { avecPonctuation, snapToWord } from '../../editor/snap'
+import { passageTraite } from '../../editor/passageTraite'
 import { texteSelectionAffichee } from '../../editor/copiePseudonymisee'
 import { selectionAffichee, effacerSelection } from '../../editor/selectionAffichee'
 import { trouverCodage, ajouterCodage, retirerAnnotation, ajouterCommentaire, modifierCommentaire, type Entretien } from '../../../shared/entretien/entretien'
@@ -104,21 +105,28 @@ export function useAnnotationsEntretien(deps: {
     deps.planifierSauvegarde()
   }
 
-  /** Code la sélection courante (snap au mot) avec `code`. Il faut au moins un
-   *  caractère sélectionné : sans sélection, on se contente d'afficher le hint,
+  /** Code la sélection courante avec `code`, ajustée aux mots et à leur ponctuation.
+   *  Sans sélection, le curseur désigne le passage déjà traité qui le contient ;
+   *  ailleurs, on se contente d'afficher le hint,
    *  pour ne jamais coder un mot que l'utilisateur n'a pas désigné lui-même.
    *  Re-clic même thème / même plage = retirer. */
   function coderAvec(code: string) {
     const ed = deps.lireEditeur()
     if (!ed) return
-    const { from, to } = selectionAffichee(ed.view) ?? { from: 0, to: 0 }
-    const snapped = snapToWord(ed.state, from, to)
-    if (from >= to || snapped.from >= snapped.to) {
+    const selection = selectionAffichee(ed.view)
+    const mots = selection && snapToWord(ed.state, selection.from, selection.to)
+    const plage = mots && mots.from < mots.to
+      ? avecPonctuation(ed.state, mots)
+      : !selection && ed.state.selection.empty
+        ? passageTraite(entretien.annotations, ed.state.selection.from, deps.estCodeActif)
+        : null
+    if (!plage) {
       hintCodage.value = 'Sélectionne d’abord du texte, puis clique un thème (re-clic = retirer).'
       return
     }
     hintCodage.value = null
-    const existant = trouverCodage(entretien, { ...snapped, code })
+    // Un passage codé sans sa ponctuation se retire aussi en resélectionnant ses mots.
+    const existant = trouverCodage(entretien, { ...plage, code }) ?? (mots && trouverCodage(entretien, { ...mots, code }))
     // Thème inactif : on refuse de poser un NOUVEAU codage, mais on laisse le
     // retrait (re-clic sur un passage déjà codé = nettoyage toujours possible).
     if (!existant && !deps.estCodeActif(code)) {
@@ -132,7 +140,7 @@ export function useAnnotationsEntretien(deps: {
         `Codage retiré : ${deps.nomCode(code)}`,
         { type: 'reposerAnnotation', annotation: existant },
       )
-    } else if (poserCodage(ed, snapped, code) === 'deja') {
+    } else if (poserCodage(ed, plage, code) === 'deja') {
       hintCodage.value = 'Ce passage porte déjà ce thème. Pour le retirer, faites un clic droit sur le passage.'
       return
     }
@@ -175,8 +183,11 @@ export function useAnnotationsEntretien(deps: {
   function appliquerThemes(from: number, to: number) {
     const ed = deps.lireEditeur()
     if (!ed?.isEditable) return
-    const plage = snapToWord(ed.state, from, to)
-    if (plage.from >= plage.to) {
+    const mots = snapToWord(ed.state, from, to)
+    // Un simple clic dans un passage déjà traité vise tout ce passage.
+    const plage = (from === to && passageTraite(entretien.annotations, from, deps.estCodeActif))
+      || (mots.from < mots.to ? avecPonctuation(ed.state, mots) : null)
+    if (!plage) {
       hintCodage.value = 'Choisissez un mot ou un passage à coder.'
       return
     }
@@ -295,8 +306,8 @@ export function useAnnotationsEntretien(deps: {
       codages,
       commentaires,
       peutCommenter: cible.plageCommenter != null,
-      peutAjouterCas: cible.plageSelection != null,
-      peutAjouterRecueil: cible.plageSelection != null,
+      peutAjouterCas: cible.plageCommenter != null,
+      peutAjouterRecueil: cible.plageCommenter != null,
       peutCopier: cible.plageSelection != null,
     }
     plageCommenterCourante.value = cible.plageCommenter
@@ -369,18 +380,16 @@ export function useAnnotationsEntretien(deps: {
 
   // --- Commentaires en marge (poser, éditer, supprimer, retirer un codage) ---
 
-  /** Ouvre la modale en CRÉATION sur une plage (appelé par le menu contextuel ;
-   *  l'auteur est pré-rempli avec le dernier signataire mémorisé). */
+  /** Ouvre la modale en CRÉATION sur une plage, déjà ajustée aux mots ou reprise d'un passage traité ;
+   *  l'auteur est pré-rempli avec le dernier signataire mémorisé. */
   async function commenterPlage(from: number, to: number) {
     const ed = deps.lireEditeur()
     if (!ed?.isEditable || from >= to) return
-    const snappe = snapToWord(ed.state, from, to)
-    if (snappe.from >= snappe.to) return
     fermerMenu()
     editionCommentaire.value = {
       id: null,
-      from: snappe.from,
-      to: snappe.to,
+      from,
+      to,
       auteur: await window.sonal.profil.signataire(),
       texte: '',
     }

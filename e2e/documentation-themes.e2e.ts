@@ -107,7 +107,7 @@ test('manuel : décrire, organiser et désactiver les thèmes sans modifier les 
     await ligne(page, 'Raisons').locator('.taille-thm').selectOption('24')
     await fermerEditionThemes(page)
     await expect(page.locator('.editeur .annot')).toHaveAttribute('title', 'Raisons')
-    await expect(page.locator('.editeur .annot')).toHaveAttribute('style', /font-size:\s*24px/)
+    await expect(page.locator('.editeur .annot')).toHaveCSS('font-size', '24px')
     await expect(page.locator('.editeur .soulignes')).toHaveAttribute('style', /#21805a|rgb\(33, 128, 90\)/i)
     expect(readFileSync(fichier, 'utf8')).toBe(avant)
 

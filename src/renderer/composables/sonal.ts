@@ -143,8 +143,10 @@ export function creerSonal() {
     },
     // Clic DANS le texte → seek au temps interpolé à cet endroit,
     // la barre sur la forme d'onde suit, play reprend là.
+    // Pendant la lecture, un clic dans le passage en cours sert à le corriger : le son continue.
     clicTexte: (pos) => {
       if (!audio.url.value) return
+      if (audio.enLecture.value && ent.estDansPlageLue(pos)) return
       const t = ent.tempsAuTexte(pos)
       if (t != null) audio.seek(t)
     },
@@ -798,7 +800,7 @@ export function creerSonal() {
     ouvertId: ent.ouvertId,
     sourceOuverte: ent.donneesSourceOuverte,
     enregistrerRepereSelection: ent.enregistrerRepereSelection,
-    selectionCourante: ent.selectionPassageCourante,
+    selectionCourante: ent.passageATraiter,
     ouvrirSource: ouvrirSourceLiee,
     fermerAutreFenetre: () => fermerCasPourRecueils(),
     definitionsAvecSources: () => gesteDisponible('definitionsAvecSources'),
@@ -812,7 +814,7 @@ export function creerSonal() {
     membership: corpus.membership,
     ouvertId: ent.ouvertId,
     sourceOuverte: ent.donneesSourceOuverte,
-    selectionCourante: ent.selectionPassageCourante,
+    selectionCourante: ent.passageATraiter,
     enregistrerRepereSelection: ent.enregistrerRepereSelection,
     lireIdentitesLocuteurs: corpus.lireIdentitesLocuteurs,
     ouvrirSource: ouvrirSourceLiee,

@@ -56,6 +56,7 @@ const {
   indexRecherche,
   allerOccurrence,
   defilerVersTemps,
+  allerAProportion,
 } = utiliserSonal()
 const { url, waveformUrl, enLecture, duree, position, vitesse, ratio, erreur, basculer, decaler, changerVitesse, seek } =
   audio
@@ -147,15 +148,18 @@ function fmt(t: number): string {
   return (h > 0 ? h + ':' : '') + mm + ':' + String(s).padStart(2, '0')
 }
 
-/** Clic sur la bande = seek proportionnel au TEMPS : la bande est une image
- *  temporelle, pas un référentiel texte. */
+/** Clic sur la bande : la lecture et le texte vont à cet instant.
+ *  Sans audio, ou si le texte n'a pas de repères de temps,
+ *  la bande représente le texte lui-même et le clic mène à l'endroit correspondant. */
 function clicBande(e: MouseEvent) {
-  if (duree.value <= 0) return
   const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
   const r = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width))
-  const t = r * duree.value
-  seek(t)
-  defilerVersTemps(t)
+  if (duree.value > 0) {
+    const t = r * duree.value
+    if (url.value && !erreur.value) seek(t)
+    if (defilerVersTemps(t)) return
+  }
+  allerAProportion(r)
 }
 </script>
 
@@ -408,7 +412,7 @@ dès que les droits seront ouverts.
         <span v-else class="msg-sans-audio">Pas d’audio sur ce poste</span>
       </div>
     </div>
-    <div class="bande">
+    <div class="bande" title="Cliquer pour aller à cet endroit du texte" @click="clicBande">
       <div class="onde onde-vide"></div>
       <span
         v-for="(s, i) in resumeOuvert"
@@ -551,10 +555,6 @@ dès que les droits seront ouverts.
 .lbl-vitesse {
   min-width: 3rem;
   font-family: monospace;
-}
-/* Sans audio, la bande n'est qu'un aperçu : aucun déplacement au clic. */
-.sans-audio .bande {
-  cursor: default;
 }
 .msg-sans-audio {
   font-size: 0.78rem;
