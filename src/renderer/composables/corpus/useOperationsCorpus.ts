@@ -66,6 +66,7 @@ interface CorpusOperations {
   majVariables: (variables: CorpusFichier['variables']) => void
   majCategoriesNote: (categories?: NoteCategory[] | null) => void
   rafraichirScanAnon: () => Promise<boolean>
+  rafraichirReglesAnon: () => Promise<void>
   perimerScanAnon: () => void
   rafraichirUsages: () => Promise<void>
 }
@@ -240,10 +241,18 @@ export function useOperationsCorpus(deps: {
     divergenceProposee.value = null
   }
 
+  /** Ajoute un entretien et l'affiche aussitôt dans la liste.
+   *  La forme d'onde et les bilans du corpus se mettent à jour ensuite, sans faire attendre. */
   async function ajouterEntretien(
     texte: { nom: string; contenu: string } | null,
     audioChemin: string | null,
-    options: { ouvrir?: boolean; titreVide?: string } = {},
+    options: {
+      titreVide?: string
+      /** Appelé dès que l'entretien est dans la liste, avant de lier son audio. */
+      surCreation?: (id: string) => void
+      /** Consulté une fois l'audio lié : faut-il ouvrir l'entretien ? */
+      ouvrir?: () => boolean
+    } = {},
   ): Promise<string | undefined> {
     const titreVide = options.titreVide?.trim()
     if (!texte && !audioChemin && !titreVide) return undefined
@@ -264,8 +273,6 @@ export function useOperationsCorpus(deps: {
       deps.corpus.majCodebook(resultat.corpus.codebook)
       deps.corpus.majVariables(resultat.corpus.variables)
       deps.corpus.majCategoriesNote(resultat.corpus.categoriesNote)
-      await deps.corpus.rafraichirScanAnon()
-      await deps.corpus.rafraichirUsages()
       id = resultat.id
     } else {
       await deps.entretien.sauver()
@@ -277,15 +284,19 @@ export function useOperationsCorpus(deps: {
       deps.corpus.perimerScanAnon()
       id = resultat.id
     }
+    options.surCreation?.(id)
+    // Les règles importées doivent être connues avant d'ouvrir l'entretien.
+    if (texte) await deps.corpus.rafraichirReglesAnon()
     if (audioChemin) {
       const audio = await window.sonal.corpus.assignerAudio(id, audioChemin)
       if (audio) {
         void deps.medias.partagerAudio?.(id, audioChemin)
-        await deps.medias.genererOnde(id, audio.audioRef)
+        void deps.medias.genererOnde(id, audio.audioRef)
       }
       await deps.medias.rafraichirAudios()
     }
-    if (options.ouvrir !== false) await deps.cycle.ouvrirEntretien(id)
+    if (options.ouvrir?.() ?? true) await deps.cycle.ouvrirEntretien(id)
+    if (texte) void deps.corpus.rafraichirUsages().then(() => deps.corpus.rafraichirScanAnon())
     return id
   }
 

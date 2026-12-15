@@ -2,6 +2,11 @@
 import { computed } from 'vue'
 import type { Categorie } from '../../../../shared/format'
 import type { CelluleAnalyseCroisee, MesureAnalyseCroisee, TotauxAnalyseCroisee } from '../../../../shared/analysesCroisees/types'
+import EnteteTri from '../EnteteTri.vue'
+import { ordreColonne, type TriColonne } from '../triColonnes'
+
+/** Colonne qui ordonne les thèmes : leur nom, un entretien ou le total. */
+export type ColonneMatrice = 'theme' | 'total' | `entretien:${string}`
 
 const props = defineProps<{
   themes: Categorie[]
@@ -11,8 +16,16 @@ const props = defineProps<{
   indisponibles: string[]
   totaux: TotauxAnalyseCroisee
   selection?: { themeId: string; entretienId: string } | null
+  /** Absent, les thèmes suivent l'ordre du corpus. */
+  tri: TriColonne<ColonneMatrice> | null
 }>()
-const emit = defineEmits<{ selectionner: [cellule: CelluleAnalyseCroisee] }>()
+const emit = defineEmits<{ selectionner: [cellule: CelluleAnalyseCroisee]; trier: [colonne: ColonneMatrice] }>()
+
+const colonnes = computed<Array<{ id: ColonneMatrice; nom: string; classe?: string; detail?: string }>>(() => [
+  { id: 'theme', nom: 'Thème', classe: 'coin' },
+  ...props.entretiens.map(({ id, titre }) => ({ id: `entretien:${id}` as const, nom: titre, detail: titre })),
+  { id: 'total', nom: 'Total', classe: 'total' },
+])
 
 const cellulesParCle = computed(() => new Map(props.cellules.map((item) => [`${item.themeId}\u0000${item.entretienId}`, item])))
 const maximum = computed(() => props.mesure === 'couverture'
@@ -47,7 +60,11 @@ function nomAccessible(theme: Categorie, entretien: { id: string; titre: string 
 <template>
   <div class="conteneur" tabindex="0" aria-label="Matrice des thèmes et des entretiens">
     <table>
-      <thead><tr><th class="coin" scope="col">Thème</th><th v-for="entretien in entretiens" :key="entretien.id" scope="col" :title="entretien.titre">{{ entretien.titre }}</th><th class="total" scope="col">Total</th></tr></thead>
+      <thead><tr>
+        <th v-for="colonne in colonnes" :key="colonne.id" scope="col" :class="colonne.classe" :aria-sort="ordreColonne(tri, colonne.id)">
+          <EnteteTri :nom="colonne.nom" :detail="colonne.detail" :ordre="ordreColonne(tri, colonne.id)" @trier="emit('trier', colonne.id)" />
+        </th>
+      </tr></thead>
       <tbody>
         <tr v-for="theme in themes" :key="theme.id">
           <th scope="row"><span class="pastille" :style="{ backgroundColor: theme.couleur || '#788596' }"></span>{{ theme.nom }}</th>
@@ -78,13 +95,18 @@ function nomAccessible(theme: Categorie, entretien: { id: string; titre: string 
 .conteneur { max-width: 100%; max-height: 100%; overflow: auto; border: 1px solid #cfd6e0; border-radius: 6px; scroll-padding: 5.1rem 0 0 13rem; }
 table { border-collapse: separate; border-spacing: 0; min-width: 100%; font-size: .78rem; }
 th, td { min-width: 7rem; padding: 0; border-right: 1px solid #dfe4eb; border-bottom: 1px solid #dfe4eb; text-align: center; }
-thead th { position: sticky; top: 0; z-index: 3; height: 4.3rem; padding: .35rem; background: #eef3f9; vertical-align: bottom; overflow-wrap: anywhere; }
+thead th { position: sticky; top: 0; z-index: 3; height: 4.3rem; padding: 0; background: #eef3f9; vertical-align: bottom; overflow-wrap: anywhere; }
+/* Tout l'en-tête est cliquable ; son texte reste en bas, au plus près des valeurs. */
+thead .entete-tri { display: flex; align-items: flex-end; justify-content: center; height: 100%; padding: .35rem; }
+thead .entete-tri:hover { background: #dfe9f6; }
+thead .coin .entete-tri { justify-content: flex-start; }
 tbody th { position: sticky; left: 0; z-index: 2; min-width: 12rem; max-width: 18rem; padding: .55rem; background: #fff; text-align: left; overflow-wrap: anywhere; }
 .coin { left: 0; z-index: 4; text-align: left; }
 .cellule { width: 100%; min-height: 2.45rem; border: 0; border-radius: 0; font-variant-numeric: tabular-nums; color: #122235; }
 .cellule:focus-visible { position: relative; z-index: 1; outline: 3px solid #d16b00; outline-offset: -3px; }.cellule.selectionnee { box-shadow: inset 0 0 0 3px #d16b00; font-weight: 700; }
 .pastille { display: inline-block; width: .72rem; height: .72rem; margin-right: .42rem; border: 1px solid rgba(0, 0, 0, .25); border-radius: 50%; }
-.total { min-width: 6.5rem; padding: .4rem; background: #f5f6f8; font-weight: 700; }
+.total { min-width: 6.5rem; background: #f5f6f8; font-weight: 700; }
+td.total { padding: .4rem; }
 .indisponible { display: inline-block; padding: .4rem; color: #79550e; font-size: .7rem; }
 .legende { margin: .35rem 0 0; color: #596678; font-size: .72rem; }
 </style>

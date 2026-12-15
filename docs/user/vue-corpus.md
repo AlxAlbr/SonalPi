@@ -133,7 +133,7 @@ automatique. Ces explorations libres se retrouvent aussi dans les Récents. **Re
 mon corpus** conserve vos modifications et ne réimporte pas les entretiens supprimés
 ou renommés.
 
-La recherche dans le texte de tous les entretiens reste accessible avec **Ctrl + F**, et non depuis la barre d’icônes.
+La recherche dans le texte de tous les entretiens reste accessible avec **Ctrl + F**, et non depuis la barre d’icônes. Une fois la recherche lancée, trois vues sont proposées au-dessus des cartes : **Vue d’ensemble** garde tous les entretiens, **Entretiens concernés** n’affiche que ceux où le texte a été trouvé, et **Extraits** donne à lire les passages trouvés les uns à la suite des autres. Les flèches **‹** et **›** du panneau de recherche parcourent toutes les occurrences, d’un entretien à l’autre ; celles placées au-dessus d’un transcript restent dans cet entretien. Fermer ou effacer la recherche fait revenir toutes les cartes.
 
 Les onglets **Documents du projet** et **Documents exemples** de l’espace **Préparer et suivre** séparent les fichiers propres au corpus des modèles fournis avec SonalPi (voir [docs-cadre.md](docs-cadre.md)).
 

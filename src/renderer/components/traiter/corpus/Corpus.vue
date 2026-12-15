@@ -10,6 +10,7 @@ import { operationGlobaleEnCours } from '../../../operationGlobaleCorpus'
 import LocuteursCorpus from './LocuteursCorpus.vue'
 import CadreOndeCorpus from './CadreOndeCorpus.vue'
 import BandeResumeThematique from './BandeResumeThematique.vue'
+import ExtraitsRecherche from './ExtraitsRecherche.vue'
 import SuiviTranscriptionAuto from '../partages/SuiviTranscriptionAuto.vue'
 import ZoomEntretiens from '../../app/ZoomEntretiens.vue'
 import NotesCorpus from './NotesCorpus.vue'
@@ -20,6 +21,7 @@ import { vHauteurDisponible } from '../../../directives/hauteurDisponible'
 import type { OngletCorpus } from '../../../composables/espaces'
 import TableDonnees from '../partages/donnees/TableDonnees.vue'
 import { utiliserSonal } from '../../../composables/sonal'
+import { VUES_ENTRETIENS, type VueEntretiens } from '../../../composables/corpus/vuesEntretiens'
 import { useZoomEntretiens } from '../../../composables/useZoomEntretiens'
 import { rechercherDansCorpsTexte, transcriptAvecOccurrences } from '../../../editor/rechercheCorpus'
 import { visiblesThemes } from '../../../../shared/corpus/categories'
@@ -68,6 +70,7 @@ const {
   listeEntretiens,
   // audio.
   urlWaveform,
+  audiosCorpus,
   assignerAudioSelection,
   ouvrirDesignationAudio,
   // audio : détacher / remplacer / assigner un SRT (panneau métadonnées)
@@ -227,7 +230,7 @@ watch(
 async function naviguerListe(event: KeyboardEvent, id: string) {
   // Les boutons de la carte gardent leur propre comportement.
   if (event.target !== event.currentTarget) return
-  const ids = listeEntretiens().map((e) => e.id)
+  const ids = entretiensAffiches.value.map((e) => e.id)
   const position = ids.indexOf(id)
   let cible: string | undefined
   if (event.key === 'ArrowDown') cible = ids[Math.min(position + 1, ids.length - 1)]
@@ -277,8 +280,9 @@ async function ouvrirRecherche() {
   champRecherche.value?.select()
 }
 function fermerRecherche() {
-  // Les marqueurs du mur d'ondes suivent la recherche : on les retire à la fermeture.
+  // Les marqueurs et le filtre des cartes suivent la recherche : on les retire à la fermeture.
   resultats.value = []
+  sansOccurrence.value = null
   message.value = ''
   transcript.value = null
   void choisirOnglet(ongletAvantRecherche)
@@ -318,6 +322,19 @@ const marqueursRecherche = computed(() => {
   for (const r of resultats.value) out[r.id] = r.occurrences
   return out
 })
+/** Entretiens où la recherche n'a rien trouvé ; null quand aucune recherche n'est affichée. */
+const sansOccurrence = ref<Set<string> | null>(null)
+const vueRecherche = ref<VueEntretiens>('ensemble')
+/** Le choix de vue ne s'applique que le temps d'une recherche. */
+const vueAffichee = computed<VueEntretiens>(() => sansOccurrence.value ? vueRecherche.value : 'ensemble')
+/** Cartes affichées. Un entretien ajouté après la recherche n'a pas été examiné : il reste visible. */
+const entretiensAffiches = computed(() => {
+  const masques = vueAffichee.value === 'concernes' ? sansOccurrence.value : null
+  return masques ? listeEntretiens().filter((e) => !masques.has(e.id)) : listeEntretiens()
+})
+/** Carte atteinte par la touche Tab : celle sélectionnée, ou la première si le filtre la masque. */
+const carteAccessible = computed(() =>
+  entretiensAffiches.value.some((e) => e.id === corpusSelId.value) ? corpusSelId.value : entretiensAffiches.value[0]?.id)
 // Textes lus pendant la recherche, réutilisés pour déplier un transcript sans relire le disque.
 const corpsLus = new Map<string, unknown>()
 const requeteLancee = ref('')
@@ -325,15 +342,15 @@ let motEntierLance = false
 
 /** Transcript déplié sous une carte, avec l'occurrence choisie mise en avant. */
 const transcript = ref<{ id: string; pos: number; paragraphes: SegmentTranscript[][] } | null>(null)
-const cadreTranscript = ref<HTMLElement | null>(null)
-// Le transcript est rendu dans la boucle des cartes : on garde l'élément par une fonction.
-function poserCadreTranscript(el: unknown) {
-  cadreTranscript.value = el instanceof HTMLElement ? el : null
-}
+const listeResultats = ref<HTMLElement | null>(null)
 const occurrencesTranscript = computed(() =>
   transcript.value ? (marqueursRecherche.value[transcript.value.id] ?? []).map((o) => o.pos) : [])
 const rangTranscript = computed(() =>
   transcript.value ? occurrencesTranscript.value.indexOf(transcript.value.pos) : -1)
+/** Toutes les occurrences trouvées, dans l'ordre des entretiens, pour les parcourir d'un bout à l'autre du corpus. */
+const occurrencesCorpus = computed(() => resultats.value.flatMap((r) => r.occurrences.map((o) => ({ id: r.id, pos: o.pos }))))
+const rangCorpus = computed(() =>
+  occurrencesCorpus.value.findIndex((o) => o.id === transcript.value?.id && o.pos === transcript.value.pos))
 
 async function afficherTranscript(id: string, pos: number) {
   if (transcript.value?.id === id) {
@@ -355,20 +372,48 @@ async function afficherTranscript(id: string, pos: number) {
   }
   await nextTick()
   centrerOccurrence()
+  montrerResultatChoisi()
+}
+/** Fait défiler la liste des résultats, sans bouger la page, jusqu'au résultat choisi. */
+function montrerResultatChoisi() {
+  const liste = listeResultats.value
+  const bouton = liste?.querySelector<HTMLElement>('.occ-rech-btn.actif')
+  const groupe = bouton?.closest<HTMLElement>('.occ-rech')
+  if (!liste || !bouton || !groupe) return
+  for (const cadre of [groupe, liste]) {
+    const b = bouton.getBoundingClientRect()
+    const c = cadre.getBoundingClientRect()
+    if (b.top < c.top) cadre.scrollTop -= c.top - b.top
+    else if (b.bottom > c.bottom) cadre.scrollTop += b.bottom - c.bottom
+  }
 }
 /** Fait défiler le transcript jusqu'à l'occurrence choisie, et la page jusqu'au transcript. */
 function centrerOccurrence() {
-  const cadre = cadreTranscript.value
+  const cadre = listeCartes.value?.querySelector<HTMLElement>('.transcript-texte')
   const marque = cadre?.querySelector<HTMLElement>('mark.courante')
   if (!cadre || !marque) return
   cadre.scrollTop = marque.offsetTop - cadre.clientHeight / 2
   cadre.closest('li')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
 }
+// En revenant aux cartes, l'occurrence choisie parmi les extraits reste sous les yeux.
+watch(vueAffichee, async (choix) => {
+  if (choix === 'extraits') return
+  await nextTick()
+  centrerOccurrence()
+})
 function occurrenceVoisine(sens: 1 | -1) {
   const liste = occurrencesTranscript.value
   if (!transcript.value || !liste.length) return
   const rang = (rangTranscript.value + sens + liste.length) % liste.length
   void afficherTranscript(transcript.value.id, liste[rang])
+}
+/** Passe à l'occurrence voisine dans tout le corpus ; sans occurrence choisie, part du début ou de la fin. */
+function occurrenceVoisineCorpus(sens: 1 | -1) {
+  const liste = occurrencesCorpus.value
+  if (!liste.length) return
+  const depart = rangCorpus.value < 0 && sens === -1 ? 0 : rangCorpus.value
+  const cible = liste[(depart + sens + liste.length) % liste.length]
+  void afficherTranscript(cible.id, cible.pos)
 }
 
 /** Lance la recherche : lit chaque entretien et extrait ses occurrences,
@@ -383,8 +428,10 @@ async function lancerRecherche() {
   corpsLus.clear()
   requeteLancee.value = q
   motEntierLance = motEntier.value
+  const revision = revisionCorpus.value
   try {
     const res: ResultatRecherche[] = []
+    const sans = new Set<string>()
     for (const e of listeEntretiens()) {
       const lecture = await window.sonal.corpus.lireEntretien(e.id)
       if (!lecture.ok) continue
@@ -392,9 +439,13 @@ async function lancerRecherche() {
       if (occurrences.length) {
         res.push({ id: e.id, titre: e.titre, occurrences })
         corpsLus.set(e.id, lecture.data.corpsTexte)
+      } else {
+        sans.add(e.id)
       }
     }
+    if (revision !== revisionCorpus.value) return
     resultats.value = res
+    sansOccurrence.value = sans
     const nb = res.reduce((n, r) => n + r.occurrences.length, 0)
     message.value = nb
       ? `${nb} occurrence${nb > 1 ? 's' : ''} dans ${res.length} entretien${res.length > 1 ? 's' : ''}`
@@ -406,9 +457,15 @@ async function lancerRecherche() {
 function effacerRecherche() {
   requete.value = ''
   resultats.value = []
+  sansOccurrence.value = null
   message.value = ''
   transcript.value = null
 }
+// Une recherche ne concerne que le corpus où elle a été lancée.
+watch(revisionCorpus, () => {
+  effacerRecherche()
+  vueRecherche.value = 'ensemble'
+})
 /** Onglets du corpus, dans l'ordre d'affichage ; « accueil » est l'onglet Entretiens. */
 const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
   { id: 'accueil', libelle: 'Entretiens', icone: icoEntretiens },
@@ -466,7 +523,13 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
         v-if="ongletCorpus === 'accueil' || ongletCorpus === 'recherche'"
         titre="Entretiens"
       >
-        <ZoomEntretiens class="mini" />
+        <!-- Mêmes vues que dans Tri et synthèse, proposées le temps d'une recherche. -->
+        <template v-if="sansOccurrence" #vues>
+          <div role="group" aria-label="Présentation des résultats">
+            <button v-for="choix in VUES_ENTRETIENS" :key="choix.id" :aria-pressed="vueRecherche === choix.id" @click="vueRecherche = choix.id">{{ choix.libelle }}</button>
+          </div>
+        </template>
+        <ZoomEntretiens v-if="vueAffichee !== 'extraits'" class="mini" />
         <!-- La recherche remplace la fiche dans le panneau gauche, le temps de la consulter. -->
         <button
           class="ouvrir-recherche-corpus"
@@ -693,9 +756,16 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
               <span class="opt-lib">Mot entier</span>
             </label>
             <p class="opt-info-texte">Mot entier : seuls les mots exacts comptent — « le » trouve « le », mais pas « parle ».</p>
-            <p v-if="message" class="rech-info">{{ message }}</p>
+            <div v-if="message" class="nav-corpus">
+              <p class="rech-info">{{ message }}</p>
+              <div v-if="occurrencesCorpus.length" class="nav-occurrences" role="group" aria-label="Occurrences du corpus">
+                <span class="compte">{{ rangCorpus < 0 ? '–' : rangCorpus + 1 }}/{{ occurrencesCorpus.length }}</span>
+                <button title="Occurrence précédente dans le corpus" aria-label="Occurrence précédente dans le corpus" @click="occurrenceVoisineCorpus(-1)">‹</button>
+                <button title="Occurrence suivante dans le corpus" aria-label="Occurrence suivante dans le corpus" @click="occurrenceVoisineCorpus(1)">›</button>
+              </div>
+            </div>
 
-            <ul v-if="resultats.length" class="liste-rech-crp">
+            <ul v-if="resultats.length" ref="listeResultats" class="liste-rech-crp">
               <li v-for="r in resultats" :key="r.id" class="ent-rech">
                 <div class="titre-ent-rech">Entretien : <b>{{ r.titre }}</b>
                   <span class="nb-rech">{{ r.occurrences.length }}</span>
@@ -743,14 +813,23 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
             </div>
 
             <p v-if="listeEntretiens().length === 0" class="vide">Aucun entretien — « + Ajouter un entretien ».</p>
-            <ul class="cartes-ent" ref="listeCartes" :class="'densite-' + densite" aria-label="Entretiens du corpus">
-              <template v-for="e in listeEntretiens()" :key="e.id">
+            <p v-else-if="vueAffichee === 'extraits' && enCours" class="vide">Recherche en cours…</p>
+            <p v-else-if="vueAffichee === 'extraits' ? !resultats.length : !entretiensAffiches.length" class="vide">Aucun entretien ne contient « {{ requeteLancee }} ».</p>
+            <ExtraitsRecherche
+              v-if="vueAffichee === 'extraits'"
+              :resultats="resultats"
+              :selection="transcript"
+              @selectionner="afficherTranscript"
+              @ouvrir="ouvrirAuSegment"
+            />
+            <ul v-show="vueAffichee !== 'extraits'" class="cartes-ent" ref="listeCartes" :class="'densite-' + densite" aria-label="Entretiens du corpus">
+              <template v-for="e in entretiensAffiches" :key="e.id">
               <li
                 class="carte-ent"
                 :data-tour="'carte-' + e.titre"
                 :data-entretien-id="e.id"
                 :class="{ selection: corpusSelId === e.id }"
-                :tabindex="corpusSelId === e.id ? 0 : -1"
+                :tabindex="carteAccessible === e.id ? 0 : -1"
                 :aria-current="corpusSelId === e.id ? 'true' : undefined"
                 @click="selectionnerCorpus(e.id)"
                 @dblclick="ouvrirEntretien(e.id)"
@@ -793,7 +872,7 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
                        superpose : un span par segment codé, positionné en % du
                        TEXTE ; clic = ouvrir l'entretien à cet endroit.
                        Les ondes empilées sur toute la largeur forment le « mur » d'ondes. -->
-                  <CadreOndeCorpus :source="urlWaveform(e.id)">
+                  <CadreOndeCorpus :source="urlWaveform(e.id)" :audio="Boolean(audiosCorpus[e.id]?.audio) && !audiosManquants[e.id]">
                     <BandeResumeThematique
                       v-if="resumes[e.id]"
                       :entretien-id="e.id"
@@ -806,7 +885,7 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
                       v-for="(m, mi) in marqueursRecherche[e.id] ?? []"
                       :key="'m' + mi"
                       class="occ-marqueur"
-                      :class="{ courant: transcript?.id === e.id && transcript.pos === m.pos }"
+                      :class="transcript?.id === e.id && (transcript.pos === m.pos ? 'courant' : 'attenue')"
                       :style="{ left: m.pourcent + '%' }"
                       :title="'Afficher le passage dans le transcript — « ' + requeteLancee + ' »'"
                       @click.stop="afficherTranscript(e.id, m.pos)"
@@ -817,16 +896,15 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
               </li>
               <!-- Transcript déplié sous la carte : texte simple, occurrences surlignées. -->
               <li v-if="transcript?.id === e.id" class="transcript-ent" :aria-label="`Transcript de ${e.titre}`">
-                <div class="transcript-tete">
-                  <span class="transcript-compte">
-                    Occurrence {{ rangTranscript + 1 }} / {{ occurrencesTranscript.length }}
-                  </span>
-                  <button class="mini" title="Occurrence précédente" aria-label="Occurrence précédente" @click="occurrenceVoisine(-1)">◄</button>
-                  <button class="mini" title="Occurrence suivante" aria-label="Occurrence suivante" @click="occurrenceVoisine(1)">►</button>
-                  <button class="mini transcript-ouvrir" @click="ouvrirAuSegment(transcript.id, transcript.pos)">Ouvrir l’entretien ici</button>
-                  <button class="mini" title="Replier le transcript" aria-label="Replier le transcript" @click="transcript = null">✕</button>
+                <div class="transcript-tete nav-occurrences">
+                  <span class="transcript-compte">Dans cet entretien</span>
+                  <span class="compte">{{ rangTranscript + 1 }}/{{ occurrencesTranscript.length }}</span>
+                  <button title="Occurrence précédente dans cet entretien" aria-label="Occurrence précédente dans cet entretien" @click="occurrenceVoisine(-1)">‹</button>
+                  <button title="Occurrence suivante dans cet entretien" aria-label="Occurrence suivante dans cet entretien" @click="occurrenceVoisine(1)">›</button>
+                  <button class="transcript-ouvrir" @click="ouvrirAuSegment(transcript.id, transcript.pos)">Ouvrir l’entretien ici</button>
+                  <button title="Replier le transcript" aria-label="Replier le transcript" @click="transcript = null">✕</button>
                 </div>
-                <div :ref="poserCadreTranscript" class="transcript-texte">
+                <div class="transcript-texte">
                   <p v-for="(paragraphe, pi) in transcript.paragraphes" :key="pi">
                     <template v-for="(seg, si) in paragraphe" :key="si">
                       <mark
@@ -1006,15 +1084,45 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
   color: #999;
   font-style: italic;
 }
+.nav-corpus {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding: 0.4rem 0;
+}
+/* Compteur et flèches : même aspect que dans la recherche d'un entretien. */
+.nav-occurrences {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 0.3rem;
+}
+.nav-occurrences .compte {
+  min-width: 2.6rem;
+  text-align: center;
+  font-size: 0.75rem;
+  color: #666;
+  white-space: nowrap;
+}
+.nav-occurrences button {
+  border: 1px solid #ccc;
+  border-radius: 4px;
+  background: #fff;
+  cursor: pointer;
+  padding: 0.15rem 0.45rem;
+  font-size: 0.8rem;
+}
+.nav-occurrences button:hover { background: #eef4ff; }
 .rech-info {
-  margin: 0.4rem 0 0;
+  margin: 0;
   font-size: 0.78rem;
   color: #666;
 }
 /* Résultats groupés par entretien. */
 .liste-rech-crp {
   list-style: none;
-  margin: 0.4rem 0 0;
+  margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -1091,15 +1199,14 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
 /* --- Transcript déplié sous une carte après le choix d'une occurrence --- */
 .transcript-ent {
   margin-top: -0.5rem;
+  /* La carte et son onde restent visibles au-dessus du transcript. */
+  scroll-margin: calc(var(--entete-h) + 6rem) 0 1rem;
   border: 1px solid #2e73d8;
   border-top: 3px solid #2e73d8;
   border-radius: 0 0 6px 6px;
   background: #fff;
 }
 .transcript-tete {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
   padding: 0.35rem 0.5rem;
   border-bottom: 1px solid #e5e5ef;
   background: #f5f8fd;
@@ -1314,17 +1421,16 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
   background: #e2ecff;
   color: #1d4fa1;
 }
-/* Marqueur de RECHERCHE sur le « mur » d'ondes : barre JAUNE vif, tour ROUGE
-   gras, qui dépasse un peu du cadre, bien visible. Centrée sur la position %
-   de l'occurrence ; au survol, elle passe au rouge et s'épaissit. */
+/* Marqueur de recherche sur le « mur » d'ondes : même barre que dans le lecteur de l'entretien ;
+   elle dépasse un peu du cadre et se centre sur la position de l'occurrence. */
 .occ-marqueur {
   position: absolute;
   top: -4px;
   bottom: -4px; /* dépasse un peu au-dessus ET en dessous du cadre */
   width: 4px;
-  margin-left: -2px; /* centrée sur son % */
+  margin-left: -2px;
   background: rgb(254 255 0);
-  border: 2px solid #ff0000; /* tour gras rouge */
+  border: 2px solid #ff0000;
   border-radius: 2px;
   cursor: pointer;
   z-index: 10;
@@ -1337,6 +1443,9 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
   margin-left: -3px;
   box-shadow: 0 0 4px rgba(255, 0, 0, 0.5);
 }
+.occ-marqueur.courant { z-index: 11; }
+/* Quand une occurrence est choisie, les autres du même entretien s'effacent pour la laisser ressortir. */
+.occ-marqueur.attenue:not(:hover) { opacity: 0.3; }
 .assigner-audio {
   margin-top: 0.6rem;
   width: 100%;
@@ -1523,6 +1632,17 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
 .colonne-g-corpus .themes-corpus {
   box-sizing: border-box;
   max-height: var(--hauteur-disponible, 70vh);
+  overflow-y: auto;
+}
+/* Seule la liste des résultats défile : le champ et les flèches restent en place. */
+.colonne-g-corpus .recherche {
+  display: flex;
+  flex-direction: column;
+}
+.colonne-g-corpus .recherche > * { flex: none; }
+.colonne-g-corpus .recherche > .liste-rech-crp {
+  flex: 0 1 auto;
+  min-height: 8rem;
   overflow-y: auto;
 }
 .liste-entretiens {

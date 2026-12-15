@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue'
 import { utiliserSonal } from '../../../composables/sonal'
 import { EXT_MEDIA } from '../../../../shared/media'
 import { EXT_TEXTE_ENTRETIEN as EXT_TEXTE } from '../../../../shared/importEntretien'
-import { nettoyerMessage } from '../../../erreurs'
+import { afficherErreurGlobale, nettoyerMessage } from '../../../erreurs'
 import ChoixTranscrimoi from './ChoixTranscrimoi.vue'
 
 /**
@@ -15,6 +15,7 @@ import ChoixTranscrimoi from './ChoixTranscrimoi.vue'
  * entretien vide pour commencer à prendre des notes.
  */
 const {
+  vue,
   ajouterEntretien,
   membership,
   racineSources,
@@ -240,6 +241,7 @@ async function valider() {
     return
   }
   enCours.value = true
+  let cree = false
   try {
     // Pendant le geste guidé de l'étape 1 du pas-à-pas, on n'ouvre PAS
     // l'entretien : la validation affiche « étape terminée » au Corpus (c'est
@@ -251,18 +253,28 @@ async function valider() {
         : titreVide.value.trim()
     const transcrireAudio = transcriptionChoisie.value && transcrimoiPret.value
     const audio = audioChemin.value
+    const ouvrirEnsuite = ouvrirApresImport()
+    const vueDepart = vue.value
     const id = await ajouterEntretien(texte.value, audio, {
-      ouvrir: ouvrirApresImport(),
       titreVide: titreVide.value.trim(),
+      // L'entretien est dans la liste : la fenêtre se ferme sans attendre la suite.
+      surCreation: (nouvelId) => {
+        cree = true
+        enregistrerEntretienCree(nouvelId, titre)
+        ouverte.value = false
+        enCours.value = false
+      },
+      // L'ouverture automatique n'interrompt pas un autre geste commencé entre-temps.
+      ouvrir: () => ouvrirEnsuite && !ouverte.value && vue.value === vueDepart,
     })
-    if (id) enregistrerEntretienCree(id, titre)
     // La transcription continue en arrière-plan ; son avancement s'affiche sur la carte de l'entretien.
     if (id && audio && transcrireAudio) void lancerTranscription(id, audio)
-    ouverte.value = false
   } catch (err) {
-    message.value = err instanceof Error ? err.message : String(err)
+    // Une fois la fenêtre fermée, l'erreur s'affiche dans le bandeau de l'application.
+    if (cree) afficherErreurGlobale(err)
+    else message.value = err instanceof Error ? err.message : String(err)
   } finally {
-    enCours.value = false
+    if (!cree) enCours.value = false
   }
 }
 </script>

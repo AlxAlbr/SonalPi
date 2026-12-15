@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- *  Barre commune aux onglets du corpus : phrase d'aide à gauche,
+ *  Barre commune aux onglets du corpus : phrase d'aide ou choix de vue à gauche,
  *  actions de l'onglet alignées à droite. L'onglet affiche déjà son nom ;
  *  le titre reste lu par les lecteurs d'écran, sans être affiché.
  */
@@ -12,6 +12,7 @@ defineProps<{ titre: string; aide?: string }>()
     <div class="barre-onglet-titre">
       <h2 class="titre-onglet">{{ titre }}</h2>
       <p v-if="aide || $slots.aide"><slot name="aide">{{ aide }}</slot></p>
+      <div v-if="$slots.vues" class="actions-barre-onglet vues-barre-onglet"><slot name="vues" /></div>
     </div>
     <div class="actions-barre-onglet"><slot /></div>
   </div>
@@ -52,6 +53,7 @@ defineProps<{ titre: string; aide?: string }>()
   align-items: center;
   gap: 0.4rem;
 }
+.vues-barre-onglet { justify-content: flex-start; }
 @media (max-width: 780px) {
   .barre-onglet {
     flex-direction: column;
