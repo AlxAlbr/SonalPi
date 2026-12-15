@@ -350,7 +350,17 @@ export function creerSonal() {
       ouvertId: ent.ouvertId,
       meta: ent.meta,
       sauver: ent.sauver,
-      reouvrir: ent.ouvrir,
+      // Une note en cours de rédaction survit au remplacement du texte.
+      reouvrir: async (id, sessionExistante) => {
+        const { brouillonNote, brouillonEditionNote } = ent
+        const [brouillon, edition] = [brouillonNote.value, brouillonEditionNote.value]
+        const ouvert = await ent.ouvrir(id, sessionExistante)
+        if (ouvert) {
+          brouillonNote.value = brouillon
+          brouillonEditionNote.value = edition
+        }
+        return ouvert
+      },
     },
     chargerLecteur: audio.charger,
     afficherOndeLecteur: (waveform) => { audio.waveformUrl.value = waveform },
@@ -398,13 +408,16 @@ export function creerSonal() {
   const transcriptionAuto = useTranscriptionAuto({
     appliquerSrt: mediasCorpus.appliquerSrt,
     texteEntretienPresent: mediasCorpus.texteEntretienPresent,
+    audioLocal: (id) => (audiosManquants.value[id] ? null : audiosCorpus.value[id]?.audio ?? null),
   })
 
   // Quitter l'écran entretien met la lecture en PAUSE : le lecteur n'est visible
   // que là, pas de lecture fantôme sans commandes à l'écran. Consulter un autre
   // espace suit la même règle ; l'entretien, lui, reste monté en arrière-plan.
-  watch(vue, (v) => {
+  watch(vue, (v, avant) => {
     if (v !== 'entretien') audio.pause()
+    // La fiche tient compte de ce qui vient d'être fait dans l'entretien.
+    if (v === 'corpus' && avant === 'entretien') void rafraichirMetaSelection()
   })
 
   // Le corpus met à jour `codebook` (recolorer / (dés)activer / supprimer un thème)
@@ -1849,7 +1862,8 @@ export function creerSonal() {
     voirParcours,
     naviguerGuide,
     enregistrerNavigationParcours,
-    entretienEditable: computed(() => entretienEditable.value && !ent.editionNomsSuspendue.value && !ent.renommageEnCours.value),
+    entretienEditable: computed(() => entretienEditable.value && !ent.editionNomsSuspendue.value && !ent.renommageEnCours.value
+      && !(ent.ouvertId.value && transcriptionAuto.transcriptionEnCours(ent.ouvertId.value))),
     renommageGlobalDisponible: computed(() => distant.gesteDisponible('renommageLocuteurOuvert') && distant.entretienEditable.value),
     divergenceProposee,
     confirmerFusion,

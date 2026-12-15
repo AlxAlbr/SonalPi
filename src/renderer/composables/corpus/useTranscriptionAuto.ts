@@ -10,7 +10,7 @@ import type {
 } from '../../../shared/transcription'
 
 export type SuiviTranscription =
-  | { etat: 'en-cours'; progression: ProgressionTranscription | null }
+  | { etat: 'en-cours'; progression: ProgressionTranscription | null; arretDemande?: boolean }
   /** Le texte a été modifié pendant la transcription : on demande avant de le remplacer. */
   | { etat: 'a-confirmer'; srt: { nom: string; contenu: string } }
   | { etat: 'echec'; message: string }
@@ -22,6 +22,8 @@ export type SuiviTranscription =
 export function useTranscriptionAuto(deps: {
   appliquerSrt: (id: string, fichier: { nom: string; contenu: string }) => Promise<string | null>
   texteEntretienPresent: (id: string) => Promise<boolean>
+  /** Emplacement de l'audio d'un entretien sur ce poste ; null s'il n'y est pas. */
+  audioLocal?: (id: string) => string | null
   api?: ApiTranscription
 }) {
   const api = deps.api ?? window.sonal.transcription
@@ -30,6 +32,9 @@ export function useTranscriptionAuto(deps: {
   /** Installation en cours ; elle continue si l'utilisateur ferme la fenêtre d'ajout. */
   const installationTranscrimoi = ref<ProgressionInstallation | null>(null)
   const suivisTranscription = ref<Record<string, SuiviTranscription>>({})
+
+  /** Entretien à transcrire dès que Transcrimoi sera installé. */
+  const transcriptionAPreparer = ref<string | null>(null)
 
   function poser(id: string, suivi: SuiviTranscription | null): void {
     const suivis = { ...suivisTranscription.value }
@@ -78,7 +83,40 @@ export function useTranscriptionAuto(deps: {
     }
   }
 
+  const transcriptionEnCours = (id: string): boolean => suivisTranscription.value[id]?.etat === 'en-cours'
+
+  /** Vrai si l'audio est sur ce poste et qu'aucune transcription n'est déjà suivie. */
+  const transcriptionPossible = (id: string): boolean => Boolean(deps.audioLocal?.(id)) && !suivisTranscription.value[id]
+
+  /** Transcrit l'audio d'un entretien existant, encore sans texte.
+   *  Si Transcrimoi n'est pas prêt, son installation est d'abord proposée. */
+  async function demanderTranscription(id: string): Promise<void> {
+    const audio = deps.audioLocal?.(id)
+    if (!audio || !transcriptionPossible(id)) return
+    poser(id, { etat: 'en-cours', progression: null })
+    try {
+      if (await deps.texteEntretienPresent(id)) {
+        poser(id, { etat: 'echec', message: 'L’entretien contient déjà du texte : il n’a pas été modifié.' })
+        return
+      }
+      const pret = (await actualiserEtatTranscrimoi()).etat === 'pret'
+      const suivi = suivisTranscription.value[id]
+      if (!pret || suivi?.etat !== 'en-cours' || suivi.arretDemande) {
+        poser(id, null)
+        if (!pret) transcriptionAPreparer.value = id
+        return
+      }
+      await lancerTranscription(id, audio)
+    } catch (erreur) {
+      poser(id, { etat: 'echec', message: nettoyerMessage(erreur) })
+    }
+  }
+
+  /** L'arrêt n'est demandé qu'une fois ; le suivi disparaît quand Transcrimoi s'est interrompu. */
   function arreterTranscription(id: string): void {
+    const suivi = suivisTranscription.value[id]
+    if (suivi?.etat !== 'en-cours' || suivi.arretDemande) return
+    poser(id, { ...suivi, arretDemande: true })
     void api.annuler(id)
   }
 
@@ -109,7 +147,9 @@ export function useTranscriptionAuto(deps: {
     installationTranscrimoi.value = progression
   })
   api.surProgression((progression) => {
-    poser(progression.entretienId, { etat: 'en-cours', progression })
+    const suivi = suivisTranscription.value[progression.entretienId]
+    const arretDemande = suivi?.etat === 'en-cours' && suivi.arretDemande
+    poser(progression.entretienId, { etat: 'en-cours', progression, ...(arretDemande ? { arretDemande } : {}) })
   })
   api.surFin((fin) => {
     void surFin(fin)
@@ -126,6 +166,10 @@ export function useTranscriptionAuto(deps: {
     localiserTranscrimoi,
     ouvrirPageTranscrimoi,
     lancerTranscription,
+    transcriptionAPreparer,
+    transcriptionEnCours,
+    transcriptionPossible,
+    demanderTranscription,
     arreterTranscription,
     oublierTranscription,
     confirmerTranscription,

@@ -14,6 +14,7 @@ import DialogueAjoutCas from './components/organiser/cas/DialogueAjoutCas.vue'
 import PreparerSuivre from './components/preparer/PreparerSuivre.vue'
 import AnalyserInterpreter from './components/analyser/AnalyserInterpreter.vue'
 import OrganiserExporter from './components/organiser/OrganiserExporter.vue'
+import PreparationTranscription from './components/traiter/partages/PreparationTranscription.vue'
 import ModaleExportEntretien from './components/traiter/entretien/ModaleExportEntretien.vue'
 import BarreOutils from './components/app/BarreOutils.vue'
 import GuidagePasAPas from './components/app/GuidagePasAPas.vue'
@@ -176,6 +177,8 @@ const {
            « Préparer et suivre », il ne s'affiche qu'une fois par corpus et par poste. -->
       <AiguillagePremiereOuverture v-if="premiereOuvertureCorpus" />
       <ModaleExportEntretien />
+      <!-- Installation de Transcrimoi, demandée depuis une fiche ou un entretien sans texte. -->
+      <PreparationTranscription />
       <MigrationCorpus v-if="migrationProposee" :initial="migrationProposee" @fermer="fermerMigration" />
       <MigrationGitLab v-if="migrationGitLabProposee" :initial="migrationGitLabProposee.source" @fermer="fermerMigrationGitLab" />
       <RenommerCorpus v-if="renommagePropose" @fermer="fermerRenommage" />

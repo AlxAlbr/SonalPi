@@ -10,6 +10,7 @@ import { operationGlobaleEnCours } from '../../../operationGlobaleCorpus'
 import LocuteursCorpus from './LocuteursCorpus.vue'
 import CadreOndeCorpus from './CadreOndeCorpus.vue'
 import BandeResumeThematique from './BandeResumeThematique.vue'
+import SuiviTranscriptionAuto from '../partages/SuiviTranscriptionAuto.vue'
 import ZoomEntretiens from '../../app/ZoomEntretiens.vue'
 import NotesCorpus from './NotesCorpus.vue'
 import CommentairesCorpus from './CommentairesCorpus.vue'
@@ -96,37 +97,10 @@ const {
   renommagePossible,
   suppressionPossible,
   presencesSur,
-  // Transcription automatique lancée à l'ajout d'un entretien.
-  suivisTranscription,
-  arreterTranscription,
-  confirmerTranscription,
-  oublierTranscription,
+  transcriptionEnCours,
+  transcriptionPossible,
+  demanderTranscription,
 } = utiliserSonal()
-
-/** Texte d'avancement d'une transcription automatique en cours. */
-function avancementTranscription(id: string): string {
-  const suivi = suivisTranscription.value[id]
-  const p = suivi?.etat === 'en-cours' ? suivi.progression : null
-  if (!p) return 'Transcription automatique : démarrage…'
-  const pourcentage = p.fraction !== null && p.fraction < 1 ? ` — ${Math.round(p.fraction * 100)} %` : ''
-  return `Transcription automatique : ${p.libelle} (étape ${p.etape} sur ${p.etapes})${pourcentage}`
-}
-
-function messageEchecTranscription(id: string): string {
-  const suivi = suivisTranscription.value[id]
-  return suivi?.etat === 'echec' ? suivi.message : ''
-}
-
-// Un clic sur « Arrêter » n'est pas répété pendant que Transcrimoi s'interrompt.
-const arretsDemandes = ref(new Set<string>())
-function arreter(id: string) {
-  arretsDemandes.value = new Set(arretsDemandes.value).add(id)
-  arreterTranscription(id)
-}
-watch(suivisTranscription, (suivis) => {
-  const restants = [...arretsDemandes.value].filter((id) => suivis[id]?.etat === 'en-cours')
-  if (restants.length !== arretsDemandes.value.size) arretsDemandes.value = new Set(restants)
-})
 
 // Le bandeau des médias introuvables peut être fermé ;
 // il revient si la liste des fichiers manquants change.
@@ -546,14 +520,23 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
               Assigner un audio…
             </button>
             <!-- Tant qu'aucun SRT n'est assigné, on peut en importer un ;
-                 une confirmation précède le remplacement d'un texte existant. -->
-            <button
-              v-if="corpusSelMeta && !corpusSelMeta.srt"
-              class="mini assigner-srt"
-              :disabled="!metaEditables(corpusSelId)"
-              :title="titreChampMeta(corpusSelId)"
-              @click="demanderSrt"
-            >Assigner un SRT…</button>
+                 une confirmation précède le remplacement d'un texte existant.
+                 Sans aucun texte, l'audio peut aussi être transcrit automatiquement. -->
+            <div v-if="corpusSelMeta && !corpusSelMeta.srt" class="srt-actions">
+              <button
+                class="mini assigner-srt"
+                :disabled="!metaEditables(corpusSelId) || transcriptionEnCours(corpusSelId)"
+                :title="transcriptionEnCours(corpusSelId) ? 'Une transcription automatique est en cours' : titreChampMeta(corpusSelId)"
+                @click="demanderSrt"
+              >Assigner un SRT…</button>
+              <button
+                v-if="!corpusSelMeta.texte && !pasAPas && transcriptionPossible(corpusSelId)"
+                class="mini transcrire-audio"
+                :disabled="!metaEditables(corpusSelId)"
+                title="Transcrire automatiquement l’audio avec Transcrimoi"
+                @click="demanderTranscription(corpusSelId)"
+              >Transcrire l’audio</button>
+            </div>
             <p v-if="srtMessage" class="srt-err">{{ srtMessage }}</p>
             <div v-if="srtASurEcrire" class="confirm-suppr srt-confirm">
               L'éditeur contient déjà du texte : assigner un SRT remplacera le contenu existant.
@@ -828,37 +811,9 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
                       :title="'Afficher le passage dans le transcript — « ' + requeteLancee + ' »'"
                       @click.stop="afficherTranscript(e.id, m.pos)"
                     ></span>
+                    <!-- Transcription automatique en cours ou à valider, posée sur l'onde. -->
+                    <SuiviTranscriptionAuto :entretien-id="e.id" :titre="e.titre" emplacement="carte" />
                   </CadreOndeCorpus>
-              </li>
-              <!-- Transcription automatique en cours ou à valider, juste sous la carte. -->
-              <li
-                v-if="suivisTranscription[e.id]"
-                class="suivi-transcription"
-                :class="'suivi-' + suivisTranscription[e.id].etat"
-                role="status"
-                :aria-label="`Transcription automatique de ${e.titre}`"
-              >
-                <template v-if="suivisTranscription[e.id].etat === 'en-cours'">
-                  <span class="suivi-texte">{{ avancementTranscription(e.id) }}</span>
-                  <button class="mini" :disabled="arretsDemandes.has(e.id)" @click="arreter(e.id)">
-                    {{ arretsDemandes.has(e.id) ? 'Arrêt…' : 'Arrêter' }}
-                  </button>
-                </template>
-                <template v-else-if="suivisTranscription[e.id].etat === 'a-confirmer'">
-                  <span class="suivi-texte">
-                    La transcription automatique est prête, mais l'entretien contient déjà du texte : elle le remplacera.
-                  </span>
-                  <button class="mini danger" @click="confirmerTranscription(e.id)">Remplacer le texte</button>
-                  <button class="mini" @click="oublierTranscription(e.id)">Abandonner la transcription</button>
-                </template>
-                <template v-else>
-                  <span class="suivi-texte">La transcription automatique n'a pas abouti.</span>
-                  <details class="suivi-details">
-                    <summary>Détails</summary>
-                    {{ messageEchecTranscription(e.id) }}
-                  </details>
-                  <button class="mini" @click="oublierTranscription(e.id)">Fermer</button>
-                </template>
               </li>
               <!-- Transcript déplié sous la carte : texte simple, occurrences surlignées. -->
               <li v-if="transcript?.id === e.id" class="transcript-ent" :aria-label="`Transcript de ${e.titre}`">
@@ -1359,39 +1314,6 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
   background: #e2ecff;
   color: #1d4fa1;
 }
-/* Bandeau de transcription automatique, sous la carte de l'entretien. */
-.suivi-transcription {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.4rem;
-  margin: 0;
-  padding: 0.3rem 0.6rem;
-  border-radius: 6px;
-  font-size: 0.75rem;
-  cursor: default;
-}
-.suivi-transcription.suivi-en-cours {
-  background: #eef3fb;
-  color: #2b4a75;
-}
-.suivi-transcription.suivi-a-confirmer {
-  background: #fff8e1;
-  color: #6d4c00;
-}
-.suivi-transcription.suivi-echec {
-  background: #fdecea;
-  color: #b3261e;
-}
-.suivi-texte {
-  flex: 1;
-  min-width: 12rem;
-}
-.suivi-details {
-  flex-basis: 100%;
-  order: 2;
-  white-space: pre-line;
-}
 /* Marqueur de RECHERCHE sur le « mur » d'ondes : barre JAUNE vif, tour ROUGE
    gras, qui dépasse un peu du cadre, bien visible. Centrée sur la position %
    de l'occurrence ; au survol, elle passe au rouge et s'épaissit. */
@@ -1452,11 +1374,14 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
   color: #b3261e;
   font-size: 0.78rem;
 }
-/* Bouton « Assigner un SRT… » : même gabarit que l'audio, monté de 0.6rem
-   comme les autres gestes du panneau. */
-.assigner-srt {
+/* Ligne « texte » du panneau : importer un SRT ou transcrire l'audio. */
+.srt-actions {
+  display: flex;
+  gap: 0.4rem;
   margin-top: 0.6rem;
-  width: 100%;
+}
+.srt-actions .mini {
+  flex: 1;
 }
 .carte-actions {
   display: flex;

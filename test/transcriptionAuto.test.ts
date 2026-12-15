@@ -31,7 +31,8 @@ function creer(texteDeja = false) {
   const faux = fausseApi()
   const appliquerSrt = vi.fn(async () => null as string | null)
   const texteEntretienPresent = vi.fn(async () => texteDeja)
-  const t = useTranscriptionAuto({ appliquerSrt, texteEntretienPresent, api: faux.api })
+  const audioLocal = vi.fn((id: string) => (id === 'sans-audio' ? null : `C:\\${id}.mp3`))
+  const t = useTranscriptionAuto({ appliquerSrt, texteEntretienPresent, audioLocal, api: faux.api })
   return { ...faux, ...t, appliquerSrt, texteEntretienPresent }
 }
 
@@ -93,9 +94,55 @@ describe('transcription automatique côté interface', () => {
     await t.lancerTranscription('e1', 'C:\\a.mp3')
     t.arreterTranscription('e1')
     expect(t.api.annuler).toHaveBeenCalledWith('e1')
+    // Un dernier avancement reçu pendant l'arrêt n'autorise pas une seconde demande.
+    const p = { entretienId: 'e1', etape: 4, etapes: 7, libelle: 'Transcription', fraction: 0.4 }
+    t.progression(p)
+    t.arreterTranscription('e1')
+    expect(t.api.annuler).toHaveBeenCalledTimes(1)
+    expect(t.suivisTranscription.value.e1).toEqual({ etat: 'en-cours', progression: p, arretDemande: true })
     t.fin({ entretienId: 'e1', issue: 'annulee' })
     await attendre()
     expect(t.suivisTranscription.value.e1).toBeUndefined()
+  })
+
+  test('un entretien existant se transcrit depuis son audio', async () => {
+    const t = creer()
+    t.api.etat.mockResolvedValue(PRET)
+    expect(t.transcriptionPossible('sans-audio')).toBe(false)
+    await t.demanderTranscription('sans-audio')
+    expect(t.api.lancer).not.toHaveBeenCalled()
+
+    expect(t.transcriptionPossible('e1')).toBe(true)
+    const demande = t.demanderTranscription('e1')
+    expect(t.transcriptionEnCours('e1')).toBe(true)
+    expect(t.transcriptionPossible('e1')).toBe(false)
+    await demande
+    expect(t.api.lancer).toHaveBeenCalledExactlyOnceWith('e1', 'C:\\e1.mp3')
+    expect(t.transcriptionAPreparer.value).toBeNull()
+  })
+
+  test('sans Transcrimoi, la demande ouvre son installation', async () => {
+    const t = creer()
+    await t.demanderTranscription('e1')
+    expect(t.api.lancer).not.toHaveBeenCalled()
+    expect(t.transcriptionEnCours('e1')).toBe(false)
+    expect(t.transcriptionAPreparer.value).toBe('e1')
+  })
+
+  test('un arrêt demandé avant le départ est respecté, un texte présent aussi', async () => {
+    const t = creer()
+    t.api.etat.mockResolvedValue(PRET)
+    const demande = t.demanderTranscription('e1')
+    t.arreterTranscription('e1')
+    await demande
+    expect(t.api.lancer).not.toHaveBeenCalled()
+    expect(t.suivisTranscription.value.e1).toBeUndefined()
+
+    const avecTexte = creer(true)
+    avecTexte.api.etat.mockResolvedValue(PRET)
+    await avecTexte.demanderTranscription('e1')
+    expect(avecTexte.api.lancer).not.toHaveBeenCalled()
+    expect(avecTexte.suivisTranscription.value.e1?.etat).toBe('echec')
   })
 
   test('indiquer l’emplacement met à jour l’état', async () => {

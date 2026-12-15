@@ -24,6 +24,7 @@ import ModaleReglagesEntretien from './ModaleReglagesEntretien.vue'
 import PanneauNotesEntretien from './PanneauNotesEntretien.vue'
 import PanneauThemesEntretien from './PanneauThemesEntretien.vue'
 import DefilementSuperpose from './DefilementSuperpose.vue'
+import SuiviTranscriptionAuto from '../partages/SuiviTranscriptionAuto.vue'
 import { utiliserSonal } from '../../../composables/sonal'
 // Icônes du volet de droite (glyphe noir à plat).
 import icoReglages from '../../../assets/icones/reglages.svg'
@@ -71,7 +72,23 @@ const {
   tourHorodatage,
   retourCorpus,
   reprendre,
+  ouvertId,
+  membership,
+  suivisTranscription,
+  transcriptionEnCours,
+  transcriptionPossible,
+  demanderTranscription,
+  pasAPas,
 } = utiliserSonal()
+
+/** Vrai pendant qu'une transcription automatique est suivie pour l'entretien ouvert. */
+const transcriptionSuivie = computed(() => Boolean(ouvertId.value && suivisTranscription.value[ouvertId.value]))
+const texteVide = computed(() => !editor.value?.state.doc.textContent.trim())
+/** Pendant la transcription, le texte attendu ne peut pas être modifié ; les notes restent accessibles. */
+const texteVerrouille = computed(() => Boolean(ouvertId.value && transcriptionEnCours(ouvertId.value)))
+// Le parcours guidé assigne lui-même la transcription.
+const transcriptionProposee = computed(() =>
+  Boolean(ouvertId.value && transcriptionPossible(ouvertId.value)) && texteVide.value && !roContenu.value && !pasAPas.value)
 
 /** Ferme puis rouvre l'entretien suspendu : on retrouve la version du serveur
  *  et le choix à faire pour les modifications gardées sur ce poste. */
@@ -395,10 +412,12 @@ const largeurMinimaleNotes = 240
 const heureDe = (iso: string | null | undefined) =>
   iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
 
-// Lecture seule du contenu : verrou détenu par autrui ou session dégradée.
-const roContenu = computed(
+// Lecture seule de l'entretien : verrou détenu par autrui ou session dégradée.
+const roEntretien = computed(
   () => verrouAutrui.value !== null || statutSession.value.etat === 'degrade' || editionNomsSuspendue.value || renommageEnCours.value,
 )
+// Le texte et ses outils sont aussi bloqués pendant une transcription automatique.
+const roContenu = computed(() => roEntretien.value || texteVerrouille.value)
 
 const messageSessionSuspendue = computed(() => {
   if (statutSession.value.etat !== 'degrade') return ''
@@ -539,7 +558,7 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
               ● modifications non publiées<template v-if="statutSession.dernierPubli"> depuis {{ heureDe(statutSession.dernierPubli) }}</template>
             </span>
             <span v-else class="statut-session publie">☁ publié<template v-if="statutSession.dernierPubli"> à {{ heureDe(statutSession.dernierPubli) }}</template></span>
-            <button v-if="!roContenu" class="publier-maintenant" :disabled="publicationEnCours" :aria-busy="publicationEnCours" @click="publierAMaDemande">{{ publicationEnCours ? 'Publication…' : 'Publier maintenant' }}</button>
+            <button v-if="!roEntretien" class="publier-maintenant" :disabled="publicationEnCours" :aria-busy="publicationEnCours" @click="publierAMaDemande">{{ publicationEnCours ? 'Publication…' : 'Publier maintenant' }}</button>
           </template>
           <div v-if="!estVideo" class="lecteur-barre">
             <LecteurAudio :afficher-locuteurs="afficherStatistiquesAudio" :intervention-active="interventionStatistique" />
@@ -783,9 +802,25 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
               </button>
             </div>
           </div>
+          <!-- Transcription automatique : son avancement occupe la place du texte attendu. -->
+          <SuiviTranscriptionAuto
+            v-if="ouvertId && transcriptionSuivie"
+            :entretien-id="ouvertId"
+            :titre="membership[ouvertId]?.titre ?? ''"
+            emplacement="entretien"
+            :sans-texte="texteVide"
+          />
+          <!-- Entretien avec un audio et sans texte : la transcription est proposée au milieu du cadre vide. -->
+          <div v-if="transcriptionProposee" class="proposition-transcription">
+            <button type="button" @click="ouvertId && demanderTranscription(ouvertId)">Transcrire automatiquement</button>
+            <span>ou cliquez dans le cadre pour écrire le texte vous-même</span>
+          </div>
           <EditorContent
+            v-show="!(texteVerrouille && texteVide)"
             :editor="editor"
             class="cadre"
+            :class="{ verrouille: texteVerrouille }"
+            :inert="texteVerrouille"
             @keydown.capture="garderCurseurVisible"
             @wheel.passive="desactiverSuiviApresDefilement"
           />
@@ -809,12 +844,12 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
             <PanneauDonneesEntretien
               id="panneau-donnees-entretien"
               v-show="ongletLateral === 'donnees'"
-              :lecture-seule="roContenu"
+              :lecture-seule="roEntretien"
             />
             <PanneauNotesEntretien
               id="panneau-notes-entretien"
               v-show="ongletLateral === 'notes'"
-              :lecture-seule="roContenu"
+              :lecture-seule="roEntretien"
             />
             <!-- Recherche et remplacement : Entrée passe à l'occurrence suivante, Échap ferme.
                  Le remplacement est masqué quand l'entretien est en lecture seule. -->
@@ -1101,6 +1136,39 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
   border-radius: 0 0 8px 8px;
   padding: 0.8rem 1rem;
   background: #fff;
+}
+.cadre.verrouille {
+  opacity: 0.55;
+}
+/* La proposition flotte au-dessus du cadre vide, sans le décaler ni gêner le clic pour écrire. */
+.proposition-transcription {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.6rem;
+  height: 0;
+  color: #666675;
+  font-size: 0.85rem;
+  text-align: center;
+  pointer-events: none;
+}
+.proposition-transcription button {
+  flex: none;
+  margin-top: 8rem;
+  padding: 0.5rem 1.1rem;
+  border: 1px solid #1565c0;
+  border-radius: 6px;
+  background: #2e73d8;
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.proposition-transcription button:hover {
+  background: #1f63c6;
 }
 /* Colonne de gauche collante : onglets + panneau, reste visible ; au-delà d'un écran, elle défile en interne.
    Ses points d'épinglage tiennent compte des deux barres épinglées du dessus (en-tête app + barre d'actions).
