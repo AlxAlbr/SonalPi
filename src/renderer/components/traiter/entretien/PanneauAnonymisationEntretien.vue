@@ -214,6 +214,7 @@ onUnmounted(() => window.removeEventListener('resize', majNomsAnon))
  *  `majuscule` choisit la priorité de portée ; le bouton ✓ valide directement
  *  au niveau entretien. */
 function validerLigne(l: { id: number; entite: string; pseudo: string }, majuscule?: boolean) {
+  if (props.lectureSeuleContenu) return
   const e = l.entite.trim()
   const p = l.pseudo.trim()
   if (!e) {
@@ -246,6 +247,7 @@ function validerLigne(l: { id: number; entite: string; pseudo: string }, majuscu
 /** Entrée sur le Nom (sans pseudo) → brouillon « entité seule » (draft inerte en attendant un pseudo),
  *  puis passage à la ligne suivante (créée au besoin). */
 function brouillonDepuisLigne(l: { id: number; entite: string; pseudo: string }) {
+  if (props.lectureSeuleContenu) return
   const e = l.entite.trim()
   if (!e) return
   if (entiteExisteDeja(e)) {
@@ -268,6 +270,7 @@ function brouillonDepuisLigne(l: { id: number; entite: string; pseudo: string })
 /** Le focus quitte une ligne entièrement → auto-brouillon si un Nom est saisi ;
  *  le passage vers une autre ligne de saisie compte comme une sortie. */
 function onBlurLigne(id: number, evt: FocusEvent) {
+  if (props.lectureSeuleContenu) return
   const cible = evt.relatedTarget as Node | null
   if (cible && (evt.currentTarget as HTMLElement).contains(cible)) return
   const l = lignesSaisie.value.find((x) => x.id === id)
@@ -361,6 +364,7 @@ function scrollerVersLigne(entite: string) {
 // Les lignes déjà remplies sont d'abord persistées en brouillon :
 // c'est l'auto-brouillon, on peut enchaîner plusieurs entités.
 function alimenterDepuisSelection() {
+  if (props.lectureSeuleContenu) return
   const sel = selectionAnon.value
   if (!sel) return
   const texte = sel.texte.trim()
@@ -388,6 +392,7 @@ function alimenterDepuisSelection() {
 
 /** Reporte la sélection dans une ligne de saisie, puis place le curseur sur son pseudo. */
 function pseudonymiserSelection() {
+  if (props.lectureSeuleContenu) return
   const texte = selectionAnon.value?.texte.trim().toLowerCase()
   const ligne = lignesSaisie.value.find((l) => l.entite.trim().toLowerCase() === texte)
   if (ligne) focusPseudo(ligne.id)
@@ -406,7 +411,7 @@ const RELACHE_STABILITE = 2 // lectures consécutives égales → sélection fig
 const RELACHE_CAP = 250 // ms — marge pire cas (alors on remplit quand même)
 let tidRelache = 0
 function surRelache() {
-  if (!props.actif || !ajoutSelectionActif.value) return
+  if (props.lectureSeuleContenu || !props.actif || !ajoutSelectionActif.value) return
   clearTimeout(tidRelache)
   const signature = (s: typeof selectionAnon.value) =>
     s ? `${s.from}|${s.to}|${s.texte}` : ''
@@ -414,7 +419,7 @@ function surRelache() {
   let stables = 0
   const depart = Date.now()
   const surveiller = () => {
-    if (!props.actif || !ajoutSelectionActif.value) return
+    if (props.lectureSeuleContenu || !props.actif || !ajoutSelectionActif.value) return
     const courante = signature(selectionAnon.value)
     if (courante === precedente) stables++
     else {
@@ -503,7 +508,7 @@ function ouvrirDocumentationPseudo() {
       <span class="selection-option-titre">Ajouter le texte sélectionné</span>
     </span>
     <span class="selection-option-commande">
-      <input v-model="ajoutSelectionActif" type="checkbox" role="switch" aria-label="Ajouter automatiquement le texte sélectionné" />
+      <input v-model="ajoutSelectionActif" type="checkbox" role="switch" aria-label="Ajouter automatiquement le texte sélectionné" :disabled="lectureSeuleContenu" />
       <span class="selection-option-etat" aria-hidden="true">{{ ajoutSelectionActif ? 'Activé' : 'Désactivé' }}</span>
     </span>
   </label>
@@ -669,6 +674,7 @@ function ouvrirDocumentationPseudo() {
             class="nom-saisie"
             rows="1"
             v-model="l.entite"
+            :disabled="lectureSeuleContenu"
             placeholder="nom…"
             :ref="refNom(l.id)"
             @keydown.enter.prevent="brouillonDepuisLigne(l)"
@@ -679,13 +685,14 @@ function ouvrirDocumentationPseudo() {
             class="pseudo-anon"
             rows="1"
             v-model="l.pseudo"
+            :disabled="lectureSeuleContenu"
             placeholder="pseudo…"
             :ref="refPseudo(l.id)"
             @keydown.enter.prevent="validerLigne(l, $event.shiftKey)"
           ></textarea>
         </td>
         <td class="col-actions">
-          <button class="ok-anon" title="Anonymiser toutes les occurrences" @click="validerLigne(l)">✓</button>
+          <button class="ok-anon" title="Anonymiser toutes les occurrences" :disabled="lectureSeuleContenu" @click="validerLigne(l)">✓</button>
         </td>
       </tr>
     </tbody>

@@ -33,18 +33,18 @@ async function instrumenter(app: ElectronApplication, racine: string, mode: Sond
     }
   }, { racine, mode })
 }
-async function connecter(page: Page, url: string, nouveau = true) {
+async function connecter(page: Page, url: string, nouveau = true, identifiants = { utilisateur: 'max', motDePasse: 'max-max-1234' }) {
   await attendreAccueil(page); await page.locator('.carte-demo.distant-corpus').click()
   if (nouveau) {
     await page.locator('.modale-distant .lien-saisie').click()
     await page.locator('.modale-distant input.champ').nth(0).fill(url)
-    await page.locator('.modale-distant input.champ').nth(1).fill('max')
-    await page.locator('.modale-distant input[type=password]').fill('max-max-1234')
+    await page.locator('.modale-distant input.champ').nth(1).fill(identifiants.utilisateur)
+    await page.locator('.modale-distant input[type=password]').fill(identifiants.motDePasse)
     await page.locator('.modale-distant .valider').click()
   }
   await expect(page.locator('.modale-distant .comptes')).toBeVisible({ timeout: 30_000 })
   const secrets = page.locator('.modale-distant .secret-compte')
-  for (let n = 0; n < await secrets.count(); n++) await secrets.nth(n).fill('max-max-1234')
+  for (let n = 0; n < await secrets.count(); n++) await secrets.nth(n).fill(identifiants.motDePasse)
   await page.locator('.modale-distant .mini.ouvrir').first().click()
   // Première ouverture de ce corpus sur le poste : l'aiguillage mène aux entretiens.
   await fermerAiguillage(page, 'entretiens', 120_000)
@@ -90,6 +90,62 @@ for (const port of [8080, 8081]) test.describe(`Ajout de variante WebDAV :${port
     test.setTimeout(240_000)
     const pret = await fetch(`http://localhost:${port}/status.php`, { signal: AbortSignal.timeout(800) }).then((r) => r.ok).catch(() => false)
     test.skip(!pret, 'Banc Nextcloud absent.')
+  })
+  test('un entretien verrouillé interdit l’ajout de pseudonymes en lecture seule', async ({}, info) => {
+    const b = await banc(port)
+    const profilOlivier = mkdtempSync(join(tmpdir(), 'sonal-pseudo-lecture-seule-'))
+    writeFileSync(join(profilOlivier, 'settings.json'), JSON.stringify({ recents: [] }), 'utf8')
+    let appMax: ElectronApplication | undefined, appOlivier: ElectronApplication | undefined
+    const ouvrir = async (page: Page) => {
+      await page.locator('.onglets-corpus').getByRole('button', { name: 'Entretiens', exact: true }).click()
+      await page.locator('.carte-ent', { hasText: 'Entretien e1' }).locator('.crayon').click()
+      await expect(page.locator('.editeur')).toBeVisible()
+      await page.locator('[data-onglet="anon"]').click()
+    }
+    const retour = async (page: Page) => {
+      await page.locator('.fil .lien-nav', { hasText: 'Corpus' }).click()
+      await expect(page.locator('.corpus-ecran')).toBeVisible()
+    }
+    try {
+      appMax = await b.lancement()
+      appOlivier = await lancer(profilOlivier, { preserverSettings: true })
+      const max = await appMax.firstWindow(), olivier = await appOlivier.firstWindow()
+      await connecter(max, b.client.config.baseUrl)
+      await ouvrir(max)
+      await expect(max.locator('.editeur')).toHaveAttribute('contenteditable', 'true')
+      await connecter(olivier, b.tiers.config.baseUrl, true, { utilisateur: 'olivier', motDePasse: 'olivier-olivier-5678' })
+      await ouvrir(olivier)
+      await expect(olivier.locator('.banniere-ro')).toContainText('max')
+      await expect(olivier.locator('.editeur')).toHaveAttribute('contenteditable', 'false')
+      const avant = await b.sources(), corpusAvant = await b.client.getTexteAvecEtag('corpus.crp')
+      const saisie = olivier.locator('.saisie-anon').first()
+      await olivier.screenshot({ path: info.outputPath('pseudonymisation-lecture-seule.png') })
+      await expect(olivier.locator('[data-cle-anon="nom témoin"]')).toHaveCount(0)
+      for (const champ of ['.nom-saisie', '.pseudo-anon', '.ok-anon']) await expect(saisie.locator(champ)).toBeDisabled()
+      for (const champ of await olivier.locator('.ligne-anon:not(.saisie-anon) .pseudo-anon').all()) await expect(champ).toBeDisabled()
+      await retour(olivier)
+      expect(await b.sources()).toEqual(avant)
+      expect(await b.client.getTexteAvecEtag('corpus.crp')).toEqual(corpusAvant)
+      await expect(max.locator('.editeur')).toHaveAttribute('contenteditable', 'true')
+
+      await retour(max)
+      await olivier.locator('.btn-table', { hasText: 'Actualiser' }).click()
+      await ouvrir(olivier)
+      await expect(olivier.locator('.banniere-ro')).toHaveCount(0)
+      await expect(saisie.locator('.pseudo-anon')).toBeEnabled()
+      await saisie.locator('.nom-saisie').fill('Nom témoin')
+      await saisie.locator('.pseudo-anon').fill('Pseudo témoin')
+      await saisie.locator('.ok-anon').click()
+      await expect(olivier.locator('[data-cle-anon="nom témoin"] .pseudo-anon')).toHaveValue('Pseudo témoin')
+      await retour(olivier)
+      const publie = JSON.parse(await b.client.getTexte('entretiens/e1.json'))
+      expect(publie.definitionsAnonLocales).toContainEqual(expect.objectContaining({ entite: ['Nom témoin'], pseudos: ['Pseudo témoin'] }))
+    } finally {
+      await appOlivier?.close()
+      await appMax?.close()
+      await b.nettoyer()
+      rmSync(profilOlivier, { recursive: true, force: true })
+    }
   })
   test('retrait d’alias distant conserve les décisions dans les entretiens', async () => {
     const b = await banc(port, true), app = await b.lancement()
