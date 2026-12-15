@@ -8,10 +8,19 @@ import { choisirDossierExemple, decompresserExemple, ouvrirExempleTelecharge, pr
 const catalogue = (page: Page) => page.getByRole('dialog', { name: 'Choisir un parcours pas à pas' })
 function lireCorpus(dir: string) { return JSON.parse(readFileSync(join(dir, 'corpus.crp'), 'utf8')) }
 async function ouvrirLibre(app: ElectronApplication, page: Page, dir: string, annote = false) {
-  await ouvrirExempleTelecharge(app, page, dir, annote ? 'Corpus annoté' : 'Entretiens déjà importés')
+  await ouvrirExempleTelecharge(app, page, dir, annote ? 'Entretiens déjà codés' : 'Entretiens à coder')
 }
 const telechargement = (page: Page) => page.locator('.telechargement-exemple')
 const ouvrirTelecharge = (page: Page) => telechargement(page).getByRole('button', { name: 'Ouvrir le corpus téléchargé…', exact: true }).click()
+const installation = (page: Page) => page.locator('.installation-parcours')
+/** Choisit le dossier de la démo dans le dialogue de préparation, puis la crée. */
+async function preparerIci(app: ElectronApplication, page: Page, dir: string) {
+  await choisirDossierExemple(app, dir)
+  await installation(page).getByRole('button', { name: 'Modifier…', exact: true }).click()
+  await expect(installation(page).locator('#emplacement-parcours')).toHaveValue(dir)
+  await installation(page).getByRole('button', { name: 'Préparer et commencer', exact: true }).click()
+  await expect(installation(page)).toHaveCount(0)
+}
 
 test('le catalogue se consulte sans créer de fichier ni changer le corpus courant', async () => {
   const profil = mkdtempSync(join(tmpdir(), 'sonal-catalogue-'))
@@ -86,7 +95,7 @@ test('le catalogue réel reste utilisable au clavier dans une fenêtre étroite'
   } finally { await app.close(); rmSync(profil, { recursive: true, force: true }) }
 })
 
-test('Préparation se télécharge, s’ouvre depuis le catalogue et n’entre jamais dans les Récents', async () => {
+test('Préparation se crée sans téléchargement depuis le catalogue et n’entre jamais dans les Récents', async () => {
   const racine = mkdtempSync(join(tmpdir(), 'sonal-creation-guide-'))
   const profil = join(racine, 'profil'), dir = join(racine, 'exercice')
   const app = await lancer(profil)
@@ -95,19 +104,18 @@ test('Préparation se télécharge, s’ouvre depuis le catalogue et n’entre j
     await attendreAccueil(page)
     await page.locator('.carte-demo.parcours').click()
     await catalogue(page).getByRole('button', { name: 'Commencer le parcours', exact: true }).click()
-    await expect(telechargement(page)).toContainText('Obtenir la démo « Préparer et suivre »')
-    await expect(telechargement(page)).toContainText('Sonal-parcours-preparer-et-suivre.zip')
-    await telechargement(page).getByRole('button', { name: 'Retour aux parcours' }).click()
-    await expect(catalogue(page).locator('.progression-pp')).toHaveText('0 étape sur 4')
-    decompresserExemple('preparation', dir)
-    await choisirDossierExemple(app, dir)
-    await catalogue(page).locator('.liste-pp').getByRole('button', { name: /Organiser le suivi/ }).click()
-    await ouvrirTelecharge(page)
+    // Ce parcours sans entretien se prépare sans rien télécharger.
+    await expect(installation(page)).toContainText('Préparer la démo « Préparer et suivre »')
     await expect(telechargement(page)).toHaveCount(0)
+    await installation(page).getByRole('button', { name: 'Retour aux parcours' }).click()
+    await expect(catalogue(page).locator('.progression-pp')).toHaveText('0 étape sur 4')
+    await catalogue(page).locator('.liste-pp').getByRole('button', { name: /Organiser le suivi/ }).click()
+    await preparerIci(app, page, dir)
     await expect(page.getByTestId('consigne-pas-a-pas')).toContainText('Organiser le suivi')
     const corpus = lireCorpus(dir)
     expect(corpus.nom).toBe('Préparer et suivre')
-    expect(corpus.demo.usage).toBe('apprentissage')
+    expect(corpus.demo).toMatchObject({ usage: 'apprentissage', racineSources: '.' })
+    expect(existsSync(join(dir, 'docs', 'Guide-entretien-demo.txt'))).toBe(true)
     expect(corpus.demo.parcours.preparation.validees).toEqual([])
     expect(Object.keys(corpus.membership)).toHaveLength(0)
     const recents = await page.evaluate(() => window.sonal.corpus.recents())
@@ -125,35 +133,44 @@ test('une étape de Préparation choisie directement est rejointe après ouvertu
   try {
     const page = await app.firstWindow()
     await attendreAccueil(page)
-    decompresserExemple('preparation', join(racine, 'exercice'))
-    await choisirDossierExemple(app, join(racine, 'exercice'))
     await page.locator('.carte-demo.parcours').click()
     await catalogue(page).locator('.liste-pp').getByRole('button', { name: /Ajouter les documents du projet/ }).click()
-    await expect(telechargement(page)).toContainText('Obtenir la démo « Préparer et suivre »')
-    await ouvrirTelecharge(page)
+    await preparerIci(app, page, join(racine, 'exercice'))
     await expect(page.locator('.spotlight-bulle')).toContainText('Ajouter les documents du projet')
     expect(lireCorpus(join(racine, 'exercice')).demo.parcours.preparation.validees).toEqual([])
   } finally { await app.close(); rmSync(racine, { recursive: true, force: true }) }
 })
 
-test('l’entrée directe par Traitement ouvre le corpus téléchargé puis garde l’étape choisie', async () => {
+test('l’entrée directe par Traitement fait télécharger l’exemple, prépare la démo puis garde l’étape choisie', async () => {
   const racine = mkdtempSync(join(tmpdir(), 'sonal-traitement-direct-'))
+  const exemple = join(racine, 'exemple'), dir = join(racine, 'corpus')
   const app = await lancer(join(racine, 'profil'))
   try {
     const page = await app.firstWindow()
     await attendreAccueil(page)
-    decompresserExemple('traitement', join(racine, 'corpus'))
-    await choisirDossierExemple(app, join(racine, 'corpus'))
+    decompresserExemple('synth', exemple)
+    const avant = lireCorpus(exemple)
+    await choisirDossierExemple(app, exemple)
     await page.locator('.carte-demo.parcours').click()
     await catalogue(page).getByRole('button', { name: /^Importer et traiter/ }).click()
     await catalogue(page).getByRole('button', { name: /Prendre des notes à chaud/ }).click()
+    await expect(telechargement(page)).toContainText('Obtenir « Entretiens à coder »')
+    await expect(telechargement(page)).toContainText('Le parcours « Importer et traiter » s’appuie sur cet exemple.')
     await ouvrirTelecharge(page)
+    await expect(telechargement(page)).toHaveCount(0)
+    await expect(installation(page)).toContainText('Préparer la démo « Importer et traiter »')
+    await preparerIci(app, page, dir)
     await expect(page.locator('.spotlight-bulle')).toContainText('Prendre des notes à chaud')
+    const corpus = lireCorpus(dir)
+    expect(Object.keys(corpus.membership)).toHaveLength(0)
+    expect(corpus.demo).toMatchObject({ exemple: 'synth', usage: 'apprentissage', parcoursApprentissage: 'traitement', racineSources: realpathSync(exemple) })
+    // L'exemple téléchargé est seulement adopté, ses entretiens restent intacts.
+    expect(lireCorpus(exemple).membership).toEqual(avant.membership)
     await page.getByRole('button', { name: 'Revenir aux parcours', exact: true }).first().click()
     await catalogue(page).getByRole('button', { name: /^Préparer et suivre/ }).click()
     await expect(catalogue(page).locator('.progression-pp')).toHaveText('0 étape sur 4')
     await catalogue(page).locator('.liste-pp').getByRole('button', { name: /Organiser le suivi/ }).click()
-    await expect(telechargement(page)).toContainText('Obtenir la démo « Préparer et suivre »')
+    await expect(installation(page)).toContainText('Préparer la démo « Préparer et suivre »')
   } finally { await app.close(); rmSync(racine, { recursive: true, force: true }) }
 })
 
@@ -217,7 +234,7 @@ test('reprendre une exploration ne réimporte pas les entretiens renommés ou su
     page = await app.firstWindow()
     await attendreAccueil(page)
     await page.locator('.carte-demo.exemples').click()
-    await page.locator('.exemple').filter({ has: page.getByRole('heading', { name: 'Entretiens déjà importés', exact: true }) }).getByRole('button', { name: 'Reprendre mon corpus', exact: true }).click()
+    await page.locator('.exemple').filter({ has: page.getByRole('heading', { name: 'Entretiens à coder', exact: true }) }).getByRole('button', { name: 'Reprendre', exact: true }).click()
     await expect(page.locator('.carte-ent')).toHaveCount(3)
     expect(Object.values(lireCorpus(dir).membership).map((m: any) => m.titre)).toContain('Mon titre conservé')
     await expect(telechargement(page)).toHaveCount(0)
@@ -248,7 +265,7 @@ test('une nouvelle session retrouve les démos enregistrées et leurs acquis san
     await page.locator('.carte-demo.parcours').click()
     await catalogue(page).getByRole('button', { name: /^Importer et traiter/ }).click()
     await expect(catalogue(page).locator('.progression-pp')).toHaveText('1 étape sur 6')
-    await expect(catalogue(page).getByRole('button', { name: 'Recommencer avec un nouveau téléchargement…' })).toBeVisible()
+    await expect(catalogue(page).getByRole('button', { name: 'Recommencer dans une nouvelle démo…' })).toBeVisible()
     expect(lireCorpus(dir).demo.parcours.traitement.validees).toEqual(['coder'])
     await expect(page.locator('.spotlight-bulle')).toHaveCount(0)
   } finally { await app.close(); rmSync(racine, { recursive: true, force: true }) }
@@ -274,7 +291,7 @@ test('ouvrir manuellement un corpus d’apprentissage le rattache sans bascule n
     expect(await page.evaluate(() => window.sonal.corpus.dossierCourant())).toEqual(avant)
     await expect(page.locator('.spotlight-bulle')).toHaveCount(0)
     await catalogue(page).getByRole('button', { name: /^Importer et traiter/ }).click()
-    await expect(catalogue(page).getByRole('button', { name: 'Recommencer avec un nouveau téléchargement…' })).toBeVisible()
+    await expect(catalogue(page).getByRole('button', { name: 'Recommencer dans une nouvelle démo…' })).toBeVisible()
     expect((await page.evaluate(() => window.sonal.corpus.recents())).some((r) => r.type === 'local' && r.dir === dir)).toBe(false)
   } finally { await app.close(); rmSync(racine, { recursive: true, force: true }) }
 })
@@ -298,7 +315,7 @@ test('un corpus déplacé se retrouve sans nouveau téléchargement et sans modi
     await expect(catalogue(page)).toContainText('Nous ne retrouvons plus cette démo')
     await choisirDossierExemple(app, nouveau)
     await catalogue(page).getByRole('button', { name: 'Retrouver mon dossier…', exact: true }).click()
-    await expect(catalogue(page).getByRole('button', { name: 'Recommencer avec un nouveau téléchargement…' })).toBeVisible()
+    await expect(catalogue(page).getByRole('button', { name: 'Recommencer dans une nouvelle démo…' })).toBeVisible()
     expect(await page.evaluate(() => window.sonal.corpus.dossierCourant())).toEqual(avant)
     await catalogue(page).getByRole('button', { name: 'Commencer le parcours', exact: true }).click()
     await expect(page.getByTestId('consigne-pas-a-pas')).toContainText('Organiser le suivi')
@@ -308,37 +325,34 @@ test('un corpus déplacé se retrouve sans nouveau téléchargement et sans modi
   } finally { await app.close(); rmSync(racine, { recursive: true, force: true }) }
 })
 
-test('ouvrir un exemple téléchargé avec le bouton standard le reconnaît comme exemple', async () => {
+test('ouvrir un exemple téléchargé avec le bouton standard le reconnaît, et ses parcours s’en servent', async () => {
   const racine = mkdtempSync(join(tmpdir(), 'sonal-ouverture-standard-'))
-  const parcoursDir = join(racine, 'parcours'), libreDir = join(racine, 'libre')
-  decompresserExemple('traitement', parcoursDir)
+  const libreDir = join(racine, 'libre')
   decompresserExemple('synth-annote', libreDir)
   const app = await lancer(join(racine, 'profil'))
   try {
     const page = await app.firstWindow()
     await attendreAccueil(page)
-    const avant = await page.evaluate(() => window.sonal.corpus.dossierCourant())
-    await choisirDossierExemple(app, parcoursDir)
-    await page.locator('.ouvrir-corpus').click()
-    await expect(catalogue(page)).toBeVisible()
-    await expect(catalogue(page).getByRole('button', { name: /^Importer et traiter/ })).toHaveAttribute('aria-pressed', 'true')
-    await expect(catalogue(page).getByRole('button', { name: 'Recommencer avec un nouveau téléchargement…' })).toBeVisible()
-    expect(await page.evaluate(() => window.sonal.corpus.dossierCourant())).toEqual(avant)
-    expect(lireCorpus(parcoursDir).demo).toMatchObject({ usage: 'apprentissage', parcoursApprentissage: 'traitement' })
-    await page.keyboard.press('Escape')
     await choisirDossierExemple(app, libreDir)
     await page.locator('.ouvrir-corpus').click()
     await expect.poll(async () => (await page.evaluate(() => window.sonal.corpus.dossierCourant())).dir).toBe(realpathSync(libreDir))
     expect(lireCorpus(libreDir).demo).toMatchObject({ exemple: 'synth-annote', usage: 'libre' })
     const recents = await page.evaluate(() => window.sonal.corpus.recents())
     expect(recents.find((r) => r.type === 'local' && r.dir === realpathSync(libreDir))).toMatchObject({ exemple: 'synth-annote' })
+    // L'exemple déjà ouvert n'est pas redemandé par les parcours qui l'utilisent.
+    await page.getByRole('button', { name: 'Accueil', exact: true }).click()
+    await page.locator('.carte-demo.parcours').click()
+    await catalogue(page).getByRole('button', { name: /^Analyser et interpréter/ }).click()
+    await catalogue(page).getByRole('button', { name: 'Commencer le parcours', exact: true }).click()
+    await expect(installation(page)).toContainText('Préparer la démo « Analyser et interpréter »')
+    await expect(telechargement(page)).toHaveCount(0)
   } finally { await app.close(); rmSync(racine, { recursive: true, force: true }) }
 })
 
 test('le corpus d’un autre exemple est refusé sans être modifié', async () => {
   const racine = mkdtempSync(join(tmpdir(), 'sonal-refus-exercice-'))
-  const dir = join(racine, 'analyse')
-  decompresserExemple('analyse', dir)
+  const dir = join(racine, 'annote')
+  decompresserExemple('synth-annote', dir)
   const avant = readFileSync(join(dir, 'corpus.crp'), 'utf8')
   const app = await lancer(join(racine, 'profil'))
   try {
@@ -346,10 +360,48 @@ test('le corpus d’un autre exemple est refusé sans être modifié', async () 
     await attendreAccueil(page)
     await choisirDossierExemple(app, dir)
     await page.locator('.carte-demo.parcours').click()
+    await catalogue(page).getByRole('button', { name: /^Importer et traiter/ }).click()
     await catalogue(page).getByRole('button', { name: 'Commencer le parcours', exact: true }).click()
     await ouvrirTelecharge(page)
-    await expect(telechargement(page).getByRole('alert')).toContainText('« Analyser et interpréter »')
+    await expect(telechargement(page).getByRole('alert')).toContainText('« Entretiens déjà codés »')
     expect(readFileSync(join(dir, 'corpus.crp'), 'utf8')).toBe(avant)
     expect((await page.evaluate(() => window.sonal.exemples.etat())).travaux).toHaveLength(0)
+  } finally { await app.close(); rmSync(racine, { recursive: true, force: true }) }
+})
+
+test('une copie se supprime depuis « Mes copies », sauf le corpus ouvert', async () => {
+  const racine = mkdtempSync(join(tmpdir(), 'sonal-suppression-copie-'))
+  const premiere = join(racine, 'premiere'), seconde = join(racine, 'seconde')
+  const app = await lancer(join(racine, 'profil'))
+  try {
+    const page = await app.firstWindow()
+    await attendreAccueil(page)
+    await ouvrirLibre(app, page, premiere)
+    await page.getByRole('button', { name: 'Accueil', exact: true }).click()
+    decompresserExemple('synth', seconde)
+    await choisirDossierExemple(app, seconde)
+    await page.locator('.carte-demo.exemples').click()
+    const carte = page.locator('.exemple').filter({ has: page.getByRole('heading', { name: 'Entretiens à coder', exact: true }) })
+    await carte.getByRole('button', { name: 'Télécharger une copie neuve…' }).click()
+    await ouvrirTelecharge(page)
+    await expect(telechargement(page)).toHaveCount(0)
+    await page.getByRole('button', { name: 'Accueil', exact: true }).click()
+    await page.locator('.carte-demo.exemples').click()
+    await carte.locator('summary').click()
+    // La corbeille du poste n'est pas sollicitée par la recette.
+    await app.evaluate(({ shell }) => {
+      const { rmSync } = process.getBuiltinModule('node:fs')
+      shell.trashItem = async (chemin) => rmSync(chemin, { recursive: true, force: true })
+    })
+    page.once('dialog', (d) => d.accept())
+    await carte.getByRole('button', { name: 'Supprimer seconde' }).click()
+    await expect(page.getByRole('alert')).toContainText('corpus ouvert')
+    expect(existsSync(seconde)).toBe(true)
+    page.once('dialog', (d) => d.accept())
+    await carte.getByRole('button', { name: 'Supprimer premiere' }).click()
+    await expect(carte.locator('summary')).toHaveCount(0)
+    expect(existsSync(premiere)).toBe(false)
+    const etat = await page.evaluate(() => window.sonal.exemples.etat())
+    expect(etat.travaux.map((t) => t.dir)).toEqual([realpathSync(seconde)])
   } finally { await app.close(); rmSync(racine, { recursive: true, force: true }) }
 })

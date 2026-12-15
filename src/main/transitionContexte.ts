@@ -2,7 +2,8 @@ import { CorpusStore, type PreparationOuvertureCorpus } from './corpusStore'
 import { lireFichierCorpus } from './ouvertureFichier'
 import { join } from 'node:path'
 import { NOM_FICHIER_CORPUS } from '../shared/fichiersCorpus'
-import type { OuvertureCorpus } from '../shared/format'
+import type { OuvertureCorpus, ParcoursId } from '../shared/format'
+import type { ExemplesLocaux } from './exemples'
 
 export interface CaptureContexteCourant<T> {
   contexte: T
@@ -76,6 +77,7 @@ export async function executerTransitionPreparee<T, R>(
 
 interface DependancesTransitionsLocales {
   creerStore?: (dir: string) => CorpusStore
+  exemples?: Pick<ExemplesLocaux, 'preparerParcours'>
   verifierCible?: (dir: string) => void
   fermerContexteActuel: () => Promise<void>
   finaliser: (
@@ -108,7 +110,22 @@ export function creerTransitionsLocales(deps: DependancesTransitionsLocales) {
       )
     },
 
-    creerNouveau: async (dir: string, nom: string): Promise<OuvertureCorpus> => {
+    /** Crée un corpus ordinaire, ou la démo d'un parcours lorsque `parcours` est fourni. */
+    creerNouveau: async (dir: string, nom: string, parcours?: ParcoursId): Promise<OuvertureCorpus> => {
+      if (parcours) {
+        if (!deps.exemples) throw new Error('La préparation des démos n’est pas disponible.')
+        const installation = deps.exemples.preparerParcours(dir, parcours)
+        try {
+          return await executerTransitionPreparee(
+            () => installation,
+            deps.fermerContexteActuel,
+            ({ publier }) => {
+              const store = publier()
+              return deps.finaliser(store, dir, store.preparerOuverture())
+            },
+          )
+        } finally { installation.nettoyer() }
+      }
       const store = preparerStore(dir)
       return executerTransitionPreparee(
         () => store.preparerOuverture(nom),

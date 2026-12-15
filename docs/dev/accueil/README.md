@@ -16,7 +16,7 @@ comprendre la séparation main / preload / renderer, voir
   alors que l’accueil est visible. Le retour à l’accueil ferme cependant
   l’entretien ouvert, avec ses sauvegardes et contrôles de session.
 - **Ouvrir n’est pas réinstaller.** Reprendre un exemple conserve le travail réalisé ;
-  seul un nouveau téléchargement repart du contenu de départ.
+  seuls un nouveau téléchargement ou une nouvelle démo de parcours repartent du début.
 - **Un récent est un raccourci, pas une sauvegarde.** Le retirer ne supprime
   aucune donnée. Les travaux d’apprentissage ont leur propre registre et ne
   figurent pas dans les Récents.

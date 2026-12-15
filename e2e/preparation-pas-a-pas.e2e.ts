@@ -64,7 +64,7 @@ test('Préparer et suivre utilise un corpus vierge distinct de celui du Traiteme
     await expect(page.getByRole('button', { name: 'Ouvrir le dossier du guide d’entretien' })).toBeVisible()
     await app.evaluate(({ dialog }, chemin) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [chemin] })
-    }, join(sources, 'docs', 'Guide-entretien-demo.txt'))
+    }, join(corpus, 'docs', 'Guide-entretien-demo.txt'))
     await page.locator('[data-tour="ajouter-document-cadre"]').click()
     await expect(page.locator('.liste-pp li').nth(1)).toHaveClass(/fait/)
 
@@ -91,11 +91,17 @@ test('Préparer et suivre utilise un corpus vierge distinct de celui du Traiteme
 
     await ouvrirCatalogueParcours(page)
     await page.locator('.carte-parcours').filter({ hasText: 'Importer et traiter' }).click()
-    decompresserExemple('traitement', corpusTraitement)
-    await choisirDossierExemple(app, corpusTraitement)
+    // Ce parcours importe les entretiens de l'exemple « Entretiens à coder », téléchargé ici dans sources.
+    decompresserExemple('synth', sources)
+    await choisirDossierExemple(app, sources)
     await page.getByRole('button', { name: 'Commencer le parcours', exact: true }).click()
     await expect(page.locator('.telechargement-exemple')).toBeVisible()
     await page.locator('.telechargement-exemple').getByRole('button', { name: 'Ouvrir le corpus téléchargé…', exact: true }).click()
+    const installation = page.locator('.installation-parcours')
+    await choisirDossierExemple(app, corpusTraitement)
+    await installation.getByRole('button', { name: 'Modifier…', exact: true }).click()
+    await installation.getByRole('button', { name: 'Préparer et commencer', exact: true }).click()
+    await expect(installation).toHaveCount(0)
     await app.evaluate(({ dialog }, fichiers) => {
       let index = 0
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [index++ === 0 ? fichiers.srt : fichiers.audio] })

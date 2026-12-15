@@ -27,7 +27,7 @@ test('manuel : décrire, organiser et désactiver les thèmes sans modifier les 
     const fenetre = await app.browserWindow(page)
     await fenetre.evaluate((w) => w.setContentSize(1280, 900))
     await attendreAccueil(page)
-    await ouvrirExempleTelecharge(app, page, dossier, 'Entretiens déjà importés')
+    await ouvrirExempleTelecharge(app, page, dossier, 'Entretiens à coder')
     await expect(page.locator('.carte-ent')).toHaveCount(4)
     await page.locator('.carte-ent').filter({ hasText: '1Coordinatrice' }).locator('.crayon').click()
     await page.locator('[data-onglet="themes"]').click()

@@ -46,12 +46,10 @@ export interface MarqueurDemo {
 /** Marqueur écrit dans le `corpus.crp` d'un corpus exemple téléchargeable.
  *  Il ne change jamais : l'application le lit à la première ouverture,
  *  puis pose son propre marqueur `demo` pour suivre la copie de l'utilisateur.
- *  Exemple : `"exemple": { "version": 1, "contenu": "synth-annote", "parcours": "analyse" }`. */
+ *  Exemple : `"exemple": { "version": 1, "contenu": "synth-annote" }`. */
 export interface MarqueurExemple {
   version: 1
   contenu: import('./exemples').ExempleId
-  /** Parcours pas à pas auquel ce corpus est destiné ; absent pour une exploration libre. */
-  parcours?: ParcoursId
 }
 
 // ══════════════════════════════════════════════════════════════════════════

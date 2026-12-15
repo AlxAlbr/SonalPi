@@ -1,6 +1,7 @@
 /**
  *  Construction des corpus exemples téléchargeables.
  *  Chaque paquet est un dossier autonome, avec son corpus et ses fichiers d'exercice.
+ *  Les parcours d'apprentissage puisent ensuite dans ces exemples téléchargés.
  *  Les audios y sont référencés relativement au corpus,
  *  pour rester lisibles quel que soit l'endroit où l'archive est décompressée.
  */
@@ -12,10 +13,10 @@ import { CorpusStore } from '../../src/main/corpusStore'
 import { importerFichier } from '../../src/renderer/formatSonal/sas'
 import { NOM_FICHIER_CORPUS } from '../../src/shared/fichiersCorpus'
 import type { CorpusFichier } from '../../src/shared/format'
-import { CLEFS_SOURCES, FICHIERS_PAQUETS, TITRES_PAQUETS, marqueurPaquet, type PaquetExempleId } from '../../src/shared/exemples'
+import { CLEFS_SOURCES, FICHIERS_PAQUETS, TITRES_PAQUETS, marqueurPaquet, type ExempleId } from '../../src/shared/exemples'
 import { preparerModeleExempleNatif } from './modeleExempleNatif'
 
-export const PAQUETS: PaquetExempleId[] = ['preparation', 'traitement', 'analyse', 'organisation', 'synth', 'synth-annote']
+export const PAQUETS: ExempleId[] = ['synth', 'synth-annote']
 
 /** Dossiers créés par l'application pendant le travail, sans place dans un paquet. */
 const EXCLUS = new Set(['verrous', 'presence', 'sessions', 'sonde', '.manifeste.json', 'audio-locaux.json'])
@@ -32,13 +33,13 @@ function copierSources(ressources: string, destination: string, dossiers: string
 }
 
 /** Construit le corpus d'un paquet dans un dossier vide ou absent. */
-export function construirePaquet(id: PaquetExempleId, destination: string, ressources: string): void {
+export function construirePaquet(id: ExempleId, destination: string, ressources: string): void {
   if (existsSync(destination) && readdirSync(destination).length) {
     throw new Error(`Le dossier ${destination} doit être vide.`)
   }
   mkdirSync(destination, { recursive: true })
   const marqueur = marqueurPaquet(id)
-  if (marqueur.contenu === 'synth-annote') {
+  if (id === 'synth-annote') {
     const modele = preparerModeleExempleNatif(ressources)
     for (const element of [NOM_FICHIER_CORPUS, 'entretiens', 'png']) {
       cpSync(join(ressources, 'CorpusSynthAnnot', element), join(destination, element), { recursive: true })
@@ -55,12 +56,11 @@ export function construirePaquet(id: PaquetExempleId, destination: string, resso
     }
     copierSources(ressources, destination, ['audio'])
   } else {
-    copierSources(ressources, destination, id === 'synth' ? ['audio'] : ['audio', 'srt', 'docs'])
+    copierSources(ressources, destination, ['audio', 'srt', 'docs'])
   }
   const store = new CorpusStore(destination)
   store.ouvrir()
   store.poserNom(TITRES_PAQUETS[id])
-  if (id === 'traitement') store.ajouterVariable('Ville', 'participation')
   if (id === 'synth') {
     const { DOMParser } = new Window()
     for (const cle of CLEFS_SOURCES) {

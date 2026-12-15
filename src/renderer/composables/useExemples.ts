@@ -1,7 +1,7 @@
 import { computed, onScopeDispose, ref, type Ref } from 'vue'
 import { nettoyerMessage } from '../erreurs'
 import type { ParcoursId } from '../../shared/format'
-import type { EtatExemples, ExempleId, PaquetExempleId, ResumeTravailExemple } from '../../shared/exemples'
+import { TITRES_PARCOURS, copieSource, exempleRequis, type EtatExemples, type ExempleId, type ResumeTravailExemple } from '../../shared/exemples'
 import { lireProgressionsDemo } from './parcours/marqueur'
 import { etatPresentationParcours } from './parcours/presentation'
 import type { useGuide } from './parcours/useGuide'
@@ -14,9 +14,19 @@ interface DemandeLancement {
 }
 /** Corpus exemple à télécharger puis à ouvrir depuis la fenêtre dédiée. */
 export interface DemandeTelechargement {
-  paquet: PaquetExempleId
+  paquet: ExempleId
+  /** Parcours qui attend cet exemple : sa démo sera préparée juste après. */
   lancement?: DemandeLancement
   /** Un corpus existe déjà pour cet usage : le nouveau prendra sa place dans la liste. */
+  remplacement?: boolean
+}
+/** Démo d'un parcours à préparer dans un dossier choisi par l'utilisateur. */
+export interface DemandeInstallation {
+  lancement: DemandeLancement
+  emplacement: string
+  /** Copie d'exemple dont la démo est tirée, absente pour un parcours sans entretien. */
+  source?: ResumeTravailExemple
+  /** Une démo existe déjà pour ce parcours : la nouvelle prendra sa place. */
   remplacement?: boolean
 }
 
@@ -25,6 +35,7 @@ export function useExemples(deps: {
   guide: ReturnType<typeof useGuide>
   vue: Ref<VueApplication>
   ouvrir: (dir: string) => Promise<void>
+  creer: (dir: string, nom: string, parcours: ParcoursId) => Promise<void>
   afficherSynthese: () => void
 }) {
   const etatExemples = ref<EtatExemples | null>(null)
@@ -32,6 +43,7 @@ export function useExemples(deps: {
   const catalogueParcoursOuvert = ref(false)
   const explorationExemples = ref(false)
   const demandeTelechargement = ref<DemandeTelechargement | null>(null)
+  const demandeInstallation = ref<DemandeInstallation | null>(null)
   const erreurExemples = ref<string | null>(null)
   const operationExemple = ref(false)
   const repereAnalyse = ref(false)
@@ -112,8 +124,41 @@ export function useExemples(deps: {
       try { await reprendreTravail(travail, lancement) } catch (e) { erreurExemples.value = nettoyerMessage(e) }
       finally { operationExemple.value = false }
     } else {
-      demandeTelechargement.value = { paquet: lancement.parcoursId, lancement }
+      preparerDemo(lancement)
     }
+  }
+  function emplacementDisponible(base: string): string {
+    let proposition = base
+    let n = 2
+    while (etatExemples.value?.travaux.some((t) => t.dir === proposition)) proposition = `${base}_${n++}`
+    return proposition
+  }
+  /** Propose la démo du parcours, ou demande d'abord l'exemple dont elle est tirée. */
+  function preparerDemo(lancement: DemandeLancement, remplacement = false): void {
+    if (!etatExemples.value) return
+    const exemple = exempleRequis(lancement.parcoursId)
+    const source = exemple ? copieSource(etatExemples.value, exemple) : undefined
+    if (exemple && !source) {
+      demandeTelechargement.value = { paquet: exemple, lancement, ...(remplacement ? { remplacement } : {}) }
+      return
+    }
+    demandeInstallation.value = { lancement, ...(source ? { source } : {}), ...(remplacement ? { remplacement } : {}),
+      emplacement: emplacementDisponible(etatExemples.value.emplacementsApprentissage[lancement.parcoursId]) }
+  }
+  /** Prépare la démo dans le dossier choisi, l'ouvre puis lance l'étape demandée. */
+  async function installerDemo(dir: string): Promise<void> {
+    const demande = demandeInstallation.value
+    if (!demande || operationExemple.value) return
+    operationExemple.value = true
+    try {
+      const parcours = demande.lancement.parcoursId
+      await deps.creer(dir, TITRES_PARCOURS[parcours], parcours)
+      await rafraichirExemples()
+      demandeInstallation.value = null
+      explorationExemples.value = false
+      catalogueParcoursOuvert.value = false
+      activerLancement(demande.lancement)
+    } finally { operationExemple.value = false }
   }
   async function explorerExemple(exemple: ExempleId, nouveau = false): Promise<void> {
     if (operationExemple.value || !etatExemples.value) return
@@ -127,16 +172,12 @@ export function useExemples(deps: {
       demandeTelechargement.value = { paquet: exemple, remplacement: !!travail }
     }
   }
-  /** Repartir d'un nouveau téléchargement : la démo actuelle reste sur l'ordinateur. */
+  /** Prépare une nouvelle démo du parcours : l'actuelle reste sur l'ordinateur. */
   function recommencerDemo(): void {
     if (operationExemple.value || !travailApprentissage.value) return
     erreurExemples.value = null
     const parcoursId = parcoursChoisi.value
-    demandeTelechargement.value = {
-      paquet: parcoursId,
-      lancement: { parcoursId, etapeId: definitionChoisie.value.etapes[0].id, explicite: false },
-      remplacement: true,
-    }
+    preparerDemo({ parcoursId, etapeId: definitionChoisie.value.etapes[0].id, explicite: false }, true)
   }
   async function telechargerExemple(): Promise<void> {
     const demande = demandeTelechargement.value
@@ -153,17 +194,40 @@ export function useExemples(deps: {
       await rafraichirExemples()
       const travail = etatExemples.value?.travaux.find((t) => t.dir === dir)
       if (!travail) throw new Error('Ce corpus exemple n’a pas pu être reconnu.')
-      await reprendreTravail(travail, demande.lancement)
       demandeTelechargement.value = null
-      if (!demande.lancement) {
-        if (travail.exemple === 'synth-annote') deps.afficherSynthese()
-        else deps.vue.value = 'corpus'
+      // Un parcours en attente enchaîne sur la préparation de sa démo, sans ouvrir l'exemple.
+      if (demande.lancement) {
+        preparerDemo(demande.lancement, demande.remplacement)
+        return
       }
+      await reprendreTravail(travail)
+      if (travail.exemple === 'synth-annote') deps.afficherSynthese()
+      else deps.vue.value = 'corpus'
     } finally { operationExemple.value = false }
   }
-  async function choisirTravail(dir: string): Promise<void> {
-    try { await window.sonal.exemples.selectionner(dir); await rafraichirExemples() }
-    catch (e) { erreurExemples.value = nettoyerMessage(e) }
+  /** Ouvre directement l'une des copies d'exploration libre. */
+  async function ouvrirCopie(travail: ResumeTravailExemple): Promise<void> {
+    if (operationExemple.value) return
+    erreurExemples.value = null
+    operationExemple.value = true
+    try { await reprendreTravail(travail) } catch (e) { erreurExemples.value = nettoyerMessage(e) }
+    finally { operationExemple.value = false }
+  }
+  /** Supprime une copie après confirmation ; son dossier part à la corbeille. */
+  async function supprimerCopie(travail: ResumeTravailExemple): Promise<void> {
+    if (operationExemple.value) return
+    const nom = travail.dir.split(/[\\/]/).filter(Boolean).pop() ?? travail.dir
+    const question = travail.etat === 'absent'
+      ? `Retirer « ${nom} » de vos copies ? Son dossier est introuvable : rien ne sera effacé.`
+      : `Supprimer la copie « ${nom} » ? Son dossier sera placé dans la corbeille, avec le travail qu’il contient.\n\n${travail.dir}`
+    if (!window.confirm(question)) return
+    erreurExemples.value = null
+    operationExemple.value = true
+    try {
+      await window.sonal.exemples.supprimer(travail.dir)
+      await rafraichirExemples()
+    } catch (e) { erreurExemples.value = nettoyerMessage(e) }
+    finally { operationExemple.value = false }
   }
   async function retrouverTravail(travail: ResumeTravailExemple): Promise<void> {
     const dir = await window.sonal.dialog.choisirDossier('corpus')
@@ -179,10 +243,10 @@ export function useExemples(deps: {
     await ouvrirCatalogueParcours(parcours)
   })
   onScopeDispose(retirerEcoute)
-  return { etatExemples, parcoursChoisi, catalogueParcoursOuvert, explorationExemples, demandeTelechargement,
+  return { etatExemples, parcoursChoisi, catalogueParcoursOuvert, explorationExemples, demandeTelechargement, demandeInstallation, installerDemo,
     erreurExemples, operationExemple, repereAnalyse,
     definitionChoisie, travailApprentissage, progressionChoisie, presentationChoisie,
     ouvrirCatalogueParcours, ouvrirExemples, choisirParcours, fermerDecouverte, lancerParcours,
-    recommencerDemo, explorerExemple, telechargerExemple, ouvrirExempleTelecharge, choisirTravail,
+    recommencerDemo, explorerExemple, telechargerExemple, ouvrirExempleTelecharge, ouvrirCopie, supprimerCopie,
     retrouverTravail }
 }

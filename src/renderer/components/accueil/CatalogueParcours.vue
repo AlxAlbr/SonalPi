@@ -67,7 +67,7 @@ function resumeProgression(id: ParcoursId): string {
         <p v-else-if="travailApprentissage?.etat === 'illisible'" class="information" role="status">Cette démo ne peut pas être lue.</p>
         <template v-else>
           <button class="principal" :disabled="operationExemple || !etatExemples" @click="lancerParcours()">{{ libelle }}</button>
-          <button v-if="travailApprentissage" class="recommencer" :disabled="operationExemple" @click="recommencerDemo">Recommencer avec un nouveau téléchargement…</button>
+          <button v-if="travailApprentissage" class="recommencer" :disabled="operationExemple" @click="recommencerDemo">Recommencer dans une nouvelle démo…</button>
         </template>
       </template>
       <p v-else>{{ definitionChoisie.indisponibilite?.() }}</p>

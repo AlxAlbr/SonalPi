@@ -61,7 +61,7 @@ test('manuel : créer, relire et exporter les notes du terrain fictif sans modif
     const fenetre = await app.browserWindow(page)
     await fenetre.evaluate((w) => w.setContentSize(1280, 900))
     await attendreAccueil(page)
-    await ouvrirExempleTelecharge(app, page, dossier, 'Entretiens déjà importés')
+    await ouvrirExempleTelecharge(app, page, dossier, 'Entretiens à coder')
     await expect(page.locator('.carte-ent')).toHaveCount(4)
     const corpus = JSON.parse(readFileSync(join(dossier, 'corpus.crp'), 'utf8')) as CorpusFichier
     const id = Object.entries(corpus.membership).find(([, ref]) => ref.titre === '1Coordinatrice')![0]

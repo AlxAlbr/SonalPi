@@ -41,6 +41,7 @@ import type {
   DemandeExportPdf,
   DemandeExportDocxCorpus,
   ParamsAnon,
+  ParcoursId,
 } from '../shared/format'
 import type { ApiGitLab } from '../shared/gitlab'
 import type { ApiWebDAV } from '../shared/webdav'
@@ -88,7 +89,7 @@ import type {
 } from '../shared/distant'
 import type { DemandePreparationMigration, DemandeVerificationMigration } from '../shared/migrationV1'
 import type { DemandeOuvertureExterne, PontOuvertureFichier } from '../shared/ouvertureFichier'
-import type { DossierFichiersExercice, EtatExemples, PaquetExempleId, TravailExemple } from '../shared/exemples'
+import type { DossierFichiersExercice, EtatExemples, ExempleId, TravailExemple } from '../shared/exemples'
 import type { ApiMigrationGitLab, ProgressionMigrationGitLab } from '../shared/corpus/migrationGitLab'
 import { CORPUS_SUPPRIME } from '../shared/format'
 import type { OperationAterminer } from '../shared/corpus/operationsAterminer'
@@ -261,8 +262,8 @@ contextBridge.exposeInMainWorld('sonal', {
     verifierNouveau: (dir: string): Promise<{ dejaCorpus: boolean }> =>
       invoquer('corpus:verifierNouveau', dir),
     /** « Nouveau corpus » : crée (ou ouvre) et bascule le store dessus. */
-    creerNouveau: (dir: string, nom: string): Promise<OuvertureCorpus> =>
-      invoquer('corpus:creerNouveau', dir, nom),
+    creerNouveau: (dir: string, nom: string, parcours?: ParcoursId): Promise<OuvertureCorpus> =>
+      invoquer('corpus:creerNouveau', dir, nom, parcours),
     lireEntretien: (id: string): Promise<LectureEntretien> =>
       invoquer('corpus:lireEntretien', id),
     ouvrirEntretienPourEdition: (id: string): Promise<OuvertureEntretienEdition> =>
@@ -750,8 +751,9 @@ contextBridge.exposeInMainWorld('sonal', {
     etat: (): Promise<EtatExemples> => invoquer('exemples:etat'),
     selectionner: (dir: string): Promise<void> => invoquer('exemples:selectionner', dir),
     rattacher: (dir: string, ancienDir?: string): Promise<TravailExemple> => invoquer('exemples:rattacher', dir, ancienDir),
-    telecharger: (paquet: PaquetExempleId): Promise<void> => invoquer('exemples:telecharger', paquet),
-    choisirTelecharge: (paquet: PaquetExempleId): Promise<string | null> => invoquer('exemples:choisirTelecharge', paquet),
+    telecharger: (paquet: ExempleId): Promise<void> => invoquer('exemples:telecharger', paquet),
+    choisirTelecharge: (paquet: ExempleId): Promise<string | null> => invoquer('exemples:choisirTelecharge', paquet),
+    supprimer: (dir: string): Promise<void> => invoquer('exemples:supprimer', dir),
     voirSources: (dossier?: DossierFichiersExercice): Promise<string> => invoquer('exemples:voirSources', dossier),
     surRattachement: (cb: (dir: string) => void): (() => void) => {
       const ecoute = (_e: Electron.IpcRendererEvent, dir: string) => cb(dir)

@@ -78,7 +78,7 @@ import type { CommandeCas } from '../shared/corpus/cas'
 import type { CommandeTableauBord } from '../shared/corpus/tableaubord'
 import type { CommandeTraitementsLexico } from '../shared/lexico/traitements'
 import type { ImpactSuppressionEntretien } from '../shared/corpus/suppressionEntretien'
-import type { DossierFichiersExercice, EtatExemples, PaquetExempleId, TravailExemple } from '../shared/exemples'
+import type { DossierFichiersExercice, EtatExemples, ExempleId, TravailExemple } from '../shared/exemples'
 import type {
   ApiDistant,
   EtatSessionPublic,
@@ -139,7 +139,7 @@ declare global {
         ouvrirDossier: (dir: string) => Promise<OuvertureCorpus>
         choisirDossier: () => Promise<OuvertureCorpus | null>
         verifierNouveau: (dir: string) => Promise<{ dejaCorpus: boolean }>
-        creerNouveau: (dir: string, nom: string) => Promise<OuvertureCorpus>
+        creerNouveau: (dir: string, nom: string, parcours?: import('../shared/format').ParcoursId) => Promise<OuvertureCorpus>
         lireEntretien: (id: string) => Promise<LectureEntretien>
         ouvrirEntretienPourEdition: (id: string) => Promise<OuvertureEntretienEdition>
         fermerEntretien: (id: string) => Promise<ResultatFermetureSession>
@@ -366,8 +366,9 @@ declare global {
         etat: () => Promise<EtatExemples>
         selectionner: (dir: string) => Promise<void>
         rattacher: (dir: string, ancienDir?: string) => Promise<TravailExemple>
-        telecharger: (paquet: PaquetExempleId) => Promise<void>
-        choisirTelecharge: (paquet: PaquetExempleId) => Promise<string | null>
+        telecharger: (paquet: ExempleId) => Promise<void>
+        choisirTelecharge: (paquet: ExempleId) => Promise<string | null>
+        supprimer: (dir: string) => Promise<void>
         voirSources: (dossier?: DossierFichiersExercice) => Promise<string>
         surRattachement: (cb: (dir: string) => void) => () => void
       }

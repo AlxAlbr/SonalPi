@@ -57,7 +57,7 @@ test('manuel : créer, retrouver, modifier, exporter, supprimer et rétablir un 
     const fenetre = await app.browserWindow(page)
     await fenetre.evaluate((w) => w.setContentSize(1280, 900))
     await attendreAccueil(page)
-    await ouvrirExempleTelecharge(app, page, dossier, 'Entretiens déjà importés')
+    await ouvrirExempleTelecharge(app, page, dossier, 'Entretiens à coder')
     const corpus = JSON.parse(readFileSync(join(dossier, 'corpus.crp'), 'utf8')) as CorpusFichier
     const id = Object.entries(corpus.membership).find(([, ref]) => ref.titre === '1Coordinatrice')![0]
     const fichier = join(dossier, 'entretiens', `${id}.json`)

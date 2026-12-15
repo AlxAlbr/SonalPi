@@ -38,7 +38,7 @@ import { validerCommandeNotes, type CommandeNotes } from '../shared/corpus/notes
 import { validerLotValeur } from '../shared/corpus/valeursVariables'
 import { encoderWindows1252, type EncodageTexte } from '../shared/export/encodageWindows1252'
 import { ExemplesLocaux } from './exemples'
-import { adressePaquet, estPaquetExemple, type DossierFichiersExercice, type ExempleId, type MemoireExemples } from '../shared/exemples'
+import { adressePaquet, estPaquetExemple, estParcours, type DossierFichiersExercice, type ExempleId, type MemoireExemples } from '../shared/exemples'
 import { preferencesRenderer, securiserNavigation } from './securiteFenetre'
 import { ClientWebDAV, ErreurHttp, verifierTransportWebDAV } from './webdav/client'
 import { profilerServeur, sonderFilesLock } from './webdav/sondes'
@@ -401,6 +401,10 @@ function ecrireSettings(s: Settings): void {
   writeFileSync(fichierSettings(), JSON.stringify(s, null, 2), 'utf8')
 }
 const exemplesLocaux = new ExemplesLocaux({
+  documents: app.getPath('documents'),
+  ressourcesPreparation: app.isPackaged
+    ? join(process.resourcesPath, 'parcoursPreparation')
+    : join(app.getAppPath(), 'ressources', 'parcoursPreparation'),
   lire: () => lireSettings().exemples,
   ecrire: (exemples) => {
     const s = lireSettings()
@@ -774,6 +778,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
   }
 
   const transitionsLocales = creerTransitionsLocales({
+    exemples: exemplesLocaux,
     verifierCible: verifierCibleLocale,
     fermerContexteActuel,
     finaliser: finaliserBasculeLocale,
@@ -966,10 +971,11 @@ function enregistrerIpcCorpus(): () => Promise<void> {
   ipcMain.handle('corpus:verifierNouveau', (_e, dir: string) => ({
     dejaCorpus: existsSync(join(dir, 'corpus.crp')),
   }))
-  /** Crée ou ouvre un corpus ordinaire avec le nom saisi. */
-  ipcMain.handle('corpus:creerNouveau', (_e, dir: string, nom: string) =>
-    transitionner(() => transitionsLocales.creerNouveau(dir, nom)),
-  )
+  /** Crée ou ouvre un corpus ordinaire avec le nom saisi, ou prépare la démo d'un parcours. */
+  ipcMain.handle('corpus:creerNouveau', (_e, dir: string, nom: string, parcours?: unknown) => {
+    if (parcours !== undefined && !estParcours(parcours)) throw new Error('Parcours inconnu.')
+    return transitionner(() => transitionsLocales.creerNouveau(dir, nom, parcours))
+  })
   // Session id aléatoire PAR LANCEMENT (portée du bloc corpus entier).
   const SESSION_ID = `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 
@@ -3688,6 +3694,16 @@ function enregistrerIpcExemples(): void {
     majMenu()
     return travail.dir
   })
+  /** Met le dossier d'une copie à la corbeille et la retire des exemples. */
+  ipcMain.handle('exemples:supprimer', async (_e, dir: unknown) => {
+    if (typeof dir !== 'string' || !dir) throw new Error('Copie inconnue.')
+    const courant = dossierCourantExemples?.()
+    if (courant && cheminCanonique(courant) === cheminCanonique(dir)) {
+      throw new Error('Cette copie est le corpus ouvert. Ouvrez un autre corpus avant de la supprimer.')
+    }
+    await exemplesLocaux.supprimer(dir, (cible) => shell.trashItem(cible))
+    majMenu()
+  })
   ipcMain.handle('exemples:voirSources', async (_e, dossier?: DossierFichiersExercice) => {
     const sousDossiers: Record<DossierFichiersExercice, string> = {
       audio: 'audio',
@@ -3700,7 +3716,7 @@ function enregistrerIpcExemples(): void {
       ? join(sources, sousDossiers[dossier])
       : sources
     const erreur = await shell.openPath(cible)
-    if (erreur) throw new Error('Nous ne retrouvons pas les fichiers d’exercice. Ils se trouvent normalement à côté du fichier corpus.crp de l’archive téléchargée.')
+    if (erreur) throw new Error('Nous ne retrouvons pas les fichiers d’exercice. Ils se trouvent dans votre copie de l’exemple « Entretiens à coder » : si elle a été déplacée ou supprimée, téléchargez-la de nouveau.')
     return ''
   })
 }

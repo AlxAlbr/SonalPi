@@ -89,7 +89,7 @@ test('manuel : créer un thème et coder un passage sur sa copie du corpus exemp
     const fenetre = await app.browserWindow(page)
     await fenetre.evaluate((w) => w.setContentSize(1280, 900))
     await attendreAccueil(page)
-    await ouvrirExempleTelecharge(app, page, join(racine, 'exemple'), 'Entretiens déjà importés')
+    await ouvrirExempleTelecharge(app, page, join(racine, 'exemple'), 'Entretiens à coder')
     await expect(page.locator('.carte-ent')).toHaveCount(4)
     const carte = page.locator('.carte-ent').filter({ hasText: '1Coordinatrice' })
     await carte.locator('.crayon').click()

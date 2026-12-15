@@ -191,6 +191,6 @@ le composant, navigation avec/sans audio et fichier d’entretien inchangé.
 
 Le [chapitre utilisateur](../../../user/traiter/locuteurs.html) et ses captures sont
 vérifiés par `e2e/documentation-locuteurs.e2e.ts`, sur une copie de l’exemple
-**Entretiens déjà importés**. La recette couvre aussi la fermeture/réouverture
+**Entretiens à coder**. La recette couvre aussi la fermeture/réouverture
 et la conservation du texte après retrait d’une attribution ou d’un locuteur.
 Elle ouvre également le bilan avec Enquêteur/Fatima et en produit une capture réelle.

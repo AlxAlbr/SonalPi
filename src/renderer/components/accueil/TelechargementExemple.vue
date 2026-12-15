@@ -2,20 +2,13 @@
 import { onMounted, ref } from 'vue'
 import { utiliserSonal } from '../../composables/sonal'
 import { nettoyerMessage } from '../../erreurs'
-import { EXEMPLES, FICHIERS_PAQUETS, TITRES_PAQUETS, type PaquetExempleId } from '../../../shared/exemples'
+import { EXEMPLES, FICHIERS_PAQUETS, TITRES_PAQUETS, TITRES_PARCOURS } from '../../../shared/exemples'
 const { demandeTelechargement, telechargerExemple, ouvrirExempleTelecharge, operationExemple } = utiliserSonal()
 const demande = demandeTelechargement.value!
 const dialogue = ref<HTMLDialogElement | null>(null)
 const erreur = ref<string | null>(null)
-const titre = demande.lancement ? `Obtenir la démo « ${TITRES_PAQUETS[demande.paquet]} »`
-  : `Obtenir « ${TITRES_PAQUETS[demande.paquet]} »`
-const descriptions: Partial<Record<PaquetExempleId, string>> = {
-  preparation: 'Un corpus vierge et ses fichiers d’exercice. Vous commencerez par organiser le suivi du projet.',
-  traitement: 'Un corpus vide accompagné des fichiers d’exercice : transcriptions, audios et guide d’entretien. Vous réaliserez vous-même les imports proposés.',
-  analyse: 'Le corpus annoté : quatre entretiens, leurs thèmes et leurs variables, prêts à explorer. Vous apprendrez à rassembler les passages, explorer le vocabulaire et comparer les entretiens.',
-  organisation: 'Le corpus annoté, avec quatre entretiens prêts à utiliser. Vous apprendrez à créer un cas, composer un recueil et exporter des copies de lecture.',
-}
-const description = descriptions[demande.paquet] ?? EXEMPLES.find((e) => e.id === demande.paquet)?.resume
+const titre = `Obtenir « ${TITRES_PAQUETS[demande.paquet]} »`
+const description = EXEMPLES.find((e) => e.id === demande.paquet)?.resume
 onMounted(() => dialogue.value?.showModal())
 function fermer() { if (!operationExemple.value) demandeTelechargement.value = null }
 async function telecharger() {
@@ -31,6 +24,7 @@ async function ouvrir() {
   <Teleport to="body">
     <dialog ref="dialogue" class="telechargement-exemple" aria-labelledby="titre-telechargement-exemple" @cancel.prevent="fermer">
       <h2 id="titre-telechargement-exemple">{{ titre }}</h2>
+      <p v-if="demande.lancement">Le parcours « {{ TITRES_PARCOURS[demande.lancement.parcoursId] }} » s’appuie sur cet exemple. Téléchargez-le une fois : sa démo sera ensuite préparée à partir de lui.</p>
       <p>{{ description }}</p>
       <ol class="etapes">
         <li>
@@ -44,8 +38,7 @@ async function ouvrir() {
         </li>
       </ol>
       <p>Ce corpus devient votre copie de travail, modifiable. Vous pourrez aussi le rouvrir plus tard avec « Ouvrir un corpus local ».</p>
-      <p v-if="demande.remplacement && demande.lancement">Votre démo actuelle et sa progression restent sur votre ordinateur. La nouvelle démo prendra sa place dans les parcours.</p>
-      <p v-else-if="demande.remplacement">Votre corpus actuel reste sur votre ordinateur. Le nouveau prendra sa place dans les exemples.</p>
+      <p v-if="demande.remplacement && !demande.lancement">Votre copie actuelle reste sur votre ordinateur. Vous la retrouverez dans « Mes copies ».</p>
       <p v-if="erreur" class="erreur" role="alert">{{ erreur }}</p>
       <div class="actions"><button type="button" :disabled="operationExemple" @click="fermer">{{ demande.lancement ? 'Retour aux parcours' : 'Retour aux exemples' }}</button></div>
     </dialog>

@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { attendreAccueil, lancer } from './util'
-import { choisirDossierExemple, decompresserExemple, preparerApprentissage } from './exemples-util'
+import { choisirDossierExemple, preparerApprentissage } from './exemples-util'
 
 const catalogue = (page: Page) => page.getByRole('dialog', { name: 'Choisir un parcours pas à pas' })
 const lireCorpus = (dir: string) => JSON.parse(readFileSync(join(dir, 'corpus.crp'), 'utf8'))
@@ -104,7 +104,7 @@ test('une étape choisie directement conserve sa progression après fermeture et
   } finally { await app.close(); rmSync(racine, { recursive: true, force: true }) }
 })
 
-test('recommencer l’analyse ouvre un nouveau téléchargement et conserve l’ancienne démo', async () => {
+test('recommencer l’analyse prépare une nouvelle démo et conserve l’ancienne', async () => {
   const racine = mkdtempSync(join(tmpdir(), 'sonal-reset-analyse-'))
   const dir = join(racine, 'analyse'), nouveau = join(racine, 'analyse-2')
   const app = await lancer(join(racine, 'profil'))
@@ -115,12 +115,14 @@ test('recommencer l’analyse ouvre un nouveau téléchargement et conserve l’
     const id = lireCorpus(dir).demo.id
     await syntheseUtilite(page)
     await voirParcours(page)
-    await catalogue(page).getByRole('button', { name: 'Recommencer avec un nouveau téléchargement…' }).click()
-    const telechargement = page.locator('.telechargement-exemple')
-    await expect(telechargement).toContainText('Votre démo actuelle et sa progression restent sur votre ordinateur')
-    decompresserExemple('analyse', nouveau)
+    await catalogue(page).getByRole('button', { name: 'Recommencer dans une nouvelle démo…' }).click()
+    // L'exemple est déjà téléchargé : la nouvelle démo se prépare sans le redemander.
+    const installation = page.locator('.installation-parcours')
+    await expect(installation).toContainText('Votre démo actuelle et sa progression restent sur votre ordinateur')
+    await expect(page.locator('.telechargement-exemple')).toHaveCount(0)
     await choisirDossierExemple(app, nouveau)
-    await telechargement.getByRole('button', { name: 'Ouvrir le corpus téléchargé…', exact: true }).click()
+    await installation.getByRole('button', { name: 'Modifier…', exact: true }).click()
+    await installation.getByRole('button', { name: 'Préparer et commencer', exact: true }).click()
     await expect(page.getByTestId('consigne-pas-a-pas')).toContainText('Rassembler les passages')
     expect(lireCorpus(nouveau).demo.id).not.toBe(id)
     expect(lireCorpus(nouveau).demo.parcours.analyse.validees).toEqual([])

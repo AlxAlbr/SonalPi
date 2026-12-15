@@ -93,6 +93,7 @@ Après `npm run pack:dir`, contrôler :
 - le worker PDF dans `resources/app.asar.unpacked/out/renderer/assets/`.
 
 Les corpus exemples ne sont plus livrés dans le paquet : ils se téléchargent
-(voir [corpus exemples](../accueil/exemples.md)). Compléter sur la plateforme cible
+(voir [corpus exemples](../accueil/exemples.md)). Seul le guide d’entretien du parcours
+« Préparer et suivre » est livré, depuis `ressources/parcoursPreparation`. Compléter sur la plateforme cible
 par un contrôle manuel : télécharger et décompresser une archive d’exemple, l’ouvrir,
 écouter un audio, ouvrir les documents du projet et vérifier l’aperçu PDF.

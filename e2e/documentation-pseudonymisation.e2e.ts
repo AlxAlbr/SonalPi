@@ -8,7 +8,7 @@ import { ouvrirExempleTelecharge } from './exemples-util'
 
 async function ouvrirCopieExemple(page: Page, dossier: string, app: Awaited<ReturnType<typeof lancer>>) {
   await attendreAccueil(page)
-  await ouvrirExempleTelecharge(app, page, dossier, 'Entretiens déjà importés')
+  await ouvrirExempleTelecharge(app, page, dossier, 'Entretiens à coder')
 }
 
 async function clicDroit(page: Page, cible: ReturnType<Page['locator']>) {

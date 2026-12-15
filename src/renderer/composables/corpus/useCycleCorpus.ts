@@ -22,6 +22,7 @@ import type {
   EntretienRef,
   MarqueurDemo,
   ParamsAnon,
+  ParcoursId,
   RegleAnon,
 } from '../../../shared/format'
 import { paramsAnonDefaut } from '../../../shared/format'
@@ -329,9 +330,9 @@ export function useCycleCorpus(deps: {
     })
   }
 
-  async function creerNouveauCorpus(dir: string, nom: string): Promise<void> {
+  async function creerNouveauCorpus(dir: string, nom: string, parcours?: ParcoursId): Promise<void> {
     await preparerBascule()
-    const resultat = await window.sonal.corpus.creerNouveau(dir, nom)
+    const resultat = await window.sonal.corpus.creerNouveau(dir, nom, parcours)
     deps.profil.dossierCourantNom.value = resultat.nom
     await deps.profil.rafraichirRecents()
     await restaurerApresOuverture(async () => {

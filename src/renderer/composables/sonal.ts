@@ -1486,6 +1486,7 @@ export function creerSonal() {
   })
   const exemples = useExemples({
     guide, vue,
+    creer: (dir, nom, parcours) => creerNouveauCorpus(dir, nom, parcours),
     ouvrir: (dir) => ouvrirRecent({ type: 'local', dir, nom: '' }),
     afficherSynthese: () => { void entrerAnalyse('synthese') },
   })

@@ -106,7 +106,7 @@ test('les parcours et les deux exemples se consultent avant de préparer une cop
     await catalogue.getByRole('button', { name: 'Fermer les parcours' }).click()
     await page.locator('.carte-demo.exemples').click()
     const exploration = page.getByRole('dialog', { name: 'Explorer les corpus exemples' })
-    await expect(exploration.locator('.exemple h3')).toHaveText(['Entretiens déjà importés', 'Corpus annoté'])
+    await expect(exploration.locator('.exemple h3')).toHaveText(['Entretiens à coder', 'Entretiens déjà codés'])
     await exploration.getByRole('button', { name: 'Fermer les exemples' }).click()
     expect(await page.evaluate(() => window.sonal.corpus.dossierCourant())).toEqual(avant)
     expect((await page.evaluate(() => window.sonal.exemples.etat())).travaux).toHaveLength(0)

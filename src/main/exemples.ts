@@ -1,20 +1,40 @@
 import { randomUUID } from 'node:crypto'
-import { basename, join, resolve } from 'node:path'
-import { existsSync, readFileSync } from 'node:fs'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { CorpusStore } from './corpusStore'
 import { ecrireFichierDurable } from './synchronisationDossier'
 import { NOM_FICHIER_CORPUS } from '../shared/fichiersCorpus'
-import { FORMAT_VERSION, type CorpusFichier, type MarqueurDemo } from '../shared/format'
-import { TITRES_PAQUETS, identiteExemple, paquetDuMarqueur, type EtatExemples, type MemoireExemples, type PaquetExempleId, type ResumeTravailExemple, type TravailExemple } from '../shared/exemples'
+import { FORMAT_VERSION, type CorpusFichier, type MarqueurDemo, type ParcoursId } from '../shared/format'
+import { EXEMPLES_PAR_PARCOURS, TITRES_PAQUETS, TITRES_PARCOURS, copieSource, exempleRequis, identiteExemple, paquetDuMarqueur, type EtatExemples, type ExempleId, type MemoireExemples, type ResumeTravailExemple, type TravailExemple } from '../shared/exemples'
 
 function lireJson<T>(chemin: string): T {
   return JSON.parse(readFileSync(chemin, 'utf8')) as T
 }
+function canonique(chemin: string): string {
+  const absolu = resolve(chemin)
+  if (existsSync(absolu)) return realpathSync(absolu)
+  const parent = dirname(absolu)
+  return parent === absolu ? absolu : join(canonique(parent), basename(absolu))
+}
+function seRecouvrent(a: string, b: string): boolean {
+  const contient = (parent: string, enfant: string) => {
+    const rel = relative(parent, enfant)
+    return !rel || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`))
+  }
+  return contient(a, b) || contient(b, a)
+}
+/** Éléments d'une copie annotée repris dans la démo d'un parcours. */
+const ELEMENTS_COPIE_ANNOTEE = [NOM_FICHIER_CORPUS, 'entretiens', 'png', 'audio']
 
 /** Mémorise les corpus exemples de l'utilisateur.
  *  Ces corpus viennent d'archives téléchargées et décompressées par l'utilisateur ;
  *  l'application ne copie aucun modèle, elle suit chaque corpus sur place. */
 export class ExemplesLocaux {
   constructor(private readonly deps: {
+    documents: string
+    /** Fichiers livrés avec l'application pour le parcours sans entretien. */
+    ressourcesPreparation: string
     lire: () => MemoireExemples | undefined
     ecrire: (memoire: MemoireExemples) => void
   }) {}
@@ -63,15 +83,13 @@ export class ExemplesLocaux {
     const paquet = paquetDuMarqueur(corpus.exemple)
     if (!paquet || !corpus.exemple) return false
     if (existsSync(join(dir, '.transaction-fichiers.json'))) return false
-    const parcours = corpus.exemple.parcours
     corpus.demo = {
       id: randomUUID(),
       exemple: corpus.exemple.contenu,
-      usage: parcours ? 'apprentissage' : 'libre',
+      usage: 'libre',
       // Les fichiers d'exercice sont livrés à côté du corpus.
       racineSources: '.',
-      ...(parcours ? { parcoursApprentissage: parcours, dernierParcoursId: parcours } : {}),
-      parcours: parcours ? { [parcours]: { validees: [] } } : {},
+      parcours: {},
     }
     try {
       ecrireFichierDurable(chemin, JSON.stringify(corpus, null, 2))
@@ -92,7 +110,7 @@ export class ExemplesLocaux {
   }
 
   /** Ouvre, depuis la fenêtre des exemples, le corpus téléchargé attendu. */
-  choisirTelecharge(dir: string, attendu: PaquetExempleId): TravailExemple {
+  choisirTelecharge(dir: string, attendu: ExempleId): TravailExemple {
     let corpus: CorpusFichier
     try { corpus = lireJson<CorpusFichier>(join(dir, NOM_FICHIER_CORPUS)) }
     catch { throw new Error('Ce dossier ne contient pas de corpus lisible. Choisissez le fichier corpus.crp de l’archive décompressée.') }
@@ -143,11 +161,107 @@ export class ExemplesLocaux {
     this.deps.ecrire(memoire)
   }
 
+  /** Supprime une copie : son dossier est confié à `effacer`, puis elle quitte le registre.
+   *  Un dossier introuvable est seulement retiré de la liste.
+   *  Un dossier qui ne porte plus cette copie n'est jamais effacé. */
+  async supprimer(dir: string, effacer: (dir: string) => Promise<void>): Promise<void> {
+    const travail = this.memoire().travaux.find((t) => t.dir === resolve(dir))
+    if (!travail) throw new Error('Cette copie ne figure plus dans vos exemples.')
+    if (existsSync(travail.dir)) {
+      if (this.reconnaitre(travail.dir)?.travail.id !== travail.id) {
+        throw new Error('Ce dossier ne correspond plus à cette copie. Il n’a pas été supprimé.')
+      }
+      await effacer(travail.dir)
+    }
+    const memoire = this.memoire()
+    const restants = memoire.travaux.filter((t) => t.id !== travail.id)
+    const apprentissages = { ...memoire.apprentissages }
+    for (const [parcours, id] of Object.entries(apprentissages)) {
+      if (id === travail.id) delete apprentissages[parcours as keyof typeof apprentissages]
+    }
+    const libres = { ...memoire.libres }
+    if (libres[travail.exemple] === travail.id) {
+      // La copie la plus récemment ajoutée devient la dernière utilisée.
+      const suivante = restants.filter((t) => t.usage === 'libre' && t.exemple === travail.exemple).at(-1)
+      if (suivante) libres[travail.exemple] = suivante.id
+      else delete libres[travail.exemple]
+    }
+    this.deps.ecrire({ travaux: restants, apprentissages, libres })
+  }
+
   estApprentissage(dir: string): boolean {
     const reconnu = this.reconnaitre(dir)
     if (reconnu?.travail.usage !== 'apprentissage') return false
     this.rattacher(dir)
     return true
+  }
+
+  /** Prépare hors de la destination la démo d'un parcours.
+   *  « Préparer et suivre » reçoit un corpus vierge et son guide d'entretien, sans téléchargement.
+   *  « Importer et traiter » reçoit un corpus vide qui puise dans la copie « Entretiens à coder ».
+   *  Les parcours d'analyse reçoivent leur propre copie de « Entretiens déjà codés ».
+   *  La publication attend la fermeture du corpus courant. */
+  preparerParcours(dir: string, parcours: ParcoursId): { publier: () => CorpusStore; nettoyer: () => void } {
+    if (!Object.hasOwn(EXEMPLES_PAR_PARCOURS, parcours)) throw new Error('Parcours inconnu.')
+    const exemple = EXEMPLES_PAR_PARCOURS[parcours]
+    const requis = exempleRequis(parcours)
+    const source = requis ? copieSource(this.etat(), requis) : undefined
+    if (requis && !source) throw new Error(`Ce parcours utilise l’exemple « ${TITRES_PAQUETS[requis]} ». Téléchargez-le d’abord depuis les corpus exemples.`)
+    if (source && existsSync(join(source.dir, '.transaction-fichiers.json'))) {
+      throw new Error(`Une modification de votre copie « ${TITRES_PAQUETS[exemple]} » est encore en cours. Rouvrez-la pour la terminer, puis recommencez.`)
+    }
+    this.verifierDestination(dir)
+    const temporaire = mkdtempSync(join(tmpdir(), 'sonal-parcours-'))
+    const stage = join(temporaire, 'corpus')
+    const nettoyer = () => rmSync(temporaire, { recursive: true, force: true })
+    try {
+      mkdirSync(stage, { recursive: true })
+      if (!source) {
+        cpSync(this.deps.ressourcesPreparation, stage, { recursive: true })
+      } else if (exemple === 'synth-annote') {
+        for (const element of ELEMENTS_COPIE_ANNOTEE) {
+          if (existsSync(join(source.dir, element))) cpSync(join(source.dir, element), join(stage, element), { recursive: true })
+        }
+        const chemin = join(stage, NOM_FICHIER_CORPUS)
+        const corpus = lireJson<CorpusFichier>(chemin)
+        delete corpus.demo
+        writeFileSync(chemin, JSON.stringify(corpus, null, 2))
+      }
+      const store = new CorpusStore(stage)
+      store.ouvrir()
+      store.poserNom(TITRES_PARCOURS[parcours])
+      if (parcours === 'traitement') store.ajouterVariable('Ville', 'participation')
+      store.marquerDemo({
+        id: randomUUID(),
+        exemple,
+        usage: 'apprentissage',
+        // Un corpus vide à importer puise dans la copie d'exemple ;
+        // les autres démos emportent leurs propres fichiers.
+        racineSources: source && exemple === 'synth' ? source.dir : '.',
+        parcoursApprentissage: parcours,
+        dernierParcoursId: parcours,
+        parcours: { [parcours]: { validees: [] } },
+      })
+      return {
+        nettoyer,
+        publier: () => {
+          this.verifierDestination(dir)
+          cpSync(stage, dir, { recursive: true, force: false, errorOnExist: true })
+          return new CorpusStore(dir)
+        },
+      }
+    } catch (erreur) { nettoyer(); throw erreur }
+  }
+
+  private verifierDestination(dir: string): void {
+    if (!isAbsolute(dir)) throw new Error('Choisissez un dossier avec son emplacement complet.')
+    const cible = canonique(dir)
+    if (this.memoire().travaux.some((t) => seRecouvrent(cible, canonique(t.dir)))) {
+      throw new Error('Ce dossier est déjà utilisé par un corpus exemple. Choisissez un autre emplacement.')
+    }
+    if (existsSync(dir) && readdirSync(dir).length > 0) {
+      throw new Error('Ce dossier contient déjà des fichiers. Choisissez un dossier vide pour ne rien remplacer.')
+    }
   }
 
   /** Dossier des fichiers d'exercice d'un corpus exemple, ou null pour un corpus ordinaire. */
@@ -158,7 +272,14 @@ export class ExemplesLocaux {
 
   etat(): EtatExemples {
     const memoire = this.memoire()
+    const apprentissage = join(this.deps.documents, 'Sonal', 'Apprentissage')
     return {
+      emplacementsApprentissage: {
+        preparation: join(apprentissage, 'Preparer_et_suivre'),
+        traitement: join(apprentissage, 'Importer_et_traiter'),
+        analyse: join(apprentissage, 'Analyser_et_interpreter'),
+        organisation: join(apprentissage, 'Organiser_et_exporter'),
+      },
       apprentissages: memoire.apprentissages,
       libres: memoire.libres,
       travaux: memoire.travaux.map((travail): ResumeTravailExemple => {

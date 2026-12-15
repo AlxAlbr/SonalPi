@@ -5,22 +5,19 @@ sous forme d’archive ZIP, décompresse où il veut, puis ouvre. L’applicatio
 plus aucun corpus exemple : elle reconnaît le corpus ouvert et le suit sur place.
 Renommer ou supprimer un entretien dans un exemple reste effectif à la prochaine ouverture.
 
-## Six archives, une par usage
+## Deux archives, une par exemple
 
-`src/shared/exemples.ts` décrit les paquets téléchargeables (`PaquetExempleId`) :
+`src/shared/exemples.ts` décrit les exemples téléchargeables (`ExempleId`) :
 
-| Paquet | Archive | Contenu |
+| Exemple | Archive | Contenu |
 |---|---|---|
-| `preparation` | `Sonal-parcours-preparer-et-suivre.zip` | Corpus vierge, avec `srt/`, `audio/` et `docs/`. |
-| `traitement` | `Sonal-parcours-importer-et-traiter.zip` | Corpus vide avec la variable « Ville », avec `srt/`, `audio/` et `docs/`. |
-| `analyse` | `Sonal-parcours-analyser-et-interpreter.zip` | Corpus annoté et `audio/`. |
-| `organisation` | `Sonal-parcours-organiser-et-exporter.zip` | Corpus annoté et `audio/`. |
-| `synth` | `Sonal-exemple-entretiens-importes.zip` | Quatre entretiens importés depuis les SRT et `audio/`. |
+| `synth` | `Sonal-exemple-entretiens-importes.zip` | Quatre entretiens importés depuis les SRT, avec `audio/`, `srt/` et `docs/`. |
 | `synth-annote` | `Sonal-exemple-corpus-annote.zip` | Corpus annoté et `audio/`. |
 
 `ADRESSE_EXEMPLES` donne l’adresse de publication ; le bouton **Télécharger…** ouvre
-`ADRESSE_EXEMPLES + nom de l’archive` dans le navigateur. Chaque parcours a sa propre
-archive, si bien qu’un corpus ouvert par le bouton standard sait seul à quel usage il sert.
+`ADRESSE_EXEMPLES + nom de l’archive` dans le navigateur. Les parcours n’ont pas
+d’archive propre : leurs démos sont préparées par l’application à partir de ces
+exemples (voir plus bas).
 
 Les audios sont référencés **relativement au corpus** (`audio/1Coordinatrice.mp3`).
 `CorpusStore` résout ces chemins depuis le dossier du corpus et refuse ceux qui en sortent.
@@ -43,20 +40,21 @@ pour simuler une archive décompressée.
 Le `corpus.crp` d’une archive porte un marqueur **figé**, posé à la construction :
 
 ```json
-"exemple": { "version": 1, "contenu": "synth-annote", "parcours": "analyse" }
+"exemple": { "version": 1, "contenu": "synth-annote" }
 ```
 
-`parcours` est absent pour une exploration libre. `paquetDuMarqueur()` vérifie que
-contenu et parcours sont cohérents (`EXEMPLES_PAR_PARCOURS`). Un marqueur inconnu
-ou d’une autre version est ignoré : le corpus s’ouvre alors comme un corpus ordinaire.
+`paquetDuMarqueur()` le lit. Un marqueur inconnu ou d’une autre version est ignoré :
+le corpus s’ouvre alors comme un corpus ordinaire.
 
 À la **première ouverture**, `ExemplesLocaux.adopter()` ajoute le marqueur de copie
 `corpus.crp.demo`, propre à ce dossier :
 
 ```text
-id (nouveau), exemple, usage, racineSources ('.'),
-parcours, parcoursApprentissage?, dernierParcoursId?
+id (nouveau), exemple, usage ('libre'), racineSources ('.'), parcours ({})
 ```
+
+Une archive devient donc toujours une exploration libre. Les démos des parcours
+portent en plus `parcoursApprentissage` et `dernierParcoursId`.
 
 Le marqueur `exemple` est conservé. Deux décompressions de la même archive reçoivent
 donc deux identités distinctes. Une archive décompressée par-dessus un exemple déjà
@@ -70,15 +68,15 @@ aussi le corpus qui le porte. Les corpus installés par les anciennes versions, 
 
 ## Les trois entrées
 
-- **Fenêtre des exemples ou catalogue des parcours** : `TelechargementExemple.vue`
-  propose **Télécharger…**, puis **Ouvrir le corpus téléchargé…**. Le main
-  (`exemples:choisirTelecharge`) refuse un corpus qui n’est pas un exemple, ou qui
-  correspond à un autre paquet, sans le modifier. Le corpus accepté est adopté,
-  sélectionné, puis ouvert par le cycle ordinaire ; un parcours lance ensuite son étape.
+- **Fenêtre des exemples** : `TelechargementExemple.vue` propose **Télécharger…**,
+  puis **Ouvrir le corpus téléchargé…**. Le main (`exemples:choisirTelecharge`)
+  refuse un corpus qui n’est pas un exemple, ou qui correspond à l’autre exemple,
+  sans le modifier. Le corpus accepté est adopté, sélectionné, puis ouvert par le
+  cycle ordinaire.
 - **Ouvrir un corpus local** (`ouverture:preparer`, `corpus:choisirDossier`) : le
-  corpus est adopté avant toute autre décision. Une démo de parcours est rattachée
-  et le catalogue s’ouvre sur son parcours, sans bascule ni guide ; une exploration
-  libre s’ouvre normalement et rejoint la liste des copies d’exemples.
+  corpus est adopté avant toute autre décision et rejoint la liste des copies
+  d’exemples. Une démo de parcours déjà préparée est rattachée et le catalogue
+  s’ouvre sur son parcours, sans bascule ni guide.
 - **Reprendre** : `useExemples.reprendreTravail()` vérifie l’accès enregistré puis
   ouvre le corpus. Aucun contenu n’est réappliqué.
 
@@ -91,28 +89,59 @@ les deux derniers états conservent son accès. **Retrouver mon dossier…** vé
 l’identité d’un dossier déplacé ; une copie manuelle ne remplace pas un original
 toujours présent.
 
-## Recommencer
+**Supprimer** (liste « Mes copies ») place le dossier de la copie dans la corbeille du
+système (`shell.trashItem`), puis la retire du registre ; la copie la plus récente
+devient alors la dernière utilisée. Le corpus ouvert ne peut pas être supprimé, et un
+dossier qui porte désormais une autre identité n’est jamais effacé. Une copie dont le
+dossier est introuvable est seulement retirée de la liste.
 
-Il n’y a plus de remise à zéro sur place. **Recommencer avec un nouveau téléchargement…**
-ouvre la même fenêtre de téléchargement : la nouvelle démo prend la place de l’ancienne
-dans le registre, et l’ancienne reste sur le disque avec sa progression.
+## Démos des parcours
+
+`exempleRequis()` indique l’exemple dont un parcours a besoin. Au lancement d’un
+parcours sans démo, `useExemples.preparerDemo()` :
+
+1. demande d’abord l’exemple par `TelechargementExemple.vue` s’il n’a jamais été
+   ouvert (aucune copie `pret` dans le registre). Une fois le corpus téléchargé
+   accepté, l’exemple n’est pas ouvert : la préparation de la démo enchaîne ;
+2. ouvre `InstallationParcours.vue`, qui propose un dossier sous
+   `Documents/Sonal/Apprentissage/<parcours>` (`emplacementsApprentissage`) ;
+3. appelle `corpus:creerNouveau(dir, nom, parcours)`. Le main prépare la démo hors de
+   la destination (`ExemplesLocaux.preparerParcours()`), ferme le contexte courant,
+   puis la publie dans un dossier vide.
+
+| Parcours | Exemple requis | Démo préparée |
+|---|---|---|
+| `preparation` | aucun | Corpus vierge et `docs/Guide-entretien-demo.txt`, livré dans `ressources/parcoursPreparation`. `racineSources` vaut `'.'`. |
+| `traitement` | `synth` | Corpus vide avec la variable « Ville ». `racineSources` pointe vers la copie « Entretiens à coder », qui fournit `srt/`, `audio/` et `docs/`. |
+| `analyse`, `organisation` | `synth-annote` | Copie propre de `corpus.crp`, `entretiens/`, `png/` et `audio/` de la copie « Entretiens déjà codés », avec une nouvelle identité. `racineSources` vaut `'.'`. |
+
+La copie source est l’exploration libre utilisée en dernier (`copieSource()`). Elle
+n’est jamais modifiée ; une démo d’analyse reprend toutefois les changements que
+l’utilisateur y a faits. Une transaction inachevée sur la copie source, un dossier
+de destination non vide ou déjà suivi bloquent la préparation.
+
+**Recommencer dans une nouvelle démo…** relance la même préparation : la nouvelle démo
+prend la place de l’ancienne dans le registre, et l’ancienne reste sur le disque avec
+sa progression.
 
 ## Fichiers d’exercice
 
 Les étapes qui demandent des fichiers ouvrent un sous-dossier (`srt/`, `audio/`, `docs/`)
 de `racineSources`, résolu depuis le dossier du corpus ouvert (`exemples:voirSources`).
+Pour la démo d’import, ce dossier est la copie « Entretiens à coder » : si elle est
+supprimée ou déplacée, les fichiers d’exercice ne sont plus trouvés.
 
 ## Où intervenir et vérifier
 
 | Besoin | Fichier |
 |---|---|
 | Paquets, marqueur d’origine, identité | `src/shared/exemples.ts`, `src/shared/format.ts` |
-| Registre, adoption, vérification du paquet attendu | `src/main/exemples.ts` |
+| Registre, adoption, vérification de l’exemple attendu, préparation des démos | `src/main/exemples.ts` |
 | Branchement sur l’ouverture et téléchargement | `src/main/index.ts` (`ouverture:preparer`, `exemples:*`) |
 | Choix, reprise, ouverture d’un téléchargement | `src/renderer/composables/useExemples.ts` |
-| Fenêtres | `DecouverteExemples.vue`, `CatalogueParcours.vue`, `TelechargementExemple.vue` |
+| Fenêtres | `DecouverteExemples.vue`, `CatalogueParcours.vue`, `TelechargementExemple.vue`, `InstallationParcours.vue` |
 | Construction des archives | `scripts/exemples/paquets.ts`, `scripts/exemples/construire.ts` |
 
 Tests de référence : `test/exemples.test.ts` (marqueur, paquets, adoption, registre,
-audios relatifs), `e2e/demo.e2e.ts` (téléchargement, ouverture standard, refus d’un
-autre paquet) et les recettes `e2e/*-pas-a-pas.e2e.ts`.
+démos des parcours, audios relatifs), `e2e/demo.e2e.ts` (téléchargement, ouverture
+standard, préparation des démos, refus de l’autre exemple) et les recettes `e2e/*-pas-a-pas.e2e.ts`.
