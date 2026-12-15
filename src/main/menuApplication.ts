@@ -1,5 +1,6 @@
 import { Menu, BrowserWindow, type MenuItemConstructorOptions } from 'electron'
 import type { EntreeRecent } from '../shared/format'
+import { INTERLIGNES, TAILLE_MAX, TAILLE_MIN } from '../shared/affichageTexte'
 import { MENU_ACCUEIL, type EtatMenuApplication } from '../shared/menuApplication'
 
 /** Les commandes de travail passent par le renderer.
@@ -99,6 +100,7 @@ export function appliquerMenu(
     ],
   }
 
+  const affichage = etat.affichageTexte
   const menuEntretiens: MenuItemConstructorOptions = {
     label: 'Entretiens',
     enabled: etat.travail,
@@ -145,6 +147,38 @@ export function appliquerMenu(
         label: 'Choisir les onglets de l’entretien…',
         enabled: etat.ongletsEntretien,
         click: () => envoyer('menu:action', 'choisir-onglets-entretien'),
+      },
+      {
+        label: affichage ? `Taille du texte (${affichage.taille} %)` : 'Taille du texte',
+        enabled: affichage !== null,
+        submenu: [
+          {
+            label: 'Agrandir le texte',
+            enabled: affichage !== null && affichage.taille < TAILLE_MAX,
+            click: () => envoyer('menu:action', 'agrandir-texte'),
+          },
+          {
+            label: 'Réduire le texte',
+            enabled: affichage !== null && affichage.taille > TAILLE_MIN,
+            click: () => envoyer('menu:action', 'reduire-texte'),
+          },
+        ],
+      },
+      {
+        label: 'Interligne',
+        enabled: affichage !== null,
+        submenu: INTERLIGNES.map((choix): MenuItemConstructorOptions => ({
+          label: choix.libelle,
+          type: 'radio',
+          enabled: affichage !== null,
+          checked: (affichage?.interligne ?? 'normal') === choix.id,
+          click: () => envoyer('menu:action', `interligne-${choix.id}`),
+        })),
+      },
+      {
+        label: 'Revenir à l’affichage normal du texte',
+        enabled: affichage !== null && (affichage.taille !== 100 || affichage.interligne !== 'normal'),
+        click: () => envoyer('menu:action', 'affichage-texte-normal'),
       },
     ],
   }

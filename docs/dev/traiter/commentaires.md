@@ -11,7 +11,8 @@ Ils portent un auteur et un texte libre, sans définition commune au corpus.
   Le dernier signataire validé est mémorisé dans le profil.
 - `useAnnotationsEntretien.ts` modifie le modèle, ajoute une entrée au journal,
   renouvelle les projections puis programme la sauvegarde.
-- `commentairesMarge.ts` affiche les cartes par paragraphe et relie leur survol
+- `commentairesMarge.ts` affiche une carte par commentaire, à hauteur du début du
+  passage, même s’il couvre plusieurs tours de parole. Il relie aussi son survol
   à la plage décorée. Les commentaires orphelins restent dans le modèle, mais ne
   sont pas affichés.
 
@@ -45,6 +46,7 @@ Le rapport les signale pour les formats qui les conservent.
 ## Vérifications
 
 - `test/commentaires.test.ts` : modèle et inverses du journal.
+- `test/commentairesMarge.test.ts` : place et nombre des cartes.
 - `test/commentairesMigration.test.ts` : import et aller-retour `.sonal`.
 - `test/exportSonalGolden.test.ts` et `test/exportQualcoder.test.ts` : sorties.
 - `e2e/commentaires.e2e.ts` : création, édition, suppression et persistance.

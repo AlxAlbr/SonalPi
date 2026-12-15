@@ -276,7 +276,8 @@ function construireDecorations(
       .filter((a) => a.type === 'codage')
       .map((a) => tailleDe?.(a.code ?? ''))
       .filter((t): t is number => t != null)
-    const police = tailles.length ? `font-size:${Math.max(...tailles)}px;font-weight:bold;` : ''
+    // Elle suit la taille choisie pour l'ensemble du texte.
+    const police = tailles.length ? `font-size:calc(${Math.max(...tailles)}px * var(--echelle-texte, 1));font-weight:bold;` : ''
     // Occurrences anon couvrant ce segment.
     // Le [pseudo] ne s'affiche qu'à la BORNE DE FIN de l'occurrence, jamais sur toute sa plage.
     // Si une borne interne (ex. un codage sur « York » dans « New York ») découpe l'occurrence,

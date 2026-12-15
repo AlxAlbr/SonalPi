@@ -1,4 +1,5 @@
 import { debutBloc } from '../entretien/positions'
+import { completerAncresTours } from '../entretien/horodatage'
 import { decisionAnonVisible } from '../entretien/anon/projectionTexte'
 import type { Annotation } from '../entretien/annotation'
 import type { Ancre } from '../entretien/audio'
@@ -86,8 +87,13 @@ export interface SegmentProjete {
 /** Projette le modèle en segments typés : un segment par intervalle d'ancres,
  *  un fragment par intervalle borné par les annotations. Porte fidèlement le
  *  compteur rk (mot par mot), les marqueurs de commentaires du `.sonal` et
- *  les sauts de ligne du modèle (hardBreak → offset plat). */
-export function projeterSegments(e: EntreeExport): SegmentProjete[] {
+ *  les sauts de ligne du modèle (hardBreak → offset plat).
+ *  `completerTemps` estime le temps manquant là où un passage a été coupé
+ *  en deux paragraphes : sans lui, les deux morceaux n'ont pas de temps complet. */
+export function projeterSegments(
+  e: EntreeExport,
+  { completerTemps = false }: { completerTemps?: boolean } = {},
+): SegmentProjete[] {
   const anonymisations = new Map<Annotation, AnonFragment>()
   const doc = e.corpsTexte as DocPM
   // Un « bloc » = un paragraphe ProseMirror : texte plat (concat des nœuds
@@ -208,7 +214,17 @@ export function projeterSegments(e: EntreeExport): SegmentProjete[] {
   const debParBloc = blocs.map(() => new Map<number, number>())
   const finParBloc = blocs.map(() => new Map<number, number>())
   const ancresParBloc: Array<Array<Ancre>> = blocs.map(() => [])
-  for (const a of e.ancres) {
+  // Chaque paragraphe donne ses propres segments : il est traité ici comme un tour à part.
+  const ancres = completerTemps
+    ? completerAncresTours(blocs.map((b, k) => ({
+      pos: p0[k],
+      longueur: b.poids,
+      loc: k,
+      blancsDebut: b.texte.trim() ? b.texte.length - b.texte.trimStart().length : 0,
+      blancsFin: b.texte.trim() ? b.texte.length - b.texte.trimEnd().length : 0,
+    })), e.ancres)
+    : e.ancres
+  for (const a of ancres) {
     const k = blocDe(a.pos)
     if (k < 0) continue
     ancresParBloc[k].push(a)

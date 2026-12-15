@@ -1,8 +1,9 @@
-import type { Ancre } from './audio'
+import { projeterAncres, type Ancre, type AncreTexte } from './audio'
 
 /**
  *  Horodatage des tours de parole : les temps d'un tour sont ceux des ancres
- *  mesurées qui tombent dans son texte (jamais un temps interpolé).
+ *  qui tombent dans son texte. Quand un changement de locuteur coupe un passage,
+ *  la limite entre les deux tours est estimée à partir des ancres voisines.
  *  Arithmétique pure, sans ProseMirror : testable sans éditeur.
  */
 
@@ -11,6 +12,9 @@ export interface BlocHorodatage {
   pos: number
   longueur: number
   loc: number | null
+  /** Nombre d'espaces au début et à la fin du texte (0 si le bloc n'a que des espaces). */
+  blancsDebut?: number
+  blancsFin?: number
 }
 
 /** Un tour de parole et les ancres qui tombent dans son texte. */
@@ -53,6 +57,64 @@ export function toursHorodates(blocs: BlocHorodatage[], ancres: Ancre[]): TourHo
     k = j + 1
   }
   return tours
+}
+
+/**
+ *  Complète les ancres pour que deux tours voisins aient chacun leur borne :
+ *  une ancre à la fin du premier, une autre au début du second.
+ *  Un repère déjà présent à la limite est partagé entre les deux tours ;
+ *  sinon, le temps est estimé au prorata du texte entre les ancres voisines.
+ *  Un texte sans ancre avant ou après lui reste sans temps.
+ *  Le tableau reçu n'est pas modifié ; il est rendu tel quel s'il est déjà complet.
+ */
+export function completerAncresTours(blocs: BlocHorodatage[], ancres: Ancre[]): Ancre[] {
+  if (ancres.length < 2) return ancres
+  const tours = toursHorodates(blocs, ancres)
+  const deplacees = new Map<number, number>()
+  const ajoutees: Ancre[] = []
+  let projetees: AncreTexte[] | null = null
+  let x = 0
+  for (let i = 0; i + 1 < tours.length; i++) {
+    const avant = tours[i]
+    const apres = tours[i + 1]
+    for (let k = avant.premierBloc; k <= avant.dernierBloc; k++) x += blocs[k].longueur
+
+    // Les espaces autour de la coupe ne comptent pas : une ancre qui s'y trouve est à la limite.
+    const seuilFin = avant.fin - (blocs[avant.dernierBloc].blancsFin ?? 0)
+    const seuilDebut = apres.debut + (blocs[apres.premierBloc].blancsDebut ?? 0)
+    let nbFin = 0
+    while (avant.derniereAncre - nbFin >= avant.premiereAncre && ancres[avant.derniereAncre - nbFin].pos >= seuilFin) nbFin++
+    let nbDebut = 0
+    while (apres.premiereAncre + nbDebut <= apres.derniereAncre && ancres[apres.premiereAncre + nbDebut].pos <= seuilDebut) nbDebut++
+    if (nbFin > 0 && nbDebut > 0) continue
+
+    // Dernière ancre avant la limite et première ancre après elle.
+    const g = apres.premiereAncre - 1
+    const d = apres.premiereAncre
+    if (nbFin > 1) {
+      deplacees.set(g, apres.debut)
+    } else if (nbDebut > 1) {
+      deplacees.set(d, avant.fin)
+    } else if (g >= 0 && d < ancres.length && ancres[g].t < ancres[d].t) {
+      if (nbFin === 1) {
+        ajoutees.push({ pos: apres.debut, t: ancres[g].t })
+      } else if (nbDebut === 1) {
+        ajoutees.push({ pos: avant.fin, t: ancres[d].t })
+      } else {
+        projetees ??= projeterAncres(ancres, blocs.map((bloc) => bloc.longueur))
+        const a = projetees[g]
+        const b = projetees[d]
+        if (a.x >= x || x >= b.x) continue
+        const t = a.t + ((b.t - a.t) * (x - a.x)) / (b.x - a.x)
+        ajoutees.push({ pos: avant.fin, t }, { pos: apres.debut, t })
+      }
+    }
+  }
+  if (!deplacees.size && !ajoutees.length) return ancres
+  return ancres
+    .map((a, i) => (deplacees.has(i) ? { pos: deplacees.get(i)!, t: a.t } : a))
+    .concat(ajoutees)
+    .sort((a, b) => a.pos - b.pos || a.t - b.t)
 }
 
 /** Temps de début et de fin d'un tour, s'il porte au moins deux ancres. */

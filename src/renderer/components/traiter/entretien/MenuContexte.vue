@@ -140,7 +140,7 @@ onUnmounted(() => window.removeEventListener('keydown', surTouche))
           v-if="peutAjouterCas"
           class="menu-ctx-action"
           role="menuitem"
-          title="Associer cette sélection libre à un ou plusieurs cas."
+          title="Associer ce passage à un ou plusieurs cas."
           @click="emit('ajouter-cas')"
         >
           🗂 Associer à un cas…
@@ -151,7 +151,7 @@ onUnmounted(() => window.removeEventListener('keydown', surTouche))
           data-tour="selection-vers-recueil"
           class="menu-ctx-action"
           role="menuitem"
-          title="Choisir un recueil pour cette sélection libre."
+          title="Choisir un recueil pour ce passage."
           @click="emit('ajouter-recueil')"
         >
           📌 Ajouter au recueil…
@@ -165,7 +165,7 @@ onUnmounted(() => window.removeEventListener('keydown', surTouche))
           title="Ajouter un commentaire en marge sur ce passage."
           @click="emit('commenter')"
         >
-          💬 Commenter{{ anon || codages.length ? ' ce passage' : ' la sélection' }}
+          💬 Commenter{{ anon || codages.length || !peutCopier ? ' ce passage' : ' la sélection' }}
         </button>
         <button
           v-for="c in commentaires"

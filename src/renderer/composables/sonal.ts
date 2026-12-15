@@ -38,6 +38,9 @@ import type { SousEspaceAnalyse, SousEspaceOrganisation, SousEspacePreparation, 
 import { useEntretien } from './useEntretien'
 import { CATALOGUE_ONGLETS, ongletsAffiches, ouvrirChoixOnglets, type OngletEntretien } from './entretien/ongletsEntretien'
 import { useAudio } from './useAudio'
+import {
+  changerTailleTexte, choisirInterligne, interligne, reinitialiserAffichageTexte, tailleTexte,
+} from './entretien/affichageTexte'
 import { useGuide } from './parcours/useGuide'
 import { useExemples } from './useExemples'
 import type { DestinationGuide } from './parcours/types'
@@ -143,8 +146,10 @@ export function creerSonal() {
     },
     // Clic DANS le texte → seek au temps interpolé à cet endroit,
     // la barre sur la forme d'onde suit, play reprend là.
+    // Pendant la lecture, un clic dans le passage en cours sert à le corriger : le son continue.
     clicTexte: (pos) => {
       if (!audio.url.value) return
+      if (audio.enLecture.value && ent.estDansPlageLue(pos)) return
       const t = ent.tempsAuTexte(pos)
       if (t != null) audio.seek(t)
     },
@@ -798,7 +803,7 @@ export function creerSonal() {
     ouvertId: ent.ouvertId,
     sourceOuverte: ent.donneesSourceOuverte,
     enregistrerRepereSelection: ent.enregistrerRepereSelection,
-    selectionCourante: ent.selectionPassageCourante,
+    selectionCourante: ent.passageATraiter,
     ouvrirSource: ouvrirSourceLiee,
     fermerAutreFenetre: () => fermerCasPourRecueils(),
     definitionsAvecSources: () => gesteDisponible('definitionsAvecSources'),
@@ -812,7 +817,7 @@ export function creerSonal() {
     membership: corpus.membership,
     ouvertId: ent.ouvertId,
     sourceOuverte: ent.donneesSourceOuverte,
-    selectionCourante: ent.selectionPassageCourante,
+    selectionCourante: ent.passageATraiter,
     enregistrerRepereSelection: ent.enregistrerRepereSelection,
     lireIdentitesLocuteurs: corpus.lireIdentitesLocuteurs,
     ouvrirSource: ouvrirSourceLiee,
@@ -1566,6 +1571,9 @@ export function creerSonal() {
       trier,
       trierContenu: trier && gesteDisponible('triContenu')
         && (idDistantCourant.value === null || ent.ouvertId.value === null),
+      affichageTexte: disponible && vue.value === 'entretien'
+        ? { taille: tailleTexte.value, interligne: interligne.value }
+        : null,
     }
   })
   // Une modification des données ne reconstruit pas le menu si ses choix restent identiques.
@@ -1582,6 +1590,12 @@ export function creerSonal() {
       'exporter-corpus': etatMenu.value.exporter,
       'exporter-entretien': etatMenu.value.exporterEntretien,
       'choisir-onglets-entretien': etatMenu.value.ongletsEntretien,
+      'agrandir-texte': etatMenu.value.affichageTexte !== null,
+      'reduire-texte': etatMenu.value.affichageTexte !== null,
+      'interligne-serre': etatMenu.value.affichageTexte !== null,
+      'interligne-normal': etatMenu.value.affichageTexte !== null,
+      'interligne-aere': etatMenu.value.affichageTexte !== null,
+      'affichage-texte-normal': etatMenu.value.affichageTexte !== null,
       'sauvegarde-zip': etatMenu.value.sauvegarder,
       'renommer-corpus': etatMenu.value.renommer,
       'convertir-distant': etatMenu.value.convertirDistant,
@@ -1598,6 +1612,24 @@ export function creerSonal() {
           break
         case 'choisir-onglets-entretien':
           ouvrirChoixOnglets()
+          break
+        case 'agrandir-texte':
+          changerTailleTexte(1)
+          break
+        case 'reduire-texte':
+          changerTailleTexte(-1)
+          break
+        case 'interligne-serre':
+          choisirInterligne('serre')
+          break
+        case 'interligne-normal':
+          choisirInterligne('normal')
+          break
+        case 'interligne-aere':
+          choisirInterligne('aere')
+          break
+        case 'affichage-texte-normal':
+          reinitialiserAffichageTexte()
           break
         case 'annuler-frappe':
         case 'retablir-frappe': {

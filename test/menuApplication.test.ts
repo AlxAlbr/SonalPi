@@ -26,6 +26,7 @@ import { MENU_ACCUEIL } from '../src/shared/menuApplication'
 const MENU_TRAVAIL = {
   travail: true, naviguer: true, enregistrer: true, sauvegarder: true, renommer: true,
   convertirDistant: false, convertirLocal: false, exporter: true, exporterEntretien: true, ongletsEntretien: true, ajouter: true, trier: true, trierContenu: true,
+  affichageTexte: { taille: 120, interligne: 'aere' as const },
 }
 
 function sousMenu(item: MenuItemConstructorOptions): MenuItemConstructorOptions[] {
@@ -64,6 +65,30 @@ describe('menu applicatif des entretiens', () => {
     appliquerMenu([], undefined, MENU_ACCUEIL)
     const inactif = sousMenu(electron.template.find((item) => item.label === 'Entretiens')!)
     expect(inactif.find((item) => item.label === 'Choisir les onglets de l’entretien…')!.enabled).toBe(false)
+  })
+
+  test('la taille et l’interligne du texte suivent l’entretien affiché', () => {
+    const entrees = () => sousMenu(electron.template.find((item) => item.label === 'Entretiens')!)
+    const entree = (debut: string) => entrees().find((item) => item.label?.startsWith(debut))!
+    appliquerMenu([], undefined, MENU_TRAVAIL)
+    expect(entree('Taille du texte').label).toBe('Taille du texte (120 %)')
+    expect(sousMenu(entree('Interligne')).map((item) => [item.label, item.checked])).toEqual([
+      ['Serré', false], ['Normal', false], ['Aéré', true],
+    ])
+    for (const item of [...sousMenu(entree('Taille du texte')), ...sousMenu(entree('Interligne')), entree('Revenir')]) {
+      expect(item.enabled).toBe(true)
+      ;(item.click as () => void)()
+    }
+    expect(electron.send.mock.calls.map((appel) => appel[1])).toEqual([
+      'agrandir-texte', 'reduire-texte', 'interligne-serre', 'interligne-normal', 'interligne-aere', 'affichage-texte-normal',
+    ])
+
+    appliquerMenu([], undefined, { ...MENU_TRAVAIL, affichageTexte: { taille: 200, interligne: 'normal' } })
+    expect(sousMenu(entree('Taille du texte')).map((item) => item.enabled)).toEqual([false, true])
+    appliquerMenu([], undefined, { ...MENU_TRAVAIL, affichageTexte: { taille: 100, interligne: 'normal' } })
+    expect(entree('Revenir').enabled).toBe(false)
+    appliquerMenu([], undefined, { ...MENU_TRAVAIL, affichageTexte: null })
+    for (const debut of ['Taille du texte', 'Interligne', 'Revenir']) expect(entree(debut).enabled).toBe(false)
   })
 
   test('les quatre tris transmettent leur mode au renderer', () => {

@@ -1,8 +1,9 @@
-import { Plugin, PluginKey } from '@tiptap/pm/state'
+import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { estOrpheline, type Annotation } from '../../shared/entretien/annotation'
 import type { Entretien } from '../../shared/entretien/entretien'
 import { snapToWord } from './snap'
+import { passageTraite } from './passageTraite'
 
 export const menuContextePluginKey = new PluginKey('sonal-menu-contexte')
 
@@ -22,7 +23,7 @@ export interface CibleMenuContexte {
   commentaires: Annotation[]
   /** Plage proposée au geste « Commenter » : la sélection courante si non vide
    *  (snappée au mot), sinon les bornes de l'annotation couvrante la plus
-   *  large ; null s'il n'y a rien à commenter. */
+   *  petite ; null s'il n'y a rien à commenter. */
   plageCommenter: { from: number; to: number } | null
   /** Sélection libre, sans repli sur une annotation couvrante. */
   plageSelection: { from: number; to: number } | null
@@ -60,7 +61,11 @@ function anonCouvrante(entretien: Entretien, pos: number): Annotation | null {
  * sélection non vide ou annotation couvrante. Sinon retour `false` : le menu
  * natif du navigateur reste accessible.
  */
-export function pluginMenuContexte(entretien: Entretien, ouvrir: (cible: CibleMenuContexte) => void): Plugin {
+export function pluginMenuContexte(
+  entretien: Entretien,
+  ouvrir: (cible: CibleMenuContexte) => void,
+  estCodeActif?: (code: string) => boolean,
+): Plugin {
   return new Plugin({
     key: menuContextePluginKey,
     props: {
@@ -98,16 +103,19 @@ export function pluginMenuContexte(entretien: Entretien, ouvrir: (cible: CibleMe
             .sort((a, b) => a.from - b.from)
           const anon = anonCouvrante(entretien, pos.pos)
           // Sans plage dédiée, « Commenter » reprendra les bornes de l'annotation
-          // couvrante la plus large (le clic droit sur un codage commente LE codage).
-          if (!plageCommenter && couvrantes.length > 0) {
-            const plusLarge = couvrantes.reduce((l, r) => (r.to - r.from > l.to - l.from ? r : l))
-            plageCommenter = { from: plusLarge.from, to: plusLarge.to }
-          }
+          // couvrante la plus petite (le clic droit sur un codage commente LE codage).
+          plageCommenter ??= passageTraite(entretien.annotations, pos.pos, estCodeActif)
 
           if (!plageCommenter && !anon && codages.length === 0 && commentaires.length === 0) {
             return false // rien à proposer → menu natif
           }
           event.preventDefault()
+          // Sans sélection, le curseur va sous le clic : le traitement choisi ensuite, dans le menu
+          // ou dans un panneau, porte sur le passage visé. Certains systèmes sélectionnent le mot
+          // au clic droit ; cette sélection involontaire est ainsi retirée.
+          if (sel.empty) {
+            view.dispatch(view.state.tr.setSelection(TextSelection.near(view.state.doc.resolve(pos.pos))))
+          }
           ouvrir({ x: event.clientX, y: event.clientY, anon, codages, commentaires, plageCommenter, plageSelection })
           return true
         },

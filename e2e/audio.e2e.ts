@@ -290,6 +290,70 @@ test('lecture : le texte ne défile qu’au changement de locuteur ou près du b
   await app.close()
 })
 
+test('corriger le passage lu ne déplace pas la lecture ; cliquer ailleurs y amène', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sonal-correction-'))
+  const srt = join(dir, 'correction.srt')
+  const wav = join(dir, 'correction.wav')
+  writeFileSync(srt, `1
+00:00:00,000 --> 00:00:20,000
+Premier passage à corriger pendant son écoute.
+
+2
+00:00:20,000 --> 00:00:40,000
+Second passage écouté plus tard.
+`)
+  ecrireWav(wav, 40)
+
+  const app = await lancer(dir)
+  const page = await app.firstWindow()
+  await entrerCorpus(page)
+  await app.evaluate(({ dialog }, args) => {
+    const fichiers = [args.srt, args.wav]
+    let i = 0
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [fichiers[Math.min(i++, fichiers.length - 1)]] })
+  }, { srt, wav })
+  await ajouterParModale(page, ['texte', 'audio'])
+  await expect(page.locator('.editeur')).toContainText('Second passage', { timeout: 10_000 })
+  await expect
+    .poll(() => page.evaluate(() => (document.querySelector('audio') as HTMLAudioElement).duration))
+    .toBeGreaterThan(39)
+
+  // Chaque déplacement de la lecture est compté.
+  await page.evaluate(async () => {
+    const audio = document.querySelector('audio') as HTMLAudioElement
+    audio.currentTime = 2
+    await audio.play()
+    await new Promise((r) => setTimeout(r, 300))
+    document.body.dataset.sauts = '0'
+    audio.addEventListener('seeking', () => { document.body.dataset.sauts = String(Number(document.body.dataset.sauts) + 1) })
+  })
+  const sauts = () => page.evaluate(() => Number(document.body.dataset.sauts))
+  const etat = () => page.evaluate(() => {
+    const audio = document.querySelector('audio') as HTMLAudioElement
+    return { t: audio.currentTime, pause: audio.paused }
+  })
+  const lu = page.locator('.editeur .plage-lue')
+  await expect(lu.first()).toContainText('Premier passage')
+
+  // Clic vers la fin du passage lu, puis correction au clavier.
+  const boite = (await lu.first().boundingBox())!
+  await page.mouse.click(boite.x + boite.width * 0.8, boite.y + boite.height / 2)
+  await page.keyboard.type('xyz', { delay: 40 })
+  await page.keyboard.press('Backspace')
+  await expect(page.locator('.editeur')).toContainText('xy')
+  expect(await sauts()).toBe(0)
+  expect((await etat()).pause).toBe(false)
+  expect((await etat()).t).toBeLessThan(12)
+  await expect(lu.first()).toContainText('Premier passage')
+
+  // Un clic dans un autre passage y amène la lecture.
+  await page.locator('.editeur').getByText('Second passage').click()
+  await expect.poll(async () => (await etat()).t).toBeGreaterThanOrEqual(20)
+  expect((await etat()).pause).toBe(false)
+
+  await app.close()
+})
+
 test('raccourcis audio : double-espace play/pause, double Alt et Alt Gr ±5 secondes sans modifier le texte', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'sonal-audio-'))
   const srt = join(dir, 'entretien-audio.srt')
