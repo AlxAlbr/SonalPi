@@ -19,7 +19,7 @@ export interface InventaireRetraitVarianteAnon {
 }
 export interface ApercuRetraitVarianteAnon extends InventaireRetraitVarianteAnon {
   token: string; lecture: 'local' | 'gitlab' | 'webdav'; applicationDisponible: boolean
-  reprise?: string; ciblesRetirees?: string[]; motifIndisponible?: string
+  reprise?: string; ciblesRetirees?: string[]; motifIndisponible?: string; limiteEntretiens?: number
 }
 export interface BilanRetraitVarianteDistant extends BilanRetraitVarianteAnon {
   operationId: string; statut: 'termine' | 'partiel' | 'indetermine'; miroirIncomplet: boolean

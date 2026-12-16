@@ -24,10 +24,10 @@ export interface InventaireDissociationAnon {
 }
 export interface ApercuDissociationAnon extends InventaireDissociationAnon {
   token: string; lecture: 'local' | 'gitlab' | 'webdav'; applicationDisponible: boolean
-  reprise?: string; ciblesRetirees?: string[]; motifIndisponible?: string
+  reprise?: string; ciblesRetirees?: string[]; motifIndisponible?: string; limiteEntretiens?: number
 }
 export interface BilanDissociationDistant extends BilanDissociationAnon {
-  operationId: string; statut: 'termine' | 'partiel' | 'indetermine'
+  operationId: string; statut: 'termine' | 'partiel' | 'indetermine'; miroirIncomplet?: boolean
   differes: Array<{ id: string; motif: string }>; nouvellesCibles: string[]; motif?: string
 }
 export interface SuiviDissociationAnon extends BilanDissociationDistant {

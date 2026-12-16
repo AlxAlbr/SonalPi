@@ -261,7 +261,7 @@ declare global {
         relireSuiviDissociationAnon: (operationId: string) => Promise<BilanDissociationDistant>
         apercuRepriseDissociationAnon: (operationId: string) => Promise<ApercuDissociationAnon>
         apercuRenommageAnon: (demande: DemandeRenommageAnon) => Promise<ApercuRenommageAnon>
-        renommerVarianteAnon: (token: string, confirmee: boolean) => Promise<BilanRenommageAnon>
+        renommerVarianteAnon: (token: string, confirmee: boolean) => Promise<BilanRenommageAnon | { refus: 'bilan-perime' }>
         suiviRenommageAnon: () => Promise<SuiviRenommageAnon | null>
         apercuRepriseRenommageAnon: (operationId: string) => Promise<ApercuRenommageAnon>
         regleAnonCreer: (entite: string, pseudos: string[], categorie?: string) => Promise<{ regle: RegleAnon; existait: boolean }>

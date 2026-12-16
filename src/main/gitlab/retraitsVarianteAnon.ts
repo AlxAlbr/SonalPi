@@ -134,7 +134,7 @@ export class RetraitsVarianteAnonGitLab {
     const ciblesRetirees = j?.cibles.filter((c) => c.etat === 'a-faire' && !plan.entretiens.some((e) => e.id === c.id)).map((c) => c.id) ?? []
     const applicationDisponible = this.nombreCiblesFinales(j, s.corpus, plan.entretiens.map((e) => e.id)) <= MAX_CIBLES_RETRAIT_VARIANTE_GITLAB
     const apercu: ApercuRetraitVarianteAnon = { ...structuredClone(plan.inventaire), token: randomUUID(), lecture: 'gitlab', applicationDisponible, ciblesRetirees,
-      ...(reprise ? { reprise } : {}), ...(applicationDisponible ? {} : { motifIndisponible: refusCibles }) }
+      ...(reprise ? { reprise } : {}), ...(applicationDisponible ? {} : { motifIndisponible: refusCibles, limiteEntretiens: MAX_CIBLES_RETRAIT_VARIANTE_GITLAB }) }
     if (Buffer.byteLength(JSON.stringify(apercu)) > 8 * 1024 * 1024) throw new Error('Le bilan de retrait dépasse 8 Mio.')
     for (const [t, p] of this.cache) if (p.expire <= this.maintenant()) this.cache.delete(t)
     while (this.cache.size >= 3) this.cache.delete(this.cache.keys().next().value!)

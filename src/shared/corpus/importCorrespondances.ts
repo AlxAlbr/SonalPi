@@ -26,6 +26,7 @@ export interface LigneImportCorrespondance extends EntreeCorrespondanceLue {
 }
 export interface ApercuImportCorrespondance {
   token: string; lignes: LigneImportCorrespondance[]; lecture: 'local' | 'miroir' | 'gitlab' | 'webdav'
+  limiteEntretiens?: number
   cibles?: import('./importCorrespondancesEntretiens').CibleImportCorrespondance[]
   indisponibles?: Array<{ id: string; titre: string }>
 }

@@ -25,6 +25,7 @@ interface Dependances {
   maintenant?: () => number
   operationId?: () => string
 }
+export const MAX_ENTRETIENS_IMPORT_WEBDAV = 100
 class LimiteInventaire extends Error {}
 class RefusSourceImport extends Error {}
 class RefusVerrouImport extends Error {}
@@ -96,7 +97,7 @@ export class CorrespondancesWebDAV {
       if (!cible || !idImportWebDAVSain(cible.entretienId)) throw new Error('Cible inconnue ou invalide. Recalculez l’aperçu.')
       return cible.entretienId
     }))].sort()
-    if (!ids.length || ids.length > 100) throw new Error('Sélectionnez de 1 à 100 entretiens pour cet import WebDAV.')
+    if (!ids.length || ids.length > MAX_ENTRETIENS_IMPORT_WEBDAV) throw new Error(`Sélectionnez de 1 à ${MAX_ENTRETIENS_IMPORT_WEBDAV} entretiens pour cet import WebDAV.`)
     this.enCours = true
     try {
       return await this.avecVerrous(ids, async (renouveler, garantir) => {

@@ -66,6 +66,7 @@ export class DissociationsAnonWebDAV {
   }
   private bilan(j: LotDissociationWebDAV): BilanDissociationDistant {
     const b: BilanDissociationDistant = { annotations: 0, anonymisees: 0, exceptions: 0, incluses: 0, entretiens: 0, definitionsLocales: 0,
+      ...(this.miroirIncomplet ? { miroirIncomplet: true } : {}),
       regleRetiree: j.regleRetiree, operationId: j.operationId, statut: j.envoi ? 'indetermine' : j.regleRetiree && !this.miroirIncomplet ? 'termine' : 'partiel',
       differes: j.cibles.filter((c) => c.etat === 'a-faire').map((c) => ({ id: c.id, motif: c.motif ?? 'Transfert restant à publier.' })),
       nouvellesCibles: [...j.nouvellesCibles], ...(j.motif ? { motif: j.motif } : {}) }

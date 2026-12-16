@@ -24,7 +24,7 @@ export interface InventaireSuppressionAnon {
 }
 export interface ApercuSuppressionAnon extends InventaireSuppressionAnon {
   token: string; lecture: 'local' | 'gitlab' | 'webdav'; applicationDisponible: boolean
-  reprise?: string; ciblesRetirees?: string[]; motifIndisponible?: string
+  reprise?: string; ciblesRetirees?: string[]; motifIndisponible?: string; limiteEntretiens?: number
 }
 export interface BilanSuppressionDistant extends BilanSuppressionAnon {
   operationId: string; statut: 'termine' | 'partiel' | 'indetermine'; miroirIncomplet: boolean

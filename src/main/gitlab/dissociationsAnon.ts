@@ -40,7 +40,7 @@ export class DissociationsAnonGitLab {
   }
   lireSuivi(): SuiviDissociationAnon | null {
     const j = this.journal.lire()
-    return j && !j.regleRetiree ? { ...this.bilan(j), demande: structuredClone(j.demande) } : null
+    return j && (!j.regleRetiree || this.miroirIncomplet) ? { ...this.bilan(j), demande: structuredClone(j.demande) } : null
   }
   oublierApercu(token: string): void { this.cache.delete(token) }
   viderApercus(): void { this.cache.clear() }
@@ -125,7 +125,7 @@ export class DissociationsAnonGitLab {
     const ciblesRetirees = j?.cibles.filter((c) => c.etat === 'a-faire' && !plan.entretiens.some((e) => e.id === c.id)).map((c) => c.id) ?? []
     const token = randomUUID()
     const applicationDisponible = this.nombreCiblesFinales(j, s.corpus, plan.entretiens.map((e) => e.id)) <= MAX_CIBLES_DISSOCIATION_GITLAB
-    const apercu: ApercuDissociationGitLab = { ...structuredClone(plan.inventaire), token, lecture: 'gitlab', applicationDisponible, ...(applicationDisponible ? {} : { motifIndisponible: refusCibles }), ciblesRetirees, ...(reprise ? { reprise } : {}) }
+    const apercu: ApercuDissociationGitLab = { ...structuredClone(plan.inventaire), token, lecture: 'gitlab', applicationDisponible, ...(applicationDisponible ? {} : { motifIndisponible: refusCibles, limiteEntretiens: MAX_CIBLES_DISSOCIATION_GITLAB }), ciblesRetirees, ...(reprise ? { reprise } : {}) }
     if (Buffer.byteLength(JSON.stringify(apercu)) > 8 * 1024 * 1024) throw new Error('L’aperçu de dissociation dépasse 8 Mio.')
     for (const [t, p] of this.cache) if (p.expire <= this.maintenant()) this.cache.delete(t)
     while (this.cache.size >= 3) this.cache.delete(this.cache.keys().next().value!)
@@ -258,7 +258,8 @@ export class DissociationsAnonGitLab {
   }
   private bilan(j: LotDissociationGitLab): BilanDissociationGitLab {
     const b: BilanDissociationGitLab = { annotations: 0, anonymisees: 0, exceptions: 0, incluses: 0, entretiens: 0, definitionsLocales: 0,
-      regleRetiree: j.regleRetiree, operationId: j.operationId, statut: j.publication ? 'indetermine' : j.regleRetiree ? 'termine' : 'partiel',
+      ...(this.miroirIncomplet ? { miroirIncomplet: true } : {}),
+      regleRetiree: j.regleRetiree, operationId: j.operationId, statut: j.publication ? 'indetermine' : j.regleRetiree && !this.miroirIncomplet ? 'termine' : 'partiel',
       differes: j.cibles.filter((c) => c.etat === 'a-faire').map((c) => ({ id: c.id, motif: c.motif ?? 'Transfert restant à publier.' })),
       nouvellesCibles: [...j.nouvellesCibles], ...(j.motif ? { motif: j.motif } : {}) }
     for (const c of j.cibles.filter((c) => c.etat === 'confirme')) {

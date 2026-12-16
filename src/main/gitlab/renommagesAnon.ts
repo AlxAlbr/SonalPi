@@ -204,6 +204,7 @@ export class RenommagesAnonGitLab {
     return { annotations: j.acquis.reduce((n, c) => n + c.annotations, 0), incluses: j.acquis.reduce((n, c) => n + c.incluses, 0),
       entretiens: new Set(j.acquis.map((c) => c.id)).size, definitionModifiee: j.definitionConfirmee, operationId: j.operationId,
       statut: j.publication ? 'indetermine' : j.termine ? 'termine' : 'partiel',
+      ...(this.miroirIncomplet ? { miroirIncomplet: true } : {}),
       differes: j.cibles.filter((c) => c.etat !== 'confirme').map((c) => ({ id: c.id, motif: c.motif ?? 'Cible restant à publier.' })),
       nouvellesCibles: [...j.nouvellesCibles], ciblesRetirees: [...new Set(j.retirees)], ...(j.motif ? { motif: j.motif } : {}) }
   }

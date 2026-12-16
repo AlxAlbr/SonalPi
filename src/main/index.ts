@@ -97,7 +97,9 @@ import {
 import { detecterInstanceGitLab } from './gitlab/detectionInstance'
 import { INTERVALLE_VERIFICATION_GITLAB_MS } from './gitlab/parametresSession'
 import { TablesCorrespondance } from './tablesCorrespondance'
-import { RenommagesAnon } from './renommagesAnon'
+import { MAX_ENTRETIENS_IMPORT_GITLAB } from './gitlab/correspondances'
+import { MAX_ENTRETIENS_IMPORT_WEBDAV } from './distant/correspondancesWebDAV'
+import { BilanRenommagePerime, RenommagesAnon } from './renommagesAnon'
 import { DissociationsAnon } from './dissociationsAnon'
 import { RetraitsVarianteAnon } from './retraitsVarianteAnon'
 import { CommandesRetraitVarianteAnon } from './commandesRetraitVarianteAnon'
@@ -1710,8 +1712,8 @@ function enregistrerIpcCorpus(): () => Promise<void> {
     const instantane = await contexte.instantaneCorrespondances()
     if (contextesDistants.actuel !== contexte) throw new Error('Le corpus a changé pendant l’aperçu. Recalculez-le.')
     return contexte instanceof ContexteGitLab
-      ? tablesCorrespondance.preparerImportGitLab(documents, corrections, instantane)
-      : tablesCorrespondance.preparerImportWebDAV(documents, corrections, instantane)
+      ? { ...tablesCorrespondance.preparerImportGitLab(documents, corrections, instantane), limiteEntretiens: MAX_ENTRETIENS_IMPORT_GITLAB }
+      : { ...tablesCorrespondance.preparerImportWebDAV(documents, corrections, instantane), limiteEntretiens: MAX_ENTRETIENS_IMPORT_WEBDAV }
   })
   ipcMain.handle('corpus:importerCorrespondances', (_e, token: string, choix: Record<string, ChoixImportCorrespondance>, cibles: import('../shared/corpus/importCorrespondancesEntretiens').ChoixCibleCorrespondance[] = [], confirmees = false) => {
     const preparation = tablesCorrespondance.consommerImport(token, choix, cibles, confirmees)
@@ -1931,7 +1933,13 @@ function enregistrerIpcCorpus(): () => Promise<void> {
   ipcMain.handle('corpus:renommerVarianteAnon', (_e, token: string, confirmee: boolean) => {
     exigerGeste(fournisseurCourant(), 'anon.renommer-variante')
     const contexte = contextesDistants.actuel
-    if (!contexte) return renommagesAnon.appliquer(token, confirmee)
+    if (!contexte) {
+      try { return renommagesAnon.appliquer(token, confirmee) }
+      catch (e) {
+        if (e instanceof BilanRenommagePerime) return { refus: 'bilan-perime' }
+        throw e
+      }
+    }
     const preparation = contexte instanceof ContexteGitLab
       ? renommagesAnon.consommerGitLab(token, confirmee, contexte)
       : renommagesAnon.consommerWebDAV(token, confirmee, contexte)

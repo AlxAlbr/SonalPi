@@ -29,6 +29,7 @@ export interface ApercuRenommageAnon extends InventaireRenommageAnon {
 }
 export interface BilanRenommageAnon {
   annotations: number; incluses: number; entretiens: number; definitionModifiee: boolean
+  miroirIncomplet?: boolean
   statut?: 'termine' | 'partiel' | 'indetermine'; operationId?: string
   differes?: Array<{ id: string; motif: string }>; nouvellesCibles?: string[]; ciblesRetirees?: string[]; motif?: string
 }
