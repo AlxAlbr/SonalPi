@@ -144,9 +144,10 @@ Dans un entretien du parcours, l’Accueil nomme le parcours actif, rappelle sa 
 ## Ajouter un passage à un cas ou à un recueil
 
 Dans l’entretien, sélectionnez le passage puis ouvrez son menu contextuel.
-**Associer à un cas…** et **Ajouter au recueil…** ouvrent chacun un dialogue
-limité au passage et aux destinations possibles. Vous pouvez créer un cas manuel
-ou un recueil simple ; pour un recueil existant, choisissez aussi l’emplacement.
+**Associer à un cas…** et **Ajouter au recueil…** ouvrent une fenêtre qui montre le
+contenu du cas ou du recueil, avec le passage là où il sera ajouté. Vous pouvez aussi
+créer un cas ou un recueil. Dans un recueil, le passage arrive à la fin : cliquez entre
+deux éléments pour le placer ailleurs, et ajoutez-lui un commentaire si vous le souhaitez.
 
 Confirmer ajoute une référence, sans copier le texte ni quitter l’entretien.
 La confirmation propose d’ouvrir la destination, uniquement si vous le souhaitez.
@@ -163,12 +164,15 @@ l’affichage (⚙, au-dessus du texte) et cochez-les sous **Boutons au-dessus d
 Trois boutons peuvent être affichés à la fois ; décochez-en un pour en ajouter un autre.
 Masquer un bouton ne supprime rien.
 
-Chaque panneau liste les cas ou les recueils qui reprennent l’entretien ouvert, avec
-leurs passages dans l’ordre du texte :
+Le panneau **Recueils** montre en entier les recueils qui citent l’entretien ouvert : titres,
+textes et passages, y compris ceux des autres entretiens. Le panneau **Cas** montre les
+passages de l’entretien ouvert ; **Dans les autres entretiens** déplie le reste du cas.
 
-- cliquez sur un passage pour le retrouver dans le texte ;
-- cliquez sur le nom du cas ou du recueil pour l’ouvrir ; **Revenir au passage…**
-  vous ramène ensuite à l’entretien ;
+- cliquez sur un passage encadré pour le retrouver dans le texte ;
+- cliquez sur le nom du cas ou du recueil pour replier son contenu ;
+- cliquez sur **Modifier** pour travailler sur le cas ou le recueil dans une fenêtre, sans
+  quitter l’entretien. **Ouvrir dans « Organiser et exporter »** mène à l’écran complet ;
+  **Revenir au passage…** vous ramène ensuite à l’entretien ;
 - sélectionnez du texte puis cliquez sur **+ Passage** pour l’ajouter à un cas ou à un recueil.
 
 Un cas peut aussi réunir de lui-même tout l’entretien, ou toutes les paroles de certaines

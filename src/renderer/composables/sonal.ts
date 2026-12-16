@@ -1312,19 +1312,20 @@ export function creerSonal() {
     })
   }
 
-  async function ouvrirOccurrenceRecueilAssociee(recueilId: string, itemId: string): Promise<void> {
+  async function ouvrirOccurrenceRecueilAssociee(recueilId: string, itemId?: string): Promise<void> {
     await retours.suivreConsultation(async (valide) => {
       const recueil = corpus.recueils.value[recueilId]
       if (!recueil) {
         infoGlobale.value = 'Ce recueil a été supprimé.'
         return false
       }
-      if (!recueil.items.some((item) => item.id === itemId)) {
+      if (itemId && !recueil.items.some((item) => item.id === itemId)) {
         infoGlobale.value = 'Cette occurrence a été retirée du recueil.'
         return false
       }
       await afficherRecueils(recueilId, valide)
       if (!valide() || vue.value !== 'organiser' || recueilsCorpus.recueilOuvertId.value !== recueilId) return false
+      if (!itemId) return true
       await nextTick()
       const cible = [...document.querySelectorAll<HTMLElement>('[data-recueil-item]')]
         .find((element) => element.dataset.recueilItem === itemId)
@@ -1386,6 +1387,10 @@ export function creerSonal() {
   }
 
   async function fermerAjoutCas(abandonner = false): Promise<void> {
+    if (casCorpus.modificationCas.value) {
+      casCorpus.fermerCas()
+      return
+    }
     if (abandonner) casCorpus.annulerAssociationCas()
     else casCorpus.fermerCas()
     await retrouverPassageAjout('cas')
@@ -1393,6 +1398,8 @@ export function creerSonal() {
   }
   async function fermerAjoutRecueil(abandonner = false): Promise<void> {
     recueilsCorpus.fermerRecueils()
+    // Après une simple modification, il n'y a ni passage à retrouver ni tentative à oublier.
+    if (recueilsCorpus.modificationRecueil.value) return
     if (abandonner || (!recueilsCorpus.ajoutPassageEnAttente.value && !recueilsCorpus.creationRecueilAssociation.value)) recueilsCorpus.abandonnerAjoutPassage()
     await retrouverPassageAjout('recueil')
     if (!recueilsCorpus.ajoutPassageEnAttente.value && !recueilsCorpus.creationRecueilAssociation.value) libererContexteAjout('recueil')
@@ -1407,12 +1414,12 @@ export function creerSonal() {
     await retrouverPassageAjout('cas')
   }
 
-  async function confirmerAjoutRecueil(id: string, avantId: string | null, nouveauNom?: string): Promise<void> {
+  async function confirmerAjoutRecueil(id: string, avantId: string | null, nouveauNom?: string, commentaire = ''): Promise<void> {
     if (!entretienEditable.value || lectureSeule.value) throw new Error('Cet entretien est en lecture seule.')
     const revision = revisionCorpus.value
     if (nouveauNom !== undefined) id = await recueilsCorpus.creerRecueilPourAssociation(nouveauNom)
     if (revision !== revisionCorpus.value) return
-    await recueilsCorpus.ajouterSelectionAuRecueil(id, avantId)
+    await recueilsCorpus.ajouterSelectionAuRecueil(id, avantId, commentaire)
     if (revision !== revisionCorpus.value) return
     recueilsCorpus.abandonnerAjoutPassage()
     confirmationAjout.value = { type: 'recueil', destinations: [{ id, nom: corpus.recueils.value[id]?.nom ?? id }] }
@@ -1841,6 +1848,10 @@ export function creerSonal() {
     ouvrirCas: (id: string) => { retours.terminerConsultation(); return casCorpus.ouvrirCas(id) },
     ouvrirRecueil: (id: string) => { retours.terminerConsultation(); return recueilsCorpus.ouvrirRecueil(id) },
     afficherRecueilsPourAssociation,
+    // Choisir dans la fenêtre ne quitte pas l'entretien : le retour proposé reste valable.
+    choisirRecueilDansFenetre: recueilsCorpus.ouvrirRecueil,
+    choisirCasDansFenetre: casCorpus.ouvrirCas,
+    lireSourcesPassages: sourcesAnalyseCorpus.chargerSourcesAnalyse,
     entrerOrganisation: (...args: Parameters<typeof entrerOrganisation>) => { retours.terminerConsultation(); return entrerOrganisation(...args) },
     afficherCasPourAssociation, confirmerAjoutCas, confirmerAjoutRecueil, fermerAjoutCas, fermerAjoutRecueil,
     confirmationAjout, ouvrirDestinationAjout, fermerConfirmationAjout,

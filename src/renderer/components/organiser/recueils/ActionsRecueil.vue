@@ -4,7 +4,7 @@ import type { ItemRecueilProjete } from '../../../editor/recueils'
 
 /**
  *  Colonne de droite : ajouter un élément, régler ou retirer celui qui est sélectionné.
- *  La sélection et l'enregistrement restent dans RecueilsCorpus.vue.
+ *  La sélection et l'enregistrement restent dans EditeurRecueil.vue.
  */
 defineProps<{
   element: ItemRecueilProjete | null
@@ -27,7 +27,7 @@ const NOMS = { titre: 'Titre', texte: 'Texte', passage: 'Passage' } as const
 </script>
 
 <template>
-  <aside class="panneau actions-recueil" aria-label="Modifier le contenu du recueil">
+  <aside class="panneau actions-recueil colonne" aria-label="Modifier le contenu du recueil">
     <p v-if="!recueilOuvert" class="aide libre">Ouvrez un recueil pour modifier son contenu.</p>
     <template v-else>
       <section aria-label="Ajouter">

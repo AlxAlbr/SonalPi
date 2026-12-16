@@ -32,6 +32,8 @@ export function useRecueilsCorpus(deps: {
 }) {
   const recueilOuvertId = ref<string | null>(null)
   const recueilsOuverts = ref(false)
+  /** Vrai quand la fenêtre sert à modifier un recueil, faux quand elle place un passage. */
+  const modificationRecueil = ref(false)
   const associationRecueil = ref<SelectionAssociationCas | null>(null)
   const creationRecueilAssociation = ref<Extract<CommandeRecueils, { type: 'creer' }> | null>(null)
 
@@ -42,8 +44,18 @@ export function useRecueilsCorpus(deps: {
       associationRecueil.value = { ...selection, titreEntretien: deps.membership.value[selection.entretienId]?.titre ?? selection.entretienId }
     }
     deps.fermerAutreFenetre()
+    modificationRecueil.value = false
     recueilsOuverts.value = true
     messageRecueil.value = null
+  }
+
+  /** Ouvre un recueil par-dessus l'entretien, sans passage à ajouter. */
+  async function modifierRecueilDansFenetre(id: string): Promise<void> {
+    deps.fermerAutreFenetre()
+    modificationRecueil.value = true
+    recueilsOuverts.value = true
+    messageRecueil.value = null
+    await ouvrirRecueil(id)
   }
 
   async function creerRecueilPourAssociation(nom: string): Promise<string> {
@@ -86,6 +98,17 @@ export function useRecueilsCorpus(deps: {
   const listeRecueils = computed(() =>
     Object.values(deps.recueils.value).sort((a, b) => b.modifieLe.localeCompare(a.modifieLe)),
   )
+
+  // La fenêtre emprunte le recueil ouvert : l'écran des recueils retrouve le sien à la fermeture.
+  let recueilAvantFenetre: string | null = null
+  watch(recueilsOuverts, (ouverts) => {
+    if (ouverts) {
+      recueilAvantFenetre = recueilOuvertId.value
+      return
+    }
+    recueilOuvertId.value = recueilAvantFenetre && deps.recueils.value[recueilAvantFenetre] ? recueilAvantFenetre : null
+    void resoudreRecueil()
+  }, { flush: 'sync' })
 
   watch(deps.recueils, () => {
     if (recueilOuvertId.value && !deps.recueils.value[recueilOuvertId.value]) {
@@ -213,7 +236,7 @@ export function useRecueilsCorpus(deps: {
     for (const item of items) await insererItem(structuredClone(toRaw(item)), avantId)
   }
 
-  async function ajouterSelectionAuRecueil(recueilId: string, avantId: string | null = null): Promise<void> {
+  async function ajouterSelectionAuRecueil(recueilId: string, avantId: string | null = null, commentaire = ''): Promise<void> {
     const courant = generationCorpus
     const entretienId = deps.ouvertId.value
     // Reprendre un passage écrit une référence : le repère ne doit pas être
@@ -240,7 +263,7 @@ export function useRecueilsCorpus(deps: {
           id: nouvelId('item'),
           type: 'passage',
           source: { entretienId: entretienId!, repereId: repere.id },
-          commentaireEditorial: '',
+          commentaireEditorial: commentaire.trim(),
         },
       }
       ajoutPassageEnAttente.value = attente
@@ -254,7 +277,7 @@ export function useRecueilsCorpus(deps: {
         type: 'inserer-item',
         recueilId,
         attenduOrdre: ordre(recueil),
-        item: attente.item,
+        item: structuredClone(toRaw(attente.item)),
         avantId: attente.avantId,
       })
       ajoutPassageEnAttente.value = null
@@ -392,8 +415,8 @@ export function useRecueilsCorpus(deps: {
     listeRecueils,
     recueilOuvertId,
     recueilOuvert,
-    recueilsOuverts, associationRecueil, creationRecueilAssociation,
-    afficherRecueilsPourAssociation, creerRecueilPourAssociation,
+    recueilsOuverts, modificationRecueil, associationRecueil, creationRecueilAssociation,
+    afficherRecueilsPourAssociation, modifierRecueilDansFenetre, creerRecueilPourAssociation,
     fermerRecueils,
     reinitialiserRecueils,
     projection,

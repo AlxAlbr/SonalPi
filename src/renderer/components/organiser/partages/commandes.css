@@ -1,5 +1,5 @@
-/* Styles communs aux écrans Cas et Recueils. */
-:is(.recueils-corpus, .cas-corpus) {
+/* Styles communs aux écrans Cas et Recueils, et aux fenêtres ouvertes depuis un entretien. */
+:is(.recueils-corpus, .cas-corpus, .fenetre-passages) {
   /* Champs et boutons : une seule hauteur et un seul style dans les trois colonnes. */
   .champ,
   .bouton {

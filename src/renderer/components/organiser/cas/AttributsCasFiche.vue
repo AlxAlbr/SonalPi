@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { utiliserSonal } from '../../../composables/sonal'
 import { nettoyerMessage } from '../../../erreurs'
 import { normaliserNomCas, porteeObservationsCas } from '../../../../shared/corpus/cas'
@@ -10,13 +10,20 @@ import { operationGlobaleEnCours } from '../../../operationGlobaleCorpus'
  *  Attributs du cas ouvert : les uns se remplissent à la main,
  *  les autres sont repris des entretiens et se mettent à jour avec eux.
  */
-const props = defineProps<{ executer: (action: () => Promise<unknown>) => Promise<boolean> }>()
+const props = defineProps<{
+  executer: (action: () => Promise<unknown>) => Promise<boolean>
+  /** Vrai dans la fenêtre d'un entretien : créer un attribut demande l'écran des cas. */
+  dansFenetre?: boolean
+}>()
 const emit = defineEmits<{ nouvelAttribut: []; attributsFamille: [familleId: string] }>()
 
 const {
   casOuvert, casOuvertId, entretiensCas, variablesCas, attributsCas, attributsCasOuvert, lectureSeule,
   definirValeurAttribut, apercuDerivationPropre, ajouterDerivationPropre, retirerDerivationPropre,
 } = utiliserSonal()
+
+/** La fiche peut être affichée deux fois : chaque champ garde son propre libellé. */
+const prefixe = useId()
 
 const ETATS: Record<DiagnosticAttributCas['statut'], string> = {
   absent: 'Aucune valeur dans les entretiens.',
@@ -141,14 +148,14 @@ async function ajouter() {
     <h3>Attributs</h3>
     <p v-if="!attributsCasOuvert.length" class="aide">Aucun attribut sur ce cas.</p>
     <div v-for="attribut in attributsCasOuvert" :key="attribut.attributId" class="attribut">
-      <label :for="attribut.origine === 'saisi' ? `attribut-${attribut.attributId}` : undefined">
+      <label :for="attribut.origine === 'saisi' ? `${prefixe}-${attribut.attributId}` : undefined">
         {{ attribut.definition?.lib ?? 'Attribut supprimé' }}
         <small v-if="attribut.definition?.priv">privé</small>
       </label>
       <template v-if="attribut.origine === 'saisi'">
         <select
           v-if="attribut.definition?.type === 'modalites'"
-          :id="`attribut-${attribut.attributId}`"
+          :id="`${prefixe}-${attribut.attributId}`"
           :key="attribut.valeurSaisie ?? ''"
           class="champ"
           :value="attribut.valeurSaisie ?? ''"
@@ -160,7 +167,7 @@ async function ajouter() {
         </select>
         <input
           v-else
-          :id="`attribut-${attribut.attributId}`"
+          :id="`${prefixe}-${attribut.attributId}`"
           :key="`texte-${attribut.valeurSaisie ?? ''}`"
           class="champ"
           :value="attribut.valeurSaisie ?? ''"
@@ -186,8 +193,8 @@ async function ajouter() {
     <button v-if="!ajout" class="lien ajouter" :disabled="lectureSeule" @click="ouvrirAjout">+ Ajouter un attribut</button>
     <form v-else class="boite" aria-label="Ajouter un attribut" @submit.prevent="ajouter">
       <template v-if="aRemplir.length || aReprendre.length">
-        <label for="choix-attribut">Attribut</label>
-        <select id="choix-attribut" v-model="choix" class="champ" :disabled="occupe">
+        <label :for="`${prefixe}-choix`">Attribut</label>
+        <select :id="`${prefixe}-choix`" v-model="choix" class="champ" :disabled="occupe">
           <option value="" disabled>Choisir…</option>
           <optgroup v-if="aRemplir.length" label="À remplir vous-même">
             <option v-for="{ id, lib } in aRemplir" :key="id" :value="`attribut:${id}`">{{ lib }}</option>
@@ -197,15 +204,15 @@ async function ajouter() {
           </optgroup>
         </select>
       </template>
-      <p v-else class="aide">Aucun attribut à ajouter. Créez-en un pour l’utiliser dans vos cas.</p>
+      <p v-else class="aide">Aucun attribut à ajouter. {{ dansFenetre ? 'Vous pouvez en créer dans l’écran des cas.' : 'Créez-en un pour l’utiliser dans vos cas.' }}</p>
 
       <template v-if="definition">
-        <label for="valeur-attribut">Valeur</label>
-        <select v-if="definition.type === 'modalites'" id="valeur-attribut" v-model="valeur" class="champ">
+        <label :for="`${prefixe}-valeur`">Valeur</label>
+        <select v-if="definition.type === 'modalites'" :id="`${prefixe}-valeur`" v-model="valeur" class="champ">
           <option value="" disabled>Choisir…</option>
           <option v-for="modalite in definition.modalites" :key="modalite.id" :value="modalite.id">{{ modalite.lib }}</option>
         </select>
-        <input v-else id="valeur-attribut" v-model="valeur" class="champ" />
+        <input v-else :id="`${prefixe}-valeur`" v-model="valeur" class="champ" />
       </template>
       <template v-else-if="variable">
         <p v-if="apercu" :class="calculable ? 'aide' : 'probleme'" role="status">
@@ -214,8 +221,8 @@ async function ajouter() {
         </p>
         <p v-else-if="!erreur" class="aide" role="status">Lecture des entretiens…</p>
         <template v-if="calculable">
-          <label for="nom-attribut">Nom de l’attribut</label>
-          <input id="nom-attribut" v-model="nom" class="champ" />
+          <label :for="`${prefixe}-nom`">Nom de l’attribut</label>
+          <input :id="`${prefixe}-nom`" v-model="nom" class="champ" />
           <p v-if="dejaSurLeCas" class="probleme">Ce cas a déjà un attribut de ce nom.</p>
           <label v-if="!existant" class="case"><input v-model="prive" type="checkbox" /> Attribut privé</label>
           <p v-if="variable.priv && !(existant ? existant.priv : prive)" class="probleme">
@@ -229,10 +236,12 @@ async function ajouter() {
         <button type="button" class="bouton" :disabled="occupe" @click="ajout = false">Annuler</button>
         <button class="bouton fort" :disabled="!pret || occupe || operationGlobaleEnCours">Ajouter</button>
       </div>
-      <button type="button" class="lien" @click="emit('nouvelAttribut')">Créer un nouvel attribut</button>
-      <button v-if="casOuvert.familleId" type="button" class="lien" @click="emit('attributsFamille', casOuvert.familleId)">
-        Reprendre une valeur des entretiens pour toute la famille
-      </button>
+      <template v-if="!dansFenetre">
+        <button type="button" class="lien" @click="emit('nouvelAttribut')">Créer un nouvel attribut</button>
+        <button v-if="casOuvert.familleId" type="button" class="lien" @click="emit('attributsFamille', casOuvert.familleId)">
+          Reprendre une valeur des entretiens pour toute la famille
+        </button>
+      </template>
     </form>
   </section>
 </template>

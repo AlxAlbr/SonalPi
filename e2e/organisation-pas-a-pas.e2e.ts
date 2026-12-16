@@ -54,7 +54,7 @@ test('le parcours organise un cas, compose un recueil et exporte quatre entretie
     await page.mouse.click(centre.x, centre.y, { button: 'right' })
     await page.getByRole('menuitem', { name: /Ajouter au recueil/ }).click()
     const dialogue = page.getByRole('dialog', { name: 'Ajouter à un recueil', exact: true })
-    await dialogue.getByRole('combobox').first().selectOption({ label: 'Regards sur le bénévolat' })
+    await dialogue.locator('.carte').filter({ hasText: 'Regards sur le bénévolat' }).click()
     await dialogue.getByRole('button', { name: 'Ajouter le passage', exact: true }).click()
     await expect(page.locator('.fini-pp')).toContainText('Étayer le recueil')
     await suivante(page)

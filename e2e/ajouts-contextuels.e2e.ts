@@ -57,3 +57,38 @@ test('créer un recueil depuis un passage : annulation sans écriture, focus et 
     await app.close()
   }
 })
+
+test('un ajout interrompu se termine sans doublon, même après avoir fermé la fenêtre', async () => {
+  const { app, page } = await ouvrirSurCorpus('sonal-ajout-reprise-')
+  try {
+    await entrerEntretien(page)
+    // Le recueil est créé, puis l'ajout du passage échoue une fois.
+    await app.evaluate(({ ipcMain }) => {
+      type Commande = (evenement: unknown, commande: { type: string }) => unknown
+      const commandes = (ipcMain as unknown as { _invokeHandlers: Map<string, Commande> })._invokeHandlers
+      const enregistrer = commandes.get('corpus:recueilsCommander')!
+      let panne = true
+      commandes.set('corpus:recueilsCommander', (evenement, commande) => {
+        if (commande.type !== 'inserer-item' || !panne) return enregistrer(evenement, commande)
+        panne = false
+        throw new Error('Panne simulée')
+      })
+    })
+    const dialogue = await ouvrirAjoutRecueil(page)
+    await dialogue.getByLabel('Nom du nouveau recueil').fill('Citations du terrain')
+    await dialogue.getByRole('button', { name: 'Ajouter le passage', exact: true }).click()
+    await expect(dialogue.getByRole('alert')).toContainText('L’ajout n’a pas pu être terminé')
+    await expect(dialogue.locator('.passage-a-placer')).toContainText('Karine habite Lyon')
+    if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/echec-recueil.png` })
+    await page.keyboard.press('Escape')
+    await expect(dialogue).toHaveCount(0)
+
+    await ouvrirAjoutRecueil(page)
+    await dialogue.getByRole('button', { name: 'Réessayer l’ajout' }).click()
+    await expect(dialogue).toHaveCount(0)
+    const recueils = await page.evaluate(async () => Object.values((await window.sonal.corpus.ouvrir()).recueils ?? {}))
+    expect(recueils.map(({ nom, items }) => [nom, items.length])).toEqual([['Citations du terrain', 1]])
+  } finally {
+    await app.close()
+  }
+})

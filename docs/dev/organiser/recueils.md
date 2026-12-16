@@ -26,7 +26,13 @@ pas enregistrée dans les libellés.
 
 ## Ajouter et modifier sans perdre les références
 
-Depuis l’entretien, la sélection est capturée avant l’ouverture du dialogue.
+Depuis l’entretien, `FenetreRecueil.vue` sert à ajouter un passage et à modifier un
+recueil. Elle reprend `EditeurRecueil.vue`, le document de l’écran des recueils, et
+emprunte `recueilOuvertId` : l’écran retrouve son propre recueil à la fermeture.
+Pendant un ajout, le passage s’affiche à sa future place. Un nouveau recueil n’est créé
+qu’à la confirmation.
+
+La sélection est capturée avant l’ouverture de la fenêtre.
 Son repère doit être enregistré avant l’association au recueil. En distant,
 la source doit être publiée avant d’enregistrer une référence qui en dépend.
 Le dispatch distingue ce geste des simples modifications de définition ; voir
@@ -101,13 +107,16 @@ affiché pendant la relecture des passages, pour garder le défilement et le cur
 | Chargement, édition et reprise d’ajout | `src/renderer/composables/corpus/useRecueilsCorpus.ts` |
 | Persistance et dispatch fournisseur | `src/main/corpusStore.ts`, `src/main/index.ts` |
 | Liste des recueils | `src/renderer/components/organiser/recueils/ListeRecueils.vue` |
-| Document, sélection et enregistrement | `src/renderer/components/organiser/recueils/RecueilsCorpus.vue` |
+| Écran des recueils, réglages et export | `src/renderer/components/organiser/recueils/RecueilsCorpus.vue` |
+| Document, sélection et enregistrement | `src/renderer/components/organiser/recueils/EditeurRecueil.vue` |
 | Ajout et réglages de l’élément sélectionné | `src/renderer/components/organiser/recueils/ActionsRecueil.vue` |
 | Styles communs avec les cas | `src/renderer/components/organiser/partages/commandes.css` |
-| Dialogue d’ajout depuis l’entretien | `src/renderer/components/organiser/recueils/DialogueAjoutRecueil.vue` |
+| Ajout et modification depuis l’entretien | `src/renderer/components/organiser/recueils/FenetreRecueil.vue` |
+| Cadre commun avec la fenêtre des cas | `src/renderer/components/organiser/partages/FenetrePassages.vue` |
 
 Tests : `test/recueils.test.ts`, `test/recueilsStore.test.ts`,
-`test/recueilsRenderer.test.ts` et `e2e/recueils.e2e.ts`. Les interactions avec
+`test/recueilsRenderer.test.ts`, `e2e/recueils.e2e.ts` et
+`e2e/ajouts-contextuels.e2e.ts`. Les interactions avec
 les cas sont aussi couvertes par `test/associationsPassage.test.ts`.
-Le [panneau de l’entretien](cas.md#cas-et-recueils-dans-lentretien) qui liste les passages
-cités est commun aux cas et aux recueils.
+Le [panneau de l’entretien](cas.md#cas-et-recueils-dans-lentretien) est commun
+aux cas et aux recueils.

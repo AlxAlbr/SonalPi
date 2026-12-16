@@ -1,5 +1,8 @@
 import { expect, test } from 'vitest'
-import { casDeLEntretien, recueilsDeLEntretien } from '../src/renderer/editor/associationsEntretien'
+import {
+  casDansLesAutresEntretiens, casDeLEntretien, entretiensDesCas, recueilsDeLEntretien,
+} from '../src/renderer/editor/associationsEntretien'
+import { preparerSourcesPassages } from '../src/renderer/editor/passages'
 import type { Cas, RegleCas } from '../src/shared/corpus/cas'
 import type { Recueil } from '../src/shared/corpus/recueils'
 import { debutBloc } from '../src/shared/entretien/positions'
@@ -51,7 +54,7 @@ test('un cas montre ses passages choisis dans l’entretien, dans l’ordre du t
     cas('Vide', []),
   )
   expect(autres).toEqual([])
-  expect(seul).toMatchObject({ nom: 'Zoé', automatique: '', introuvables: ['r3'] })
+  expect(seul).toMatchObject({ nom: 'Zoé', automatique: '', introuvables: 1 })
   expect(seul.passages.map(({ repereId, texte, locuteurs }) => [repereId, texte, locuteurs])).toEqual([
     ['karine', 'Karine habite Lyon.', ['Karine']],
     ['paul', 'Paul répond.', ['Paul']],
@@ -80,19 +83,48 @@ test('ce qu’un cas réunit de lui-même tient en une phrase', () => {
   expect(resultat.flatMap((c) => c.passages)).toEqual([])
 })
 
-test('un recueil montre ses passages de l’entretien et leur commentaire', () => {
+const autre: EntretienFichier = {
+  ...structuredClone(source),
+  corpsTexte: { type: 'doc', content: [{ type: 'paragraph', attrs: { loc: 2 }, content: [{ type: 'text', text: 'Karine revient.' }] }] },
+  reperesPassages: [{ id: 'retour', from: 1, to: 16 }],
+}
+const membership = {
+  e1: { titre: 'Entretien 1' }, e2: { titre: 'Entretien 2' },
+} as unknown as Parameters<typeof recueilsDeLEntretien>[0]['membership']
+const autres = preparerSourcesPassages(new Map([['e2', { ok: true as const, data: autre }]]))
+
+test('un recueil se lit en entier, avec les passages pris dans d’autres entretiens', () => {
   const passage = (id: string, entretienId: string, repereId: string, commentaireEditorial = '') =>
     ({ id, type: 'passage' as const, source: { entretienId, repereId }, commentaireEditorial })
   const recueil = (id: string, items: Recueil['items']): Recueil =>
-    ({ id, nom: id, creeLe: date, modifieLe: date, modeTexte: 'pseudonymise', items })
-  const resultat = recueilsDeLEntretien({ ...commun, recueils: {
+    ({ id, nom: id, creeLe: date, modifieLe: date, modeTexte: 'original', items })
+  const recueils = {
     citations: recueil('citations', [
       { id: 't', type: 'titre', niveau: 1, libelle: 'Partie' },
-      passage('i1', 'e1', 'paul'), passage('i2', 'e1', 'karine', ' À citer '), passage('i3', 'e2', 'x'), passage('i4', 'e1', 'disparu'),
+      passage('i1', 'e1', 'paul'), passage('i2', 'e1', 'karine', ' À citer '), passage('i3', 'e2', 'retour'), passage('i4', 'e1', 'disparu'),
     ]),
-    autre: recueil('autre', [passage('i5', 'e2', 'karine')]),
-  } })
-  expect(resultat).toHaveLength(1)
-  expect(resultat[0]).toMatchObject({ nom: 'citations', introuvables: ['i4'] })
-  expect(resultat[0].passages.map(({ id, commentaire }) => [id, commentaire])).toEqual([['i2', 'À citer'], ['i1', '']])
+    autre: recueil('autre', [passage('i5', 'e2', 'retour')]),
+  }
+  const lus = recueilsDeLEntretien({ ...commun, recueils, membership, autres })
+  expect(lus.map(({ nom }) => nom)).toEqual(['citations'])
+  expect(lus[0].elements).toMatchObject([
+    { id: 't', libelle: 'Partie' },
+    { id: 'i1', ici: true, texte: 'Paul répond.' },
+    { id: 'i2', ici: true, texte: 'Karine habite Lyon.', commentaire: 'À citer' },
+    { id: 'i3', ici: false, texte: 'Karine revient.', titreEntretien: 'Entretien 2', probleme: '' },
+    { id: 'i4', ici: true, texte: '', probleme: 'Ce passage n’existe plus dans le texte.' },
+  ])
+
+  // Les autres entretiens arrivent après : leur place est déjà gardée.
+  const [enLecture] = recueilsDeLEntretien({ ...commun, recueils, membership, autres: null })
+  expect(enLecture.elements[3]).toMatchObject({ titreEntretien: 'Entretien 2', texte: '', probleme: 'Lecture…' })
+})
+
+test('un cas montre aussi ce qu’il réunit dans les autres entretiens', () => {
+  const personne = cas('Karine', [{ type: 'locuteur', locuteurId: 'p1', inclureEnqueteurs: false }], [['e1', 'paul']])
+  expect(entretiensDesCas([personne], membership)).toEqual(['e1', 'e2'])
+  expect(entretiensDesCas([cas('manuel', [], [['e2', 'retour']])], membership)).toEqual(['e2'])
+  const resultat = casDansLesAutresEntretiens({ entretienId: 'e1', cas: personne, variables, membership, sources: autres })
+  expect(resultat).toMatchObject([{ id: 'e2', titre: 'Entretien 2', passages: [{ locuteurs: ['Karine'] }] }])
+  expect(resultat[0].passages).toHaveLength(1)
 })

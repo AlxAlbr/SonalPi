@@ -30,12 +30,12 @@ components/
 ## Où placer un composant ?
 
 - Le ranger avec sa fonctionnalité, même s’il peut être ouvert depuis un autre
-  espace. Les dialogues d’ajout aux cas et aux recueils appartiennent ainsi à
+  espace. Les fenêtres d’ajout et de modification des cas et des recueils appartiennent ainsi à
   `organiser/`, bien qu’ils s’ouvrent depuis un entretien.
 - Conserver les composants partagés au niveau commun le plus proche :
   `traiter/partages/` pour les éditeurs de thèmes et de variables utilisés par
-  Corpus et Entretien ; `organiser/partages/` pour le dialogue de passage commun
-  aux ajouts de cas et de recueils.
+  Corpus et Entretien ; `organiser/partages/` pour le cadre commun
+  aux fenêtres des cas et des recueils.
 - Réserver `app/` à l’interface réellement transversale. Ne pas y déplacer tous
   les dialogues sous prétexte qu’ils sont montés dans `App.vue`.
 - Ne pas créer de dossier partagé tant qu’aucun composant ne le nécessite.

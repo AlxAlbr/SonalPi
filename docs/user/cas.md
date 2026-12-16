@@ -79,8 +79,8 @@ Si la création n’a pas pu être confirmée, **Réessayer** ne crée pas de do
 3. Coche un ou plusieurs cas existants, ou choisis **Créer un nouveau cas**.
 4. Vérifie les destinations et confirme l’association.
 
-Le dialogue montre seulement le passage et les destinations possibles, pas tout
-le gestionnaire des cas. Après l’ajout, tu restes dans l’entretien avec ta sélection.
+Cocher un cas affiche son contenu, avec le passage à l’endroit où il sera ajouté.
+Cliquer sur le nom d’un cas permet de le lire sans le cocher. Après l’ajout, tu restes dans l’entretien avec ta sélection.
 La confirmation propose **Ouvrir le cas…** pour chaque destination ; ce choix est
 facultatif. Après consultation, **Revenir au passage…** retrouve le travail de départ.
 Échap annule sans créer de repère si aucun ajout n’a été confirmé.
@@ -97,8 +97,9 @@ passage au cas existant plutôt que de créer un doublon.
 Pour garder les cas sous les yeux pendant la lecture, affiche leur panneau à droite du
 texte : coche **Cas** dans les réglages de l’affichage (⚙), sous **Boutons au-dessus du
 texte**. Il liste les cas qui reprennent l’entretien, avec les passages ajoutés à la main
-et ce qui est réuni automatiquement. Cliquer sur le nom ouvre le cas et garde un retour
-vers l’entretien.
+et ce qui est réuni automatiquement. **Dans les autres entretiens** déplie le reste du cas.
+**Modifier** ouvre le cas par-dessus l’entretien : tu peux y retirer un passage ajouté à la
+main, écrire le mémo et remplir les attributs.
 
 ### Exemple : les paroles de Marie et les passages sur Marie
 

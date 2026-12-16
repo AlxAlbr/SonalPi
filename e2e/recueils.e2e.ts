@@ -35,8 +35,11 @@ test('recueil vivant dans l’organisation, ajout contextuel et retour à l’en
     const dialogue = page.getByRole('dialog', { name: 'Ajouter à un recueil', exact: true })
     await expect(dialogue).toBeVisible()
     await expect(dialogue.locator('.recueils-corpus')).toHaveCount(0)
-    await expect(dialogue.locator('blockquote')).toHaveText('Karine habite Lyon')
-    await dialogue.getByLabel('Emplacement du passage').selectOption({ label: 'Avant Contexte' })
+    // Le recueil s'affiche avec le passage à sa future place : à la fin, puis là où l'on clique.
+    const lignes = dialogue.locator('.items-recueil > li').filter({ has: page.locator('input, blockquote') })
+    await expect(lignes.last().locator('blockquote')).toHaveText('Karine habite Lyon')
+    await dialogue.getByRole('button', { name: 'Placer le passage avant « Contexte »' }).click()
+    await expect(lignes.first().locator('blockquote')).toHaveText('Karine habite Lyon')
     await dialogue.getByRole('button', { name: 'Ajouter le passage', exact: true }).click()
     await expect(dialogue).toHaveCount(0)
     await expect(page.locator('.entretien-ecran')).toBeVisible()

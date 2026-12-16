@@ -117,15 +117,21 @@ la recette. L’actualisation le rétablit après correction.
 ## Cas et recueils dans l’entretien
 
 `PanneauAssociationsEntretien.vue` affiche, dans le volet de droite de l’entretien, les
-cas ou les recueils qui reprennent le texte ouvert. Le même composant sert aux deux.
-`src/renderer/editor/associationsEntretien.ts` réutilise `projeterCas` et
-`resoudrePassageReference` avec un corpus réduit à cet entretien : aucune autre source
-n’est lue. Les ajouts manuels sont listés ; les contributions automatiques sont
-résumées en une phrase. Les cas dont la règle ne concerne personne ici sont omis.
+cas ou les recueils qui reprennent le texte ouvert. Il fournit le cadre commun ; le contenu
+est dans `CasEntretien.vue` et `RecueilsEntretien.vue`.
+`src/renderer/editor/associationsEntretien.ts` prépare ce contenu :
 
-`useAssociationsEntretien` recalcule la liste tant que le panneau est affiché : tout de
+- un recueil est montré en entier. Les autres entretiens cités sont lus à l’affichage du
+  panneau, avec le mode de texte du recueil ;
+- un cas montre ses ajouts manuels dans l’entretien ouvert et résume en une phrase ce qu’il
+  réunit automatiquement. Les cas dont la règle ne concerne personne ici sont omis. Le
+  reste du corpus n’est lu qu’en dépliant **Dans les autres entretiens**.
+
+Les lectures passent par le cache de `useSourcesAnalyseCorpus`.
+
+`useAssociationsEntretien.ts` recalcule la liste tant que le panneau est affiché : tout de
 suite après un changement de cas, de recueil ou d’entretien, après un court délai pendant
-la frappe. Le texte montré est celui de l’éditeur, sans pseudonymes. Un clic sur un passage relit
+la frappe. Pour l’entretien ouvert, le texte montré est celui de l’éditeur, sans pseudonymes. Un clic sur un passage relit
 son repère au moment du clic, pour suivre les corrections en cours.
 
 Les boutons Cas et Recueils sont masqués par défaut. Le choix des boutons, limité à
@@ -133,7 +139,11 @@ trois, est une préférence du poste (`ongletsEntretien.ts`) ; l’ancien régla
 retenait les boutons masqués, est repris s’il existe. Quand Notes ou Données est masqué,
 le guidage pas à pas renvoie vers les réglages.
 
-L’ouverture d’un cas ou d’un recueil empile le passage courant dans les
+**Modifier** ouvre `FenetreCas.vue` ou `FenetreRecueil.vue` par-dessus l’entretien, comme
+l’ajout d’un passage. La fenêtre des cas reprend `PassagesCas.vue` et `FicheCas.vue`, sans
+la création d’attributs, qui ouvre sa propre fenêtre et reste dans l’écran des cas.
+
+De là, **Ouvrir dans « Organiser et exporter »** empile le passage courant dans les
 [retours contextuels](../navigation-espaces.md#retours-au-travail-précédent).
 
 ## Où intervenir et vérifier
@@ -146,7 +156,9 @@ L’ouverture d’un cas ou d’un recueil empile le passage courant dans les
 | Repères et remappage | `src/shared/entretien/reperesPassages.ts`, `src/renderer/editor/remap.ts` |
 | Publication et commande corpus | `src/main/casOrchestration.ts`, `src/main/corpusStore.ts`, `src/main/index.ts` |
 | Chargement, commandes et reprises | `src/renderer/composables/corpus/useCasCorpus.ts` |
-| Écran, passages et retrait annulable | `src/renderer/components/organiser/cas/CasCorpus.vue` |
+| Écran des cas | `src/renderer/components/organiser/cas/CasCorpus.vue` |
+| Passages et retrait annulable | `src/renderer/components/organiser/cas/PassagesCas.vue` |
+| Ajout et modification depuis l’entretien | `src/renderer/components/organiser/cas/FenetreCas.vue` |
 | Liste, familles, renommage et suppression | `src/renderer/components/organiser/cas/ListeCas.vue` |
 | Fiche : à vérifier, mémo, attributs, origine | `src/renderer/components/organiser/cas/FicheCas.vue`, `AttributsCasFiche.vue` |
 | Création et cas manquants d’une famille | `src/renderer/components/organiser/cas/CreationCas.vue` |

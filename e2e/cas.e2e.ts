@@ -149,7 +149,7 @@ test('cas dynamique créé depuis une personne, relu et ouvert dans sa source', 
     await page.getByRole('menuitem', { name: '🗂 Associer à un cas…' }).click()
     const dialogue = page.getByRole('dialog', { name: 'Ajouter à un cas', exact: true })
     await expect(dialogue).toBeVisible()
-    await expect(dialogue.locator('blockquote')).toContainText('travail passé')
+    await expect(dialogue.locator('.passage-choisi blockquote')).toContainText('travail passé')
     const avantAnnulation = JSON.parse(readFileSync(join(userDataDir, 'corpus', 'entretiens', 'e1.json'), 'utf8'))
     await dialogue.press('Escape')
     await expect(page.locator('.editeur')).toBeFocused()

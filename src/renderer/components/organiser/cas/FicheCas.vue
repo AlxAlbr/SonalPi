@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { utiliserSonal } from '../../../composables/sonal'
 import { projeterNomsLocuteurs } from '../../../../shared/corpus/nomsLocuteurs'
 import AttributsCasFiche from './AttributsCasFiche.vue'
@@ -8,7 +8,9 @@ import { decrireOrigine, pluriel, problemesCas } from './texteCas'
 /** Colonne de droite : ce qu'on sait du cas ouvert, sans ses passages. */
 const props = defineProps<{
   /** Vrai pendant la création d'un cas, dans la colonne du milieu. */
-  creation: boolean
+  creation?: boolean
+  /** Vrai dans la fenêtre d'un entretien : créer un attribut demande l'écran des cas. */
+  dansFenetre?: boolean
   executer: (action: () => Promise<unknown>) => Promise<boolean>
 }>()
 defineEmits<{ nouvelAttribut: []; attributsFamille: [familleId: string] }>()
@@ -18,6 +20,7 @@ const {
   modifierMemoCas, lectureSeule,
 } = utiliserSonal()
 
+const idMemo = useId()
 /** Mémo en cours d'écriture ; il reste affiché si l'enregistrement échoue. */
 const brouillon = ref<string | null>(null)
 watch(casOuvertId, () => { brouillon.value = null }, { flush: 'sync' })
@@ -29,6 +32,12 @@ async function enregistrerMemo() {
     brouillon.value = null
   }
 }
+/** Enregistre ce qui est en cours d'écriture ; faux si le mémo n'a pas pu l'être. */
+async function terminerSaisies(): Promise<boolean> {
+  await enregistrerMemo()
+  return brouillon.value === null
+}
+defineExpose({ terminerSaisies })
 
 const titres = computed(() => new Map(entretiensCas.value.map(({ id, nom }) => [id, nom])))
 const personnes = computed(() => new Map((inventaireLocuteursCas.value ? projeterNomsLocuteurs(inventaireLocuteursCas.value) : [])
@@ -59,10 +68,10 @@ const ajouts = computed(() => casOuvert.value?.rattachements.length ?? 0)
       </section>
 
       <section aria-label="Mémo du cas">
-        <h3><label for="memo-cas">Mémo</label></h3>
+        <h3><label :for="idMemo">Mémo</label></h3>
         <textarea
-          id="memo-cas"
-          class="champ"
+          :id="idMemo"
+          class="champ memo"
           :value="brouillon ?? casOuvert.memo"
           :disabled="lectureSeule"
           placeholder="Vos notes sur ce cas"
@@ -74,6 +83,7 @@ const ajouts = computed(() => casOuvert.value?.rattachements.length ?? 0)
       <AttributsCasFiche
         :key="casOuvert.id"
         :executer="executer"
+        :dans-fenetre="dansFenetre"
         @nouvel-attribut="$emit('nouvelAttribut')"
         @attributs-famille="$emit('attributsFamille', $event)"
       />
@@ -114,7 +124,7 @@ const ajouts = computed(() => casOuvert.value?.rattachements.length ?? 0)
 .fiche-cas :deep(summary) { width: fit-content; color: #1d5fae; cursor: pointer; }
 .fiche-cas :deep(summary:hover) { text-decoration: underline; }
 .a-verifier { padding: .6rem .75rem; border-radius: 8px; background: #fff2d9; color: #5c4300; }
-#memo-cas { display: block; min-height: 4.6rem; margin-top: .45rem; field-sizing: content; }
+.memo { display: block; min-height: 4.6rem; margin-top: .45rem; field-sizing: content; }
 details { margin-top: .5rem; }
 ul { margin: .3rem 0 0; padding-left: 1.1rem; }
 </style>

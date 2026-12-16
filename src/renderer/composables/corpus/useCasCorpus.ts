@@ -34,6 +34,7 @@ import {
   type SourceCasChargee,
   type ModeMateriauxCas,
 } from "../../editor/cas"
+import { entretiensDesCas } from '../../editor/associationsEntretien'
 import { preparerSourcesPassages, type ModeTextePassage } from '../../editor/passages'
 import { lancerOperationGlobale } from '../../operationGlobaleCorpus'
 
@@ -108,7 +109,9 @@ export function useCasCorpus(deps: {
     )
   }
   const casOuverts = ref(false)
-  const casActifs = computed(() => Boolean(deps.panneauActif?.value))
+  /** Vrai quand la fenêtre sert à modifier un cas, faux quand elle ajoute un passage. */
+  const modificationCas = ref(false)
+  const casActifs = computed(() => Boolean(deps.panneauActif?.value) || casOuverts.value)
   const casOuvertId = ref<string | null>(null)
   const modeTexteCas = ref<ModeTextePassage>('pseudonymise')
   const modeMateriauxCas = ref<ModeMateriauxCas>('tous')
@@ -193,18 +196,6 @@ export function useCasCorpus(deps: {
     return sources
   }
 
-  function idsSources(casCourants: Cas[]): string[] {
-    const ids = new Set<string>()
-    for (const courant of casCourants) {
-      for (const regle of courant.regles) {
-        const sources = regle.type === 'entretiens' ? regle.entretienIds : Object.keys(deps.membership.value)
-        for (const id of sources) ids.add(id)
-      }
-      for (const rattachement of courant.rattachements) ids.add(rattachement.source.entretienId)
-    }
-    return [...ids]
-  }
-
   function corpusPourProjections() {
     return {
       membership: deps.membership.value,
@@ -230,7 +221,7 @@ export function useCasCorpus(deps: {
       const inventaire = courants.some((courant) => courant.regles.some((regle) => membresPersonnesRegle(regle).length > 0))
         ? await chargerInventaireLocuteurs()
         : null
-      const sources = await chargerSources(idsSources(courants))
+      const sources = await chargerSources(entretiensDesCas(courants, deps.membership.value))
       if (maGeneration !== generation) return
       const personnes = Object.fromEntries((inventaire ? projeterNomsLocuteurs(inventaire) : []).map((personne) => [personne.id, personne]))
       const preparees = preparerSourcesPassages(sources)
@@ -293,8 +284,19 @@ export function useCasCorpus(deps: {
       titreEntretien: deps.membership.value[selection.entretienId]?.titre
         ?? selection.entretienId,
     }
+    modificationCas.value = false
+    casOuverts.value = true
+    casOuvertId.value = ajoutCasEnAttente.value?.casIds[0] ?? null
+    messageCas.value = null
+  }
+
+  /** Ouvre un cas par-dessus l'entretien, sans passage à ajouter. */
+  async function modifierCasDansFenetre(id: string): Promise<void> {
+    deps.fermerRecueils()
+    modificationCas.value = true
     casOuverts.value = true
     messageCas.value = null
+    await ouvrirCas(id)
   }
 
   function fermerCas(): void {
@@ -395,7 +397,7 @@ export function useCasCorpus(deps: {
         regles: [regle], rattachements: [],
       }
     })
-    const sources = preparerSourcesPassages(await chargerSources(idsSources(nouveaux)))
+    const sources = preparerSourcesPassages(await chargerSources(entretiensDesCas(nouveaux, deps.membership.value)))
     if (corpusAttendu !== generationCorpus) throw new Error('Le corpus a changé. Recommencez la création.')
     const personnes = Object.fromEntries((inventaire ? projeterNomsLocuteurs(inventaire) : []).map((personne) => [personne.id, personne]))
     return nouveaux.map((cas) => {
@@ -602,7 +604,7 @@ export function useCasCorpus(deps: {
 
   async function modifierMemoCas(memo: string, id = casOuvertId.value): Promise<void> {
     const courant = id ? deps.cas.value[id] : null
-    if (courant) await commanderCas({
+    if (courant && courant.memo !== memo) await commanderCas({
       type: 'modifier-memo', casId: courant.id, attendu: courant.memo, memo,
     })
   }
@@ -800,7 +802,7 @@ export function useCasCorpus(deps: {
     const derivation: DerivationAttributCas = {
       attributId: 'apercu', variableSourceId, porteeSource: variable.portee,
     }
-    const sources = await chargerSources(idsSources([courant]))
+    const sources = await chargerSources(entretiensDesCas([courant], deps.membership.value))
     return resoudreDerivationCas(corpusPourProjections(), courant, derivation, sources)
   }
 
@@ -879,11 +881,20 @@ export function useCasCorpus(deps: {
 
   watch(casOuvertId, () => { modeMateriauxCas.value = 'tous' }, { flush: 'sync' })
 
-  if (deps.panneauActif) {
-    watch(deps.panneauActif, (actif) => {
-      if (actif) void actualiserCas()
-    }, { immediate: true })
-  }
+  // La fenêtre emprunte le cas ouvert : l'écran des cas retrouve le sien à la fermeture.
+  let avantFenetre: { id: string | null; mode: ModeMateriauxCas } = { id: null, mode: 'tous' }
+  watch(casOuverts, (ouverts) => {
+    if (ouverts) {
+      avantFenetre = { id: casOuvertId.value, mode: modeMateriauxCas.value }
+      return
+    }
+    casOuvertId.value = avantFenetre.id && deps.cas.value[avantFenetre.id] ? avantFenetre.id : null
+    modeMateriauxCas.value = avantFenetre.mode
+  }, { flush: 'sync' })
+
+  watch(casActifs, (actifs) => {
+    if (actifs) void actualiserCas()
+  }, { immediate: true })
   watch([deps.cas, variablesCas, famillesCas, attributsCasRef, deps.membership], () => {
     if (casOuvertId.value && !deps.cas.value[casOuvertId.value]) casOuvertId.value = null
     if (casActifs.value && etatSauvegardeCas.value !== 'enregistrement…') {
@@ -914,6 +925,8 @@ export function useCasCorpus(deps: {
     casOuvert,
     casOuvertId,
     casOuverts,
+    modificationCas,
+    modifierCasDansFenetre,
     casActifs,
     actualiserCas,
     actualiserMateriauxCas,
