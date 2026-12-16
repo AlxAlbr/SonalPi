@@ -56,7 +56,7 @@ test('accueil harmonisé, réglages persistants et sélection vide sans modale',
     await ouvrirOrganisation(page, 'recueils')
     await expect(page.locator('.liste-recueils')).toHaveCSS('background-color', 'rgb(250, 250, 254)')
     await ouvrirOrganisation(page, 'cas')
-    await expect(page.locator('.repertoire-cas')).toHaveCSS('background-color', 'rgb(250, 250, 254)')
+    await expect(page.locator('.liste-cas')).toHaveCSS('background-color', 'rgb(250, 250, 254)')
     await ouvrirOrganisation(page, 'export')
     await expect(espace.getByLabel('Document combiné (.docx)', { exact: false })).toBeChecked()
     const gauche = await espace.locator('.reglages-export').boundingBox()

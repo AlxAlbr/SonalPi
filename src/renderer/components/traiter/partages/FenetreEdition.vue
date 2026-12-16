@@ -240,6 +240,20 @@ textarea.fe-champ {
   color: #fff;
 }
 
+/* En-tête des actions groupées. */
+.fe-tete-coches {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.fe-tete-coches h3 {
+  color: #52606d;
+}
+.fe-noms-coches {
+  margin: -0.8rem 0 0;
+  line-height: 1.45;
+}
+
 /* Liste de gauche. */
 .fe-liste {
   display: flex;

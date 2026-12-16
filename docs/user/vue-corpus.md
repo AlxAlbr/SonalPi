@@ -155,21 +155,25 @@ Annuler ou appuyer sur Échap avant confirmation n’ajoute rien.
 Après une erreur, **Réessayer** reprend la tentative sans doublon ; un recueil
 déjà créé reste disponible si vous abandonnez l’ajout du passage.
 
-## Voir où un passage est utilisé
+## Voir les cas et les recueils depuis un entretien
 
-Lorsque vous sélectionnez du texte, le volet **Associations du passage** apparaît
-au-dessus de la transcription. Il reste replié pour ne pas encombrer la lecture.
-Dépliez-le pour voir les cas et recueils qui couvrent exactement la sélection,
-l’englobent ou la chevauchent.
+Deux panneaux, **Cas** et **Recueils**, s’ouvrent à droite du texte comme les notes et
+les données. Leurs boutons ne sont pas affichés au départ : ouvrez les réglages de
+l’affichage (⚙, au-dessus du texte) et cochez-les sous **Boutons au-dessus du texte**.
+Trois boutons peuvent être affichés à la fois ; décochez-en un pour en ajouter un autre.
+Masquer un bouton ne supprime rien.
 
-Pour un cas, le résumé distingue **Ajout manuel** et **Inclus automatiquement**,
-avec la règle concernée. Pour un recueil, le nom n’est affiché qu’une fois. Si le
-même passage y figure à plusieurs endroits, choisissez l’occurrence à ouvrir.
-Le retour **Revenir au passage…** restaure ensuite l’entretien et la sélection.
+Chaque panneau liste les cas ou les recueils qui reprennent l’entretien ouvert, avec
+leurs passages dans l’ordre du texte :
 
-Un message de vérification incomplète signifie qu’une référence ou une règle n’a
-pas pu être contrôlée. Dans ce cas, l’absence de résultat ne signifie pas qu’il
-n’existe aucune association. La consultation reste disponible en lecture seule.
+- cliquez sur un passage pour le retrouver dans le texte ;
+- cliquez sur le nom du cas ou du recueil pour l’ouvrir ; **Revenir au passage…**
+  vous ramène ensuite à l’entretien ;
+- sélectionnez du texte puis cliquez sur **+ Passage** pour l’ajouter à un cas ou à un recueil.
+
+Un cas peut aussi réunir de lui-même tout l’entretien, ou toutes les paroles de certaines
+personnes : le panneau l’indique en une ligne, sans répéter ces passages.
+En lecture seule, les panneaux restent consultables, sans ajout possible.
 
 ## Chargement et actualisation
 

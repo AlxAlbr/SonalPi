@@ -34,15 +34,21 @@ test('créer un recueil depuis un passage : annulation sans écriture, focus et 
       recueils: (await window.sonal.corpus.ouvrir()).recueils,
     }))
     expect(apres).toEqual(avant)
+    const largeurPage = () => page.evaluate(() => document.documentElement.scrollWidth)
+    const largeurSansDialogue = await largeurPage()
     dialogue = await ouvrirAjoutRecueil(page)
     await dialogue.getByLabel('Nom du nouveau recueil').fill('Citations du terrain')
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true)
+    // Dans une fenêtre étroite, le dialogue tient en entier et n'élargit pas la page.
+    const cadre = (await dialogue.boundingBox())!
+    expect(cadre.x).toBeGreaterThanOrEqual(0)
+    expect(cadre.x + cadre.width).toBeLessThanOrEqual(760)
+    expect(await largeurPage()).toBeLessThanOrEqual(largeurSansDialogue)
     await dialogue.getByRole('button', { name: 'Ajouter le passage', exact: true }).click()
     await expect(page.locator('.entretien-ecran')).toBeVisible()
     await expect(page.locator('.editeur')).toBeFocused()
     expect(await page.evaluate(() => window.getSelection()?.toString())).toBe('Karine habite Lyon')
     await page.getByRole('button', { name: 'Ouvrir le recueil « Citations du terrain »', exact: true }).click()
-    await expect(page.locator('.recueils-corpus .nom-recueil')).toHaveValue('Citations du terrain')
+    await expect(page.locator('.recueils-corpus .nom-recueil')).toHaveText('Citations du terrain')
     await expect(page.locator('.passage blockquote')).toHaveText('Karine habite Lyon')
     const recueils = await page.evaluate(async () => (await window.sonal.corpus.ouvrir()).recueils)
     expect(Object.values(recueils ?? {})).toHaveLength(1)

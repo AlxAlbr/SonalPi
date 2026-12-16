@@ -100,9 +100,9 @@ n’écrit rien. Une réussite ne sélectionne pas l’objet dans le gestionnair
 et ne force pas à changer d’espace. Les droits et publications restent ceux des
 commandes métier ordinaires.
 
-La consultation d’un cas ou recueil associé à la sélection empile le passage
-courant dans les retours. Les règles de calcul des associations et les reprises
-d’ajout sont décrites avec les [cas](organiser/cas.md#associations-du-passage-sélectionné)
+Ouvrir un cas ou un recueil depuis son panneau de l’entretien empile le passage
+courant dans les retours. Le contenu de ces panneaux et les reprises
+d’ajout sont décrits avec les [cas](organiser/cas.md#cas-et-recueils-dans-lentretien)
 et les [recueils](organiser/recueils.md#ajouter-et-modifier-sans-perdre-les-références).
 
 ## Où intervenir et vérifier

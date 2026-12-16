@@ -5,6 +5,9 @@ import { operationGlobaleEnCours } from '../../../../operationGlobaleCorpus'
 import DialogueSuppression from '../DialogueSuppression.vue'
 import FenetreEdition from '../FenetreEdition.vue'
 import ListeSuppression from '../ListeSuppression.vue'
+import StatutExport from '../StatutExport.vue'
+import { useCoches } from '../../../../composables/corpus/useCoches'
+import ListeModalites from './ListeModalites.vue'
 import { MODELES_MODALITES, type ModeleModalites } from './modelesModalites'
 
 /**
@@ -66,7 +69,6 @@ function afficher(id: string) {
   actionsVisibles.value = false
   menuModeles.value = false
   exportOuvert.value = false
-  nouvelleModalite.value = ''
 }
 
 const champNom = ref<HTMLInputElement | null>(null)
@@ -83,54 +85,22 @@ function nombreModalites(n: number): string {
 }
 
 // --- Cases à cocher et actions groupées ---
-const coches = ref<string[]>([])
-const actionsVisibles = ref(false)
-const variablesCochees = computed(() => variablesListees.value.filter((v) => coches.value.includes(v.id)))
-const libelleCoches = computed(() => {
-  const n = variablesCochees.value.length
-  return n === 0 ? '' : n === 1 ? '1 variable cochée' : `${n} variables cochées`
+const {
+  coches, actionsVisibles, elementsCoches: variablesCochees, libelleCoches, actionsGroupees,
+  idsCoches, basculerCoche, cocherTout,
+} = useCoches({
+  elements: () => variablesListees.value,
+  affiches: () => variablesAffichees.value,
+  libelles: ['variable cochée', 'variables cochées'],
 })
-const actionsGroupees = computed(() => actionsVisibles.value && variablesCochees.value.length > 0)
-const idsCoches = () => variablesCochees.value.map((v) => v.id)
+const statutCoche = computed(() => {
+  const statuts = new Set(variablesCochees.value.map((v) => v.priv))
+  return statuts.size === 1 ? [...statuts][0] : null
+})
 
-function basculerCoche(id: string) {
-  coches.value = coches.value.includes(id) ? coches.value.filter((x) => x !== id) : [...coches.value, id]
-  actionsVisibles.value = true
-}
-/** Cocher ne vise que les variables affichées par la recherche ; décocher les vise toutes. */
-function cocherTout(coche: boolean) {
-  coches.value = coche ? [...new Set([...coches.value, ...variablesAffichees.value.map((v) => v.id)])] : []
-  actionsVisibles.value = true
-}
-
-// --- Modalités ---
-const nouvelleModalite = ref('')
-const champAjout = ref<HTMLInputElement | null>(null)
-// Les ajouts s'enchaînent l'un après l'autre, même si la saisie va plus vite que l'enregistrement.
-let ajoutsEnCours: Promise<void> = Promise.resolve()
-function ajouterLibelles(libelles: string[]): Promise<void> {
-  const idVar = variable.value?.id
-  if (!idVar || !libelles.length) return Promise.resolve()
-  const ajout = ajoutsEnCours.then(async () => {
-    await ajouterModalites(idVar, libelles)
-    await nextTick()
-    champAjout.value?.scrollIntoView({ block: 'nearest' })
-  })
-  ajoutsEnCours = ajout.catch(() => undefined)
-  return ajout
-}
-function validerModalite(): Promise<void> {
-  const libelle = nouvelleModalite.value.trim()
-  nouvelleModalite.value = ''
-  return ajouterLibelles(libelle ? [libelle] : [])
-}
-/** Coller plusieurs lignes ajoute une modalité par ligne. */
-function collerModalites(evt: ClipboardEvent): Promise<void> | undefined {
-  const lignes = (evt.clipboardData?.getData('text/plain') ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
-  if (lignes.length < 2) return undefined
-  evt.preventDefault()
-  return ajouterLibelles(lignes)
-}
+// --- Modalités : les actions restent liées à la variable affichée au moment de la saisie ---
+const ajoutPour = (idVar: string) => (libelles: string[]) => ajouterModalites(idVar, libelles)
+const renommagePour = (idVar: string) => (modalite: { id: string }, libelle: string) => renommerModalite(idVar, modalite.id, libelle)
 
 // --- Modèles de modalités ---
 const menuModeles = ref(false)
@@ -238,21 +208,19 @@ onMounted(() => {
 
     <!-- Actions sur les variables cochées. -->
     <template v-if="actionsGroupees">
-      <div class="fe-contenu actions-groupees">
+      <div class="fe-contenu">
         <p v-if="messageVar" class="msg-thm">{{ messageVar }}</p>
-        <div class="fe-section-tete">
+        <div class="fe-tete-coches">
           <h3>{{ libelleCoches }}</h3>
           <button class="fe-lien" @click="cocherTout(false)">Tout décocher</button>
         </div>
-        <p class="fe-aide noms-coches">{{ variablesCochees.map((v) => v.lib).join(', ') }}</p>
-        <div class="fe-groupe">
-          <span class="fe-intitule">Dans les exports</span>
-          <div class="fe-bascule statut">
-            <button :class="{ actif: variablesCochees.every((v) => !v.priv) }" @click="basculerPriveeVariable(idsCoches(), false)">Publiques</button>
-            <button :class="{ actif: variablesCochees.every((v) => v.priv) }" @click="basculerPriveeVariable(idsCoches(), true)">Privées</button>
-          </div>
-          <span class="fe-aide">Les variables privées sont exclues des exports.</span>
-        </div>
+        <p class="fe-aide fe-noms-coches">{{ variablesCochees.map((v) => v.lib).join(', ') }}</p>
+        <StatutExport
+          :prive="statutCoche"
+          :libelles="['Publiques', 'Privées']"
+          aide="Les variables privées sont exclues des exports."
+          @changer="basculerPriveeVariable(idsCoches(), $event)"
+        />
       </div>
       <footer class="fe-pied">
         <button class="fe-supprimer" :disabled="operationGlobaleEnCours" @click="demanderSuppressionVariables(idsCoches())">
@@ -279,19 +247,23 @@ onMounted(() => {
               {{ variable.portee === 'entretien' ? 'Une valeur par entretien' : 'Une valeur par locuteur' }}
             </span>
           </label>
-          <div class="fe-groupe">
-            <span class="fe-intitule">Dans les exports</span>
-            <div class="fe-bascule statut">
-              <button :class="{ actif: !variable.priv }" :aria-pressed="!variable.priv" @click="basculerPriveeVariable(variable.id, false)">Publique</button>
-              <button :class="{ actif: variable.priv }" :aria-pressed="variable.priv" @click="basculerPriveeVariable(variable.id, true)">Privée</button>
-            </div>
-            <span class="fe-aide">{{ variable.priv ? 'Exclue des exports' : 'Visible dans les exports' }}</span>
-          </div>
+          <StatutExport
+            :prive="variable.priv"
+            :libelles="['Publique', 'Privée']"
+            :aide="variable.priv ? 'Exclue des exports' : 'Visible dans les exports'"
+            @changer="basculerPriveeVariable(variable.id, $event)"
+          />
         </div>
 
-        <div class="fe-groupe modalites">
-          <div class="modalites-tete">
-            <h3>Modalités <small v-if="variable.modalites.length">{{ variable.modalites.length }}</small></h3>
+        <ListeModalites
+          :modalites="variable.modalites"
+          :note="variable.modalites.length ? undefined : 'Sans modalité, cette variable se remplit en texte libre. Ajoutez des modalités pour proposer une liste de choix.'"
+          :ajouter="ajoutPour(variable.id)"
+          :renommer="renommagePour(variable.id)"
+          :sans-suppression="operationGlobaleEnCours"
+          @supprimer="demanderSuppressionModalite(variable.id, $event.id)"
+        >
+          <template #commandes>
             <div class="fe-menu-ancre">
               <button class="fe-bouton bouton-modeles" :aria-expanded="menuModeles" @click="menuModeles = !menuModeles">Modèles ▾</button>
               <template v-if="menuModeles">
@@ -310,7 +282,7 @@ onMounted(() => {
                 </div>
               </template>
             </div>
-          </div>
+          </template>
 
           <div v-if="exportOuvert" class="export-form">
             <label for="nom-export">Nom du modèle</label>
@@ -325,43 +297,7 @@ onMounted(() => {
             <button class="fe-bouton" @click="confirmerExport">Exporter</button>
             <button class="fe-bouton" @click="exportOuvert = false">Annuler</button>
           </div>
-
-          <p v-if="!variable.modalites.length" class="note-libre">
-            Sans modalité, cette variable se remplit en texte libre. Ajoutez des modalités pour proposer une liste de choix.
-          </p>
-          <ul class="liste-mod">
-            <li v-for="m in variable.modalites" :key="m.id" class="lig-mod">
-              <span class="code-mod" title="Code d'export de la modalité">{{ m.mExport }}</span>
-              <input
-                class="fe-champ lib-mod"
-                :aria-label="`Modalité ${m.mExport}`"
-                :value="m.lib"
-                @keyup.enter="($event.target as HTMLInputElement).blur()"
-                @change="renommerModalite(variable.id, m.id, $event)"
-              />
-              <button
-                class="x-mod"
-                title="Supprimer la modalité"
-                :aria-label="`Supprimer la modalité ${m.lib}`"
-                :disabled="operationGlobaleEnCours"
-                @click="demanderSuppressionModalite(variable.id, m.id)"
-              >✕</button>
-            </li>
-            <li class="lig-ajout">
-              <span class="code-mod" aria-hidden="true">+</span>
-              <input
-                ref="champAjout"
-                v-model="nouvelleModalite"
-                class="fe-champ ajout-mod"
-                aria-label="Ajouter une modalité"
-                placeholder="Ajouter une modalité, puis Entrée"
-                @keydown.enter="validerModalite"
-                @blur="validerModalite"
-                @paste="collerModalites"
-              />
-            </li>
-          </ul>
-        </div>
+        </ListeModalites>
       </div>
       <footer class="fe-pied">
         <button class="fe-supprimer supprimer-var" :disabled="operationGlobaleEnCours" @click="demanderSuppressionVariables([variable.id])">
@@ -420,33 +356,6 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.actions-groupees .fe-section-tete {
-  padding: 0;
-}
-.noms-coches {
-  margin: -0.8rem 0 0;
-  line-height: 1.45;
-}
-.actions-groupees .fe-bascule {
-  width: 16rem;
-}
-.detail-var .fe-bascule {
-  width: 15rem;
-}
-.modalites {
-  gap: 0.65rem;
-}
-.modalites-tete {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.modalites-tete small {
-  margin-left: 0.2rem;
-  color: #5f6875;
-  font-size: 0.85rem;
-  font-weight: 400;
-}
 .menu-modeles {
   top: calc(100% + 0.3rem);
   right: 0;
@@ -484,62 +393,5 @@ onMounted(() => {
 }
 .export-form label {
   white-space: nowrap;
-}
-.note-libre {
-  margin: 0;
-  padding: 0.7rem 0.85rem;
-  border-radius: 6px;
-  background: #f5f7fb;
-  color: #40495a;
-  line-height: 1.45;
-}
-.liste-mod {
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.lig-mod,
-.lig-ajout {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-.lig-ajout {
-  /* Même largeur de champ que les lignes au-dessus, qui finissent par une croix. */
-  padding-right: 2.6rem;
-}
-.code-mod {
-  flex: none;
-  width: 1.5rem;
-  color: #5f6875;
-  font-size: 0.8rem;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-.lig-ajout .code-mod {
-  color: #1565c0;
-  font-size: 1rem;
-}
-.ajout-mod {
-  border-style: dashed;
-  border-color: #9fb4d3;
-}
-.x-mod {
-  flex: none;
-  width: 2.1rem;
-  height: 2.1rem;
-  padding: 0;
-  border: none;
-  border-radius: 6px;
-  background: none;
-  color: #6b7480;
-  cursor: pointer;
-}
-.x-mod:hover:not(:disabled) {
-  background: #fdecea;
-  color: #b3261e;
 }
 </style>

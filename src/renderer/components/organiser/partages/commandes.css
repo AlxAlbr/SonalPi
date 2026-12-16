@@ -1,0 +1,97 @@
+/* Styles communs aux écrans Cas et Recueils. */
+:is(.recueils-corpus, .cas-corpus) {
+  /* Champs et boutons : une seule hauteur et un seul style dans les trois colonnes. */
+  .champ,
+  .bouton {
+    box-sizing: border-box;
+    min-width: 0;
+    height: 2rem;
+    border: 1px solid #cfd3da;
+    border-radius: 6px;
+    background: #fff;
+    color: #222;
+    font: inherit;
+    font-size: .82rem;
+  }
+  .champ { width: 100%; padding: 0 .5rem; }
+  textarea.champ { height: auto; padding: .4rem .5rem; line-height: 1.4; resize: vertical; }
+  .bouton {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: .35rem;
+    padding: 0 .65rem;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .bouton svg {
+    flex: none;
+    width: .95rem;
+    height: .95rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .bouton.fort { border-color: #1565c0; background: #2e73d8; color: #fff; }
+  .bouton.fort:hover:not(:disabled) { border-color: #1565c0; background: #2563b8; }
+  .bouton:hover:not(:disabled) { border-color: #9db8e0; background: #f0f6ff; }
+  .bouton:disabled { opacity: .5; cursor: default; }
+  .champ:focus-visible,
+  .bouton:focus-visible { outline: 2px solid #2e73d8; outline-offset: 1px; }
+  .lien { margin: 0; padding: .2rem 0; border: 0; background: none; color: #1d5fae; font: inherit; text-align: left; cursor: pointer; }
+  .lien:hover:not(:disabled) { text-decoration: underline; }
+  .lien:disabled { opacity: .5; cursor: default; }
+
+  /* En-tête du document : son nom à gauche, les réglages de lecture à droite. */
+  .entete-document { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .7rem .9rem; border-bottom: 1px solid #e5e5ef; }
+  .identite { flex: 1 1 14rem; min-width: 0; }
+  .identite h2 { margin: 0; overflow: hidden; font-size: 1.05rem; text-overflow: ellipsis; white-space: nowrap; }
+  .identite p { margin: .1rem 0 0; color: #6b6b66; font-size: .78rem; }
+  .etat-enregistrement { color: #2e7d32; }
+  .etat-enregistrement.conflit { color: #b3261e; }
+  .affichage { display: flex; gap: .4rem; min-width: 0; }
+  .affichage select.champ { flex: 0 1 auto; width: auto; }
+  .avertissement { margin: 0; padding: .45rem .9rem; background: #f7f8fb; color: #5d6472; font-size: .76rem; line-height: 1.4; }
+  .avertissement.original { background: #fff2d9; color: #5c4300; }
+
+  /* Commandes de l'élément, posées sur son bord au survol ou en y arrivant au clavier. */
+  .outils {
+    position: absolute;
+    right: .5rem;
+    bottom: calc(100% - .7rem);
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    height: 1.75rem;
+    border: 1px solid #cfd3da;
+    border-radius: 6px;
+    background: #fff;
+    color: #444b5a;
+    font-size: .78rem;
+    opacity: 0;
+    pointer-events: none;
+  }
+  li:hover > .outils, .outils:has(:focus-visible) { opacity: 1; pointer-events: auto; }
+  .outils button { display: grid; place-items: center; min-width: 1.75rem; height: 100%; margin: 0; padding: 0; border: 0; border-radius: 5px; background: none; color: inherit; font: inherit; cursor: pointer; }
+  .outils button:hover:not(:disabled) { background: #f0f6ff; color: #1d4f91; }
+  .outils button:disabled { opacity: .35; cursor: default; }
+  .outils button:focus-visible { outline: 2px solid #2e73d8; }
+  .outils .voir { padding: 0 .6rem; }
+  .outils svg { width: .95rem; height: .95rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .annulation { position: absolute; bottom: 1rem; left: 50%; z-index: 4; display: flex; align-items: center; gap: .9rem; padding: .4rem .4rem .4rem 1rem; border-radius: 8px; background: #232a39; color: #fff; font-size: .85rem; white-space: nowrap; transform: translateX(-50%); }
+  .annulation button { margin: 0; padding: .3rem .8rem; border: 0; border-radius: 5px; background: #3d4860; color: #fff; font: inherit; cursor: pointer; }
+  .annulation button:hover { background: #4d5a78; }
+
+  .erreur { margin: 0; padding: .5rem .9rem; background: #fdecea; color: #b3261e; font-size: .82rem; }
+
+  /* Menu « … » d'une carte. */
+  .points { flex: none; display: grid; place-items: center; width: 2rem; height: 2rem; margin: 0 .2rem; padding: 0; border: 0; border-radius: 6px; background: none; color: #444b5a; cursor: pointer; }
+  .points:hover, .points[aria-expanded='true'] { background: #dfe9f8; }
+  .points svg { width: 1.1rem; height: 1.1rem; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; }
+  .menu { position: absolute; top: calc(100% - .4rem); right: .2rem; z-index: 5; display: grid; padding: .25rem; border: 1px solid #d8dbe1; border-radius: 8px; background: #fff; box-shadow: 0 6px 20px rgba(0, 0, 0, .12); }
+  .menu button { margin: 0; padding: .4rem .8rem; border: 0; border-radius: 5px; background: none; font: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
+  .menu button:hover { background: #f0f6ff; }
+  .menu .supprimer { color: #b3261e; }
+}

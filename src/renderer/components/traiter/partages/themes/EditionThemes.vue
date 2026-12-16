@@ -6,6 +6,7 @@ import { operationGlobaleEnCours } from '../../../../operationGlobaleCorpus'
 import DialogueSuppression from '../DialogueSuppression.vue'
 import FenetreEdition from '../FenetreEdition.vue'
 import ListeSuppression from '../ListeSuppression.vue'
+import { useCoches } from '../../../../composables/corpus/useCoches'
 import ChoixParent from './ChoixParent.vue'
 
 /**
@@ -107,35 +108,22 @@ const styleApercu = computed(() => {
 })
 
 // --- Cases à cocher et actions groupées ---
-const coches = ref<string[]>([])
-const actionsVisibles = ref(false)
-const themesCoches = computed(() => arbre.value.map((n) => n.cat).filter((c) => coches.value.includes(c.id)))
-const libelleCoches = computed(() => {
-  const n = themesCoches.value.length
-  return n === 0 ? '' : n === 1 ? '1 thème coché' : `${n} thèmes cochés`
-})
-const actionsGroupees = computed(() => actionsVisibles.value && themesCoches.value.length > 0)
-const idsCoches = () => themesCoches.value.map((c) => c.id)
 /** Thèmes visés par « Tout cocher » : ceux de la recherche, sinon tous, branches repliées comprises. */
-const cochables = computed(() => (trouves.value ?? arbre.value).map((n) => n.cat.id))
-
+const cochables = computed(() => (trouves.value ?? arbre.value).map((n) => n.cat))
+const {
+  coches, actionsVisibles, elementsCoches: themesCoches, libelleCoches, actionsGroupees,
+  idsCoches, basculerCoche, cocherTout,
+} = useCoches({
+  elements: () => arbre.value.map((n) => n.cat),
+  affiches: () => cochables.value,
+  libelles: ['thème coché', 'thèmes cochés'],
+})
 /**
  *  Cocher ou décocher un thème entraîne ses sous-thèmes, que l'on peut ensuite reprendre un par un :
  *  seuls les thèmes dont la case est cochée sont concernés par les actions.
  *  Pendant une recherche, la liste est à plat et chaque case ne vaut que pour elle-même.
  */
-function basculerCoche(id: string) {
-  const ids = trouves.value ? [id] : brancheTheme(codebook.value, id)
-  coches.value = coches.value.includes(id)
-    ? coches.value.filter((x) => !ids.includes(x))
-    : [...new Set([...coches.value, ...ids])]
-  actionsVisibles.value = true
-}
-/** Cocher ne vise que les thèmes trouvés par la recherche ; décocher les vise tous. */
-function cocherTout(coche: boolean) {
-  coches.value = coche ? [...new Set([...coches.value, ...cochables.value])] : []
-  actionsVisibles.value = true
-}
+const basculerBranche = (id: string) => basculerCoche(id, trouves.value ? [id] : brancheTheme(codebook.value, id))
 
 /** Taille commune aux thèmes cochés, ou `mixte` si elle varie. */
 const tailleCommune = computed(() => {
@@ -178,7 +166,7 @@ onMounted(() => {
     titre="Thèmes"
     libelle-recherche="Rechercher un thème"
     :nb-affiches="cochables.length"
-    :nb-affiches-coches="cochables.filter((id) => coches.includes(id)).length"
+    :nb-affiches-coches="cochables.filter(({ id }) => coches.includes(id)).length"
     :libelle-coches="libelleCoches"
     :actions-visibles="actionsGroupees"
     @cocher-tout="cocherTout"
@@ -205,7 +193,7 @@ onMounted(() => {
               class="fe-case"
               :aria-label="`Cocher ${n.cat.nom}`"
               :checked="coches.includes(n.cat.id)"
-              @change="basculerCoche(n.cat.id)"
+              @change="basculerBranche(n.cat.id)"
             />
             <button
               v-if="n.aEnfants && !trouves"
@@ -229,13 +217,13 @@ onMounted(() => {
 
     <!-- Actions sur les thèmes cochés. -->
     <template v-if="actionsGroupees">
-      <div class="fe-contenu actions-groupees">
+      <div class="fe-contenu">
         <p v-if="messageTheme" class="msg-thm">{{ messageTheme }}</p>
-        <div class="fe-section-tete">
+        <div class="fe-tete-coches">
           <h3>{{ libelleCoches }}</h3>
           <button class="fe-lien" @click="cocherTout(false)">Tout décocher</button>
         </div>
-        <p class="fe-aide noms-coches">{{ themesCoches.map((c) => c.nom).join(', ') }}</p>
+        <p class="fe-aide fe-noms-coches">{{ themesCoches.map((c) => c.nom).join(', ') }}</p>
         <div class="fe-rang">
           <label class="fe-groupe taille">
             <span class="fe-intitule">Taille des passages</span>
@@ -433,13 +421,6 @@ button.depliant {
   min-width: 1.2rem;
   font-variant-numeric: tabular-nums;
   text-align: right;
-}
-.actions-groupees .fe-section-tete {
-  padding: 0;
-}
-.noms-coches {
-  margin: -0.8rem 0 0;
-  line-height: 1.45;
 }
 .couleurs-cochees,
 .autre-couleur {

@@ -6,7 +6,7 @@ import type { Inverse } from '../../../shared/entretien/journal'
 import { genIdNote, notesParRang, renumeroterRangs } from '../../../shared/entretien/notes'
 import type { ParticipationLocuteur } from '../../../shared/locuteurs'
 import type { Note } from "../../../shared/format"
-import { reperagePluginKey } from '../../editor/reperage'
+import { montrerPassage } from '../../editor/montrerPassage'
 import {
   ATTR_LIENS_NOTE,
   corpsNoteEnTexte,
@@ -373,13 +373,7 @@ export function useNotesEntretien(deps: {
       (candidate) => candidate.id === idAnnotation,
     )
     if (!annotation || annotation.type !== 'commentaire' || estOrpheline(annotation)) return
-    editeur.commands.setTextSelection({ from: annotation.from, to: annotation.to })
-    editeur.view.dispatch(
-      editeur.state.tr.setMeta(reperagePluginKey, { de: annotation.from, a: annotation.to }),
-    )
-    const dom = editeur.view.domAtPos(annotation.from).node
-    const element = dom instanceof HTMLElement ? dom : dom.parentElement
-    element?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    montrerPassage(editeur, annotation)
   }
 
   function notesEnTexte(): string {

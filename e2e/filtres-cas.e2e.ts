@@ -18,9 +18,9 @@ test('Cas apparaît au premier cas vide et sa disparition ne retire pas les filt
 
     await ouvrirOrganisation(page, 'cas')
     const cas = page.locator('.cas-corpus')
-    await cas.getByRole('button', { name: 'Nouveau cas', exact: true }).click()
-    await cas.getByRole('radio', { name: 'Cas manuel vide' }).check()
-    await cas.getByLabel('Nom du cas *').fill('Dossier vide')
+    await cas.getByRole('button', { name: 'Nouveau cas' }).click()
+    await cas.getByRole('button', { name: 'Rien pour l’instant' }).click()
+    await cas.getByLabel('Nom du cas').fill('Dossier vide')
     await cas.getByRole('button', { name: 'Créer le cas', exact: true }).click()
     await ouvrirAnalyse(page, 'lexico')
     await expect(sectionCasLexico).toBeVisible()
@@ -38,7 +38,8 @@ test('Cas apparaît au premier cas vide et sa disparition ne retire pas les filt
 
     await ouvrirOrganisation(page, 'cas')
     page.once('dialog', (dialogue) => dialogue.accept())
-    await cas.getByRole('button', { name: 'Supprimer', exact: true }).click()
+    await cas.getByRole('button', { name: 'Actions sur le cas « Dossier vide »' }).click()
+    await cas.getByRole('button', { name: 'Supprimer le cas…', exact: true }).click()
     await ouvrirAnalyse(page, 'synthese')
     await expect(sectionCasSynthese).toHaveCount(0)
     await expect(bilanSynthese).toContainText('Un cas choisi n’existe plus.')

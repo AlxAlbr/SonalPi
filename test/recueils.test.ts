@@ -2,13 +2,14 @@ import { describe, expect, test } from 'vitest'
 import { FORMAT_VERSION, type CorpusFichier, type EntretienFichier } from '../src/shared/format'
 import {
   appliquerCommandeRecueils,
+  blocDeplace,
   bornesSection,
+  destinationDeplacement,
   type ItemRecueil,
   type Recueil,
 } from '../src/shared/corpus/recueils'
 import {
   numeroterTitres,
-  profondeursItems,
 } from '../src/shared/corpus/numerotation'
 import {
   exporterRecueilMarkdown,
@@ -92,6 +93,28 @@ describe('recueils — modèle éditorial pur', () => {
     expect(recueils.r1.items.map((item) => item.id)).toEqual(['t3', 'x3', 't1', 'x1', 't2', 'x2'])
   })
 
+  test('monte ou descend un élément d’un cran, et un titre avec toute sa section', () => {
+    const items = [
+      { id: 'x0', type: 'texte', texte: 'Avant tout titre' },
+      { id: 't1', type: 'titre', niveau: 1, libelle: 'Un' },
+      { id: 't2', type: 'titre', niveau: 2, libelle: 'Sous-un' },
+      { id: 'x2', type: 'texte', texte: 'Dans sous-un' },
+      { id: 't3', type: 'titre', niveau: 1, libelle: 'Deux' },
+      { id: 'x3', type: 'texte', texte: 'Dans deux' },
+    ] as ItemRecueil[]
+    expect(blocDeplace(items, 't1')).toEqual({ debut: 1, fin: 4 })
+    expect(blocDeplace(items, 'x2')).toEqual({ debut: 3, fin: 4 })
+    // La section voisine est franchie en entier, jamais coupée à un sous-titre.
+    expect(destinationDeplacement(items, 't3', -1)).toBe(1)
+    expect(destinationDeplacement(items, 't1', 1)).toBe(6)
+    expect(destinationDeplacement(items, 't1', -1)).toBe(0)
+    expect(destinationDeplacement(items, 't3', 1)).toBeNull()
+    expect(destinationDeplacement(items, 'x2', -1)).toBe(2)
+    expect(destinationDeplacement(items, 'x2', 1)).toBe(5)
+    expect(destinationDeplacement(items, 'x0', -1)).toBeNull()
+    expect(destinationDeplacement(items, 'x3', 1)).toBeNull()
+  })
+
   test('distingue la suppression du titre de celle de toute sa section', () => {
     const recueils = creer()
     inserer(recueils, { id: 't1', type: 'titre', niveau: 1, libelle: 'Un' })
@@ -143,12 +166,6 @@ describe('recueils — numérotation et indentation des titres', () => {
       { id: 'b', type: 'titre' as const, niveau: 3 as const, libelle: 'Sans parent' },
     ]
     expect(numeroterTitres(orphelin, 'decimal')).toEqual({ a: '1.1.1', b: '1.1.2' })
-  })
-
-  test('seuls les titres sont indentés, le contenu reste aligné sur la marge', () => {
-    expect(profondeursItems(titres)).toEqual({
-      t1: 0, x1: 0, t2: 1, t3: 2, t4: 3, t2b: 1, t1b: 0,
-    })
   })
 
   test('les exports reprennent la numérotation choisie', () => {

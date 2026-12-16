@@ -66,12 +66,3 @@ export function numeroterTitres(
   }
   return numeros
 }
-
-/** Profondeur de retrait des titres ; le contenu reste aligné sur la marge, sans décalage par niveau. */
-export function profondeursItems(items: ItemRecueil[]): Record<string, number> {
-  const profondeurs: Record<string, number> = {}
-  for (const item of items) {
-    profondeurs[item.id] = item.type === 'titre' ? item.niveau - 1 : 0
-  }
-  return profondeurs
-}

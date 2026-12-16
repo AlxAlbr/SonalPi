@@ -153,6 +153,7 @@ faux locuteurs ou à des modalités implicites lors d’un export.
 | Lots GitLab | `src/main/gitlab/contexte.ts`, `src/main/gitlab/transactions.ts` |
 | Orchestration renderer | `src/renderer/composables/corpus/useVariablesCorpus.ts` |
 | Éditeur, table et fenêtre de lot | `src/renderer/components/traiter/partages/donnees/` |
+| Commun avec les attributs de cas | `ListeModalites.vue`, `StatutExport.vue` et `useCoches.ts`, qui sert aussi aux thèmes |
 | Panneau d’entretien | `src/renderer/components/traiter/entretien/PanneauDonneesEntretien.vue` |
 
 Tests principaux : `test/corpus.test.ts` (CRUD, valeurs et matrice),

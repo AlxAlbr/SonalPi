@@ -69,6 +69,27 @@ explicite permet un export incomplet, où les passages manquants sont remplacés
 par leurs diagnostics. Le fichier est une matérialisation dans le mode courant,
 pas une sauvegarde des références vivantes.
 
+## Écran des recueils
+
+Chaque type d’action a sa place :
+
+- à gauche, le recueil entier : créer, ouvrir, renommer, supprimer ;
+- au milieu, la lecture et l’export, la correction directe des textes et, au survol
+  d’un élément, ses déplacements et « Voir dans l’entretien » ;
+- à droite, l’ajout d’un titre ou d’un texte, puis le niveau et le retrait de
+  l’élément sélectionné.
+
+Un ajout s’ouvre dans le document, après la sélection ou à la fin. Il n’est
+enregistré qu’une fois du texte saisi ; laissé vide, il disparaît. Un titre se
+déplace toujours avec sa section, qui franchit la section voisine entière
+(`destinationDeplacement`). Un retrait est immédiat et s’annule pendant quelques
+secondes en réinsérant les mêmes items. Si le corpus ne permet pas de remettre
+un passage, une confirmation est demandée avant le retrait.
+
+Les modifications s’enregistrent l’une après l’autre, car quitter un champ pour
+cliquer sur un bouton en déclenche deux presque en même temps. Le document reste
+affiché pendant la relecture des passages, pour garder le défilement et le curseur.
+
 ## Où intervenir et vérifier
 
 | Besoin | Fichier |
@@ -79,10 +100,14 @@ pas une sauvegarde des références vivantes.
 | Projection et exports Markdown/TXT | `src/renderer/editor/recueils.ts` |
 | Chargement, édition et reprise d’ajout | `src/renderer/composables/corpus/useRecueilsCorpus.ts` |
 | Persistance et dispatch fournisseur | `src/main/corpusStore.ts`, `src/main/index.ts` |
-| Gestionnaire et dialogue d’association | `src/renderer/components/organiser/recueils/` |
+| Liste des recueils | `src/renderer/components/organiser/recueils/ListeRecueils.vue` |
+| Document, sélection et enregistrement | `src/renderer/components/organiser/recueils/RecueilsCorpus.vue` |
+| Ajout et réglages de l’élément sélectionné | `src/renderer/components/organiser/recueils/ActionsRecueil.vue` |
+| Styles communs avec les cas | `src/renderer/components/organiser/partages/commandes.css` |
+| Dialogue d’ajout depuis l’entretien | `src/renderer/components/organiser/recueils/DialogueAjoutRecueil.vue` |
 
 Tests : `test/recueils.test.ts`, `test/recueilsStore.test.ts`,
 `test/recueilsRenderer.test.ts` et `e2e/recueils.e2e.ts`. Les interactions avec
 les cas sont aussi couvertes par `test/associationsPassage.test.ts`.
-Le [résumé des associations d’une sélection](cas.md#associations-du-passage-sélectionné)
-est commun aux cas et aux recueils.
+Le [panneau de l’entretien](cas.md#cas-et-recueils-dans-lentretien) qui liste les passages
+cités est commun aux cas et aux recueils.

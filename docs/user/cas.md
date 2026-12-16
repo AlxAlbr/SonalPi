@@ -7,8 +7,7 @@ que tu souhaites analyser.
 Les passages restent dans leurs entretiens. Le cas permet de les retrouver ensemble,
 de les relire et d’ouvrir leur contexte, sans fabriquer une nouvelle transcription.
 
-> La création en lot, les entretiens entiers, les familles de modalités et les
-> attributs de cas sont disponibles. L’export natif QualCoder est accessible depuis
+> L’export natif QualCoder est accessible depuis
 > Organiser et exporter → Exporter le corpus ; il produit un projet `.qda` avec les sources, les cas
 > sélectionnés et les attributs disponibles. L’audio reste différé.
 
@@ -30,70 +29,48 @@ le passage du cas.
 
 ### Ouvrir les cas
 
-Dans **Organiser et exporter**, ouvre l’onglet **Cas**.
-Le panneau occupe toute la largeur, avec un répertoire à gauche et la fiche du cas choisi à droite.
+Dans **Organiser et exporter**, ouvre l’onglet **Cas**. L’écran a trois colonnes :
+
+- à gauche, la **liste des cas**, avec une recherche sur le nom et le mémo.
+  Les cas sans famille viennent d’abord, puis chaque famille, que tu peux replier.
+  Le bouton **…** d’un cas permet de le renommer ou de le supprimer ;
+- au milieu, les **passages** du cas ouvert, regroupés par entretien ;
+- à droite, la **fiche** du cas : ce qui est à vérifier, le mémo, les attributs
+  et l’origine des passages.
+
 Depuis un entretien, cet espace masque le texte sans fermer ton travail :
 **Importer et traiter** retrouve l’entretien ouvert, avec l’audio en pause.
-L’ajout d’une sélection reste accessible dans le menu contextuel de l’entretien.
-Tu peux rechercher un cas par son nom ou son mémo.
 
-### Créer un cas manuel vide
+### Créer un ou plusieurs cas
 
-1. Ouvre **Cas**, puis **Nouveau cas**.
-2. Choisis **Cas manuel vide**.
-3. Renseigne un nom et, si tu le souhaites, un mémo.
-4. Clique sur **Créer le cas**.
+Clique sur **Nouveau cas**, puis choisis ce que tu veux réunir :
 
-Aucune personne ni sélection n’est nécessaire. Le dossier est enregistré immédiatement,
-sans créer de passage artificiel. Tu peux le fermer, le retrouver plus tard et le compléter
-depuis l’éditeur. Annuler avant confirmation ne crée rien.
+| Choix | Ce que le cas contient |
+| --- | --- |
+| **Les paroles de personnes** | Ce que disent une ou plusieurs personnes, dans tous leurs entretiens |
+| **Des entretiens entiers** | Tout le texte : questions, réponses et passages sans locuteur |
+| **Des groupes à comparer** | Un cas pour chaque valeur d’une variable, par exemple chaque établissement |
+| **Rien pour l’instant** | Un cas vide, à remplir à la main |
 
-### Créer un cas depuis une personne
+Coche ensuite les personnes ou les entretiens. Les cas à venir s’affichent aussitôt,
+avec leur nombre de passages et un nom que tu peux changer. Deux cas ne peuvent pas
+porter le même nom. Le formulaire indique aussi si un autre cas réunit déjà la même chose.
+Rien n’est enregistré avant **Créer le cas**. Le mémo s’écrit ensuite, dans la fiche.
 
-1. Ouvre **Cas**, puis **Nouveau cas**.
-2. Choisis une personne du répertoire.
-3. Vérifie le nom proposé et l’aperçu des entretiens et interventions.
-4. Choisis, si nécessaire, d’inclure ses interventions où elle est enquêteur.
-5. Renseigne un mémo si tu le souhaites, puis clique sur **Créer le cas**.
+Avec plusieurs éléments cochés, choisis **Un cas chacun** ou **Un seul cas pour tous** :
+sélectionner 30 personnes crée 30 cas en une opération, ou un seul qui les réunit.
 
-Le cas rassemble les paroles des locuteurs liés à cette personne, pas l’ensemble
-des entretiens où elle apparaît. Les questions sont exclues de la règle par défaut
-lorsque le locuteur est identifié comme enquêteur.
-
-La règle est dynamique : lors d’une actualisation, les corrections du texte et des
-associations entre locuteurs et personne sont prises en compte.
+Pour des personnes, les passages où elles posent les questions sont laissés de côté.
+Coche **Garder aussi leurs paroles quand elles posent les questions** pour les inclure.
 Si la personne n’existe pas encore, commence par le répertoire
 [Locuteurs de la vue Corpus](vue-corpus.md#locuteurs).
 
-### Créer plusieurs cas en une seule opération
+Ces passages sont **réunis automatiquement** : le cas suit les corrections du texte,
+les ajouts aux entretiens et les changements d’association entre locuteurs et personnes.
+Un entretien encore vide peut faire partie d’un cas, sans être signalé comme introuvable.
 
-1. Dans **Cas → Nouveau cas**, choisis **Plusieurs personnes** ou **Depuis des entretiens**.
-2. Coche les éléments voulus, ou utilise **Tout sélectionner**. La recherche aide à retrouver
-   une source ; Tout sélectionner porte sur la liste entière, pas seulement les résultats visibles.
-3. Choisis **Un cas par personne / entretien**, ou **Un cas collectif**.
-4. Pour des personnes, les interventions d’enquêteurs sont exclues par défaut ; tu peux les inclure.
-5. Clique sur **Prévisualiser les cas**, puis vérifie les noms, mémos et matériaux annoncés.
-6. Confirme avec **Créer les cas**.
-
-**Sélectionner 30 personnes et choisir Un cas par personne crée 30 cas en une opération.**
-Le choix collectif crée au contraire un seul dossier réunissant leurs interventions.
-Les personnes homonymes restent distinctes ; des suffixes de noms sont proposés, modifiables
-avant confirmation. Un nom vide ou déjà utilisé empêche la validation du lot entier.
-L’aperçu indique aussi si d’autres cas utilisent déjà les mêmes critères.
-
-Annuler l’aperçu ne crée rien. Après une erreur, **Réessayer la création** réutilise le lot
-initial pour éviter les doublons. **Abandonner la tentative** ne supprime pas des cas qui
-auraient déjà été enregistrés avant une perte de réponse.
-
-### Inclure des entretiens entiers
-
-**Depuis des entretiens** inclut les textes complets des fichiers choisis : questions,
-réponses et passages sans locuteur. La règle suit les futurs ajouts au texte ; ce n’est
-pas une sélection figée à la longueur du document au moment de la création.
-Un entretien vide reste une source du cas, avec zéro passage de texte, sans être signalé
-comme introuvable. Un fichier externe doit d’abord être importé dans le corpus.
-
-Les cas individuels comme les collectifs peuvent ensuite recevoir des ajouts manuels.
+Si la création n’a pas pu être confirmée, **Réessayer** ne crée pas de doublon.
+**Revenir au formulaire** ne supprime pas des cas qui auraient déjà été enregistrés.
 
 ### Créer un cas depuis un passage, ou compléter un cas
 
@@ -113,102 +90,83 @@ ou choisir explicitement **Abandonner la tentative**.
 Le passage n’a pas besoin d’être codé ou commenté. Un simple clic sur une annotation
 sans sélection libre ne remplace pas cette sélection.
 
-Tu peux compléter aussi bien un cas manuel qu’un cas créé depuis des personnes ou des entretiens.
+Tu peux compléter tous les cas de cette façon, quel que soit leur contenu de départ.
 Un nom de cas déjà utilisé est signalé ; l’interface propose alors d’associer le
 passage au cas existant plutôt que de créer un doublon.
 
-Après avoir sélectionné un passage, déplie **Associations du passage** au-dessus
-de la transcription pour retrouver ses cas. Le résumé indique si le lien vient
-d’un ajout manuel, d’une règle automatique ou des deux. Cliquer le nom ouvre le
-cas et conserve un retour vers la sélection.
+Pour garder les cas sous les yeux pendant la lecture, affiche leur panneau à droite du
+texte : coche **Cas** dans les réglages de l’affichage (⚙), sous **Boutons au-dessus du
+texte**. Il liste les cas qui reprennent l’entretien, avec les passages ajoutés à la main
+et ce qui est réuni automatiquement. Cliquer sur le nom ouvre le cas et garde un retour
+vers l’entretien.
 
 ### Exemple : les paroles de Marie et les passages sur Marie
 
 Le cas Marie peut contenir :
 
-- ses propres interventions, ajoutées par la **règle de personne** ;
-- un passage où Paul parle de Marie, ajouté **manuellement**.
+- ses propres interventions, **réunies automatiquement** ;
+- un passage où Paul parle de Marie, **ajouté à la main**.
 
 Le second passage appartient au dossier Marie, mais reste une parole de Paul.
-Le cas devient enrichi ou « mixte », sans changer de nature ni devoir être converti.
+Un même cas peut donc mélanger les deux.
 
-### Relire et modifier la fiche
+### Relire un cas
 
-La fiche permet de modifier le nom et le mémo, de consulter les passages regroupés
-par entretien et de choisir **Voir dans l’entretien** pour retrouver le contexte.
-**Revenir au cas…** retrouve ensuite le cas choisi, ses filtres et sa position de lecture.
-Choisir librement un autre espace ou un autre objet du répertoire termine cette
-chaîne de consultation.
-La provenance distingue **Ajout manuel**, **Règle de personne**, **Règle d’entretien entier** et **Règle de modalité**.
-Le mode du cas est indiqué : **Manuel** ou **Avec règle**. Déplie **Critères automatiques**
-pour voir les membres de la règle et les filtres d’enquêteurs. La modification directe
-de ces critères dans un cas existant n’est pas encore proposée.
+Un trait bleu signale un passage réuni automatiquement, un trait jaune un passage
+**ajouté à la main**. Au survol d’un passage, **Voir dans l’entretien** ouvre son contexte ;
+**Revenir au cas…** retrouve ensuite le cas choisi, sa recherche et sa position de lecture.
 
-Le choix **Matériaux affichés** propose :
+Au-dessus des passages, tu peux afficher seulement les passages réunis automatiquement
+ou ajoutés à la main, passer du **texte pseudonymisé** au **texte original**, ou relire
+les entretiens avec **Actualiser**. Ces réglages ne modifient pas le cas.
 
-- **Tous les matériaux** : contributions automatiques et ajouts manuels ;
-- **Passages issus des règles** : uniquement les contributions automatiques ;
-- **Ajouts manuels** : uniquement les passages associés explicitement.
+Les pseudonymes doivent avoir été préparés : un affichage pseudonymisé ne garantit pas
+à lui seul l’absence d’informations identifiantes. Le nom du cas et sa fiche
+ne sont pas pseudonymisés.
 
-Les compteurs et diagnostics suivent la vue choisie. Un avertissement signale les
-problèmes présents dans les autres matériaux ; un filtre ne les efface pas.
-Ce choix de lecture ne modifie pas le cas et revient à Tous les matériaux quand tu
-ouvres un autre cas. Deux entretiens portant le même titre restent présentés séparément.
+Le nombre de mots ne compte chaque zone de texte qu’une fois, même si elle est réunie
+automatiquement et ajoutée à la main.
 
-Le mode **Pseudonymisé** est proposé par défaut ; **Original** affiche les textes
-et noms originaux. Le nom et le mémo du cas ne sont pas automatiquement pseudonymisés.
-Les pseudonymes doivent avoir été préparés : un affichage pseudonymisé ne garantit
-pas à lui seul l’absence d’informations identifiantes.
-
-Un avertissement signale les chevauchements. Le volume textuel ne compte chaque zone
-qu’une fois, même si elle apparaît par plusieurs rattachements. Le compteur de mots
-n’est pas un compteur de mots de vocabulaire différents.
+Dans la fiche, **D’où viennent les passages ?** explique en une phrase ce que le cas réunit.
+Ce choix se fait à la création ; il ne peut pas encore être modifié ensuite.
 
 ### Retirer un passage ou supprimer un cas
 
-**Retirer du cas** retire un ajout manuel, pas le texte de l’entretien.
-Si ce même passage est toujours retenu par la règle, il reste présent à ce titre.
-Les passages automatiques ne proposent pas de retrait individuel.
+Au survol d’un passage ajouté à la main, **Retirer du cas** le retire sans toucher
+au texte de l’entretien. **Annuler** reste proposé quelques secondes.
+Si ce passage est aussi réuni automatiquement, il reste présent à ce titre.
+Les passages réunis automatiquement ne se retirent pas un par un.
 
-**Supprimer** efface le cas après confirmation, pas les personnes, entretiens ou codages.
-Un cas devenu vide reste consultable, comme un cas créé volontairement vide.
-Supprimer un entretien avertit aussi des cas qui le référencent entièrement ; leurs règles
-restent conservées et signalent ensuite la source retirée.
+**Supprimer le cas…**, dans le bouton **…** du cas, efface le cas après confirmation,
+pas les personnes, entretiens ou codages. Supprimer un entretien avertit aussi des cas
+qui le contiennent en entier ; ils signalent ensuite l’entretien retiré.
 
-Une personne utilisée dans une règle ne peut pas être supprimée sans traiter ses cas.
-Réunir deux personnes redirige leurs règles vers l’identité conservée. Si l’une des règles
-incluait les enquêteurs, leur réunion conserve cette inclusion. Séparer une personne
-n’ajoute pas automatiquement la nouvelle identité à ses anciens cas.
+Une personne utilisée par un cas ne peut pas être supprimée sans traiter ce cas.
+Réunir deux personnes met à jour leurs cas. Si l’un d’eux gardait les questions,
+ce choix est conservé. Séparer une personne n’ajoute pas la nouvelle à ses anciens cas.
 
-### Comprendre les avertissements
+### Comprendre « À vérifier »
 
-| Situation | Signification et action |
+La fiche commence par ce bloc quand le contenu du cas est incomplet :
+
+| Situation | Que faire ? |
 | --- | --- |
-| Repère orphelin | Le texte couvert a disparu ou la transcription a été remplacée ; vérifier la source |
-| Repère introuvable | Le passage référencé ne peut plus être retrouvé ; examiner l’entretien |
-| Source indisponible ou invalide | Le résultat peut être incomplet ; ne pas conclure que le cas est vide |
-| Entretien retiré du corpus | La règle d’entretien entier est conservée, mais ne peut plus lire cette source |
-| Personne introuvable | Une règle référence une identité absente ; vérifier les associations du corpus |
-| Chevauchements | Des contributions couvrent la même zone ; le volume total évite le double comptage |
+| Un entretien n’a pas pu être lu | Vérifier l’entretien, puis **Actualiser** ; ne pas conclure que le cas est vide |
+| Un entretien a été retiré du corpus | Le cas garde ce choix, mais ne peut plus en montrer le texte |
+| Un passage ajouté à la main est introuvable | Son texte a disparu de l’entretien ; le retirer, ou l’ajouter à nouveau |
+| Une personne, une variable ou une valeur n’existe plus | Vérifier les personnes et les variables du corpus |
 
 Dans un corpus distant, une association nécessite l’enregistrement du passage puis
-sa publication et celle du rattachement. Si l’interface indique que le repère est
-conservé mais que l’association reste à terminer, utilise **Réessayer l’association**.
+sa publication et celle du cas. Si l’interface indique que
+l’association reste à terminer, utilise **Réessayer l’association**.
 Le passage n’est pas confirmé dans le cas tant que l’opération n’a pas abouti.
 Les actions d’édition peuvent être désactivées en lecture seule.
 
-### Créer une famille depuis une variable
+### Comparer des groupes
 
-1. Dans **Cas → Nouveau cas**, choisis **Variable de locuteur** ou **Variable d’entretien**.
-2. Choisis la variable par sa portée, puis le nom de famille proposé ou un autre nom.
-3. Pour les locuteurs, indique explicitement si les enquêteurs doivent être inclus.
-4. Clique sur **Prévisualiser la famille**. Chaque modalité déclarée apparaît avec ses membres
-   observés, passages et sources. Les valeurs absentes sont comptées hors regroupement :
-   aucun cas « Inconnu » n’est inventé.
-5. Les modalités observées sont cochées. Une modalité non observée doit être cochée
-   volontairement pour créer son cas, même vide. Un membre sans paroles compte comme observé.
-6. Vérifie les noms et mémos. Les noms de cas doivent être uniques dans tout le corpus.
-   Clique sur **Créer la famille**. Annuler avant confirmation n’enregistre rien.
+**Nouveau cas → Des groupes à comparer** crée un cas pour chaque valeur d’une variable
+et les range dans une **famille**. Choisis la variable, puis décoche les cas inutiles.
+Une valeur que personne ne porte n’est pas cochée : coche-la pour créer un cas vide.
 
 ```text
 Famille Établissement
@@ -217,101 +175,81 @@ Famille Établissement
   └── Cas C (si observé ou choisi explicitement)
 ```
 
-La famille organise les cas : ce n’est pas un quatrième cas contenant tous les textes.
-Tu peux créer volontairement plusieurs familles depuis la même variable, avec des noms
-familiaux distincts. L’aperçu signale les familles déjà existantes ; les cas restent indépendants.
+La famille range les cas : ce n’est pas un quatrième cas contenant tous les textes.
+Les personnes ou les entretiens sans valeur ne vont dans aucun cas ; leur nombre est indiqué.
 
-Pour une **variable de locuteur**, seules les interventions portant localement la modalité
-sont retenues, même si le locuteur n’est lié à aucune personne du registre. Une même personne
-peut contribuer à A dans un entretien, puis à B dans un autre. Les questions des enquêteurs
-exclus, les autres participants et les paroles sans locuteur ne sont pas ajoutés par voisinage.
-Pour une **variable d’entretien**, le cas réunit les sources entières portant la modalité,
-y compris questions, passages sans locuteur et futurs ajouts au texte.
+Avec une **variable de locuteur**, chaque cas réunit les paroles des locuteurs qui portent
+la valeur. Une même personne peut donc contribuer à A dans un entretien, puis à B dans un autre.
+Avec une **variable d’entretien**, chaque cas réunit les entretiens entiers qui portent la valeur.
 
-Un aperçu illisible ou incomplet ne prouve jamais qu’un cas est vide. Tu peux enregistrer
-sa règle, mais pas considérer les compteurs comme une garantie de lecture complète.
-Les ajouts manuels et les trois vues de matériaux fonctionnent comme pour les autres cas ;
-ils ne modifient pas les membres observés par la règle.
+### Compléter ou dégrouper une famille
 
-### Compléter ou dissoudre une famille
+Le bouton **…** d’une famille propose :
 
-Le filtre **Famille** du répertoire affiche ses cas et sa fiche. Une nouvelle modalité
-ne crée aucun cas pendant la lecture. Choisis **Compléter la famille**, puis
-**Prévisualiser la famille** pour sélectionner explicitement les nouvelles modalités voulues.
-Les modalités déjà présentes sont désactivées : pas de doublon dans une même famille.
-Le filtre de rôle de la famille reste conservé.
+- **Ajouter les cas manquants** : crée un cas pour une valeur ajoutée depuis à la variable.
+  Une nouvelle valeur ne crée jamais de cas toute seule ;
+- **Attributs de la famille** : voir la partie suivante ;
+- **Dégrouper, garder les cas…** : seul le rangement disparaît. Les cas gardent leur nom,
+  leur mémo et leurs passages. Il faut d’abord retirer les attributs calculés de la famille.
 
-Après une réponse non confirmée, **Réessayer la famille** reprend exactement les mêmes
-identités. **Abandonner la tentative** ne supprime pas ce qui aurait déjà été enregistré.
-Une modification concurrente peut imposer de refaire l’aperçu ; aucun lot partiel n’est ajouté.
-Changer de corpus abandonne les tentatives du corpus précédent.
+Renommer une variable ou une valeur ne renomme pas les cas. Une variable ou une valeur
+utilisée par un cas ne peut pas être supprimée, même après avoir dégroupé la famille.
 
-**Dissoudre la famille** demande confirmation. Seule l’organisation disparaît : les cas,
-noms, mémos, règles et ajouts manuels restent intacts. Une famille dont tous les cas ont été
-supprimés reste visible jusqu’à sa dissolution.
+## 2. Attributs : à remplir ou calculés
 
-Renommer une variable ou une modalité ne renomme pas les cas. Les règles continuent de
-suivre les mêmes identifiants. Une variable ou modalité utilisée par des cas ne peut pas
-être supprimée sans traiter ces usages ; une famille protège aussi sa variable de regroupement.
-Dissoudre ne retire pas les règles des cas : elles continuent donc de protéger leurs variables.
+Un attribut décrit un cas. Il y en a deux sortes :
 
-## 2. Attributs saisis ou dérivés
+- ceux que tu **remplis toi-même**, par exemple une étape de suivi ;
+- ceux qui sont **calculés** : SonalPi reprend la valeur d’une variable des entretiens
+  et la tient à jour.
 
-Un attribut décrit un cas. Deux origines sont distinguées :
+### Ajouter un attribut à un cas
 
-- **Saisi** : tu renseignes directement une propriété, par exemple le statut de suivi du dossier.
-- **Dérivé** : SonalPi utilise une variable des membres sélectionnés par la règle.
+Dans la fiche, clique sur **Ajouter un attribut** et choisis-le dans la liste.
+Les attributs **à remplir vous-même** demandent une valeur ; ceux **repris des entretiens**
+affichent la valeur trouvée avant l’ajout. Une valeur se modifie ensuite directement
+dans la fiche. Clique sur une valeur calculée pour voir d’où elle vient ou retirer l’attribut.
 
-### Définir et saisir un attribut
+### Gérer les attributs du corpus
 
-Dans l’onglet **Cas**, choisis **Attributs** pour ouvrir le registre partagé du corpus.
-Tu peux y créer un attribut de texte libre ou un attribut avec modalités, le renommer,
-modifier son domaine de saisie et le déclarer **privé**. Une modalité encore utilisée
-ne peut pas être retirée. Une définition encore liée à une valeur ou à une recette
-ne peut pas être supprimée avant traitement de ces usages.
+**Gérer les attributs du corpus**, en bas de la liste des cas, ouvre une fenêtre qui
+fonctionne comme celle des variables : la liste à gauche, l’attribut choisi à droite.
+Chaque changement est enregistré aussitôt.
 
-Ouvre ensuite un cas et déplie **Saisir un attribut**. Choisis sa définition et sa valeur.
-Les cas manuels, y compris vides, peuvent recevoir des valeurs saisies. Une valeur saisie
-et une recette ne peuvent pas occuper le même attribut sur le même cas.
+- **+ Ajouter** crée un attribut, dont tu saisis le nom à droite.
+- Sans modalité, l’attribut se remplit en **texte libre**. Ajoute des **modalités** pour
+  proposer une liste de choix ; tu peux en coller plusieurs, une par ligne. Si des cas ont
+  déjà une valeur écrite librement, vide-la d’abord.
+- **Public** ou **Privé** règle sa présence dans les exports.
+- **Où est-il utilisé ?** cite les familles et les cas concernés. Clique sur un cas pour l’ouvrir.
 
-### Dériver depuis une règle ou une famille
+Coche plusieurs attributs pour les rendre publics ou privés, ou les supprimer ensemble.
+Un attribut ou une modalité encore utilisé ne peut pas être supprimé.
 
-Pour un cas avec règle qui n’appartient pas à une famille, déplie
-**Dériver un attribut des membres de la règle**. Pour une famille, utilise le filtre
-**Famille**, puis **Attributs de la famille** et **Ajouter un attribut à la famille**.
-L’aperçu détaille chaque cas avant l’enregistrement.
+### Calculer un attribut pour toute une famille
+
+Dans le bouton **…** de la famille, choisis **Attributs de la famille**. Sélectionne à gauche
+une variable **à reprendre des entretiens** : la valeur trouvée dans chaque cas s’affiche.
+Clique ensuite sur **Ajouter à la famille**. Si un attribut porte déjà ce nom, il est réutilisé.
 
 Exemple : les locuteurs portent les variables **Établissement** et
-**Taille de l’établissement**. Tu crées les cas A/B/C depuis Établissement, puis choisis
-Taille comme attribut dérivé. Les deux variables doivent avoir la **même portée** : ici,
-celle du locuteur. Les dérivations entre portée entretien et portée locuteur ne sont
-pas proposées.
+**Taille de l’établissement**. Tu crées les cas A, B et C depuis Établissement,
+puis tu reprends Taille comme attribut. Les deux variables doivent décrire la même chose :
+des locuteurs, ou des entretiens.
 
-Le logiciel vérifie les valeurs sur l’ensemble des membres et entretiens concernés :
+SonalPi vérifie les valeurs dans tous les entretiens concernés :
 
-- aucune valeur connue : attribut absent ;
-- une valeur connue, même avec des données manquantes : disponible, avec avertissement ;
-- plusieurs valeurs contradictoires pour A : attribut suspendu pour **toute la famille A/B/C** ;
-- source illisible ou référence invalide : cohérence non vérifiable, sans valeur certifiée.
-
-La fiche conserve les observations locales pour expliquer le diagnostic. Une valeur
-localement cohérente de B n’est plus affichée comme disponible tant que le conflit de A
-suspend la recette familiale. Après correction des données et **Actualiser**, les valeurs
-sont recalculées sans perdre les cas, règles ou passages.
+- aucune valeur : l’attribut reste vide ;
+- une seule valeur, même si elle manque à certains endroits : elle est affichée, avec une remarque ;
+- plusieurs valeurs différentes dans un même cas, ou un entretien illisible : l’attribut reste
+  vide, et avec lui celui de **tous les cas de la famille**, jusqu’à la correction.
 
 Avoir une taille différente pour A et B est normal : le problème est d’avoir plusieurs
-tailles pour le même établissement sur le périmètre choisi. Une variation peut aussi
-être légitime, comme un âge qui change ; elle ne fournit simplement pas une valeur unique
-non datée.
+tailles pour le même établissement. Après correction, **Actualiser** recalcule les valeurs.
 
-**Les ajouts manuels ne modifient pas les attributs dérivés.** Ajouter au cas A un passage
-d’un locuteur de B n’introduit ni la taille de B ni ses données manquantes dans le calcul.
-Une variable privée propose un nouvel attribut privé par défaut. Vérifie malgré tout les
-noms de cas et de familles : ils peuvent eux-mêmes révéler une information sensible.
-
-Une famille portant une recette ne peut pas être dissoute avant retrait explicite de ses
-recettes. Dans un corpus distant, les sources de contrôle sont relues sous verrou lors de
-l’ajout d’une recette ; une modification concurrente impose de refaire l’aperçu.
+**Les passages ajoutés à la main ne changent pas les attributs calculés.**
+Une variable privée propose un attribut privé. Vérifie malgré tout les noms de cas
+et de familles : ils peuvent eux-mêmes révéler une information sensible.
 
 ## 3. Export vers QualCoder
 
@@ -320,10 +258,10 @@ Depuis **Organiser et exporter → Exporter le corpus**, choisis les entretiens,
 Vérifie le récapitulatif à droite, puis lance l’export et choisis sa destination.
 Le dossier produit s’ouvre comme un projet
 QualCoder et contient les transcriptions complètes, les passages des cas et les
-attributs disponibles. Les ajouts manuels font partie des matériaux exportés.
+attributs disponibles. Les passages ajoutés à la main sont exportés aussi.
 
-Les règles SonalPi ne deviennent pas des règles dynamiques dans QualCoder : le projet
-reçoit une photographie des matériaux au moment de l’export. Les familles sont
+Les cas ne se mettent plus à jour dans QualCoder : le projet
+reçoit une photographie de leur contenu au moment de l’export. Les familles sont
 conservées comme organisation de cas ; les noms et mémos sont visibles. Cette première
 version utilise le texte source : la pseudonymisation et le rapport détaillé des pertes
 restent à valider avant de partager un projet. L’audio et sa synchronisation sont

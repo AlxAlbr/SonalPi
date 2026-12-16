@@ -1,4 +1,4 @@
-import type { OngletDroite } from '../entretien/ongletsEntretien'
+import { cibleOutilVolet, consigneOutilVolet, type OngletDroite } from '../entretien/ongletsEntretien'
 import type { Ref } from 'vue'
 import type { EntretienRef, Note } from '../../../shared/format'
 import type { TableauBord } from '../../../shared/corpus/tableaubord'
@@ -111,7 +111,7 @@ export function creerParcoursPreparation(deps: DepsParcoursPreparation): Definit
         const modale = document.querySelector('.modale-note')
         if (!modale) return deps.ongletDroite.value === 'notes'
           ? '[data-tour="creer-note"]'
-          : '[data-tour="onglet-notes"]'
+          : cibleOutilVolet('notes')
         const titre = (modale.querySelector('.champ-titre-note input') as HTMLInputElement | null)?.value.trim()
         if (titre !== 'Avant l’entretien') return '.modale-note .champ-titre-note input'
         const corps = modale.querySelector('.zone-corps-note')?.textContent?.trim()
@@ -123,7 +123,7 @@ export function creerParcoursPreparation(deps: DepsParcoursPreparation): Definit
       fait: () => deps.ouvertId.value === deps.idEntretien() && notePreparationPresente(deps.notes.value),
       texte: () => {
         if (deps.vue.value !== 'entretien') return 'Ouvrez l’entretien préparatoire avec le crayon de sa carte.'
-        if (deps.ongletDroite.value !== 'notes') return 'Ouvrez l’onglet Notes.'
+        if (deps.ongletDroite.value !== 'notes') return `${consigneOutilVolet('notes')}.`
         if (!document.querySelector('.modale-note')) return 'Créez une note avec « + Note ».'
         return 'Intitulez-la « Avant l’entretien », ajoutez une question ou une hypothèse, puis validez.'
       },
