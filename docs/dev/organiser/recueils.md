@@ -109,5 +109,5 @@ affiché pendant la relecture des passages, pour garder le défilement et le cur
 Tests : `test/recueils.test.ts`, `test/recueilsStore.test.ts`,
 `test/recueilsRenderer.test.ts` et `e2e/recueils.e2e.ts`. Les interactions avec
 les cas sont aussi couvertes par `test/associationsPassage.test.ts`.
-Le [résumé des associations d’une sélection](cas.md#associations-du-passage-sélectionné)
-est commun aux cas et aux recueils.
+Le [panneau de l’entretien](cas.md#cas-et-recueils-dans-lentretien) qui liste les passages
+cités est commun aux cas et aux recueils.

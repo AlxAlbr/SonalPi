@@ -114,24 +114,27 @@ la recette. L’actualisation le rétablit après correction.
   ne les rend pas anonymes. L’[export QualCoder](export.md) matérialise les
   matériaux ; il ne conserve pas le dynamisme des règles.
 
-## Associations du passage sélectionné
+## Cas et recueils dans l’entretien
 
-L’entretien affiche un résumé repliable seulement lorsqu’une sélection existe.
-`src/renderer/editor/associationsPassage.ts` compare sa plage aux repères des
-ajouts manuels et des recueils, ainsi qu’aux règles de cas applicables dans cette
-source. Changer la sélection ne reprojette pas tout le corpus.
+`PanneauAssociationsEntretien.vue` affiche, dans le volet de droite de l’entretien, les
+cas ou les recueils qui reprennent le texte ouvert. Le même composant sert aux deux.
+`src/renderer/editor/associationsEntretien.ts` réutilise `projeterCas` et
+`resoudrePassageReference` avec un corpus réduit à cet entretien : aucune autre source
+n’est lue. Les ajouts manuels sont listés ; les contributions automatiques sont
+résumées en une phrase. Les cas dont la règle ne concerne personne ici sont omis.
 
-Les correspondances exactes, incluses et chevauchantes sont conservées. Un cas
-sépare l’ajout manuel et chaque raison automatique ; un recueil regroupe ses
-occurrences et laisse choisir celle à consulter. Cette consultation est disponible
-en lecture seule, empile le passage courant dans les
-[retours contextuels](../navigation-espaces.md#retours-au-travail-précédent) et donne
-le focus à l’occurrence de recueil après ouverture.
+`useAssociationsEntretien` recalcule la liste tant que le panneau est affiché : tout de
+suite après un changement de cas, de recueil ou d’entretien, après un court délai pendant
+la frappe. Le texte montré est celui de l’éditeur, sans pseudonymes. Un clic sur un passage relit
+son repère au moment du clic, pour suivre les corrections en cours.
 
-Les définitions de personnes sont réutilisées tant que leur répertoire et le
-tirage n’ont pas changé. Repère absent, règle invalide ou lecture impossible
-produisent un bilan incomplet, jamais un faux « aucune association ». Texte,
-règles, ajouts, retraits, tirages et changement de corpus renouvellent le résumé.
+Les boutons Cas et Recueils sont masqués par défaut. Le choix des boutons, limité à
+trois, est une préférence du poste (`ongletsEntretien.ts`) ; l’ancien réglage, qui
+retenait les boutons masqués, est repris s’il existe. Quand Notes ou Données est masqué,
+le guidage pas à pas renvoie vers les réglages.
+
+L’ouverture d’un cas ou d’un recueil empile le passage courant dans les
+[retours contextuels](../navigation-espaces.md#retours-au-travail-précédent).
 
 ## Où intervenir et vérifier
 
@@ -148,6 +151,7 @@ règles, ajouts, retraits, tirages et changement de corpus renouvellent le résu
 | Fiche : à vérifier, mémo, attributs, origine | `src/renderer/components/organiser/cas/FicheCas.vue`, `AttributsCasFiche.vue` |
 | Création et cas manquants d’une famille | `src/renderer/components/organiser/cas/CreationCas.vue` |
 | Attributs du corpus et d’une famille | `DefinitionsAttributsCas.vue`, `AttributsFamilleFiche.vue` |
+| Panneaux Cas et Recueils de l’entretien | `src/renderer/components/traiter/entretien/PanneauAssociationsEntretien.vue` |
 | Phrases affichées à propos d’un cas | `src/renderer/components/organiser/cas/texteCas.ts` |
 | Styles communs avec les recueils | `src/renderer/components/organiser/partages/commandes.css` |
 
@@ -156,6 +160,7 @@ Tests de référence : `test/cas.test.ts`, `test/casProjection.test.ts`,
 `test/casAttributsObservations.test.ts` et `test/texteCas.test.ts`. Les tests `cas*Renderer` et les scénarios
 `e2e/cas.e2e.ts`, `e2e/casFamilles.e2e.ts`, `e2e/casAttributs.e2e.ts` couvrent
 l’orchestration et l’interface. Pour la visibilité et les associations :
-`test/analysesCasVisibilite.test.ts`, `test/associationsPassage.test.ts`,
-`e2e/filtres-cas.e2e.ts` et `e2e/associations-passage.e2e.ts`.
+`test/analysesCasVisibilite.test.ts`, `test/associationsEntretien.test.ts`,
+`test/associationsPassage.test.ts`, `e2e/filtres-cas.e2e.ts` et
+`e2e/cas-recueils-entretien.e2e.ts`.
 Guide fonctionnel : [Utiliser les cas](../../user/cas.md).

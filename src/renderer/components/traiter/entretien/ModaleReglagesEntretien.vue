@@ -3,7 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import {
   CATALOGUE_ONGLETS, CATALOGUE_OUTILS_VOLET, ONGLETS_PAR_DEFAUT, ORDRE_ONGLETS, ORDRE_OUTILS_VOLET,
   afficherBarreTour, afficherOutilVolet, barreTourAffichee, basculerOnglet, deplacerOngletAffiche, ongletsAffiches,
-  outilsVoletAffiches, reinitialiserOnglets,
+  outilsVoletAffiches, outilsVoletComplets, reinitialiserOnglets,
   type OngletEntretien,
 } from '../../../composables/entretien/ongletsEntretien'
 
@@ -113,17 +113,24 @@ const titre = (id: OngletEntretien) => CATALOGUE_ONGLETS[id].libelleLong
 
           <div class="colonne">
             <h3>Boutons au-dessus du texte</h3>
-            <p class="aide-thm">La recherche reste toujours disponible (Ctrl+F).</p>
-            <label v-for="id in ORDRE_OUTILS_VOLET" :key="id" class="option">
+            <p class="aide-thm">Trois boutons au plus. La recherche reste toujours disponible (Ctrl+F).</p>
+            <label
+              v-for="id in ORDRE_OUTILS_VOLET"
+              :key="id"
+              class="option"
+              :class="{ indisponible: outilsVoletComplets && !outilsVoletAffiches.includes(id) }"
+            >
               <input
                 type="checkbox"
                 :data-outil="id"
                 :checked="outilsVoletAffiches.includes(id)"
+                :disabled="outilsVoletComplets && !outilsVoletAffiches.includes(id)"
                 @change="afficherOutilVolet(id, ($event.target as HTMLInputElement).checked)"
               />
               <img :src="CATALOGUE_OUTILS_VOLET[id].icone" alt="" />
               <span><b>{{ CATALOGUE_OUTILS_VOLET[id].libelle }}</b><small>{{ CATALOGUE_OUTILS_VOLET[id].description }}</small></span>
             </label>
+            <p class="indication" aria-live="polite">{{ outilsVoletComplets ? 'Décochez un bouton pour en ajouter un autre.' : '' }}</p>
           </div>
 
           <div class="colonne">
@@ -169,4 +176,6 @@ h4 { margin: 0.5rem 0 0; font-size: 0.8rem; color: #555; }
 .defaut { align-self: flex-start; }
 .option { display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.45rem; border: 1px solid #e5e5ef; border-radius: 6px; background: #fff; font-size: 0.8rem; cursor: pointer; }
 .option span { display: grid; min-width: 0; }
+.option.indisponible { background: #f7f7fa; cursor: default; }
+.option.indisponible > :not(input) { opacity: .55; }
 </style>

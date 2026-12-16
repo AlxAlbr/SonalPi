@@ -17,7 +17,7 @@ import { etatPresentationParcours, etatsCatalogue, recommanderParcoursSuivant } 
 import { creerCatalogue } from './catalogue'
 import { lireProgressionsDemo, serialiserProgressionsDemo } from './marqueur'
 import { creerParcoursPreparation } from './preparation'
-import { ongletsAffiches, type OngletDroite } from '../entretien/ongletsEntretien'
+import { cibleOutilVolet, consigneOutilVolet, ongletsAffiches, type OngletDroite } from '../entretien/ongletsEntretien'
 import { creerParcoursAnalyse, type DepsParcoursAnalyse } from './analyse'
 import type { DefinitionParcours, EtapeActive, EtapePasAPas, SurfaceGuide } from './types'
 import { creerParcoursOrganisation, type DepsParcoursOrganisation } from './organisation'
@@ -183,9 +183,9 @@ export function useGuide(deps: DepsGuide) {
           return '.modale-note-pied .principal'
         }
         const boutonNotes = document.querySelector('[data-tour="onglet-notes"]')
-        if (boutonNotes?.getAttribute('aria-expanded') !== 'true') return '[data-tour="onglet-notes"]'
+        if (boutonNotes?.getAttribute('aria-expanded') !== 'true') return cibleOutilVolet('notes')
         const formulaire = document.querySelector('.nouvelle-note-inline')
-        if (!formulaire) return '[data-tour="onglet-notes"]'
+        if (!formulaire) return cibleOutilVolet('notes')
         const titre = (formulaire.querySelector('[data-tour="note-titre"]') as HTMLInputElement | null)
           ?.value?.trim()
         const corps = formulaire.querySelector('.zone-corps-note')?.textContent?.trim()
@@ -221,7 +221,7 @@ export function useGuide(deps: DepsGuide) {
         const modale = document.querySelector('.modale-note')
         if (!modale) {
           if (deps.ongletDroite.value !== 'notes') {
-            return "Ouvrez l'onglet Notes pour consigner vos impressions à chaud."
+            return `${consigneOutilVolet('notes')} pour consigner vos impressions à chaud.`
           }
           return 'Cliquez sur « + Note » pour créer la note à chaud.'
         }
@@ -393,7 +393,7 @@ export function useGuide(deps: DepsGuide) {
         if (deps.vue.value !== 'entretien') return '[data-tour="carte-1Coordinatrice"] .crayon'
         return deps.ongletDroite.value === 'donnees'
           ? '.panneau.donnees'
-          : '[data-tour="onglet-donnees"]'
+          : cibleOutilVolet('donnees')
       },
       fait: () => {
         const id = Object.entries(deps.membership.value).find(([, r]) => r.titre === '1Coordinatrice')?.[0]
@@ -404,7 +404,7 @@ export function useGuide(deps: DepsGuide) {
       },
       texte: () =>
         deps.vue.value === 'entretien'
-          ? "Ouvrez l'onglet Données, puis renseignez une valeur, par exemple le lieu de l'entretien."
+          ? `${consigneOutilVolet('donnees')}, puis renseignez une valeur, par exemple le lieu de l'entretien.`
           : "Ouvrez l'entretien 1Coordinatrice avec le crayon de sa carte.",
       retest: () => "modifier ou compléter les valeurs saisies",
       fini: () =>

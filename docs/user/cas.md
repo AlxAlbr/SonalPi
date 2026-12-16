@@ -94,10 +94,11 @@ Tu peux compléter tous les cas de cette façon, quel que soit leur contenu de d
 Un nom de cas déjà utilisé est signalé ; l’interface propose alors d’associer le
 passage au cas existant plutôt que de créer un doublon.
 
-Après avoir sélectionné un passage, déplie **Associations du passage** au-dessus
-de la transcription pour retrouver ses cas. Le résumé indique si le lien vient
-d’un ajout à la main, d’un cas qui réunit ce passage automatiquement, ou des deux. Cliquer le nom ouvre le
-cas et conserve un retour vers la sélection.
+Pour garder les cas sous les yeux pendant la lecture, affiche leur panneau à droite du
+texte : coche **Cas** dans les réglages de l’affichage (⚙), sous **Boutons au-dessus du
+texte**. Il liste les cas qui reprennent l’entretien, avec les passages ajoutés à la main
+et ce qui est réuni automatiquement. Cliquer sur le nom ouvre le cas et garde un retour
+vers l’entretien.
 
 ### Exemple : les paroles de Marie et les passages sur Marie
 
