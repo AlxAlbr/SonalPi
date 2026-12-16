@@ -15,6 +15,8 @@ import LexicoOptions from './LexicoOptions.vue'
 import LexicoOccurrences from './LexicoOccurrences.vue'
 import ProgressionCalcul from '../ProgressionCalcul.vue'
 import LexicoActions from './LexicoActions.vue'
+import EnteteTri from '../EnteteTri.vue'
+import { ordreColonne, triSuivant, type TriColonne } from '../triColonnes'
 
 // Panneau principal de Lexico : le tableau des formes et ses actions de traitement au centre,
 // les occurrences de la forme choisie à droite.
@@ -31,9 +33,11 @@ const {
   membership, variables,
 } = utiliserSonal()
 
-type ColonneTri = 'forme' | 'occurrences' | 'entretiens' | number
+type ColonneTri = 'forme' | 'occurrences' | 'entretiens' | `groupe:${string}`
 const recherche = ref('')
-const tri = ref<{ colonne: ColonneTri; sens: 1 | -1 }>({ colonne: 'occurrences', sens: -1 })
+/** Les formes les plus fréquentes d'abord. */
+const TRI_INITIAL: TriColonne<ColonneTri> = { colonne: 'occurrences', sens: -1 }
+const tri = ref<TriColonne<ColonneTri>>({ ...TRI_INITIAL })
 /** Formes cochées pour un traitement, dans l'ordre des clics : il sert aux concaténations. */
 const formesCochees = ref<string[]>([])
 const limite = ref(PAS_AFFICHAGE)
@@ -74,12 +78,22 @@ const lignesFiltrees = computed(() => {
       && (!terme || normaliser(ligne.forme).includes(terme)))
     .map((ligne) => ({ ligne, cellules: repartition ? cellulesLexico(repartition, ligne.forme, ligne.occurrences) : [] }))
 })
+const groupes = computed(() => repartitionLexico.value?.groupes ?? [])
+const colonneGroupe = (id: string): ColonneTri => `groupe:${id}`
+/** Tri appliqué : si sa colonne a disparu avec la comparaison, le tableau revient au tri par total. */
+const triApplique = computed(() => {
+  const { colonne } = tri.value
+  const presente = colonne === 'forme' || colonne === 'occurrences'
+    || (colonne === 'entretiens' ? !groupes.value.length : groupes.value.some((groupe) => colonneGroupe(groupe.id) === colonne))
+  return presente ? tri.value : TRI_INITIAL
+})
 const lignesTriees = computed(() => {
-  const { colonne, sens } = tri.value
+  const { colonne, sens } = triApplique.value
+  const rangGroupe = groupes.value.findIndex((groupe) => colonneGroupe(groupe.id) === colonne)
   const valeur = reglagesLexico.value.valeur
-  const cle = (item: { ligne: LigneLexico; cellules: CelluleLexico[] }) => typeof colonne === 'number'
-    ? valeurCelluleLexico(item.cellules[colonne] ?? { effectif: 0, pourcentage: 0, specificite: 0 }, valeur)
-    : colonne === 'forme' ? 0 : item.ligne[colonne]
+  const cle = (item: { ligne: LigneLexico; cellules: CelluleLexico[] }) => rangGroupe >= 0
+    ? valeurCelluleLexico(item.cellules[rangGroupe] ?? { effectif: 0, pourcentage: 0, specificite: 0 }, valeur)
+    : colonne === 'entretiens' ? item.ligne.entretiens : item.ligne.occurrences
   return [...lignesFiltrees.value].sort((a, b) => {
     const resultat = colonne === 'forme' ? a.ligne.forme.localeCompare(b.ligne.forme, 'fr') : cle(a) - cle(b)
     return resultat * sens || a.ligne.forme.localeCompare(b.ligne.forme, 'fr')
@@ -87,7 +101,6 @@ const lignesTriees = computed(() => {
 })
 const lignesVisibles = computed(() => lignesTriees.value.slice(0, limite.value))
 const totalOccurrences = computed(() => lignesFiltrees.value.reduce((somme, item) => somme + item.ligne.occurrences, 0))
-const groupes = computed(() => repartitionLexico.value?.groupes ?? [])
 const ligneSelectionnee = computed(() => lignesLexico.value.find((ligne) => ligne.forme === formeSelectionnee.value) ?? null)
 
 const marquante = (cellule: CelluleLexico) => celluleMarquanteLexico(cellule, reglagesLexico.value.seuil)
@@ -114,16 +127,13 @@ const libelleGroupe = (index: number) => {
   return groupe ? `${groupe.libelle} · ${formaterEntierLexico(groupe.taille)} occurrences` : ''
 }
 
-function choisirTri(colonne: ColonneTri) {
-  tri.value = tri.value.colonne === colonne
-    ? { colonne, sens: tri.value.sens === 1 ? -1 : 1 }
-    : { colonne, sens: colonne === 'forme' ? 1 : -1 }
-}
-function indicateurTri(colonne: ColonneTri): 'ascending' | 'descending' | 'none' {
-  if (tri.value.colonne !== colonne) return 'none'
-  return tri.value.sens === 1 ? 'ascending' : 'descending'
-}
-const fleche = (colonne: ColonneTri) => ({ ascending: '↑', descending: '↓', none: '' })[indicateurTri(colonne)]
+/** Colonnes triables, dans l'ordre du tableau. */
+const colonnes = computed<Array<{ id: ColonneTri; nom: string; abrege?: string; detail?: string }>>(() => [
+  { id: 'forme', nom: 'Forme' },
+  { id: 'occurrences', nom: 'Total' },
+  ...groupes.value.map((groupe, index) => ({ id: colonneGroupe(groupe.id), nom: groupe.libelle, abrege: groupe.court, detail: libelleGroupe(index) })),
+  ...(groupes.value.length ? [] : [{ id: 'entretiens' as const, nom: 'Entretiens' }]),
+])
 
 function formeCochee(forme: string): boolean {
   return formesCochees.value.includes(forme)
@@ -267,12 +277,15 @@ async function exporter(format: FormatExportLexico) {
         <table v-else>
           <thead><tr>
             <th class="col-coche"><span class="sr-only">Cocher pour un traitement</span></th>
-            <th class="col-forme" :aria-sort="indicateurTri('forme')"><button @click="choisirTri('forme')">Forme<span class="fleche" aria-hidden="true">{{ fleche('forme') }}</span></button></th>
-            <th :aria-sort="indicateurTri('occurrences')"><button @click="choisirTri('occurrences')">Total<span class="fleche" aria-hidden="true">{{ fleche('occurrences') }}</span></button></th>
-            <th v-for="(groupe, index) in groupes" :key="groupe.id" :aria-sort="indicateurTri(index)" :title="libelleGroupe(index)">
-              <button :aria-label="groupe.libelle" @click="choisirTri(index)">{{ groupe.court }}<span class="fleche" aria-hidden="true">{{ fleche(index) }}</span></button>
+            <th v-for="colonne in colonnes" :key="colonne.id" :class="{ 'col-forme': colonne.id === 'forme' }" :aria-sort="ordreColonne(triApplique, colonne.id)">
+              <EnteteTri
+                :nom="colonne.nom"
+                :abrege="colonne.abrege"
+                :detail="colonne.detail"
+                :ordre="ordreColonne(triApplique, colonne.id)"
+                @trier="tri = triSuivant(triApplique, colonne.id)"
+              />
             </th>
-            <th v-if="!groupes.length" :aria-sort="indicateurTri('entretiens')"><button @click="choisirTri('entretiens')">Entretiens<span class="fleche" aria-hidden="true">{{ fleche('entretiens') }}</span></button></th>
             <th class="col-chevron"><span class="sr-only">Occurrences</span></th>
           </tr></thead>
           <tbody>
@@ -400,8 +413,6 @@ th {
   text-align: right;
   white-space: nowrap;
 }
-th button { width: 100%; box-sizing: border-box; padding: 0.35rem 0.45rem; border: 0; background: none; color: inherit; font: inherit; text-align: inherit; cursor: pointer; }
-.fleche { display: inline-block; width: 0.7rem; text-align: center; }
 td { width: 1%; padding: 0.38rem 0.45rem; border-bottom: 1px solid #ecece8; color: #222; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 th.col-forme, td.col-forme { text-align: left; }
 /* La forme reste visible quand on fait défiler les colonnes de groupes. */

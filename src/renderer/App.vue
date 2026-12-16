@@ -233,7 +233,6 @@ const {
 }
 .contenu-app {
   min-width: 0;
-  max-width: 1250px;
   /* La marge de droite ne dépend pas de la présence d'une barre de défilement. */
   padding-left: 0.75rem;
   padding-right: 1rem;

@@ -5,7 +5,8 @@ import type { Categorie } from '../../../../shared/format'
 import type { CelluleAnalyseCroisee } from '../../../../shared/analysesCroisees/types'
 import { utiliserSonal } from '../../../composables/sonal'
 import DetailCelluleAnalyse from './DetailCelluleAnalyse.vue'
-import MatriceThemesMateriaux from './MatriceThemesMateriaux.vue'
+import MatriceThemesMateriaux, { type ColonneMatrice } from './MatriceThemesMateriaux.vue'
+import { triSuivant, type TriColonne } from '../triColonnes'
 import BoutonInfo from '../../app/BoutonInfo.vue'
 import ProgressionCalcul from '../ProgressionCalcul.vue'
 
@@ -28,7 +29,8 @@ const {
 /** Le mode de lecture du tableau reste replié derrière l'icône info. */
 const aideOuverte = ref(false)
 const afficherThemesSansResultat = ref(true)
-const triThemes = ref<'ordre' | 'nom' | 'total'>('ordre')
+/** Tri choisi dans les en-têtes ; null pour l'ordre du corpus. */
+const tri = ref<TriColonne<ColonneMatrice> | null>(null)
 const rechercheThemes = ref('')
 const menuOuvert = ref<'options' | 'export' | null>(null)
 const messageExport = ref('')
@@ -49,6 +51,19 @@ const normaliser = (texte: string) => texte.normalize('NFD').replace(/\p{Diacrit
 const rechercheThemesNormalisee = computed(() => normaliser(rechercheThemes.value.trim()))
 const idsThemesAppliques = computed(() => selectionAppliquee.value?.themes ?? [])
 const idsEntretiensAppliques = computed(() => selectionAppliquee.value?.entretiens ?? [])
+/** Tri appliqué : si l'entretien qui servait au tri n'est plus affiché, les thèmes reprennent l'ordre du corpus. */
+const triApplique = computed(() => {
+  const colonne = tri.value?.colonne
+  if (!colonne?.startsWith('entretien:')) return tri.value
+  return entretiensAffiches.value.some(({ id }) => colonne === `entretien:${id}`) ? tri.value : null
+})
+/** Valeur d'un thème dans la colonne triée ; null si elle est indisponible. */
+function valeurTriee(themeId: string, colonne: ColonneMatrice): number | null {
+  const mesure = mesureAnalyseCroisee.value
+  if (colonne === 'total') return resultatAnalyseCroisee.value?.totaux.lignes[themeId]?.[mesure] ?? null
+  const cellule = cellulesAnalyseCroisee.value.find((item) => item.themeId === themeId && colonne === `entretien:${item.entretienId}`)
+  return cellule?.[mesure] ?? null
+}
 const themesAffiches = computed(() => idsThemesAppliques.value
   .map((id) => codebook.value.find((item) => item.id === id))
   .filter((item): item is Categorie => Boolean(item))
@@ -56,13 +71,16 @@ const themesAffiches = computed(() => idsThemesAppliques.value
     || cellulesAnalyseCroisee.value.some((cellule) => cellule.themeId === item.id && cellule.passages > 0))
   .filter((item) => !rechercheThemesNormalisee.value || normaliser(item.nom).includes(rechercheThemesNormalisee.value))
   .sort((a, b) => {
-    if (triThemes.value === 'nom') return a.nom.localeCompare(b.nom, 'fr')
-    if (triThemes.value === 'total') {
-      const valeurA = resultatAnalyseCroisee.value?.totaux.lignes[a.id]?.[mesureAnalyseCroisee.value] ?? -1
-      const valeurB = resultatAnalyseCroisee.value?.totaux.lignes[b.id]?.[mesureAnalyseCroisee.value] ?? -1
-      return valeurB - valeurA || a.nom.localeCompare(b.nom, 'fr')
-    }
-    return idsThemesAppliques.value.indexOf(a.id) - idsThemesAppliques.value.indexOf(b.id)
+    // Sans tri, la liste est déjà dans l'ordre du corpus.
+    if (!triApplique.value) return 0
+    const { colonne, sens } = triApplique.value
+    const parNom = a.nom.localeCompare(b.nom, 'fr')
+    if (colonne === 'theme') return parNom * sens
+    const valeurA = valeurTriee(a.id, colonne)
+    const valeurB = valeurTriee(b.id, colonne)
+    // Comme dans un tableur, les cases sans valeur restent en bas dans les deux sens.
+    if (valeurA === null || valeurB === null) return Number(valeurA === null) - Number(valeurB === null) || parNom
+    return (valeurA - valeurB) * sens || parNom
   }))
 const entretiensAffiches = computed(() => idsEntretiensAppliques.value
   .filter((id) => afficherEntretiensSansResultatAnalyse.value
@@ -108,7 +126,7 @@ function basculerMenu(menu: 'options' | 'export') {
 function retablirOptions() {
   afficherThemesSansResultat.value = true
   afficherEntretiensSansResultatAnalyse.value = true
-  triThemes.value = 'ordre'
+  tri.value = null
   modeTexteAnalyseCroisee.value = 'pseudonymise'
 }
 
@@ -174,9 +192,7 @@ async function exporter(format: 'csv' | 'tsv', disposition: 'large' | 'long'): P
             <legend>Lignes et colonnes</legend>
             <label class="choix"><input v-model="afficherThemesSansResultat" type="checkbox"> Afficher les thèmes sans résultat</label>
             <label class="choix"><input v-model="afficherEntretiensSansResultatAnalyse" type="checkbox"> Afficher les entretiens sans résultat</label>
-            <label class="ligne">Trier les thèmes
-              <select v-model="triThemes"><option value="ordre">Ordre du corpus</option><option value="nom">Nom</option><option value="total">Total décroissant</option></select>
-            </label>
+            <button class="lien" :disabled="!triApplique" @click="tri = null">Remettre les thèmes dans l’ordre du corpus</button>
           </fieldset>
           <fieldset>
             <legend>Texte des passages</legend>
@@ -219,6 +235,8 @@ async function exporter(format: 'csv' | 'tsv', disposition: 'large' | 'long'): P
           :indisponibles="resultatAnalyseCroisee.sourcesIndisponibles"
           :totaux="resultatAnalyseCroisee.totaux"
           :selection="selectionCelluleAnalyseCroisee"
+          :tri="triApplique"
+          @trier="tri = triSuivant(triApplique, $event)"
           @selectionner="selectionnerCellule"
         />
       </main>
@@ -227,7 +245,7 @@ async function exporter(format: 'csv' | 'tsv', disposition: 'large' | 'long'): P
         <span>Comment lire ce tableau</span>
       </div>
       <div v-if="aideOuverte" class="gabarit-aide aide-analyse">
-        <p>Le tableau croise les thèmes choisis (en lignes) avec les entretiens choisis (en colonnes). Cliquez sur une case pour lire les passages qui y contribuent.</p>
+        <p>Le tableau croise les thèmes choisis (en lignes) avec les entretiens choisis (en colonnes). Cliquez sur une case pour lire les passages qui y contribuent, ou sur un en-tête pour trier les thèmes.</p>
         <p><strong>Passages</strong> : nombre de passages codés avec le thème. <strong>Volume</strong> : nombre de caractères de ces passages. <strong>Couverture</strong> : part du texte de l’entretien couverte par le thème.</p>
         <p>Un passage portant plusieurs thèmes compte dans chacune de leurs lignes. Les valeurs des thèmes ne sont donc pas toujours additionnables.</p>
       </div>
@@ -324,14 +342,13 @@ select, .recherche {
 .options legend { margin-bottom: 0.25rem; padding: 0; color: #333; font-weight: 600; }
 .options .choix { display: flex; align-items: flex-start; gap: 0.4rem; cursor: pointer; }
 .options .choix input { margin: 0.15rem 0 0; }
-.options .ligne { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
-.options .ligne select { padding: 0.2rem 0.35rem; font-size: 0.8rem; }
 .menu-export { display: grid; gap: 0.35rem; width: 16rem; }
 .menu-export button { padding: 0.35rem 0.5rem; border: 0; border-radius: 5px; background: none; font: inherit; text-align: left; cursor: pointer; }
 .menu-export button:hover:not(:disabled) { background: #f0f3f8; }
 .menu-export button:disabled { color: #999; cursor: default; }
 .lien { justify-self: start; padding: 0; border: 0; background: none; color: #1d5fae; font-size: 0.76rem; cursor: pointer; }
-.lien:hover { text-decoration: underline; }
+.lien:hover:not(:disabled) { text-decoration: underline; }
+.lien:disabled { color: #999; cursor: default; }
 .discret { margin: 0 0 0.2rem; color: #6b6b66; font-size: 0.78rem; }
 .etat { margin: 0.55rem 0 0; padding: 0.4rem 0.65rem; border-radius: 6px; background: #edf5ff; font-size: 0.8rem; overflow-wrap: anywhere; }
 .avertissement { background: #fff2d9; }

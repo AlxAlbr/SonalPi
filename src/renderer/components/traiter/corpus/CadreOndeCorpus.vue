@@ -1,11 +1,15 @@
 <script setup lang="ts">
-defineProps<{ source: string | null }>()
+defineProps<{
+  source: string | null
+  /** Vrai si un audio est lié, même quand sa forme d'onde n'est pas encore prête. */
+  audio?: boolean
+}>()
 </script>
 
 <template>
   <div class="spectro-cadre">
     <img v-if="source" class="spectro" :src="source" alt="" draggable="false" loading="lazy" />
-    <div v-else class="spectro-vide">pas d’audio</div>
+    <div v-else-if="!audio" class="spectro-vide">pas d’audio</div>
     <slot />
   </div>
 </template>

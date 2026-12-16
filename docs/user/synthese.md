@@ -7,7 +7,8 @@ ses critères occupent la colonne de gauche, les résultats la colonne de droite
 1. Choisissez au moins un thème ou un cas dans le panneau de critères.
 2. Ajoutez si besoin des entretiens, variables ou personnes.
 3. Cliquez sur **Calculer**.
-4. Utilisez **Vue d’ensemble** pour voir la répartition dans les transcriptions, ou
+4. Utilisez **Vue d’ensemble** pour voir la répartition dans les transcriptions,
+   **Entretiens concernés** pour n’afficher que les entretiens qui ont au moins un extrait, ou
    **Extraits** pour lire et copier les passages.
 
 La vue d’ensemble représente la progression dans la transcription, et non la durée audio.
