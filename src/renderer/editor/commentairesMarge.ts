@@ -5,14 +5,15 @@ import { estOrpheline } from '../../shared/entretien/annotation'
 import type { Annotation } from '../../shared/entretien/annotation'
 import type { Entretien } from '../../shared/entretien/entretien'
 import { decorationsPluginKey } from './decorations'
+import { placerCartes, type CarteAPlacer } from './placementCommentaires'
 
 export const commentairesPluginKey = new PluginKey('sonal-commentaires-marge')
 
 /**
  *  Marge des commentaires : chaque commentaire a UNE carte, même s'il couvre
- *  plusieurs tours de parole. Elle est insérée au début du passage commenté et
- *  flotte à droite du texte (voir editeur.css) : elle s'affiche donc à sa hauteur,
- *  et les cartes proches s'empilent sans se recouvrir.
+ *  plusieurs tours de parole. Elle est insérée en tête du tour où commence le passage
+ *  et flotte à droite du texte (voir editeur.css), puis descend à hauteur du passage
+ *  (voir placementCommentaires.ts). Les cartes proches s'empilent sans se recouvrir.
  *
  *  Le survol d’une plage repère sa carte par une méta de transaction.
  *  Le survol inverse reste un simple style CSS.
@@ -72,6 +73,20 @@ function debutPassage(state: EditorState, a: Annotation): number {
   return suivant < a.to ? suivant : a.from
 }
 
+/** Tête du tour qui contient cette position. */
+function debutTour(state: EditorState, pos: number): number {
+  return pos > state.doc.content.size ? pos : state.doc.resolve(pos).start()
+}
+
+/** Cartes présentes à l'écran, dans l'ordre du texte, avec la position de leur passage. */
+function cartesAPlacer(view: EditorView, entretien: Entretien): CarteAPlacer[] {
+  const parId = new Map(commentairesVisibles(entretien).map((a) => [a.id, a]))
+  return [...view.dom.querySelectorAll<HTMLElement>('.carte-commentaire')].flatMap((carte) => {
+    const a = parId.get(carte.dataset.commentaireId ?? '')
+    return a ? [{ carte, passage: debutPassage(view.state, a) }] : []
+  })
+}
+
 interface EtatMarge {
   decos: DecorationSet
   /** Ids de commentaires actuellement survolés (souris sur carte ou plage). */
@@ -94,21 +109,29 @@ function construire(
   // Plages surlignées au survol (décorations INLINE : PM gère son propre DOM).
   for (const a of commentaires) {
     if (!survolSet.has(a.id)) continue
-    decos.push(Decoration.inline(a.from, a.to, { class: 'survol-commentaire' }))
+    decos.push(Decoration.inline(a.from, a.to, { nodeName: 'span', class: 'survol-commentaire' }))
   }
 
   // Empilement par position dans le texte, pas par ordre d'édition :
   // modifier un commentaire ancien ne déplace pas sa carte.
+  const tours = new Set<number>()
   for (const a of [...commentaires].sort((x, y) => x.from - y.from || x.to - y.to)) {
     const survolee = survolSet.has(a.id)
+    const tour = debutTour(state, debutPassage(state, a))
+    tours.add(tour)
     decos.push(
-      Decoration.widget(debutPassage(state, a), () => construireCarteCommentaire(a, editer, survolee), {
-        // Après le nom du locuteur, qui occupe la même position en début de tour.
+      Decoration.widget(tour, () => construireCarteCommentaire(a, editer, survolee), {
+        // Après le nom du locuteur, qui occupe la même position.
         side: -0.5,
         // Une modification comme un survol doivent redessiner la carte.
         key: `c:${a.id}:${a.auteur}:${a.texte}:${survolee ? 1 : 0}`,
       }),
     )
+  }
+  for (const tour of tours) {
+    if (tour > state.doc.content.size) continue
+    const $tour = state.doc.resolve(tour)
+    if ($tour.depth > 0) decos.push(Decoration.node($tour.before(), $tour.after(), { class: 'tour-commente' }))
   }
   return DecorationSet.create(state.doc, decos)
 }
@@ -155,6 +178,31 @@ export function pluginCommentairesMarge(entretien: Entretien, editer: (id: strin
         }
         return { decos: value.decos.map(tr.mapping, tr.doc), survol }
       },
+    },
+    view(view) {
+      let image = 0
+      let taille = ''
+      const mesurer = () => `${view.dom.offsetWidth}x${view.dom.offsetHeight}`
+      const placer = () => {
+        placerCartes(view, cartesAPlacer(view, entretien))
+        taille = mesurer()
+      }
+      // La largeur de la fenêtre ou la taille du texte déplacent les lignes, donc les passages.
+      const observateur = new ResizeObserver(() => {
+        if (mesurer() === taille) return
+        cancelAnimationFrame(image)
+        image = requestAnimationFrame(placer)
+      })
+      observateur.observe(view.dom)
+      return {
+        update(_view, avant) {
+          if (commentairesPluginKey.getState(avant)?.decos !== commentairesPluginKey.getState(view.state)?.decos) placer()
+        },
+        destroy() {
+          cancelAnimationFrame(image)
+          observateur.disconnect()
+        },
+      }
     },
     props: {
       decorations(state) {

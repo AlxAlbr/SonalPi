@@ -10,6 +10,8 @@ import {
   ajouterParModale,
   ouvrirEditionThemes,
   fermerEditionThemes,
+  choisirTheme,
+  demanderSuppressionTheme,
   selectionner,
   compterAnnotations,
 } from './util'
@@ -28,7 +30,7 @@ test('liste longue de thèmes : le panneau défile seul, on peut coder le début
   // Beaucoup de thèmes : 25 ajouts via la fenêtre d'édition (le seed en a 7) →
   // la liste déborde largement du panneau, les derniers ajouts sont hors écran.
   await ouvrirEditionThemes(page)
-  const ajouter = page.locator('.modale-themes .mini', { hasText: '+ Thème' })
+  const ajouter = page.locator('.modale-themes .ajouter-thm')
   for (let i = 0; i < 25; i++) await ajouter.click()
   await fermerEditionThemes(page)
   await expect(page.locator('.theme-coder')).toHaveCount(32)
@@ -68,7 +70,7 @@ test('créer un thème depuis l’entretien (fenêtre d’édition) → apparaî
   // L'entretien s'ouvre sur l'ACCUEIL (défaut) → on passe à Thématiques.
   await page.locator('.onglets button[data-onglet="themes"]').click()
   await ouvrirEditionThemes(page)
-  await page.locator('.modale-themes .mini', { hasText: '+ Thème' }).click()
+  await page.locator('.modale-themes .ajouter-thm').click()
   await expect(page.locator('.liste-thm li[data-nom="Nouveau thème"]')).toHaveCount(1)
   await fermerEditionThemes(page)
   await expect(page.locator('.theme-coder', { hasText: 'Nouveau thème' })).toHaveCount(1)
@@ -206,9 +208,9 @@ test('supprimer un thème utilisé exige de fermer l’entretien avant de confir
   await coderTheme(page, 'Lieu')
   await expect(page.locator('.editeur .annot')).toHaveCount(1)
 
-  // ✕ sur « Lieu » (fenêtre d'édition) → confirmation annonçant 1 codage retiré.
+  // Supprimer « Lieu » (fenêtre d'édition) → confirmation annonçant 1 codage retiré.
   await ouvrirEditionThemes(page)
-  await page.locator('.liste-thm li[data-nom="Lieu"] .x').click()
+  await demanderSuppressionTheme(page, 'Lieu')
   await expect(page.locator('.confirm-suppr .alerte-usage')).toContainText('1 passage(s) codé(s)')
   await expect(page.locator('dialog.dialogue-suppression')).toContainText('Enregistrez-le et fermez-le')
   await expect(page.locator('.confirm-suppr .danger')).toHaveCount(0)
@@ -217,7 +219,7 @@ test('supprimer un thème utilisé exige de fermer l’entretien avant de confir
   await expect(page.locator('.editeur .annot')).toHaveCount(1)
   await retourCorpus(page)
   await ouvrirEditionThemes(page)
-  await page.locator('.liste-thm li[data-nom="Lieu"] .x').click()
+  await demanderSuppressionTheme(page, 'Lieu')
   await page.locator('.confirm-suppr .danger').click()
   await expect(page.locator('.liste-thm li[data-nom="Lieu"]')).toHaveCount(0)
   await fermerEditionThemes(page)
@@ -240,7 +242,7 @@ test('le Journal ne restaure pas un codage dont le thème a été supprimé', as
     await expect(page.locator('.editeur .annot')).toHaveCount(0)
     await expect(page.locator('.tete .etat')).toHaveText('à jour')
     await ouvrirEditionThemes(page)
-    await page.locator('.liste-thm li[data-nom="Lieu"] .x').click()
+    await demanderSuppressionTheme(page, 'Lieu')
     await page.locator('dialog.dialogue-suppression').getByRole('button', { name: 'Supprimer', exact: true }).click()
     await expect(page.locator('.liste-thm li[data-nom="Lieu"]')).toHaveCount(0)
     await fermerEditionThemes(page)
@@ -280,7 +282,7 @@ test('supprimer depuis l’entretien un thème utilisé par un AUTRE entretien :
   // L'entretien s'ouvre sur l'ACCUEIL (défaut) → on passe à Thématiques.
   await page.locator('.onglets button[data-onglet="themes"]').click()
   await ouvrirEditionThemes(page)
-  await page.locator('.liste-thm li[data-nom="Lieu"] .x').click()
+  await demanderSuppressionTheme(page, 'Lieu')
   const alerte = page.locator('.confirm-suppr .alerte-usage')
   await expect(alerte).toContainText('2 passage(s) codé(s)')
   await expect(alerte).toContainText('1 dans cet entretien, 1 dans d’autres entretiens')
@@ -293,7 +295,7 @@ test('supprimer depuis l’entretien un thème utilisé par un AUTRE entretien :
   await fermerEditionThemes(page)
   await retourCorpus(page)
   await ouvrirEditionThemes(page)
-  await page.locator('.liste-thm li[data-nom="Lieu"] .x').click()
+  await demanderSuppressionTheme(page, 'Lieu')
   await page.locator('.confirm-actions').getByRole('button', { name: 'Supprimer quand même', exact: true }).click()
   await expect(page.locator('.liste-thm li[data-nom="Lieu"]')).toHaveCount(0)
   await expect.poll(usages).toBe(0)
@@ -310,7 +312,7 @@ test('thème inactif : marquage masqué dans l\'éditeur et codage refusé', asy
 
   // Décocher « Lieu » (passer en passif) dans la fenêtre d'édition.
   await ouvrirEditionThemes(page)
-  const caseActif = page.locator('.liste-thm li[data-nom="Lieu"] .actif input')
+  const caseActif = (await choisirTheme(page, 'Lieu')).locator('.actif-thm input')
   await caseActif.setChecked(false)
   await expect(page.locator('.liste-thm li[data-nom="Lieu"]')).toHaveClass(/inactif/)
   await fermerEditionThemes(page)
@@ -376,9 +378,9 @@ test('créer un thème : le champ nom est auto-focusé et présélectionné', as
   await page.locator('.onglets button[data-onglet="themes"]').click()
   await ouvrirEditionThemes(page)
 
-  // « + Thème » → le champ nom du nouveau thème reçoit le focus.
-  await page.locator('.modale-themes .mini', { hasText: '+ Thème' }).click()
-  const nom = page.locator('.liste-thm li[data-nom="Nouveau thème"] .nom-thm')
+  // « + Ajouter » → le champ nom du nouveau thème reçoit le focus.
+  await page.locator('.modale-themes .ajouter-thm').click()
+  const nom = page.locator('.modale-themes .nom-thm')
   await expect(nom).toBeFocused()
 
   // Présélectionné : taper REPLACE « Nouveau thème » sans rien effacer.

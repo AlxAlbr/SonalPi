@@ -1,531 +1,491 @@
 <script setup lang="ts">
-import { ref, onMounted, computed, nextTick } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
+import { brancheTheme, visiblesThemes } from '../../../../../shared/corpus/categories'
 import { utiliserSonal } from '../../../../composables/sonal'
-import { visiblesThemes } from '../../../../../shared/corpus/categories'
 import { operationGlobaleEnCours } from '../../../../operationGlobaleCorpus'
 import DialogueSuppression from '../DialogueSuppression.vue'
+import FenetreEdition from '../FenetreEdition.vue'
+import ListeSuppression from '../ListeSuppression.vue'
+import { useCoches } from '../../../../composables/corpus/useCoches'
+import ChoixParent from './ChoixParent.vue'
 
 /**
- *  Fenêtre d'ÉDITION des thèmes : le crayon ouvre une modale, la consultation
- *  reste compacte dans les panneaux. PARTAGÉE par les écrans Corpus et
- *  Entretien — même modèle (le codebook corpus).
- *  Supprimer un thème demande toujours une confirmation. Si le thème est utilisé,
- *  la confirmation le signale en évidence et la suppression reste possible :
- *  elle retire alors aussi les passages codés avec ce thème.
+ *  Fenêtre d'édition des thèmes, partagée par les écrans Corpus et Entretien.
+ *  L'arbre est à gauche, le thème choisi se modifie à droite.
+ *  Cocher des thèmes propose de les modifier ou de les supprimer ensemble.
+ *  Supprimer demande toujours une confirmation. Si un thème est utilisé, elle le signale en évidence
+ *  et la suppression reste possible : elle retire alors aussi les passages codés avec ce thème.
  */
 const props = defineProps<{ contexte: 'corpus' | 'entretien' }>()
 defineEmits<{ fermer: [] }>()
 
 const {
+  codebook,
   usages,
   messageTheme,
   hintCodage,
   couleurHex,
+  nomTheme,
   arbreThemes,
   ajouterTheme,
   ajouterSousTheme,
   modifierTheme,
   deplacerTheme,
   migrerTheme,
-  themeASupprimer,
-  demanderSuppressionTheme,
-  confirmerSuppressionTheme,
+  themesASupprimer,
+  demanderSuppressionThemes,
+  confirmerSuppressionThemes,
   rafraichirUsages,
 } = utiliserSonal()
 
-/** Taille par défaut du texte de l'éditeur (px) : `.editeur` ne fixe pas de `font-size` →
- *  hérite du 16px navigateur. Affichée comme choix « par défaut » du sélecteur
- *  (valeur '' → pas de taille stockée). */
+/** Taille du texte dans l'éditeur (px) : un thème sans taille propre la garde. */
 const TAILLE_TEXTE = 16
-/** Autres tailles proposées (px), sans la taille par défaut. */
+/** Autres tailles proposées (px). */
 const TAILLES = [12, 14, 18, 20, 22, 24, 28, 32]
 
-// Repli des sous-thèmes : état de VUE local (jamais persisté, sans effet multi-utilisateur).
-// La catégorie repliée reste visible, seuls ses descendants sont masqués à l'affichage via visiblesThemes.
+// --- Arbre et thème affiché ---
+const recherche = ref('')
+const arbre = computed(() => arbreThemes())
+// Le repli ne vaut que pour cette fenêtre : il n'est pas enregistré.
 const replies = ref<Set<string>>(new Set())
-const arbreVisible = computed(() => visiblesThemes(arbreThemes(), replies.value))
+/** Une recherche montre les thèmes trouvés à plat, même dans une branche repliée. */
+const trouves = computed(() => {
+  const texte = recherche.value.trim().toLocaleLowerCase('fr')
+  return texte ? arbre.value.filter((n) => n.cat.nom.toLocaleLowerCase('fr').includes(texte)) : null
+})
+const lignes = computed(() => trouves.value ?? visiblesThemes(arbre.value, replies.value))
+
 function basculerRepli(id: string) {
-  const s = new Set(replies.value)
-  if (s.has(id)) s.delete(id)
-  else s.add(id)
-  replies.value = s
+  const suivants = new Set(replies.value)
+  if (!suivants.delete(id)) suivants.add(id)
+  replies.value = suivants
 }
 
-// UX de création : le thème neuf est AUTO-FOCUSÉ et son texte présélectionné,
-// pour nommer directement sans effacer « Nouveau thème/sous-thème ».
-const nouveauId = ref<string | null>(null)
-// Registre des champs nom RENDUS (rempli à chaque rendu, vidé au démontage) :
-// l'arbre se rafraîchit avant que creerTheme pose nouveauId, donc le focus se pose APRÈS nextTick,
-// sur l'élément déjà présent — jamais au montage.
-const champsNom = new Map<string, HTMLInputElement>()
-function noterChampNom(el: HTMLInputElement | null, id: string) {
-  if (el) champsNom.set(id, el)
-  else champsNom.delete(id)
+const choisi = ref<string | null>(null)
+const noeud = computed(() => arbre.value.find((n) => n.cat.id === choisi.value) ?? arbre.value[0] ?? null)
+const theme = computed(() => noeud.value?.cat ?? null)
+
+function afficher(id: string) {
+  choisi.value = id
+  actionsVisibles.value = false
 }
-async function creerTheme(estEnfant: boolean, parentId?: string) {
-  const id = estEnfant ? await ajouterSousTheme(parentId!) : await ajouterTheme()
-  nouveauId.value = id
-  await nextTick() // attendre que la ligne (le champ nom) soit rendue
-  const el = champsNom.get(id)
-  if (el) el.focus() // le @focus du champ sélectionne le texte
-  nouveauId.value = null
+
+const champNom = ref<HTMLInputElement | null>(null)
+/** Le nouveau thème s'ouvre avec son nom sélectionné, prêt à être remplacé. */
+async function creerTheme(parent?: string) {
+  recherche.value = ''
+  if (parent && replies.value.has(parent)) basculerRepli(parent)
+  afficher(parent ? await ajouterSousTheme(parent) : await ajouterTheme())
+  await nextTick()
+  champNom.value?.focus()
 }
 
 function renommer(id: string, evt: Event) {
   const nom = (evt.target as HTMLInputElement).value.trim()
-  if (nom) modifierTheme(id, { nom })
-}
-function changerTaille(id: string, evt: Event) {
-  const v = (evt.target as HTMLSelectElement).value
-  // '' = « Aa » → taille: undefined PRÉSENT dans le patch = retour à la taille du texte (le spread écrase, la clé disparaît à l'écriture).
-  modifierTheme(id, { taille: v ? Number(v) : undefined })
-}
-
-const descriptionsOuvertes = ref<Set<string>>(new Set())
-function basculerDescription(id: string) {
-  const ouvertes = new Set(descriptionsOuvertes.value)
-  if (ouvertes.has(id)) ouvertes.delete(id)
-  else ouvertes.add(id)
-  descriptionsOuvertes.value = ouvertes
+  if (nom) return modifierTheme(id, { nom })
 }
 function changerDescription(id: string, evt: Event) {
   const description = (evt.target as HTMLTextAreaElement).value.trim()
-  modifierTheme(id, { description: description || undefined })
+  return modifierTheme(id, { description: description || undefined })
 }
-const usageTotal = computed(() => (themeASupprimer.value ? themeASupprimer.value.n + themeASupprimer.value.autres : 0))
+/** Sans valeur, la taille propre au thème disparaît et ses passages reprennent celle du texte. */
+function changerTaille(ids: string | string[], evt: Event) {
+  const valeur = (evt.target as HTMLSelectElement).value
+  return modifierTheme(ids, { taille: valeur ? Number(valeur) : undefined })
+}
+function changerCouleur(ids: string | string[], evt: Event) {
+  return modifierTheme(ids, { couleur: (evt.target as HTMLInputElement).value })
+}
 
+/** Même marquage que dans l'éditeur : trait de couleur, et gras dès qu'une taille est choisie. */
+const styleApercu = computed(() => {
+  if (!theme.value?.actif) return {}
+  const { taille } = theme.value
+  return {
+    boxShadow: `inset 0 -2px 0 ${couleurHex(theme.value)}`,
+    ...(taille ? { fontSize: `${taille}px`, fontWeight: 'bold' } : {}),
+  }
+})
 
-// --- Migration d'un thème sous un nouveau parent ---
-// ▲▼ ne réordonnent que DANS la fratrie ; le ⤵ change l'emplacement du thème dans l'arbre (sous un autre thème parent,
-// ou à la racine).
-const migrationDe = ref<string | null>(null)
-const migrationVers = ref('') // '' = racine
+// --- Cases à cocher et actions groupées ---
+/** Thèmes visés par « Tout cocher » : ceux de la recherche, sinon tous, branches repliées comprises. */
+const cochables = computed(() => (trouves.value ?? arbre.value).map((n) => n.cat))
+const {
+  coches, actionsVisibles, elementsCoches: themesCoches, libelleCoches, actionsGroupees,
+  idsCoches, basculerCoche, cocherTout,
+} = useCoches({
+  elements: () => arbre.value.map((n) => n.cat),
+  affiches: () => cochables.value,
+  libelles: ['thème coché', 'thèmes cochés'],
+})
+/**
+ *  Cocher ou décocher un thème entraîne ses sous-thèmes, que l'on peut ensuite reprendre un par un :
+ *  seuls les thèmes dont la case est cochée sont concernés par les actions.
+ *  Pendant une recherche, la liste est à plat et chaque case ne vaut que pour elle-même.
+ */
+const basculerBranche = (id: string) => basculerCoche(id, trouves.value ? [id] : brancheTheme(codebook.value, id))
 
-/** Ouvre le choix de destination pour le thème `id`. */
-function demanderMigration(id: string) {
-  migrationDe.value = id
-  const cat = arbreThemes().find((n) => n.cat.id === id)?.cat
-  migrationVers.value = cat?.parent ?? ''
-}
-/** Destinations possibles : la racine + tous les thèmes SAUF le thème migré et ses descendants.
- *  Une branche ne peut pas devenir son propre ancêtre. */
-function destinationsDe(id: string): { id: string; nom: string }[] {
-  const arbre = arbreThemes()
-  const i = arbre.findIndex((n) => n.cat.id === id)
-  if (i < 0) return []
-  const prof = arbre[i].profondeur
-  const exclus = new Set<string>([id])
-  for (let j = i + 1; j < arbre.length && arbre[j].profondeur > prof; j++) exclus.add(arbre[j].cat.id)
-  return arbre
-    .filter((n) => !exclus.has(n.cat.id))
-    .map((n) => ({ id: n.cat.id, nom: '\u00A0'.repeat(n.profondeur * 2) + n.cat.nom }))
-}
-function confirmerMigration() {
-  if (!migrationDe.value) return
-  migrerTheme(migrationDe.value, migrationVers.value || null)
-  migrationDe.value = null
-}
+/** Taille commune aux thèmes cochés, ou `mixte` si elle varie. */
+const tailleCommune = computed(() => {
+  const tailles = new Set(themesCoches.value.map((c) => c.taille ?? ''))
+  return tailles.size === 1 ? [...tailles][0] : 'mixte'
+})
+/** Couleurs des thèmes cochés, proposées telles quelles si elles diffèrent. */
+const couleursCochees = computed(() => {
+  const couleurs = [...new Set(themesCoches.value.map((c) => couleurHex(c)))]
+  return couleurs.length > 1 ? couleurs.slice(0, 8) : []
+})
+
+// --- Confirmation de suppression ---
+const demande = computed(() => themesASupprimer.value)
+const seul = computed(() => (demande.value?.elements.length === 1 ? demande.value.elements[0] : null))
+const usagesSeul = computed(() => (seul.value ? seul.value.n + seul.value.autres : 0))
+const supprimables = computed(() => demande.value?.elements.filter((e) => e.possible) ?? [])
+const codagesPerdus = computed(() => supprimables.value.reduce((total, e) => total + e.n + e.autres, 0))
+const titreSuppression = computed(() => {
+  if (!demande.value) return ''
+  return seul.value ? `Supprimer le thème « ${seul.value.nom} » ?` : `Supprimer ${demande.value.elements.length} thèmes ?`
+})
+const libelleSuppression = computed(() => {
+  if (seul.value) return usagesSeul.value > 0 ? 'Supprimer quand même' : 'Supprimer'
+  return supprimables.value.length > 1 ? `Supprimer ces ${supprimables.value.length} thèmes` : 'Supprimer ce thème'
+})
 
 onMounted(() => {
-  // Repartir propre (pas de message d'un passage précédent) + compteurs frais.
+  // Repartir sans le message d'un passage précédent, avec des compteurs à jour.
   messageTheme.value = null
   if (props.contexte === 'entretien') hintCodage.value = null
-  rafraichirUsages()
+  void rafraichirUsages()
 })
 </script>
 
 <template>
-  <div class="voile" @click.self="$emit('fermer')">
-    <div class="modale-themes">
-      <div class="corpus-tete">
-        <h3>Édition des thèmes</h3>
-        <button class="mini" title="Ajouter un thème de premier niveau" @click="creerTheme(false)">+ Thème</button>
-        <button class="fermer" title="Fermer" @click="$emit('fermer')">✕</button>
-      </div>
-      <p class="aide-thm">
-        « + Thème » crée un thème de premier niveau · Nom, description, couleur et taille de police des passages codés ·
-        « + enfant » crée un sous-thème · ▲▼ déplacent le thème parmi ceux du même niveau · ⤵ le place sous un autre thème
-      </p>
-
-      <p v-if="messageTheme" class="msg-thm">{{ messageTheme }}</p>
-      <p v-if="contexte === 'entretien' && hintCodage" class="msg-thm">{{ hintCodage }}</p>
-
-      <!-- La confirmation explique les conséquences et les éventuels blocages. -->
-      <DialogueSuppression
-        :ouvert="!!themeASupprimer"
-        :titre="themeASupprimer ? `Supprimer le thème « ${themeASupprimer.nom} » ?` : ''"
-        :peut-supprimer="!!themeASupprimer && !themeASupprimer.blocage && !(usageTotal > 0 && themeASupprimer.partage)"
-        :libelle-supprimer="usageTotal > 0 ? 'Supprimer quand même' : 'Supprimer'"
-        :occupe="operationGlobaleEnCours"
-        @confirmer="confirmerSuppressionTheme"
-        @annuler="themeASupprimer = null"
-      >
-        <template v-if="themeASupprimer">
-          <p v-if="usageTotal > 0" class="alerte-usage">
-            <span aria-hidden="true">⚠</span>
-            <span>
-              Ce thème est utilisé par <b>{{ usageTotal }} passage(s) codé(s)</b><template v-if="themeASupprimer.n > 0 && themeASupprimer.autres > 0">
-                ({{ themeASupprimer.n }} dans cet entretien, {{ themeASupprimer.autres }} dans d’autres entretiens)</template><template v-else-if="themeASupprimer.autres > 0">
-                dans le corpus</template>.
-              Le supprimer retire aussi ces codages des textes — <b>irréversible</b>.
-            </span>
-          </p>
-          <p v-else class="usage-nul">Ce thème n’est utilisé nulle part.</p>
-          <p v-if="themeASupprimer.blocage" class="usage-partage">{{ themeASupprimer.blocage }}</p>
-          <p v-if="usageTotal > 0 && themeASupprimer.partage" class="usage-partage">
-            Sur un corpus partagé, un thème utilisé ne peut pas être supprimé d’ici.
-            Utilisez plutôt « Fusionner » ou « Transférer » (onglet Thèmes du corpus).
-          </p>
-        </template>
-      </DialogueSuppression>
-
-      <!-- Choix de la destination d'une migration (⤵ d'une ligne) -->
-      <div v-if="migrationDe" class="confirm-suppr">
-        Déplacer « {{ arbreThemes().find((n) => n.cat.id === migrationDe)?.cat.nom }} » sous :
-        <select v-model="migrationVers" class="dest-migration">
-          <option value="">— racine du codebook —</option>
-          <option v-for="d in destinationsDe(migrationDe)" :key="d.id" :value="d.id">{{ d.nom }}</option>
-        </select>
-        <div class="confirm-actions">
-          <button @click="confirmerMigration">Déplacer</button>
-          <button @click="migrationDe = null">Annuler</button>
+  <FenetreEdition
+    v-model:recherche="recherche"
+    class="modale-themes"
+    titre="Thèmes"
+    libelle-recherche="Rechercher un thème"
+    :nb-affiches="cochables.length"
+    :nb-affiches-coches="cochables.filter(({ id }) => coches.includes(id)).length"
+    :libelle-coches="libelleCoches"
+    :actions-visibles="actionsGroupees"
+    @cocher-tout="cocherTout"
+    @voir-actions="actionsVisibles = true"
+    @fermer="$emit('fermer')"
+  >
+    <template #liste>
+      <section class="fe-section">
+        <div class="fe-section-tete">
+          <h3>Codebook</h3>
+          <button class="fe-lien ajouter-thm" title="Ajouter un thème de premier niveau" @click="creerTheme()">+ Ajouter</button>
         </div>
-      </div>
-
-      <p v-if="arbreThemes().length === 0" class="vide">Aucun thème — clique « + Thème ».</p>
-
-      <!-- En-tête de colonnes : les clones .fantome sont les MÊMES éléments qu'une ligne (boutons, input),
-           largeurs identiques par construction (un span n'a ni le padding ni la police par défaut d'un bouton) → chaque
-           intitulé tombe pile au-dessus de sa colonne. -->
-      <div v-if="arbreThemes().length" class="entete-liste" aria-hidden="true">
-        <span class="depliant fantome"></span>
-        <input type="color" class="swatch fantome" />
-        <span class="entete-lbl entete-nom">thème</span>
-        <span class="entete-lbl entete-aa" title="Taille de police des passages codés (16 = taille du texte)">Aa</span>
-        <span class="entete-lbl entete-usage" title="Nombre de codages dans le corpus">Nbre</span>
-        <span class="entete-lbl entete-actif" title="Décoché = thème désactivé (grisé)">Actif</span>
-        <button class="description-action fantome">+ description</button>
-        <button class="mini-sous fantome">+ enfant</button>
-        <button class="fleche fantome">▲</button>
-        <button class="fleche fantome">▼</button>
-        <button class="fleche migrer fantome">⤵</button>
-        <button class="x fantome">✕</button>
-      </div>
-      <ul class="liste-thm">
-        <li
-          v-for="n in arbreVisible"
-          :key="n.cat.id"
-          :class="{ inactif: !n.cat.actif }"
-          :style="{ paddingLeft: n.profondeur * 1.1 + 'rem' }"
-          :data-nom="n.cat.nom"
-        >
-          <button
-            v-if="n.aEnfants"
-            class="depliant"
-            :title="replies.has(n.cat.id) ? 'Replier les sous-thèmes' : 'Déplier les sous-thèmes'"
-            @click="basculerRepli(n.cat.id)"
+        <ul class="liste-thm">
+          <li
+            v-for="n in lignes"
+            :key="n.cat.id"
+            class="fe-ligne"
+            :class="{ choisie: !actionsGroupees && n.cat.id === theme?.id, inactif: !n.cat.actif }"
+            :style="{ paddingLeft: (trouves ? 0 : n.profondeur * 1.1) + 'rem' }"
+            :data-nom="n.cat.nom"
           >
-            {{ replies.has(n.cat.id) ? '▸' : '▾' }}
-          </button>
-          <span v-else class="depliant fantome"></span>
-          <input
-            type="color"
-            class="swatch"
-            :value="couleurHex(n.cat)"
-            @change="modifierTheme(n.cat.id, { couleur: ($event.target as HTMLInputElement).value })"
-          />
-          <input
-            class="nom-thm"
-            :ref="(el) => noterChampNom(el as HTMLInputElement | null, n.cat.id)"
-            :value="n.cat.nom"
-            @focus="($event.target as HTMLInputElement).select()"
-            @keyup.enter="($event.target as HTMLInputElement).blur()"
-            @change="renommer(n.cat.id, $event)"
-          />
-          <select
-            class="taille-thm"
-            title="Taille de police des passages codés (16 = taille du texte)"
-            :value="n.cat.taille ?? ''"
-            @change="changerTaille(n.cat.id, $event)"
-          >
-            <option value="">{{ TAILLE_TEXTE }}</option>
-            <option v-for="t in TAILLES" :key="t" :value="t">{{ t }}</option>
-          </select>
-          <span class="usage" :title="`${usages[n.cat.id] ?? 0} codage(s)`">{{
-            usages[n.cat.id] ?? 0
-          }}</span>
-          <label class="actif" :title="n.cat.actif ? 'actif' : 'inactif'">
             <input
               type="checkbox"
-              :checked="n.cat.actif"
-              @change="modifierTheme(n.cat.id, { actif: ($event.target as HTMLInputElement).checked })"
+              class="fe-case"
+              :aria-label="`Cocher ${n.cat.nom}`"
+              :checked="coches.includes(n.cat.id)"
+              @change="basculerBranche(n.cat.id)"
+            />
+            <button
+              v-if="n.aEnfants && !trouves"
+              class="depliant"
+              :title="replies.has(n.cat.id) ? 'Déplier les sous-thèmes' : 'Replier les sous-thèmes'"
+              :aria-expanded="!replies.has(n.cat.id)"
+              @click="basculerRepli(n.cat.id)"
+            >{{ replies.has(n.cat.id) ? '▸' : '▾' }}</button>
+            <span v-else class="depliant"></span>
+            <button class="fe-choix" :aria-current="!actionsGroupees && n.cat.id === theme?.id" :title="n.cat.nom" @click="afficher(n.cat.id)">
+              <span class="pastille" :style="{ background: couleurHex(n.cat) }"></span>
+              <span class="fe-choix-nom">{{ n.cat.nom }}</span>
+              <span v-if="!n.cat.actif" class="fe-choix-note">désactivé</span>
+              <span class="fe-choix-note usage" :title="`${usages[n.cat.id] ?? 0} codage(s)`">{{ usages[n.cat.id] ?? 0 }}</span>
+            </button>
+          </li>
+        </ul>
+        <p v-if="!lignes.length" class="fe-vide">{{ trouves ? 'Aucun résultat.' : 'Aucun thème.' }}</p>
+      </section>
+    </template>
+
+    <!-- Actions sur les thèmes cochés. -->
+    <template v-if="actionsGroupees">
+      <div class="fe-contenu">
+        <p v-if="messageTheme" class="msg-thm">{{ messageTheme }}</p>
+        <div class="fe-tete-coches">
+          <h3>{{ libelleCoches }}</h3>
+          <button class="fe-lien" @click="cocherTout(false)">Tout décocher</button>
+        </div>
+        <p class="fe-aide fe-noms-coches">{{ themesCoches.map((c) => c.nom).join(', ') }}</p>
+        <div class="fe-rang">
+          <label class="fe-groupe taille">
+            <span class="fe-intitule">Taille des passages</span>
+            <select class="fe-champ taille-thm" :value="tailleCommune" @change="changerTaille(idsCoches(), $event)">
+              <option v-if="tailleCommune === 'mixte'" value="mixte" disabled>Tailles différentes</option>
+              <option value="">Celle du texte</option>
+              <option v-for="t in TAILLES" :key="t" :value="t">{{ t }}</option>
+            </select>
+          </label>
+          <div class="fe-groupe">
+            <span class="fe-intitule">Même couleur</span>
+            <div class="couleurs-cochees">
+              <button
+                v-for="c in couleursCochees"
+                :key="c"
+                :style="{ background: c }"
+                title="Donner cette couleur à tous les thèmes cochés"
+                aria-label="Donner cette couleur à tous les thèmes cochés"
+                @click="modifierTheme(idsCoches(), { couleur: c })"
+              ></button>
+              <label class="autre-couleur">
+                <input type="color" class="fe-couleur swatch" :value="couleurHex(themesCoches[0])" @change="changerCouleur(idsCoches(), $event)" />
+                <span v-if="couleursCochees.length" class="fe-aide">Autre…</span>
+              </label>
+            </div>
+          </div>
+        </div>
+        <div class="fe-groupe">
+          <span class="fe-intitule">Utilisation</span>
+          <div class="fe-bascule actif-thm">
+            <button :class="{ actif: themesCoches.every((c) => c.actif) }" @click="modifierTheme(idsCoches(), { actif: true })">Actifs</button>
+            <button :class="{ actif: themesCoches.every((c) => !c.actif) }" @click="modifierTheme(idsCoches(), { actif: false })">Désactivés</button>
+          </div>
+          <span class="fe-aide">Les passages d’un thème désactivé ne sont plus marqués dans les textes. Les codages sont conservés.</span>
+        </div>
+        <div class="fe-groupe place">
+          <span class="fe-intitule">Placer sous</span>
+          <ChoixParent :deplaces="idsCoches()" libelle="Choisir un thème" @choisir="migrerTheme(idsCoches(), $event)" />
+        </div>
+      </div>
+      <footer class="fe-pied">
+        <button class="fe-supprimer" :disabled="operationGlobaleEnCours" @click="demanderSuppressionThemes(idsCoches())">
+          {{ themesCoches.length > 1 ? `Supprimer ces ${themesCoches.length} thèmes…` : 'Supprimer ce thème…' }}
+        </button>
+      </footer>
+    </template>
+
+    <template v-else-if="theme && noeud">
+      <div :key="theme.id" class="fe-contenu detail-thm">
+        <p v-if="messageTheme" class="msg-thm">{{ messageTheme }}</p>
+        <p v-if="contexte === 'entretien' && hintCodage" class="msg-thm">{{ hintCodage }}</p>
+        <div class="fe-rang couleur-nom">
+          <label class="fe-groupe">
+            <span class="fe-intitule">Couleur</span>
+            <input type="color" class="fe-couleur swatch" :value="couleurHex(theme)" @change="changerCouleur(theme.id, $event)" />
+          </label>
+          <label class="fe-groupe large">
+            <span class="fe-intitule">Nom</span>
+            <input
+              ref="champNom"
+              class="fe-champ fe-nom nom-thm"
+              :value="theme.nom"
+              @focus="($event.target as HTMLInputElement).select()"
+              @keyup.enter="($event.target as HTMLInputElement).blur()"
+              @change="renommer(theme.id, $event)"
             />
           </label>
-          <button
-            class="description-action"
-            :aria-label="n.cat.description ? `Modifier la description de ${n.cat.nom}` : `Ajouter une description à ${n.cat.nom}`"
-            :title="n.cat.description ? 'Modifier la description' : 'Ajouter une description'"
-            @click="basculerDescription(n.cat.id)"
-          >
-            {{ n.cat.description ? '📝 description' : '+ description' }}
-          </button>
-          <button class="mini-sous" title="Ajouter un sous-thème (enfant de celui-ci)" @click="creerTheme(true, n.cat.id)">
-            + enfant
-          </button>
-          <button class="fleche" title="Monter" :disabled="n.premier" @click="deplacerTheme(n.cat.id, -1)">
-            ▲
-          </button>
-          <button class="fleche" title="Descendre" :disabled="n.dernier" @click="deplacerTheme(n.cat.id, 1)">
-            ▼
-          </button>
-          <button
-            class="fleche migrer"
-            title="Déplacer sous un autre thème parent (ou à la racine)"
-            @click="demanderMigration(n.cat.id)"
-          >
-            ⤵
-          </button>
-          <button class="x" title="Supprimer" :disabled="operationGlobaleEnCours" @click="demanderSuppressionTheme(n.cat.id)">✕</button>
-          <div v-if="descriptionsOuvertes.has(n.cat.id)" class="edition-description">
-            <label :for="`description-theme-${n.cat.id}`">Description facultative</label>
-            <textarea
-              :id="`description-theme-${n.cat.id}`"
-              class="description-thm"
-              rows="3"
-              :value="n.cat.description ?? ''"
-              placeholder="Précise ce qui doit être classé dans ce thème."
-              @change="changerDescription(n.cat.id, $event)"
-            ></textarea>
+        </div>
+        <label class="fe-groupe">
+          <span class="fe-intitule">Description</span>
+          <textarea
+            class="fe-champ description-thm"
+            rows="3"
+            :value="theme.description ?? ''"
+            placeholder="Précisez ce qui doit être classé dans ce thème."
+            @change="changerDescription(theme.id, $event)"
+          ></textarea>
+        </label>
+        <div class="fe-rang">
+          <label class="fe-groupe taille">
+            <span class="fe-intitule">Taille des passages</span>
+            <select class="fe-champ taille-thm" :value="theme.taille ?? ''" @change="changerTaille(theme.id, $event)">
+              <option value="">Celle du texte</option>
+              <option v-for="t in TAILLES" :key="t" :value="t">{{ t }}</option>
+            </select>
+          </label>
+          <div class="fe-groupe large">
+            <span class="fe-intitule">Aperçu dans un entretien</span>
+            <p class="apercu" :style="{ fontSize: `${TAILLE_TEXTE}px` }">Un texte avec <span :style="styleApercu">un passage codé</span> dans ce thème.</p>
           </div>
-        </li>
-      </ul>
-    </div>
-  </div>
+        </div>
+        <div class="fe-rang placement">
+          <div class="fe-groupe large">
+            <span class="fe-intitule">Placé sous</span>
+            <ChoixParent
+              :deplaces="[theme.id]"
+              :libelle="noeud.profondeur > 0 ? nomTheme(theme.parent!) : 'Aucun (premier niveau)'"
+              @choisir="migrerTheme(theme.id, $event)"
+            />
+          </div>
+          <button class="fe-bouton monter" :disabled="noeud.premier" @click="deplacerTheme(theme.id, -1)">Monter</button>
+          <button class="fe-bouton descendre" :disabled="noeud.dernier" @click="deplacerTheme(theme.id, 1)">Descendre</button>
+        </div>
+        <label class="actif-thm">
+          <input
+            type="checkbox"
+            class="fe-case"
+            :checked="theme.actif"
+            @change="modifierTheme(theme.id, { actif: ($event.target as HTMLInputElement).checked })"
+          />
+          <span>
+            <b>Thème actif</b>
+            <span class="fe-aide">Décoché, ses passages ne sont plus marqués dans les textes. Les codages sont conservés.</span>
+          </span>
+        </label>
+      </div>
+      <footer class="fe-pied">
+        <button class="fe-supprimer supprimer-thm" :disabled="operationGlobaleEnCours" @click="demanderSuppressionThemes([theme.id])">
+          Supprimer ce thème…
+        </button>
+        <button class="fe-bouton ajouter-sous" @click="creerTheme(theme.id)">Ajouter un sous-thème</button>
+      </footer>
+    </template>
+    <p v-else class="fe-invite">Aucun thème pour le moment. Utilisez « + Ajouter » dans la liste pour en créer un.</p>
+  </FenetreEdition>
+
+  <!-- La confirmation explique les conséquences et les éventuels blocages. -->
+  <DialogueSuppression
+    :ouvert="!!demande"
+    :titre="titreSuppression"
+    :peut-supprimer="supprimables.length > 0"
+    :libelle-supprimer="libelleSuppression"
+    :occupe="operationGlobaleEnCours"
+    @confirmer="confirmerSuppressionThemes"
+    @annuler="themesASupprimer = null"
+  >
+    <template v-if="demande && seul">
+      <p v-if="usagesSeul > 0" class="alerte-usage">
+        <span aria-hidden="true">⚠</span>
+        <span>
+          Ce thème est utilisé par <b>{{ usagesSeul }} passage(s) codé(s)</b><template v-if="seul.n > 0 && seul.autres > 0">
+            ({{ seul.n }} dans cet entretien, {{ seul.autres }} dans d’autres entretiens)</template><template v-else-if="seul.autres > 0">
+            dans le corpus</template>.
+          Le supprimer retire aussi ces codages des textes — <b>irréversible</b>.
+        </span>
+      </p>
+      <p v-else class="usage-nul">Ce thème n’est utilisé nulle part.</p>
+      <p v-if="seul.blocage" class="usage-partage">{{ seul.blocage }}</p>
+      <p v-if="usagesSeul > 0 && demande.partage" class="usage-partage">
+        Sur un corpus partagé, un thème utilisé ne peut pas être supprimé d’ici.
+        Utilisez plutôt « Fusionner » ou « Transférer » (onglet Thèmes du corpus).
+      </p>
+    </template>
+    <template v-else-if="demande">
+      <p v-if="codagesPerdus > 0" class="alerte-usage">
+        <span aria-hidden="true">⚠</span>
+        <span>
+          <b>{{ codagesPerdus }} passage(s) codé(s)</b> perdront aussi ces codages dans les textes — <b>irréversible</b>.
+        </span>
+      </p>
+      <ListeSuppression :elements="demande.elements" :usage="['passage codé', 'passages codés']" />
+    </template>
+  </DialogueSuppression>
 </template>
 
 <style scoped>
-.voile {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.35);
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding-top: 8vh;
-  z-index: 50;
-}
-/* Largeurs PRÉVISIBLES (border-box) : bordures/padding comptés DANS la largeur →
-   une colonne de ligne (select, input…) et son intitulé d'en-tête, déclarés à la
-   même largeur, occupent exactement la même place (l'alignement en dépend). */
-.modale-themes,
-.modale-themes * {
-  box-sizing: border-box;
-}
-.modale-themes {
-  width: min(560px, 92vw);
-  max-height: 80vh;
-  overflow-y: auto;
-  background: #fff;
-  border: 1px solid #d6dce8;
-  border-radius: 10px;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.25);
-  padding: 0.8rem 1rem 1rem;
-}
-/* .corpus-tete/.mini/.aide-thm/.msg-thm/.vide/.x : styles GLOBAUX (base.css). */
-.corpus-tete {
-  gap: 0.5rem;
-}
-/* Le bouton principal de création reste mis en avant. */
-.corpus-tete .mini {
-  font-weight: bold;
-}
-.corpus-tete h3 {
-  flex: 1;
-}
-.fermer {
-  border: none;
-  background: none;
-  color: #888;
-  cursor: pointer;
-  font-size: 0.9rem;
-}
-.liste-thm {
-  list-style: none;
-  margin: 0.3rem 0 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-}
-.liste-thm li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.3rem;
-  border: 1px solid transparent;
-  border-radius: 5px;
-  padding: 0.1rem 0.15rem;
-}
-/* Icône de repli d'un parent : largeur FIXE partagée avec son fantôme d'en-tête (l'alignement des colonnes en dépend),
-   bouton discret sans bords. */
+/* Même largeur avec ou sans flèche : les noms d'un même niveau restent alignés. */
 .depliant {
-  width: 1.4rem;
   flex: none;
+  width: 1.3rem;
+  height: 2.2rem;
+  padding: 0;
   border: none;
   background: none;
-  color: #777;
-  cursor: pointer;
-  font-size: 0.9rem;
-  padding: 0;
+  color: #5f6875;
+  text-align: center;
 }
-.liste-thm li.inactif {
-  opacity: 0.3;
-}
-.swatch {
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 1px solid #ccc;
-  border-radius: 4px;
+button.depliant {
   cursor: pointer;
+}
+.pastille {
   flex: none;
+  width: 0.85rem;
+  height: 0.85rem;
+  border: 1px solid rgba(0, 0, 0, 0.22);
+  border-radius: 50%;
 }
-/* Fait occuper la couleur à toute la surface (évite le « carré dans un carré »
- * du swatch natif, identique au sélecteur de couleur des locuteurs). */
-.swatch::-webkit-color-swatch-wrapper {
+.inactif .pastille {
+  opacity: 0.35;
+}
+.inactif .fe-choix-nom {
+  color: #6b7280;
+}
+.usage {
+  min-width: 1.2rem;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.couleurs-cochees,
+.autre-couleur {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.couleurs-cochees > button {
+  width: 1.6rem;
+  height: 1.6rem;
   padding: 0;
+  border: 1px solid rgba(0, 0, 0, 0.22);
+  border-radius: 50%;
+  cursor: pointer;
 }
-.swatch::-webkit-color-swatch {
-  border: none;
-  border-radius: 4px;
+.couleurs-cochees > button:hover {
+  box-shadow: 0 0 0 3px #dfeafb;
 }
-.nom-thm {
-  flex: 1;
-  min-width: 0;
-  border: 1px solid #ccc;
-  border-radius: 4px;
-  padding: 0.15rem 0.35rem;
-  font-size: 0.82rem;
+.autre-couleur {
+  margin-left: 0.2rem;
+  cursor: pointer;
+}
+.couleur-nom {
+  gap: 0.75rem;
+}
+.taille {
+  flex: none;
+  width: 11rem;
 }
 .taille-thm {
-  border: 1px solid #ccc;
-  border-radius: 4px;
-  font-size: 0.75rem;
-  padding: 0.1rem;
-  flex: none;
-  width: 3.2rem; /* fixe : l'en-tête « Aa » se cale sur cette colonne */
+  height: 2.4rem;
 }
-/* En-tête de colonnes : même flex/gap qu'une ligne ; les clones .fantome réservent les largeurs, seul « Aa » est visible. */
-.entete-liste {
+.apercu {
+  min-height: 4rem;
+  margin: 0;
+  padding: 0.6rem 0.75rem;
+  border-radius: 6px;
+  background: #f5f7fb;
+  line-height: 1.4;
+}
+.apercu span {
+  padding-bottom: 4px;
+}
+.placement {
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+.placement > .fe-bouton {
+  height: 2.4rem;
+}
+.place {
+  max-width: 24rem;
+}
+.fe-bascule.actif-thm {
+  width: 16rem;
+}
+label.actif-thm {
   display: flex;
-  align-items: center;
-  gap: 0.3rem;
-  /* Miroir EXACT d'une ligne li racine : bordure transparente, padding droit,
-     et padding GAUCHE À 0 (les li racine ont `padding-left: 0rem` inline). */
-  border: 1px solid transparent;
-  padding: 0 0.15rem 0 0;
-  margin-top: 0.3rem;
+  align-items: flex-start;
+  gap: 0.6rem;
+  cursor: pointer;
 }
-.fantome {
-  visibility: hidden;
-}
-.entete-lbl {
-  flex: none;
-  text-align: center;
-  font-size: 0.68rem;
-  font-style: italic;
-  color: #888;
-}
-.entete-nom {
-  flex: 1;
-  text-align: left;
-  padding-left: 0.45rem; /* = bordure + padding du .nom-thm : « thème » démarre où le texte démarre */
-}
-.entete-aa {
-  width: 3.2rem; /* = .taille-thm */
-}
-.entete-usage {
-  width: 2.4rem; /* = .usage */
-}
-.entete-actif {
-  width: 2.4rem; /* = .actif */
-}
-/* Colonnes nbre/actif : largeur FIXE partagée avec leur intitulé d'en-tête. */
-.usage {
-  font-size: 0.72rem;
-  color: #888;
-  font-family: monospace;
-  width: 2.4rem;
-  flex: none;
-  text-align: center;
-}
-.actif {
+label.actif-thm > span {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 2.4rem;
-  flex: none;
+  flex-direction: column;
+  gap: 0.15rem;
 }
-.fleche {
-  border: none;
-  background: none;
-  color: #999;
-  cursor: pointer;
-  font-size: 0.65rem;
-  padding: 0 0.1rem;
-}
-.fleche:disabled {
-  color: #ddd;
-  cursor: default;
-}
-/* ⤵ plus gros que ▲▼ : c'est un geste moins évident, on le rend repérable. */
-.fleche.migrer {
-  font-size: 0.95rem;
-}
-.description-action,
-.mini-sous {
-  border: 1px solid #ccc;
-  border-radius: 4px;
-  background: #fff;
-  color: #666;
-  cursor: pointer;
-  font-size: 0.62rem;
-  padding: 0 0.25rem;
-  flex: none;
-}
-.description-action:hover,
-.mini-sous:hover {
-  border-color: #2e73d8;
-  color: #1565c0;
-}
-.edition-description {
-  flex-basis: 100%;
-  margin: 0.1rem 0 0.35rem 1.7rem;
-  padding: 0.45rem;
-  border-left: 3px solid #b8c9df;
-  background: #f7f9fc;
-}
-.edition-description label {
-  display: block;
-  margin-bottom: 0.2rem;
-  color: #5f6875;
-  font-size: 0.72rem;
-  font-weight: 600;
-}
-.description-thm {
-  display: block;
-  width: 100%;
-  resize: vertical;
-  border: 1px solid #c8cfda;
-  border-radius: 5px;
-  padding: 0.4rem 0.5rem;
-  font: inherit;
-  font-size: 0.8rem;
-  line-height: 1.35;
-}
-.dest-migration {
-  margin-left: 0.4rem;
-  max-width: 100%;
-}
-/* .confirm-suppr/.confirm-actions : styles GLOBAUX (base.css). */
 </style>

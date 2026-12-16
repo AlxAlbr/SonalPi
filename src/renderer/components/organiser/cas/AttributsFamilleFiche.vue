@@ -1,311 +1,286 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { utiliserSonal } from '../../../composables/sonal'
-import type { Variable } from '../../../../shared/format'
-import type { AttributCasProjete, DiagnosticAttributCas } from '../../../../shared/corpus/observationsAttributs'
-import type { FamilleCas } from '../../../../shared/corpus/cas'
+import { nettoyerMessage } from '../../../erreurs'
 import { operationGlobaleEnCours } from '../../../operationGlobaleCorpus'
+import { normaliserNomCas } from '../../../../shared/corpus/cas'
+import type { DiagnosticAttributCas } from '../../../../shared/corpus/observationsAttributs'
+import DialogueSuppression from '../../traiter/partages/DialogueSuppression.vue'
+import FenetreEdition from '../../traiter/partages/FenetreEdition.vue'
+import StatutExport from '../../traiter/partages/StatutExport.vue'
 
-const props = defineProps<{ familleId: string }>()
-const emit = defineEmits<{ fermer: [] }>()
+/**
+ *  Attributs calculés d'une famille de cas, dans le même cadre que les attributs et les variables :
+ *  à gauche ceux de la famille et les variables à reprendre, à droite la valeur dans chaque cas.
+ */
+const props = defineProps<{
+  familleId: string
+  executer: (action: () => Promise<unknown>) => Promise<boolean>
+}>()
+const emit = defineEmits<{ fermer: []; ouvrirCas: [id: string]; modifierAttribut: [id: string] }>()
 
 const {
-  famillesCas,
-  listeCas,
-  variablesCas,
-  attributsCas,
-  attributsProjeteCas,
-  lectureSeule,
-  apercuVariablesFamille,
-  apercuDerivationFamille,
-  ajouterDerivationFamille,
-  retirerDerivationFamille,
+  famillesCas, listeCas, variablesCas, attributsCas, attributsProjeteCas, lectureSeule, messageCas,
+  apercuVariablesFamille, apercuDerivationFamille, ajouterDerivationFamille, retirerDerivationFamille,
 } = utiliserSonal()
 
-const STATUTS: Record<DiagnosticAttributCas['statut'], string> = {
-  absent: 'Absent',
-  coherent: 'Cohérent',
-  'coherent-incomplet': 'Cohérent — des valeurs manquent',
-  incoherent: 'Incohérent — plusieurs valeurs distinctes',
-  'non-verifiable': 'Non vérifiable',
+const ETATS: Record<DiagnosticAttributCas['statut'], string> = {
+  absent: 'aucune valeur',
+  coherent: '',
+  'coherent-incomplet': 'manque à certains endroits',
+  incoherent: 'plusieurs valeurs différentes',
+  'non-verifiable': 'impossible à vérifier',
 }
+const enCause = ({ statut }: DiagnosticAttributCas) => statut === 'incoherent' || statut === 'non-verifiable'
 
-const variablesCandidates = ref<Awaited<ReturnType<typeof apercuVariablesFamille>>>([])
-const chargementVariables = ref(false)
-const erreur = ref<string | null>(null)
-const variableChoisieId = ref('')
-const variableChoisie = computed<Variable | null>(() =>
-  variablesCas.value.find((v) => v.id === variableChoisieId.value) ?? null)
-const apercuChoisi = ref<Awaited<ReturnType<typeof apercuDerivationFamille>> | null>(null)
-const chargementApercu = ref(false)
-const cible = ref<'nouvelle' | 'existante'>('nouvelle')
-const attributExistant = ref('')
-const libNouvelAttribut = ref('')
-const privNouvelAttribut = ref(false)
-const enregistrementEnCours = ref(false)
-
-const famille = computed<FamilleCas | null>(() => famillesCas.value[props.familleId] ?? null)
+const famille = computed(() => famillesCas.value[props.familleId] ?? null)
+watch(famille, (courante) => { if (!courante) emit('fermer') })
 const membres = computed(() => listeCas.value.filter((cas) => cas.familleId === props.familleId))
-const variableOrigine = computed(() =>
-  variablesCas.value.find((v) => v.id === famille.value?.origine.variableId) ?? null)
-const recettes = computed(() => famille.value?.derivationsAttributs ?? [])
+const variableDe = (id: string) => variablesCas.value.find((variable) => variable.id === id)
 
-/** Attributs dérivés visibles pour un membre, pour le détail par cas. */
-function attributsDerives(casId: string): AttributCasProjete[] {
-  return (attributsProjeteCas.value[casId] ?? [])
-    .filter((attribut) => attribut.origine === 'derivation-famille')
-}
+// --- Liste ---
+const recherche = ref('')
+const correspond = (lib: string) =>
+  lib.toLocaleLowerCase('fr').includes(recherche.value.trim().toLocaleLowerCase('fr'))
+const attributs = computed(() => (famille.value?.derivationsAttributs ?? []).map((derivation) => ({
+  id: derivation.attributId,
+  lib: attributsCas.value[derivation.attributId]?.lib ?? 'Attribut supprimé',
+  priv: attributsCas.value[derivation.attributId]?.priv ?? false,
+  variableId: derivation.variableSourceId,
+})))
+const candidates = ref<Awaited<ReturnType<typeof apercuVariablesFamille>>>([])
+const aReprendre = computed(() => candidates.value.filter(({ variable }) =>
+  attributs.value.every(({ variableId }) => variableId !== variable.id)))
+const lecture = ref(true)
+const erreur = ref('')
 
-function statutDe(casId: string, attributId: string): string {
-  const attribut = attributsDerives(casId).find((candidat) => candidat.attributId === attributId)
-  if (!attribut?.diagnostic) return 'Non vérifiable'
-  if (attribut.diagnostic.suspensionFamille) {
-    return `Suspendu pour la famille ; localement ${STATUTS[attribut.diagnostic.statut].toLocaleLowerCase('fr')}`
-  }
-  return STATUTS[attribut.diagnostic.statut]
-}
+const choix = ref<{ type: 'attribut' | 'variable'; id: string } | null>(null)
+const attribut = computed(() => choix.value?.type === 'variable' ? null
+  : attributs.value.find(({ id }) => id === choix.value?.id) ?? attributs.value[0] ?? null)
+const variable = computed(() => choix.value?.type === 'variable'
+  ? aReprendre.value.find(({ variable: { id } }) => id === choix.value!.id)?.variable ?? null : null)
 
-function valeurDe(casId: string, attributId: string): string {
-  const attribut = attributsDerives(casId).find((candidat) => candidat.attributId === attributId)
-  if (!attribut?.diagnostic) return '—'
-  return attribut.diagnostic.valeurLibelle ?? '—'
-}
+// --- Variable à reprendre ---
+const apercu = ref<Awaited<ReturnType<typeof apercuDerivationFamille>>['evaluation'] | null>(null)
+const nom = ref('')
+const prive = ref(false)
+/** Un attribut du même nom est réutilisé : il garde ses réglages. */
+const existant = computed(() => Object.values(attributsCas.value)
+  .find(({ lib }) => normaliserNomCas(lib) === normaliserNomCas(nom.value)) ?? null)
+const dejaCalcule = computed(() => attributs.value.some(({ id }) => id === existant.value?.id))
+const seraPrive = computed(() => existant.value?.priv ?? prive.value)
 
-async function chargerVariables() {
-  if (!famille.value) return
-  chargementVariables.value = true
-  erreur.value = null
+async function choisirVariable(id: string) {
+  choix.value = { type: 'variable', id }
+  apercu.value = null
+  erreur.value = ''
+  messageCas.value = null
+  nom.value = variableDe(id)?.lib ?? ''
+  prive.value = variableDe(id)?.priv ?? false
   try {
-    variablesCandidates.value = await apercuVariablesFamille(props.familleId)
+    const { evaluation } = await apercuDerivationFamille(props.familleId, id)
+    if (choix.value?.id === id) apercu.value = evaluation
   } catch (e) {
-    erreur.value = e instanceof Error ? e.message : String(e)
-  } finally {
-    chargementVariables.value = false
+    if (choix.value?.id === id) erreur.value = nettoyerMessage(e)
   }
 }
 
-watch(() => props.familleId, () => {
-  variablesCandidates.value = []
-  apercuChoisi.value = null
-  variableChoisieId.value = ''
-  attributExistant.value = ''
-  libNouvelAttribut.value = ''
-  privNouvelAttribut.value = false
-  void chargerVariables()
-}, { immediate: true })
-
-watch(variableChoisieId, async (id) => {
-  apercuChoisi.value = null
-  attributExistant.value = ''
-  libNouvelAttribut.value = ''
-  privNouvelAttribut.value = variableChoisie.value?.priv ?? false
-  cible.value = 'nouvelle'
-  if (!id) return
-  chargementApercu.value = true
-  erreur.value = null
-  try {
-    apercuChoisi.value = await apercuDerivationFamille(props.familleId, id)
-  } catch (e) {
-    erreur.value = e instanceof Error ? e.message : String(e)
-  } finally {
-    chargementApercu.value = false
-  }
-})
-
+const occupe = ref(false)
 async function ajouter() {
-  if (!famille.value || !variableChoisieId.value) return
-  if (cible.value === 'existante' && !attributExistant.value) return
-  if (cible.value === 'nouvelle' && !(libNouvelAttribut.value || variableChoisie.value?.lib || '').trim()) return
-  enregistrementEnCours.value = true
-  erreur.value = null
-  try {
-    const ajoutee = await ajouterDerivationFamille(props.familleId, {
-      variableSourceId: variableChoisieId.value,
-      ...(cible.value === 'existante'
-        ? { attributExistantId: attributExistant.value }
-        : { nouvelleDefinition: { lib: libNouvelAttribut.value || variableChoisie.value?.lib || '', priv: privNouvelAttribut.value } }),
+  const source = variable.value
+  if (!source || occupe.value) return
+  occupe.value = true
+  const ajoute = await props.executer(async () => {
+    const confirme = await ajouterDerivationFamille(props.familleId, {
+      variableSourceId: source.id,
+      ...(existant.value ? { attributExistantId: existant.value.id } : { nouvelleDefinition: { lib: nom.value, priv: prive.value } }),
     })
-    if (!ajoutee) return
-    variableChoisieId.value = ''
-    apercuChoisi.value = null
-  } catch (e) {
-    erreur.value = e instanceof Error ? e.message : String(e)
-  } finally {
-    enregistrementEnCours.value = false
-  }
+    // Une confirmation refusée laisse la saisie en place.
+    if (!confirme) throw new Error('Ajout annulé.')
+  })
+  occupe.value = false
+  if (!ajoute) return
+  const nouveau = attributs.value.find(({ variableId }) => variableId === source.id)
+  choix.value = nouveau ? { type: 'attribut', id: nouveau.id } : null
 }
 
-async function retirer(attributId: string) {
-  const libelle = attributsCas.value[attributId]?.lib ?? attributId
-  if (!window.confirm(`Retirer la recette « ${libelle} » de toute la famille ? Les valeurs dérivées des ${membres.value.length} cas disparaissent ; la définition est conservée.`)) return
-  erreur.value = null
-  await retirerDerivationFamille(props.familleId, attributId).catch((e) => {
-    erreur.value = e instanceof Error ? e.message : String(e)
-  })
+// --- Valeur dans chaque cas ---
+const lignes = computed(() => {
+  const diagnostics: Array<{ id: string; nom: string; diagnostic: DiagnosticAttributCas | null }> = variable.value
+    ? (apercu.value?.parCas ?? []).map(({ casId, nomCas, diagnostic }) => ({ id: casId, nom: nomCas, diagnostic }))
+    : membres.value.map((cas) => ({
+      id: cas.id, nom: cas.nom,
+      diagnostic: attributsProjeteCas.value[cas.id]?.find(({ attributId }) => attributId === attribut.value?.id)?.diagnostic ?? null,
+    }))
+  return diagnostics.map(({ id, nom: nomCas, diagnostic }) => ({
+    id, nom: nomCas,
+    valeur: diagnostic?.valeurLibelle ?? '—',
+    probleme: diagnostic ? enCause(diagnostic) : false,
+    // Un cas sans problème attend que les autres cas de sa famille soient corrigés.
+    etat: !diagnostic ? '' : diagnostic.suspensionFamille && !enCause(diagnostic) ? 'en attente' : ETATS[diagnostic.statut],
+  }))
+})
+const suspendu = computed(() => lignes.value.some(({ probleme }) => probleme))
+
+// --- Retrait ---
+const retrait = ref(false)
+async function retirer() {
+  const retire = attribut.value
+  if (!retire || occupe.value) return
+  occupe.value = true
+  await props.executer(() => retirerDerivationFamille(props.familleId, retire.id))
+  occupe.value = false
+  retrait.value = false
+  choix.value = null
 }
+
+onMounted(async () => {
+  messageCas.value = null
+  try {
+    candidates.value = await apercuVariablesFamille(props.familleId)
+  } catch (e) {
+    erreur.value = nettoyerMessage(e)
+  }
+  lecture.value = false
+})
+onBeforeUnmount(() => { messageCas.value = null })
 </script>
 
 <template>
-  <section v-if="famille" class="fiche-famille-derivation">
-    <header>
-      <div>
-        <h2>Famille « {{ famille.nom }} »</h2>
-        <p>
-          Regroupement : {{ variableOrigine?.lib ?? 'Variable absente' }} ({{ famille.origine.portee }}<template v-if="famille.origine.portee === 'participation'"> ; enquêteurs {{ famille.origine.inclureEnqueteurs ? 'inclus' : 'exclus' }}</template>)
-          · {{ membres.length }} cas
-        </p>
-      </div>
-      <button @click="emit('fermer')">Retour aux cas</button>
-    </header>
-    <p class="aide">Une recette partagée s’applique à tous les cas de la famille : un conflit ou une source illisible sur un seul cas suspend l’attribut pour toute la famille.</p>
+  <FenetreEdition
+    v-if="famille"
+    v-model:recherche="recherche"
+    class="modale-famille"
+    :titre="`Attributs de la famille « ${famille.nom} »`"
+    libelle-recherche="Rechercher"
+    :nb-affiches="0"
+    :nb-affiches-coches="0"
+    libelle-coches=""
+    :actions-visibles="false"
+    @fermer="emit('fermer')"
+  >
+    <template #liste>
+      <section class="fe-section">
+        <div class="fe-section-tete"><h3>Dans cette famille</h3></div>
+        <ul class="liste-calcules">
+          <li v-for="a in attributs.filter(({ lib }) => correspond(lib))" :key="a.id" class="fe-ligne" :class="{ choisie: a.id === attribut?.id }">
+            <button class="fe-choix" :aria-current="a.id === attribut?.id" :title="a.lib" @click="choix = { type: 'attribut', id: a.id }">
+              <span class="fe-choix-nom">{{ a.lib }}</span>
+              <span class="fe-choix-note">{{ a.priv ? 'privé · ' : '' }}calculé</span>
+            </button>
+          </li>
+        </ul>
+        <p v-if="!attributs.length" class="fe-vide">Aucun attribut calculé.</p>
+      </section>
+      <section class="fe-section">
+        <div class="fe-section-tete"><h3>À reprendre des entretiens</h3></div>
+        <p v-if="lecture" class="fe-vide" role="status">Lecture des entretiens…</p>
+        <p v-else-if="!aReprendre.length" class="fe-vide">Aucune autre variable.</p>
+        <ul class="liste-candidates">
+          <li v-for="{ variable: v, disponible } in aReprendre.filter((c) => correspond(c.variable.lib))" :key="v.id" class="fe-ligne" :class="{ choisie: v.id === variable?.id }">
+            <button class="fe-choix" :aria-current="v.id === variable?.id" :title="v.lib" @click="choisirVariable(v.id)">
+              <span class="fe-choix-nom">{{ v.lib }}</span>
+              <span class="fe-choix-note">{{ [v.priv ? 'privée' : '', disponible ? '' : 'à vérifier'].filter(Boolean).join(' · ') }}</span>
+            </button>
+          </li>
+        </ul>
+      </section>
+    </template>
 
-    <h3>Recettes d’attributs dérivés</h3>
-    <p v-if="!recettes.length" class="vide">Aucune recette partagée. Ajoutez-en une ci-dessous : chaque cas de la famille en recevra la valeur dérivée.</p>
-    <table v-else class="table-recettes">
-      <thead><tr><th>Attribut</th><th>Variable source</th><th></th></tr></thead>
-      <tbody>
-        <tr v-for="recette in recettes" :key="recette.attributId">
-          <td>
-            <b>{{ attributsCas[recette.attributId]?.lib ?? 'Attribut absent' }}</b>
-            <span v-if="attributsCas[recette.attributId]?.priv" class="badge-prive">privé</span>
-          </td>
-          <td>{{ variablesCas.find((v) => v.id === recette.variableSourceId)?.lib ?? 'Variable absente' }}</td>
-          <td><button class="danger" :disabled="lectureSeule" @click="retirer(recette.attributId)">Retirer la recette</button></td>
-        </tr>
-      </tbody>
-    </table>
+    <template v-if="attribut || variable">
+      <div :key="attribut?.id ?? variable?.id" class="fe-contenu">
+        <p v-if="erreur || messageCas" class="msg-thm" role="alert">{{ erreur || messageCas }}</p>
 
-    <h4 v-if="membres.length" class="titre-valeurs">Valeurs dérivées par cas</h4>
-    <table v-if="recettes.length && membres.length" class="table-valeurs">
-      <thead>
-        <tr>
-          <th>Cas</th>
-          <th v-for="recette in recettes" :key="recette.attributId">
-            {{ attributsCas[recette.attributId]?.lib ?? recette.attributId }}
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-for="cas in membres" :key="cas.id">
-          <td>{{ cas.nom }}</td>
-          <td v-for="recette in recettes" :key="recette.attributId">
-            {{ valeurDe(cas.id, recette.attributId) }}
-            <small class="statut">— {{ statutDe(cas.id, recette.attributId) }}</small>
-          </td>
-        </tr>
-      </tbody>
-    </table>
+        <div v-if="attribut" class="fe-groupe">
+          <div class="tete-attribut">
+            <h3 class="nom-calcule">{{ attribut.lib }}</h3>
+            <button v-if="attributsCas[attribut.id]" class="fe-lien" @click="emit('modifierAttribut', attribut.id)">Nom et statut…</button>
+          </div>
+          <span class="fe-aide">
+            Repris de la variable « {{ variableDe(attribut.variableId)?.lib ?? 'supprimée' }} ».
+            Se met à jour avec les entretiens.
+          </span>
+        </div>
 
-    <details class="ajout-recette" :open="!recettes.length">
-      <summary>Ajouter un attribut à la famille</summary>
-      <fieldset :disabled="lectureSeule || chargementVariables || enregistrementEnCours || operationGlobaleEnCours">
-        <p v-if="chargementVariables" role="status">Évaluation des variables disponibles…</p>
-        <template v-else>
-          <p v-if="!variablesCandidates.length" class="vide">Aucune variable de la portée de la famille. Créez d’abord une variable de portée « {{ famille.origine.portee }} ».</p>
-          <table v-else class="table-candidates">
-            <thead><tr><th>Variable source</th><th>Disponible pour la famille</th></tr></thead>
+        <template v-else-if="variable">
+          <div class="fe-rang">
+            <label class="fe-groupe large">
+              <span class="fe-intitule">Nom de l’attribut</span>
+              <input v-model="nom" class="fe-champ fe-nom" :disabled="lectureSeule" />
+              <span class="fe-aide">
+                {{ dejaCalcule ? 'La famille a déjà un attribut de ce nom.' : existant ? 'Cet attribut existe déjà : il sera utilisé.' : `Repris de la variable « ${variable.lib} »` }}
+              </span>
+            </label>
+            <StatutExport
+              :prive="seraPrive"
+              :libelles="['Public', 'Privé']"
+              :aide="seraPrive ? 'Exclu, sauf choix contraire' : 'Visible dans les exports'"
+              :desactive="!!existant || lectureSeule"
+              @changer="prive = $event"
+            />
+          </div>
+          <p v-if="variable.priv && !seraPrive" class="attention">
+            La variable « {{ variable.lib }} » est privée : cet attribut montrerait ses valeurs.
+          </p>
+        </template>
+
+        <div class="fe-groupe valeurs">
+          <h3>Valeur dans chaque cas</h3>
+          <p v-if="suspendu" class="attention">
+            {{ variable ? 'Cette variable ne peut pas encore être reprise' : 'L’attribut reste vide dans toute la famille' }} :
+            corrigez d’abord les entretiens des cas signalés.
+          </p>
+          <p v-if="variable && !apercu && !erreur" class="fe-aide" role="status">Lecture des entretiens…</p>
+          <table v-else-if="lignes.length" class="table-valeurs">
             <tbody>
-              <tr v-for="candidate in variablesCandidates" :key="candidate.variable.id" :class="{ indisponible: !candidate.disponible }">
-                <td>
-                  <label class="case-cocher">
-                    <input v-model="variableChoisieId" type="radio" name="variable-famille" :value="candidate.variable.id" :disabled="!candidate.disponible" />
-                    {{ candidate.variable.lib }}{{ candidate.variable.priv ? ' — privée' : '' }}
-                  </label>
-                </td>
-                <td>
-                  <template v-if="candidate.disponible">Oui</template>
-                  <template v-else>
-                    Non — <span v-for="probleme in candidate.problemes" :key="probleme">{{ probleme }}</span>
-                  </template>
-                </td>
+              <tr v-for="ligne in lignes" :key="ligne.id" :class="{ probleme: ligne.probleme }">
+                <th scope="row"><button class="fe-lien" title="Ouvrir ce cas" @click="emit('ouvrirCas', ligne.id)">{{ ligne.nom }}</button></th>
+                <td>{{ ligne.valeur }} <small v-if="ligne.etat">{{ ligne.etat }}</small></td>
               </tr>
             </tbody>
           </table>
-        </template>
+        </div>
+      </div>
+      <footer class="fe-pied">
+        <button v-if="attribut" class="fe-supprimer" :disabled="lectureSeule" @click="retrait = true">Retirer de la famille…</button>
+        <button
+          v-else
+          class="fe-bouton ajouter-famille"
+          :disabled="lectureSeule || occupe || operationGlobaleEnCours || !apercu?.disponible || !nom.trim() || dejaCalcule"
+          @click="ajouter"
+        >Ajouter à la famille</button>
+      </footer>
+    </template>
+    <div v-else class="fe-invite">
+      <p v-if="erreur || messageCas" class="msg-thm" role="alert">{{ erreur || messageCas }}</p>
+      Choisissez à gauche une variable des entretiens : sa valeur sera reprise dans chaque cas de la famille.
+    </div>
+  </FenetreEdition>
 
-        <template v-if="apercuChoisi">
-          <h4>Aperçu cas par cas</h4>
-          <ul class="apercu-cas">
-            <li v-for="entree in apercuChoisi.evaluation.parCas" :key="entree.casId">
-              <b>{{ entree.nomCas }}</b> : {{ STATUTS[entree.diagnostic.statut] }}<template v-if="entree.diagnostic.valeurLibelle"> — « {{ entree.diagnostic.valeurLibelle }} »</template>
-              <ul v-if="entree.diagnostic.problemes.length" class="problemes-cas">
-                <li v-for="probleme in entree.diagnostic.problemes" :key="probleme">⚠ {{ probleme }}</li>
-              </ul>
-            </li>
-          </ul>
-          <p v-if="!apercuChoisi.evaluation.disponible" class="erreur-bloc">
-            La politique familiale interdit cette recette : au moins un cas est conflictuel ou non vérifiable.
-          </p>
-          <fieldset v-else class="cible-derivation">
-            <legend>Attribut cible</legend>
-            <label class="case-cocher"><input v-model="cible" type="radio" value="nouvelle" /> Créer l’attribut « {{ variableChoisie?.lib }} »</label>
-            <div v-if="cible === 'nouvelle'" class="nouvelle-definition">
-              <label>Libellé<input v-model="libNouvelAttribut" :placeholder="variableChoisie?.lib" /></label>
-              <label class="case-cocher"><input v-model="privNouvelAttribut" type="checkbox" /> Attribut privé</label>
-              <p v-if="variableChoisie?.priv && !privNouvelAttribut" class="avertissement">
-                La variable source est privée : la confidentialité est proposée privée par défaut.
-              </p>
-            </div>
-            <label class="case-cocher"><input v-model="cible" type="radio" value="existante" /> Utiliser un attribut existant</label>
-            <label v-if="cible === 'existante'">
-              Attribut
-              <select v-model="attributExistant">
-                <option value="" disabled>Choisir un attribut…</option>
-                <option v-for="definition in Object.values(attributsCas)" :key="definition.id" :value="definition.id">
-                  {{ definition.lib }}{{ definition.priv ? ' — privé' : '' }}
-                </option>
-              </select>
-            </label>
-            <p v-if="cible === 'existante' && variableChoisie?.priv
-              && attributExistant && !attributsCas[attributExistant]?.priv" class="avertissement">
-              La variable source est privée, mais l’attribut existant est public.
-            </p>
-          </fieldset>
-          <button
-            class="primaire"
-            :disabled="!apercuChoisi.evaluation.disponible
-              || (cible === 'existante' && !attributExistant)
-              || (cible === 'nouvelle' && !(libNouvelAttribut || variableChoisie?.lib || '').trim())"
-            @click="ajouter"
-          >Ajouter la recette à la famille</button>
-        </template>
-      </fieldset>
-    </details>
-
-    <p v-if="erreur" class="erreur">{{ erreur }}</p>
-  </section>
-  <section v-else class="fiche-famille-derivation">
-    <p class="vide">Cette famille n’existe plus.</p>
-    <button @click="emit('fermer')">Retour aux cas</button>
-  </section>
+  <DialogueSuppression
+    :ouvert="retrait && !!attribut"
+    :titre="`Retirer « ${attribut?.lib} » de la famille ?`"
+    peut-supprimer
+    libelle-supprimer="Retirer"
+    :occupe="occupe"
+    @confirmer="retirer"
+    @annuler="retrait = false"
+  >
+    <p class="usage-nul">Sa valeur ne s’affichera plus dans les {{ membres.length }} cas. Les entretiens ne changent pas.</p>
+  </DialogueSuppression>
 </template>
 
 <style scoped>
-.fiche-famille-derivation { max-width: 52rem; margin: 0 auto; display: grid; gap: .8rem; }
-.fiche-famille-derivation header { display: flex; align-items: center; justify-content: space-between; gap: .5rem; border-bottom: 1px solid #eee; padding-bottom: .7rem; }
-h2, h3, h4 { margin: 0; }
-.aide { font-size: .84rem; color: #666; }
-.table-recettes, .table-valeurs, .table-candidates { width: 100%; border-collapse: collapse; font-size: .88rem; }
-.table-recettes th, .table-valeurs th, .table-candidates th { text-align: left; font-size: .78rem; color: #777; border-bottom: 1px solid #ddd; padding: .3rem .4rem; }
-.table-recettes td, .table-valeurs td, .table-candidates td { border-bottom: 1px solid #eee; padding: .35rem .4rem; vertical-align: top; }
-.statut { color: #777; }
-.table-candidates tr.indisponible td { background: #fff8f7; }
-.badge-prive { margin-left: .4rem; padding: .05rem .35rem; border-radius: 999px; background: #fdecea; color: #b3261e; font-size: .7rem; }
-.ajout-recette summary { cursor: pointer; color: #2e73d8; }
-.ajout-recette fieldset { display: grid; gap: .6rem; border: 1px solid #ddd; border-radius: 6px; margin-top: .5rem; }
-.apercu-cas { margin: 0; padding-left: 1.2rem; font-size: .85rem; }
-.problemes-cas { font-size: .8rem; color: #b3261e; }
-.cible-derivation { padding: .5rem; }
-.nouvelle-definition { display: grid; gap: .4rem; padding-left: 1.2rem; }
-label { display: grid; gap: .25rem; font-size: .85rem; color: #555; }
-select, input { width: 100%; box-sizing: border-box; }
-.case-cocher { display: flex; align-items: center; gap: .4rem; }
-.case-cocher input { width: auto; flex: none; }
-.avertissement { padding: .4rem; background: #fff8e1; border-left: 4px solid #e0a03a; font-size: .82rem; }
-.erreur { color: #b3261e; }
-.erreur-bloc { padding: .4rem; background: #fdecea; border-left: 4px solid #c62828; font-size: .82rem; color: #b3261e; }
-.primaire { border-color: #1565c0; background: #2e73d8; color: #fff; }
-.danger { color: #b3261e; }
-.vide { color: #888; }
-.titre-valeurs { margin-top: .6rem; }
+.tete-attribut { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.fe-contenu .nom-calcule { font-size: 1.1rem; overflow-wrap: anywhere; }
+.attention { margin: 0; padding: .6rem .85rem; border-radius: 6px; background: #fff2d9; color: #5c4300; line-height: 1.45; }
+.table-valeurs { width: 100%; border-collapse: collapse; }
+.table-valeurs th, .table-valeurs td { padding: .25rem 0; border-bottom: 1px solid #f0f0f4; font-weight: 400; text-align: left; }
+.table-valeurs th { width: 40%; }
+.table-valeurs th button { height: auto; min-height: 1.75rem; margin-left: -.5rem; text-align: left; }
+.table-valeurs small { margin-left: .4rem; color: #5f6875; font-size: .78rem; }
+.table-valeurs .probleme small { color: #b3261e; }
+.ajouter-famille { margin-left: auto; border-color: #1565c0; background: #2e73d8; color: #fff; }
+.ajouter-famille:hover:not(:disabled) { border-color: #1565c0; background: #2563b8; }
+.ajouter-famille:disabled { opacity: .5; cursor: default; }
 </style>

@@ -172,11 +172,11 @@ declare global {
           nom: string,
           parent?: string | null,
         ) => Promise<{ id: string; corpus: CorpusFichier }>
-        modifierCategorie: (id: string, patch: PatchCategorie) => Promise<CorpusFichier>
+        modifierCategorie: (ids: string | string[], patch: PatchCategorie) => Promise<CorpusFichier>
         importerThemes: (themes: ThemeEchange[]) => Promise<BilanImportThemes & { corpus: CorpusFichier }>
         deplacerCategorie: (id: string, sens: -1 | 1) => Promise<CorpusFichier>
-        migrerCategorie: (id: string, nouveauParent: string | null) => Promise<CorpusFichier>
-        supprimerCategorie: (id: string, exceptId?: string, avecCodages?: boolean) => Promise<ResultatSuppressionCategorie>
+        migrerCategorie: (ids: string | string[], nouveauParent: string | null) => Promise<CorpusFichier>
+        supprimerCategorie: (ids: string | string[], exceptId?: string, avecCodages?: boolean) => Promise<ResultatSuppressionCategorie>
         analyserOperationTheme: (demande: DemandeOperationTheme, operationPrecedente?: string) => Promise<ApercuOperationTheme>
         detailsOperationTheme: (operationId: string, entretienId: string) => Promise<DetailsOperationTheme>
         executerOperationTheme: (operationId: string, demande: DemandeOperationTheme, options: OptionsExecutionOperationTheme) => Promise<ResultatOperationTheme>
@@ -185,7 +185,7 @@ declare global {
         reconcilierOperationTheme: (id: string) => Promise<ResultatOperationTheme>
         abandonnerOperationTheme: (id: string) => Promise<void>
         surProgressionOperationTheme: (cb: (etat: ProgressionOperationTheme) => void) => () => void
-        usagesParCategorie: () => Promise<Record<string, number>>
+        usagesParCategorie: (exceptId?: string) => Promise<Record<string, number>>
         categoriesNote: () => Promise<NoteCategory[]>
         ajouterCategorieNote: (
           nom: string,
@@ -273,15 +273,15 @@ declare global {
         paramsAnonLire: () => Promise<ParamsAnon>
         paramsAnonEcrire: (params: ParamsAnon) => Promise<ParamsAnon>
         regleAnonCategoriser: (id: string, categorie: string | null) => Promise<RegleAnon | null>
-        compterUsagesCategorie: (code: string, exceptId?: string) => Promise<number>
         ajouterVariable: (
           lib: string,
           portee: 'entretien' | 'participation',
         ) => Promise<{ id: string; corpus: CorpusFichier }>
-        modifierVariable: (id: string, patch: Partial<Pick<Variable, 'lib' | 'portee' | 'priv'>>) => Promise<CorpusFichier>
+        modifierVariable: (ids: string | string[], patch: Partial<Pick<Variable, 'lib' | 'portee' | 'priv'>>) => Promise<CorpusFichier>
         usagesDonnee: (idVar: string, idMod?: string, exceptId?: string) => Promise<{ valeurs: number; cas: number }>
-        supprimerVariable: (id: string, exceptId?: string, avecValeurs?: boolean) => Promise<ResultatSuppression>
-        ajouterModalite: (idVar: string, lib: string) => Promise<CorpusFichier>
+        usagesVariables: (exceptId?: string) => Promise<Record<string, { valeurs: number; cas: number }>>
+        supprimerVariable: (ids: string | string[], exceptId?: string, avecValeurs?: boolean) => Promise<ResultatSuppression>
+        ajouterModalite: (idVar: string, libs: string | string[]) => Promise<CorpusFichier>
         modifierModalite: (idVar: string, idMod: string, lib: string) => Promise<CorpusFichier>
         supprimerModalite: (idVar: string, idMod: string, exceptId?: string, avecValeurs?: boolean) => Promise<ResultatSuppression>
         matrice: () => Promise<MatriceCorpus>

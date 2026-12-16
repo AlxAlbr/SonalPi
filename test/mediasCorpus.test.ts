@@ -87,6 +87,21 @@ describe('forme d’onde à l’ouverture d’un entretien', () => {
     expect(genererEtEcrireWaveform).toHaveBeenCalledTimes(1)
     expect(b.afficherOnde).not.toHaveBeenCalled()
   })
+
+  it('plusieurs ajouts rapprochés : un seul audio est décodé à la fois', async () => {
+    const b = banc('png/e.png')
+    const fins: Array<() => void> = []
+    vi.mocked(genererEtEcrireWaveform).mockReset().mockImplementation(
+      (id) => new Promise((resolve) => fins.push(() => resolve(`png/${id}.png`))),
+    )
+    const ondes = [b.medias.genererOnde('a', '/poste/a.wav'), b.medias.genererOnde('b', '/poste/b.wav')]
+    await vi.waitFor(() => expect(fins).toHaveLength(1))
+    fins[0]()
+    await vi.waitFor(() => expect(fins).toHaveLength(2))
+    fins[1]()
+    await Promise.all(ondes)
+    expect(vi.mocked(genererEtEcrireWaveform).mock.calls.map(([id]) => id)).toEqual(['a', 'b'])
+  })
 })
 
 describe('audio importé dans un corpus en ligne', () => {

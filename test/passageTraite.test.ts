@@ -11,8 +11,12 @@ const annotations: Annotation[] = [
 const actif = (code: string) => code !== 'inactif'
 
 describe('passageTraite', () => {
-  test('rend le passage le plus large qui contient la position', () => {
-    expect(passageTraite(annotations, 12, actif)).toEqual({ from: 5, to: 30 })
+  test('rend le passage le plus petit qui contient la position', () => {
+    expect(passageTraite(annotations, 12, actif)).toEqual({ from: 10, to: 15 })
+  })
+  test('rend le grand passage là où il est seul', () => {
+    expect(passageTraite(annotations, 8, actif)).toEqual({ from: 5, to: 30 })
+    expect(passageTraite(annotations, 15, actif)).toEqual({ from: 5, to: 30 })
   })
   test('le début fait partie du passage, la fin non', () => {
     expect(passageTraite(annotations, 5, actif)).toEqual({ from: 5, to: 30 })

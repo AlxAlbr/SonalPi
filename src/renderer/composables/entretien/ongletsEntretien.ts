@@ -7,12 +7,14 @@ import icoCommentaires from '../../assets/icones/commentaires.svg'
 import icoLocuteurs from '../../assets/icones/locuteurs.png'
 import icoAnon from '../../assets/icones/anon.png'
 import icoBalises from '../../assets/icones/balises.svg'
+import icoCas from '../../assets/icones/cas.svg'
+import icoRecueils from '../../assets/icones/recueils.svg'
 
 /** Outils proposés à gauche du texte de l'entretien. */
 export type OngletEntretien = 'locuteurs' | 'anon' | 'themes' | 'commentaires' | 'balises'
 
 /** Tout ce que l'écran d'entretien peut afficher : les onglets de gauche et les outils du volet de droite. */
-export type OngletDroite = OngletEntretien | 'donnees' | 'journal' | 'notes'
+export type OngletDroite = OngletEntretien | OutilVolet
 
 export interface DescriptionOnglet {
   /** Forme longue quand la colonne a la place, courte sinon. */
@@ -119,7 +121,7 @@ export function reinitialiserOnglets(): void {
 }
 
 /** Outils ouverts dans le volet de droite, depuis les boutons au-dessus du texte. */
-export type OutilVolet = 'journal' | 'notes' | 'donnees'
+export type OutilVolet = 'journal' | 'notes' | 'donnees' | 'cas' | 'recueils'
 
 export interface DescriptionOutilVolet {
   libelle: string
@@ -149,34 +151,74 @@ export const CATALOGUE_OUTILS_VOLET: Record<OutilVolet, DescriptionOutilVolet> =
     description: 'Les informations qui décrivent l’entretien.',
     icone: icoDonnees, panneau: 'panneau-donnees-entretien', tour: 'onglet-donnees',
   },
+  cas: {
+    libelle: 'Cas', titre: 'Cas',
+    description: 'Les cas qui reprennent des passages de l’entretien.',
+    icone: icoCas, panneau: 'panneau-cas-entretien',
+  },
+  recueils: {
+    libelle: 'Recueils', titre: 'Recueils',
+    description: 'Les recueils qui citent des passages de l’entretien.',
+    icone: icoRecueils, panneau: 'panneau-recueils-entretien',
+  },
 }
 
 export const ORDRE_OUTILS_VOLET = Object.keys(CATALOGUE_OUTILS_VOLET) as OutilVolet[]
 
-// Boutons masqués : préférence propre à ce poste. Tout est affiché tant que rien n'est choisi.
+/** Boutons affichés tant que l'utilisateur n'a rien choisi ; les autres s'ajoutent dans les réglages. */
+export const OUTILS_VOLET_PAR_DEFAUT: readonly OutilVolet[] = ['journal', 'notes', 'donnees']
+
+/** Au-delà, la barre de boutons prendrait trop de place au-dessus du texte. */
+export const OUTILS_VOLET_MAX = 3
+
+/** Nettoie un choix : boutons inconnus écartés, ordre du catalogue, trois boutons au plus. */
+export function normaliserOutilsVolet(choix: unknown): OutilVolet[] {
+  if (!Array.isArray(choix)) return [...OUTILS_VOLET_PAR_DEFAUT]
+  return ORDRE_OUTILS_VOLET.filter((id) => choix.includes(id)).slice(0, OUTILS_VOLET_MAX)
+}
+
+// Boutons affichés : préférence propre à ce poste.
+const CLE_OUTILS_VOLET = 'sonalpi.entretien.outilsVolet'
+// Ancien réglage, qui retenait les boutons masqués : il est repris tant qu'aucun choix plus récent n'existe.
 const CLE_OUTILS_VOLET_MASQUES = 'sonalpi.entretien.outilsVoletMasques'
 
-function lireOutilsVoletMasques(): OutilVolet[] {
+export function lireOutilsVolet(): OutilVolet[] {
   try {
-    const brut = JSON.parse(localStorage.getItem(CLE_OUTILS_VOLET_MASQUES) ?? '[]')
-    return Array.isArray(brut) ? ORDRE_OUTILS_VOLET.filter((id) => brut.includes(id)) : []
+    const choix = localStorage.getItem(CLE_OUTILS_VOLET)
+    if (choix !== null) return normaliserOutilsVolet(JSON.parse(choix))
+    const masques = JSON.parse(localStorage.getItem(CLE_OUTILS_VOLET_MASQUES) ?? '[]')
+    return OUTILS_VOLET_PAR_DEFAUT.filter((id) => !Array.isArray(masques) || !masques.includes(id))
   } catch {
-    return []
+    return [...OUTILS_VOLET_PAR_DEFAUT]
   }
 }
 
-export const outilsVoletMasques = ref<OutilVolet[]>(lireOutilsVoletMasques())
-
 /** Boutons à afficher au-dessus du texte, dans l'ordre fixe du catalogue. */
-export const outilsVoletAffiches = computed(() =>
-  ORDRE_OUTILS_VOLET.filter((id) => !outilsVoletMasques.value.includes(id)))
+export const outilsVoletAffiches = ref<OutilVolet[]>(lireOutilsVolet())
 
+/** Il faut masquer un bouton avant d'en ajouter un autre. */
+export const outilsVoletComplets = computed(() => outilsVoletAffiches.value.length >= OUTILS_VOLET_MAX)
+
+/** Affiche ou masque un bouton ; sans place libre, la demande d'ajout est ignorée. */
 export function afficherOutilVolet(id: OutilVolet, affiche: boolean): void {
-  const masques = outilsVoletMasques.value.filter((autre) => autre !== id)
-  outilsVoletMasques.value = affiche ? masques : ORDRE_OUTILS_VOLET.filter((autre) => autre === id || masques.includes(autre))
+  const autres = outilsVoletAffiches.value.filter((autre) => autre !== id)
+  if (affiche && autres.length >= OUTILS_VOLET_MAX) return
+  outilsVoletAffiches.value = normaliserOutilsVolet(affiche ? [...autres, id] : autres)
   try {
-    localStorage.setItem(CLE_OUTILS_VOLET_MASQUES, JSON.stringify(outilsVoletMasques.value))
+    localStorage.setItem(CLE_OUTILS_VOLET, JSON.stringify(outilsVoletAffiches.value))
   } catch { /* Stockage facultatif. */ }
+}
+
+/** Élément que le guidage met en avant : le bouton de l'outil, ou les réglages s'il est masqué. */
+export const cibleOutilVolet = (id: 'notes' | 'donnees'): string =>
+  `[data-tour="${outilsVoletAffiches.value.includes(id) ? `onglet-${id}` : 'reglage-onglets'}"]`
+
+/** Début de consigne du guidage, selon que le bouton de l'outil est affiché ou non. */
+export const consigneOutilVolet = (id: 'notes' | 'donnees'): string => {
+  const { libelle } = CATALOGUE_OUTILS_VOLET[id]
+  return outilsVoletAffiches.value.includes(id)
+    ? `Ouvrez l’onglet ${libelle}`
+    : `Affichez le bouton ${libelle} depuis « Réglages de l’affichage » (en haut à droite du texte), puis ouvrez-le`
 }
 
 // Encart du tour de parole courant (locuteur et temps), affiché au-dessus des onglets.

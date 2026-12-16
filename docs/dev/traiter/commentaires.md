@@ -11,8 +11,10 @@ Ils portent un auteur et un texte libre, sans définition commune au corpus.
   Le dernier signataire validé est mémorisé dans le profil.
 - `useAnnotationsEntretien.ts` modifie le modèle, ajoute une entrée au journal,
   renouvelle les projections puis programme la sauvegarde.
-- `commentairesMarge.ts` affiche une carte par commentaire, à hauteur du début du
-  passage, même s’il couvre plusieurs tours de parole. Il relie aussi son survol
+- `commentairesMarge.ts` affiche une carte par commentaire, à droite du texte et à
+  hauteur du début du passage, même s’il couvre plusieurs tours de parole. En fin de
+  tour, `placementCommentaires.ts` remonte la carte pour qu’elle ne passe pas sous
+  le texte. Il relie aussi son survol
   à la plage décorée. Les commentaires orphelins restent dans le modèle, mais ne
   sont pas affichés.
 

@@ -201,7 +201,7 @@ export function useCorpus(opts: { flush: () => Promise<void>; revision?: () => n
     ajouterVariable: variables.ajouterVariable,
     renommerVariable: variables.renommerVariable,
     basculerPriveeVariable: variables.basculerPriveeVariable,
-    ajouterModalite: variables.ajouterModalite,
+    ajouterModalites: variables.ajouterModalites,
     ajouterModalitesModele: variables.ajouterModalitesModele,
     renommerModalite: variables.renommerModalite,
     // modèles de modalités réutilisables (« Mes modèles », niveau profil)

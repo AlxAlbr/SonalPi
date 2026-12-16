@@ -45,7 +45,8 @@ import type { EntretienFichier, ParticipationLocuteur, SegmentThematique, Brouil
 import type { Note } from "../../shared/format"
 import { FORMAT_VERSION } from '../../shared/format'
 import { fusionnerEntretiens, corpsIdentiques } from '../../shared/entretien/fusion'
-import { creerReperePassage } from '../../shared/entretien/reperesPassages'
+import { creerReperePassage, estRepereOrphelin } from '../../shared/entretien/reperesPassages'
+import { montrerPassage } from '../editor/montrerPassage'
 import type { ReperePassage } from '../../shared/entretien/reperesPassages'
 import { snapToWord } from '../editor/snap'
 import { passageTraite } from '../editor/passageTraite'
@@ -1428,6 +1429,12 @@ export function useEntretien(deps: {
     return { ...repere }
   }
 
+  /** Montre dans le texte un passage repris par un cas ou un recueil. */
+  function allerAuPassage(repereId: string): void {
+    const repere = entretien.reperesPassages.find((candidat) => candidat.id === repereId)
+    if (editor.value && repere && !estRepereOrphelin(repere)) montrerPassage(editor.value, repere)
+  }
+
   /** Instantané cohérent de la source ouverte pour les projections de passages. */
   function donneesSourceOuverte(): EntretienFichier | null {
     if (!ouvertId.value || !editor.value) return null
@@ -1628,6 +1635,7 @@ export function useEntretien(deps: {
     passageATraiter,
     selectionPassage,
     enregistrerRepereSelection,
+    allerAuPassage,
     donneesSourceOuverte,
     // rafraîchissements (l'App les déclenche après des changements corpus)
     rafraichir,

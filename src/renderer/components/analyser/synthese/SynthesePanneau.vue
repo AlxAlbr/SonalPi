@@ -3,16 +3,17 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { exporterSyntheseTxt } from '../../../../shared/synthese/export'
 import type { ExtraitSynthese } from '../../../../shared/synthese/types'
 import { utiliserSonal } from '../../../composables/sonal'
+import { VUES_ENTRETIENS } from '../../../composables/corpus/vuesEntretiens'
 import ZoomEntretiens from '../../app/ZoomEntretiens.vue'
 import ListeExtraitsSynthese from './ListeExtraitsSynthese.vue'
 import VueEnsembleSynthese, { type LigneEnsembleSynthese } from './VueEnsembleSynthese.vue'
 import ProgressionCalcul from '../ProgressionCalcul.vue'
 
-// Panneau droit de la synthèse : bilan, double vue et export.
+// Panneau droit de la synthèse : bilan, choix de la vue et export.
 // Les critères sont dans SyntheseCote.vue ; le résultat se met à jour seul quand ils changent.
 const {
   vue, sousEspaceAnalyse,
-  chargementSynthese, progressionSynthese, enregistrerContextePanneau,
+  chargementSynthese, progressionSynthese,
   modeTexteSynthese, representationSynthese, selectionExtraitSynthese,
   extraitsSynthese, diagnosticsSynthese, resultatPerimeSynthese,
   calculeLeSynthese, entretiensAvecExtraitsSynthese,
@@ -22,12 +23,7 @@ const {
   codebook, couleurTrait, listeEntretiens, urlWaveform, ouvrirEntretien,
 } = utiliserSonal()
 
-const masquerNonCorrespondants = ref(false)
 const messageExport = ref('')
-onBeforeUnmount(enregistrerContextePanneau('analyser-synthese', () => {
-  const masquer = masquerNonCorrespondants.value
-  return () => { masquerNonCorrespondants.value = masquer }
-}))
 
 // Calcul automatique, seulement quand l'onglet est à l'écran :
 // un court délai regroupe plusieurs cases cochées à la suite.
@@ -42,7 +38,7 @@ watch([actif, calculSynthesePossible, resultatPerimeSynthese, calculeLeSynthese]
 onBeforeUnmount(() => clearTimeout(minuterie))
 
 /** Sans thème choisi, seule la liste des entretiens a un sens. */
-const vueEnsemble = computed(() => !calculSynthesePossible.value || representationSynthese.value === 'ensemble')
+const vueEntretiens = computed(() => !calculSynthesePossible.value || representationSynthese.value !== 'extraits')
 const nomTheme = (id: string) => codebook.value.find((item) => item.id === id)?.nom ?? id
 const selectionne = computed(() => extraitsSynthese.value.find((item) => item.id === selectionExtraitSynthese.value) ?? null)
 const nombreEntretiens = computed(() => listeEntretiens().length)
@@ -52,10 +48,11 @@ const entretiensRetenus = computed(() => {
 })
 const pluriel = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`
 
-/** Tous les entretiens du corpus ; ceux qui ne correspondent pas peuvent être masqués. */
+/** Tous les entretiens du corpus, ou seulement ceux qui correspondent selon la vue choisie. */
 const lignes = computed<LigneEnsembleSynthese[]>(() => {
   const selection = filtresSynthese.value.entretiens
   const avecResultat = calculSynthesePossible.value && Boolean(calculeLeSynthese.value)
+  const seulementConcernes = calculSynthesePossible.value && representationSynthese.value === 'concernes'
   const parEntretien = new Map<string, ExtraitSynthese[]>()
   if (avecResultat) {
     for (const extrait of extraitsSynthese.value) {
@@ -66,7 +63,7 @@ const lignes = computed<LigneEnsembleSynthese[]>(() => {
     const exclu = selection.mode === 'choix' && !selection.ids.includes(entretien.id)
     const extraits = exclu ? [] : parEntretien.get(entretien.id) ?? []
     const correspond = !exclu && (!avecResultat || extraits.length > 0)
-    if (masquerNonCorrespondants.value && !correspond) return []
+    if (seulementConcernes && !correspond) return []
     const compte = exclu ? 'non retenu'
       : !avecResultat ? ''
         : extraits.length ? pluriel(extraits.length, 'extrait') : 'aucun extrait'
@@ -112,8 +109,13 @@ function basculerModeTexte() {
         <span v-if="chargementSynthese" class="calcul">Mise à jour…</span>
       </p>
       <div class="segments" role="group" aria-label="Présentation des résultats">
-        <button :class="{ actif: representationSynthese === 'ensemble' }" :aria-pressed="representationSynthese === 'ensemble'" @click="representationSynthese = 'ensemble'">Vue d’ensemble</button>
-        <button :class="{ actif: representationSynthese === 'extraits' }" :aria-pressed="representationSynthese === 'extraits'" @click="representationSynthese = 'extraits'">Extraits</button>
+        <button
+          v-for="choix in VUES_ENTRETIENS"
+          :key="choix.id"
+          :class="{ actif: representationSynthese === choix.id }"
+          :aria-pressed="representationSynthese === choix.id"
+          @click="representationSynthese = choix.id"
+        >{{ choix.libelle }}</button>
       </div>
     </header>
 
@@ -138,13 +140,7 @@ function basculerModeTexte() {
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14" /></svg>
         Exporter
       </button>
-      <template v-if="vueEnsemble">
-        <label class="masquer">
-          <input v-model="masquerNonCorrespondants" type="checkbox">
-          Masquer les entretiens qui ne correspondent pas
-        </label>
-        <ZoomEntretiens class="zoom" />
-      </template>
+      <ZoomEntretiens v-if="vueEntretiens" class="zoom" />
     </div>
 
     <ProgressionCalcul
@@ -156,7 +152,7 @@ function basculerModeTexte() {
     />
     <main class="resultats" :class="{ attente: chargementSynthese || resultatPerimeSynthese }">
       <ListeExtraitsSynthese
-        v-if="!vueEnsemble"
+        v-if="!vueEntretiens"
         :extraits="extraitsSynthese"
         :selection="selectionExtraitSynthese"
         :nom-theme="nomTheme"
@@ -234,9 +230,7 @@ function basculerModeTexte() {
 .exporter { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.3rem 0.8rem; border: 1px solid #cfd3da; border-radius: 6px; background: #fff; font-size: 0.82rem; cursor: pointer; }
 .exporter svg { width: 0.95rem; height: 0.95rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .exporter:disabled { color: #999; cursor: default; }
-.masquer { display: inline-flex; align-items: center; gap: 0.35rem; margin-left: auto; color: #555; font-size: 0.8rem; }
-.masquer input { margin: 0; }
-.zoom { padding-right: 0; font-size: 0.8rem; }
+.zoom { margin-left: auto; padding-right: 0; font-size: 0.8rem; }
 .etat { margin: 0.55rem 0 0; padding: 0.4rem 0.65rem; border-radius: 6px; background: #edf5ff; font-size: 0.8rem; }
 .avertissement { background: #fff2d9; }
 .etat ul { margin: 0.3rem 0 0; padding-left: 1.1rem; }
@@ -258,7 +252,7 @@ function basculerModeTexte() {
 .pied { padding-top: 0.45rem; color: #6b6b66; font-size: 0.76rem; }
 @media (max-width: 780px) {
   .entete { flex-wrap: wrap; }
-  .masquer { margin-left: 0; }
+  .zoom { margin-left: 0; }
   .resultats { overflow: visible; }
 }
 </style>

@@ -135,15 +135,13 @@ export function useMediasCorpus(deps: {
     audiosManquants.value = await verifierIntegriteAudios()
   }
 
-  async function genererOnde(id: string, audioRef: string): Promise<void> {
-    await genererEtEcrireWaveform(id, audioRef)
-  }
-
   /** Formes d'onde en cours de calcul, ou impossibles à produire pendant cette session.
    *  Un audio que le poste ne sait pas décoder n'est ainsi relu qu'une fois,
    *  et non à chaque ouverture de son entretien. */
   const ondesEnCours = new Map<string, Promise<boolean>>()
   const ondesImpossibles = new Set<string>()
+  /** Un seul audio est décodé à la fois : un long entretien occupe beaucoup de mémoire. */
+  let fileOndes: Promise<unknown> = Promise.resolve()
 
   /** Calcule la forme d'onde manquante d'un entretien ; un calcul déjà lancé est partagé, jamais refait. */
   function completerOnde(id: string, audioRef: string): Promise<boolean> {
@@ -151,14 +149,21 @@ export function useMediasCorpus(deps: {
     if (ondesImpossibles.has(cle)) return Promise.resolve(false)
     const enCours = ondesEnCours.get(cle)
     if (enCours) return enCours
-    const calcul = genererEtEcrireWaveform(id, audioRef)
+    const calcul = fileOndes
+      .then(() => genererEtEcrireWaveform(id, audioRef))
       .then((chemin) => {
         if (!chemin) ondesImpossibles.add(cle)
         return Boolean(chemin)
       })
       .finally(() => ondesEnCours.delete(cle))
     ondesEnCours.set(cle, calcul)
+    fileOndes = calcul.catch(() => {})
     return calcul
+  }
+
+  /** Calcule la forme d'onde d'un entretien, puis l'affiche dans la liste du corpus. */
+  async function genererOnde(id: string, audioRef: string): Promise<void> {
+    if (await completerOnde(id, audioRef)) await rafraichirAudios()
   }
 
   async function regenererOndesManquantes(): Promise<void> {

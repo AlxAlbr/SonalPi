@@ -130,14 +130,14 @@ export function resoudreDerivationCas(
   if (!variable || variable.portee !== derivation.porteeSource) {
     return {
       statut: 'non-verifiable', valeur: null, valeurLibelle: null, observations: [],
-      problemes: ['La variable source de la recette est absente ou sa portée a changé.'],
+      problemes: ['La variable utilisée n’existe plus ou ne décrit plus la même chose.'],
     }
   }
   const portee = porteeObservationsCas(cas)
   if (portee !== derivation.porteeSource) {
     return {
       statut: 'non-verifiable', valeur: null, valeurLibelle: null, observations: [],
-      problemes: ['La portée des observations du cas ne correspond plus à la recette.'],
+      problemes: ['La variable utilisée ne correspond plus au contenu du cas.'],
     }
   }
   const observations = proprietairesCas(corpus.membership, cas, sources).map((proprietaire): ObservationAttributCas => {
@@ -162,11 +162,11 @@ export function resoudreDerivationCas(
   const illisibles = observations.filter((observation) => observation.invalide || observation.sourceIllisible).length
 
   if (illisibles) {
-    problemes.push('Une observation est illisible : la valeur ne peut pas être certifiée avant contrôle complet.')
+    problemes.push('Un entretien n’a pas pu être lu ou contient une valeur supprimée : la valeur ne peut pas être vérifiée.')
     return { statut: 'non-verifiable', valeur: null, valeurLibelle: null, observations, problemes }
   }
   if (distinctes.size > 1) {
-    problemes.push('Plusieurs valeurs distinctes : incompatible avec un attribut unique sur ce périmètre.')
+    problemes.push('Plusieurs valeurs différentes : aucune ne peut être retenue.')
     return { statut: 'incoherent', valeur: null, valeurLibelle: null, observations, problemes }
   }
   const valeur = [...distinctes][0] ?? null
@@ -174,7 +174,7 @@ export function resoudreDerivationCas(
   if (valeur === null) {
     return { statut: 'absent', valeur: null, valeurLibelle: null, observations, problemes }
   }
-  if (manquantes) problemes.push(`${manquantes} valeur(s) manquante(s) ; la valeur connue n’en est pas masquée.`)
+  if (manquantes) problemes.push(`${manquantes} valeur${manquantes > 1 ? 's manquent' : ' manque'}.`)
   return {
     statut: manquantes ? 'coherent-incomplet' : 'coherent',
     valeur, valeurLibelle, observations, problemes,
@@ -259,7 +259,7 @@ export function projeterAttributsCas(
         suspensionFamille: { problemes: evaluation.problemes },
         problemes: [
           ...local.problemes,
-          'Cet attribut est suspendu pour toute la famille tant qu’un cas reste conflictuel ou non vérifiable.',
+          'Cet attribut reste vide dans toute la famille tant qu’un de ses cas pose problème.',
         ],
       }
     }

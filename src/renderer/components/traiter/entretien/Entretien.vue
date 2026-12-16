@@ -3,7 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } fro
 import { usePanneauxEntretien, type OngletEntretien } from '../../../composables/entretien/usePanneauxEntretien'
 import {
   CATALOGUE_ONGLETS, CATALOGUE_OUTILS_VOLET, ONGLETS_PAR_ZONE, ORDRE_ONGLETS, barreTourAffichee, choixOngletsDemande, ongletsAffiches,
-  outilsVoletAffiches,
+  outilsVoletAffiches, type OutilVolet,
 } from '../../../composables/entretien/ongletsEntretien'
 import { styleTexte } from '../../../composables/entretien/affichageTexte'
 import { EditorContent } from '@tiptap/vue-3'
@@ -15,6 +15,7 @@ import MenuContexte from './MenuContexte.vue'
 import EditionCommentaire from './EditionCommentaire.vue'
 import PanneauAffichageTexte from './PanneauAffichageTexte.vue'
 import PanneauAnonymisationEntretien from './PanneauAnonymisationEntretien.vue'
+import PanneauAssociationsEntretien from './PanneauAssociationsEntretien.vue'
 import PanneauDonneesEntretien from './PanneauDonneesEntretien.vue'
 import PanneauCommentairesEntretien from './PanneauCommentairesEntretien.vue'
 import PanneauJournalEntretien from './PanneauJournalEntretien.vue'
@@ -116,7 +117,7 @@ async function publierAMaDemande() {
   }
 }
 
-type OngletLateral = 'notes' | 'donnees' | 'recherche' | 'journal'
+type OngletLateral = OutilVolet | 'recherche'
 let animationNavigationTexte: number | null = null
 let defilementTranscript = 0
 let dernierDefilementTranscript = 0
@@ -206,6 +207,8 @@ const voletNotesOuvert = ref(false)
 const libellesFermeture: Record<OngletLateral, string> = {
   notes: 'Fermer les notes',
   donnees: 'Fermer les données',
+  cas: 'Fermer les cas',
+  recueils: 'Fermer les recueils',
   recherche: 'Fermer la recherche',
   journal: 'Fermer le journal',
 }
@@ -225,9 +228,9 @@ function fermerJournal() {
 // Masquer le bouton de l'outil affiché referme le volet.
 watch(outilsVoletAffiches, (affiches) => {
   const outil = ongletLateral.value
-  if (voletNotesOuvert.value && (outil === 'journal' || outil === 'notes' || outil === 'donnees') && !affiches.includes(outil)) {
-    fermerVolet()
-  }
+  if (voletNotesOuvert.value && outil !== 'recherche' && !affiches.includes(outil)) fermerVolet()
+  // Les boutons n'ont pas tous la même largeur.
+  void nextTick(mesurerMinimumTranscript)
 })
 
 // La recherche (bouton ou Ctrl+F) s'affiche dans le volet ;
@@ -270,7 +273,7 @@ watch(choixOngletsDemande, (demande) => {
 watch(ongletDroite, (onglet) => {
   if (onglet === 'journal') {
     void ouvrirJournal()
-  } else if (onglet === 'notes' || onglet === 'donnees') {
+  } else if (onglet === 'notes' || onglet === 'donnees' || onglet === 'cas' || onglet === 'recueils') {
     ongletLateral.value = onglet
     voletNotesOuvert.value = true
   } else if (ongletsAffiches.value.includes(onglet)) {
@@ -857,6 +860,14 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
               v-show="voletNotesOuvert && ongletLateral === 'notes'"
               :lecture-seule="roEntretien"
             />
+            <template v-for="type in (['cas', 'recueils'] as const)" :key="type">
+              <PanneauAssociationsEntretien
+                v-if="voletNotesOuvert && ongletLateral === type"
+                :id="outilsVolet[type].panneau"
+                :type="type"
+                :lecture-seule="roContenu"
+              />
+            </template>
             <!-- Recherche et remplacement : Entrée passe à l'occurrence suivante, Échap ferme.
                  Le remplacement est masqué quand l'entretien est en lecture seule. -->
             <section

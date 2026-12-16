@@ -115,6 +115,20 @@ export function locuteursPassage(
   })
 }
 
+/** Montre un passage pas encore enregistré comme il apparaîtra une fois ajouté. */
+export function apercevoirPassage(
+  source: EntretienFichier | null,
+  { from, to }: { from: number; to: number },
+  mode: ModeTextePassage,
+): { texte: string; locuteurs: string[] } | null {
+  const preparee = source && preparerSourcesPassages(new Map([['', { ok: true as const, data: source }]])).get('')
+  if (!preparee?.ok || to > preparee.doc.content.size) return null
+  return {
+    texte: textePassage(preparee.doc, preparee.data, from, to, mode),
+    locuteurs: locuteursPassage(preparee.doc, preparee.data.participations, from, to, mode),
+  }
+}
+
 /** Parse chaque transcription chargée une seule fois pour toutes ses références. */
 export function preparerSourcesPassages<T extends { corpsTexte: unknown }>(
   sources: Map<string, SourcePassageChargee<T>>,

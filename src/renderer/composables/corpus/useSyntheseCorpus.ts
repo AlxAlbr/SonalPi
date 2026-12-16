@@ -15,6 +15,7 @@ import { projeterCasDepuisSourcesPreparees } from "../../editor/cas"
 import { type ModeTextePassage, type SourcePassagePreparee } from '../../editor/passages'
 import { diagnosticsValeursSynthese, projeterExtraitsSynthese, sourceMoteurSynthese } from '../../editor/synthese'
 import type { SourcesAnalyseCorpus } from './useSourcesAnalyseCorpus'
+import type { VueEntretiens } from './vuesEntretiens'
 
 /** Section de critères repliable dans la colonne de gauche de l'espace. */
 export type SectionCriteresSynthese = 'themes' | 'cas' | 'entretiens' | 'locuteurs' | 'variables'
@@ -48,7 +49,7 @@ export function useSyntheseCorpus(deps: {
       : [...ouvertes, section]
   }
   const modeTexteSynthese = ref<ModeTextePassage>('pseudonymise')
-  const representationSynthese = ref<'ensemble' | 'extraits'>('ensemble')
+  const representationSynthese = ref<VueEntretiens>('ensemble')
   const selectionExtraitSynthese = ref<string | null>(null)
   const locuteursSynthese = ref<Locuteur[]>([])
   const entretiensCalculSynthese = ref<Array<{ id: string; titre: string; longueurSource: number | null }>>([])

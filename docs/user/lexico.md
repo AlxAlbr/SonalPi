@@ -11,6 +11,9 @@ Le tableau indique, pour chaque forme :
 - son nombre d’occurrences ;
 - le nombre d’entretiens distincts où elle apparaît.
 
+Clique sur l’en-tête d’une colonne pour trier le tableau : ordre croissant au premier clic,
+décroissant au suivant.
+
 Clique sur une ligne pour afficher ses concordances, puis sur une concordance pour ouvrir
 l’entretien à la bonne position. Le contexte peut dépasser les matériaux sélectionnés :
 seul le mot mis en évidence est compté.

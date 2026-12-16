@@ -92,6 +92,10 @@
 
 /* Indication contextuelle (état du curseur, sélection), sous l'en-tête. */
 .gabarit-indication {
+  /* Le message reste en haut du panneau, même quand on a fait défiler une longue liste. */
+  position: sticky;
+  top: 0.4rem;
+  z-index: 4;
   margin: 0.3rem 0 0.5rem;
   padding: 0.3rem 0.5rem;
   border: 1px solid #e0a03a;

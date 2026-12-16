@@ -1,410 +1,268 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { utiliserSonal } from '../../../composables/sonal'
-import { porteeObservationsCas, type DefinitionAttributCas } from '../../../../shared/corpus/cas'
+import { nettoyerMessage } from '../../../erreurs'
+import { normaliserNomCas, porteeObservationsCas } from '../../../../shared/corpus/cas'
 import type { AttributCasProjete, DiagnosticAttributCas } from '../../../../shared/corpus/observationsAttributs'
-import type { Variable } from '../../../../shared/format'
 import { operationGlobaleEnCours } from '../../../operationGlobaleCorpus'
 
+/**
+ *  Attributs du cas ouvert : les uns se remplissent à la main,
+ *  les autres sont repris des entretiens et se mettent à jour avec eux.
+ */
+const props = defineProps<{
+  executer: (action: () => Promise<unknown>) => Promise<boolean>
+  /** Vrai dans la fenêtre d'un entretien : créer un attribut demande l'écran des cas. */
+  dansFenetre?: boolean
+}>()
+const emit = defineEmits<{ nouvelAttribut: []; attributsFamille: [familleId: string] }>()
+
 const {
-  casOuvert,
-  casOuvertId,
-  famillesCas,
-  variablesCas,
-  attributsCas,
-  attributsCasOuvert,
-  lectureSeule,
-  definirValeurAttribut,
-  apercuDerivationPropre,
-  ajouterDerivationPropre,
-  retirerDerivationPropre,
+  casOuvert, casOuvertId, entretiensCas, variablesCas, attributsCas, attributsCasOuvert, lectureSeule,
+  definirValeurAttribut, apercuDerivationPropre, ajouterDerivationPropre, retirerDerivationPropre,
 } = utiliserSonal()
 
-const valeurNouvelle = ref('')
-const definitionChoisie = ref('')
-const erreurSaisie = ref<string | null>(null)
-const variableDerivation = ref('')
-const apercuDerivation = ref<DiagnosticAttributCas | null>(null)
-const chargementApercu = ref(false)
-const erreurDerivation = ref<string | null>(null)
-const cibleDerivation = ref<'existante' | 'nouvelle'>('nouvelle')
-const attributExistant = ref('')
-const libNouvelAttribut = ref('')
-const privNouvelAttribut = ref(false)
-const enregistrementEnCours = ref(false)
+/** La fiche peut être affichée deux fois : chaque champ garde son propre libellé. */
+const prefixe = useId()
 
-/** Statuts en français lisible : aucun statut n'invente de valeur. */
-const STATUTS: Record<DiagnosticAttributCas['statut'], string> = {
-  absent: 'Absent — aucune valeur renseignée',
-  coherent: 'Cohérent',
-  'coherent-incomplet': 'Cohérent — des valeurs manquent',
-  incoherent: 'Incohérent — plusieurs valeurs distinctes',
-  'non-verifiable': 'Non vérifiable — contrôle complet requis',
+const ETATS: Record<DiagnosticAttributCas['statut'], string> = {
+  absent: 'Aucune valeur dans les entretiens.',
+  coherent: '',
+  'coherent-incomplet': 'Cette valeur manque à certains endroits.',
+  incoherent: 'Plusieurs valeurs différentes : aucune n’est retenue.',
+  'non-verifiable': 'Valeur impossible à vérifier pour l’instant.',
 }
-const ORIGINES: Record<AttributCasProjete['origine'], string> = {
-  saisi: 'Saisi',
-  'derivation-famille': 'Dérivé — recette de la famille',
-  'derivation-propre': 'Dérivé — recette du cas',
+function etat(diagnostic: DiagnosticAttributCas | null): string {
+  if (!diagnostic) return ''
+  // Un cas sans problème attend que les autres cas de sa famille soient corrigés.
+  const enCause = diagnostic.statut === 'incoherent' || diagnostic.statut === 'non-verifiable'
+  if (diagnostic.suspensionFamille && !enCause) return 'En attente : cet attribut pose problème dans un autre cas de la famille.'
+  return ETATS[diagnostic.statut]
 }
 
-const definitionsDisponiblesSaisie = computed(() => Object.values(attributsCas.value)
-  .filter((definition) => attributsCasOuvert.value.every((attribut) =>
-    attribut.attributId !== definition.id))
+/** Valeurs trouvées, réunies par entretien. */
+function trouvees(attribut: AttributCasProjete): Array<{ id: string; titre: string; valeurs: string }> {
+  const variable = variablesCas.value.find((v) => v.id === attribut.derivation?.variableSourceId)
+  const parEntretien = new Map<string, Set<string>>()
+  for (const { entretienId, valeur, invalide, sourceIllisible } of attribut.diagnostic?.observations ?? []) {
+    const valeurs = parEntretien.get(entretienId) ?? new Set<string>()
+    valeurs.add(sourceIllisible ? 'n’a pas pu être lu' : invalide ? 'valeur supprimée'
+      : valeur === null ? 'sans valeur' : variable?.modalites.find((m) => m.id === valeur)?.lib ?? valeur)
+    parEntretien.set(entretienId, valeurs)
+  }
+  return [...parEntretien].map(([id, valeurs]) => ({
+    id, titre: entretiensCas.value.find((entretien) => entretien.id === id)?.nom ?? 'Entretien retiré', valeurs: [...valeurs].join(', '),
+  }))
+}
+
+function enregistrerValeur(attributId: string, valeur: string) {
+  const id = casOuvertId.value
+  return props.executer(() => definirValeurAttribut(attributId, valeur.trim() || null, id))
+}
+async function retirer(attribut: AttributCasProjete) {
+  const id = casOuvertId.value
+  if (!id || !window.confirm(`Retirer l’attribut « ${attribut.definition?.lib ?? 'sans nom'} » de ce cas ?`)) return
+  await props.executer(() => retirerDerivationPropre(id, attribut.attributId))
+}
+
+// Ajout : un seul choix, que la valeur soit à remplir ou à reprendre des entretiens.
+const ajout = ref(false)
+const choix = ref('')
+const valeur = ref('')
+const nom = ref('')
+const prive = ref(false)
+const apercu = ref<DiagnosticAttributCas | null>(null)
+const erreur = ref('')
+const occupe = ref(false)
+
+const parOrdre = computed(() => Object.values(attributsCas.value)
   .sort((a, b) => a.ordre - b.ordre || a.lib.localeCompare(b.lib, 'fr')))
-
-const definitionChoisieObjet = computed(() =>
-  definitionChoisie.value ? attributsCas.value[definitionChoisie.value] ?? null : null)
-
-const peutDeriver = computed(() => Boolean(casOuvert.value?.regles.length
-  && !casOuvert.value.familleId && casOuvertId.value))
-
-/** Variables de la même portée que les observations du cas, seules dérivables ici. */
-const variablesDerivables = computed<Variable[]>(() => {
-  const courant = casOuvert.value
-  if (!courant) return []
-  const portee = porteeObservationsCas(courant)
+const aRemplir = computed(() => parOrdre.value.filter((definition) =>
+  (definition.type === 'texte' || definition.modalites.length)
+  && attributsCasOuvert.value.every((attribut) => attribut.attributId !== definition.id)))
+/** Une famille partage ses attributs calculés : ils s'ajoutent pour tous ses cas à la fois. */
+const aReprendre = computed(() => {
+  const cas = casOuvert.value
+  const portee = cas && !cas.familleId ? porteeObservationsCas(cas) : null
   if (!portee) return []
-  return variablesCas.value.filter((variable) => variable.portee === portee)
+  return variablesCas.value.filter((variable) => variable.portee === portee
+    && attributsCasOuvert.value.every((attribut) => attribut.derivation?.variableSourceId !== variable.id))
 })
+const definition = computed(() => aRemplir.value.find(({ id }) => choix.value === `attribut:${id}`) ?? null)
+const variable = computed(() => aReprendre.value.find(({ id }) => choix.value === `variable:${id}`) ?? null)
+/** Un attribut du même nom est réutilisé : il garde ses réglages. */
+const existant = computed(() => parOrdre.value.find((autre) => normaliserNomCas(autre.lib) === normaliserNomCas(nom.value)) ?? null)
+const dejaSurLeCas = computed(() => Boolean(existant.value
+  && attributsCasOuvert.value.some((attribut) => attribut.attributId === existant.value!.id)))
+const calculable = computed(() => Boolean(apercu.value)
+  && apercu.value!.statut !== 'incoherent' && apercu.value!.statut !== 'non-verifiable')
+const pret = computed(() => definition.value ? Boolean(valeur.value.trim())
+  : Boolean(variable.value && calculable.value && nom.value.trim() && !dejaSurLeCas.value))
 
-const variableChoisie = computed(() =>
-  variablesCas.value.find((variable) => variable.id === variableDerivation.value) ?? null)
-
-const attributsExistantsDerivables = computed(() => Object.values(attributsCas.value)
-  .sort((a, b) => a.ordre - b.ordre || a.lib.localeCompare(b.lib, 'fr')))
-
-const familleDuCas = computed(() =>
-  casOuvert.value?.familleId ? famillesCas.value[casOuvert.value.familleId] ?? null : null)
-
-watch(casOuvertId, () => {
-  definitionChoisie.value = ''
-  valeurNouvelle.value = ''
-  erreurSaisie.value = null
-  annulerApercuDerivation()
-}, { flush: 'sync' })
-
-watch(definitionChoisie, () => { valeurNouvelle.value = ''; erreurSaisie.value = null })
-
-watch(variableDerivation, async (id) => {
-  annulerApercuDerivation()
-  privNouvelAttribut.value = variablesCas.value.find((variable) => variable.id === id)?.priv ?? false
-  if (!id || !casOuvertId.value) return
-  chargementApercu.value = true
+function ouvrirAjout() {
+  choix.value = ''
+  ajout.value = true
+}
+watch(choix, async (courant) => {
+  valeur.value = ''
+  erreur.value = ''
+  apercu.value = null
+  if (!variable.value || !casOuvertId.value) return
+  nom.value = variable.value.lib
+  prive.value = variable.value.priv ?? false
   try {
-    apercuDerivation.value = await apercuDerivationPropre(casOuvertId.value, id)
-  } catch (erreur) {
-    erreurDerivation.value = erreur instanceof Error ? erreur.message : String(erreur)
-  } finally {
-    chargementApercu.value = false
+    const resultat = await apercuDerivationPropre(casOuvertId.value, variable.value.id)
+    if (choix.value === courant) apercu.value = resultat
+  } catch (e) {
+    if (choix.value === courant) erreur.value = nettoyerMessage(e)
   }
 })
-
-function annulerApercuDerivation() {
-  apercuDerivation.value = null
-  erreurDerivation.value = null
-  cibleDerivation.value = 'nouvelle'
-  attributExistant.value = ''
-  libNouvelAttribut.value = ''
-  privNouvelAttribut.value = false
-}
-
-/** Une valeur dérivée se libelle depuis les modalités de la variable source. */
-function libelleValeurVariable(variable: Variable | null, valeur: string | null): string {
-  if (valeur === null) return 'absente'
-  return variable?.modalites.find((modalite) => modalite.id === valeur)?.lib ?? valeur
-}
-
-function variableDe(attribut: AttributCasProjete): Variable | null {
-  return attribut.derivation
-    ? variablesCas.value.find((v) => v.id === attribut.derivation!.variableSourceId) ?? null
-    : null
-}
-
-function statutDisponible(
-  statut: DiagnosticAttributCas['statut'] | undefined,
-  suspenduParFamille = false,
-): boolean {
-  return !suspenduParFamille && (statut === 'coherent' || statut === 'coherent-incomplet')
-}
-
-function libelleStatut(attribut: AttributCasProjete): string {
-  if (attribut.origine === 'saisi') return 'Saisi sur le cas'
-  const diagnostic = attribut.diagnostic
-  if (diagnostic?.suspensionFamille) {
-    return `Suspendu pour toute la famille — statut local : ${STATUTS[diagnostic.statut]}`
-  }
-  return STATUTS[diagnostic?.statut ?? 'absent']
-}
-
-async function enregistrerValeurNouvelle() {
-  const definition = definitionChoisieObjet.value
-  if (!definition || !casOuvertId.value) return
-  erreurSaisie.value = null
-  const valeur = definition.type === 'texte'
-    ? valeurNouvelle.value.trim()
-    : valeurNouvelle.value
-  if (!valeur) {
-    erreurSaisie.value = 'La valeur est vide.'
-    return
-  }
-  enregistrementEnCours.value = true
-  try {
-    await definirValeurAttribut(definition.id, valeur)
-    definitionChoisie.value = ''
-    valeurNouvelle.value = ''
-  } catch {
-    // Le message détaillé vit dans messageCas, affiché en tête de fiche.
-  } finally {
-    enregistrementEnCours.value = false
-  }
-}
-
-async function ajouterDerivation() {
-  if (!casOuvertId.value || !variableDerivation.value || !libelleCibleValide()) return
-  enregistrementEnCours.value = true
-  erreurDerivation.value = null
-  try {
-    const ajoutee = await ajouterDerivationPropre(casOuvertId.value, {
-      variableSourceId: variableDerivation.value,
-      ...(cibleDerivation.value === 'existante' && attributExistant.value
-        ? { attributExistantId: attributExistant.value }
-        : { nouvelleDefinition: { lib: libNouvelAttribut.value || variableChoisie.value?.lib || '', priv: privNouvelAttribut.value } }),
+// Un attribut créé depuis ce formulaire y est aussitôt choisi.
+watch(() => aRemplir.value.map(({ id }) => id), (ids, avant) => {
+  const nouveau = ids.find((id) => !avant.includes(id))
+  if (ajout.value && !choix.value && nouveau) choix.value = `attribut:${nouveau}`
+})
+async function ajouter() {
+  const id = casOuvertId.value
+  if (!id || !pret.value || occupe.value) return
+  const source = variable.value
+  const attribut = definition.value
+  occupe.value = true
+  const reussi = attribut
+    ? await enregistrerValeur(attribut.id, valeur.value)
+    : await props.executer(async () => {
+      const ajoute = await ajouterDerivationPropre(id, {
+        variableSourceId: source!.id,
+        ...(existant.value ? { attributExistantId: existant.value.id } : { nouvelleDefinition: { lib: nom.value, priv: prive.value } }),
+      })
+      // Une confirmation refusée laisse la saisie en place.
+      if (!ajoute) throw new Error('Ajout annulé.')
     })
-    if (!ajoutee) return
-    variableDerivation.value = ''
-    annulerApercuDerivation()
-  } catch {
-    // Le message détaillé vit dans messageCas.
-  } finally {
-    enregistrementEnCours.value = false
-  }
-}
-
-function libelleCibleValide(): boolean {
-  if (cibleDerivation.value === 'existante') return Boolean(attributExistant.value)
-  return Boolean((libNouvelAttribut.value || variableChoisie.value?.lib || '').trim())
-}
-
-async function retirerRecette(attribut: AttributCasProjete) {
-  if (!casOuvertId.value || !window.confirm(
-    `Retirer la recette « ${attribut.definition?.lib ?? attribut.attributId} » de ce cas ? La définition et les valeurs des autres cas sont conservées.`,
-  )) return
-  await retirerDerivationPropre(casOuvertId.value, attribut.attributId).catch(() => {
-    // Le message détaillé vit dans messageCas.
-  })
-}
-
-function modalitesDe(definition: DefinitionAttributCas) {
-  return definition.modalites
+  occupe.value = false
+  if (reussi) ajout.value = false
 }
 </script>
 
 <template>
-  <section v-if="casOuvert" class="attributs-cas">
-    <header>
-      <h3>Attributs du cas</h3>
-      <p v-if="peutDeriver" class="aide">Les attributs dérivés sont recalculés depuis les membres de la règle ; les ajouts manuels ne changent ni leurs valeurs ni leurs diagnostics.</p>
-      <p v-else-if="familleDuCas" class="aide">Membre d’une famille : toutes ses dérivations passent par les recettes partagées de « {{ familleDuCas.nom }} ».</p>
-      <p v-else class="aide">Un cas manuel reçoit des attributs saisis ; la dérivation est réservée aux cas avec règle.</p>
-    </header>
+  <section v-if="casOuvert" class="attributs-cas" aria-label="Attributs du cas">
+    <h3>Attributs</h3>
+    <p v-if="!attributsCasOuvert.length" class="aide">Aucun attribut sur ce cas.</p>
+    <div v-for="attribut in attributsCasOuvert" :key="attribut.attributId" class="attribut">
+      <label :for="attribut.origine === 'saisi' ? `${prefixe}-${attribut.attributId}` : undefined">
+        {{ attribut.definition?.lib ?? 'Attribut supprimé' }}
+        <small v-if="attribut.definition?.priv">privé</small>
+      </label>
+      <template v-if="attribut.origine === 'saisi'">
+        <select
+          v-if="attribut.definition?.type === 'modalites'"
+          :id="`${prefixe}-${attribut.attributId}`"
+          :key="attribut.valeurSaisie ?? ''"
+          class="champ"
+          :value="attribut.valeurSaisie ?? ''"
+          :disabled="lectureSeule"
+          @change="enregistrerValeur(attribut.attributId, ($event.target as HTMLSelectElement).value)"
+        >
+          <option value="">Retirer l’attribut</option>
+          <option v-for="modalite in attribut.definition.modalites" :key="modalite.id" :value="modalite.id">{{ modalite.lib }}</option>
+        </select>
+        <input
+          v-else
+          :id="`${prefixe}-${attribut.attributId}`"
+          :key="`texte-${attribut.valeurSaisie ?? ''}`"
+          class="champ"
+          :value="attribut.valeurSaisie ?? ''"
+          :disabled="lectureSeule"
+          @change="enregistrerValeur(attribut.attributId, ($event.target as HTMLInputElement).value)"
+        />
+      </template>
+      <details v-else class="calcul">
+        <summary title="Repris des entretiens. Cliquez pour voir d’où vient la valeur.">
+          <span>{{ attribut.diagnostic?.valeurLibelle ?? '—' }}</span>
+          <small>calculé</small>
+        </summary>
+        <ul>
+          <li v-for="ligne in trouvees(attribut)" :key="ligne.id">{{ ligne.titre }} : <b>{{ ligne.valeurs }}</b></li>
+        </ul>
+        <button v-if="attribut.origine === 'derivation-propre'" class="lien retrait" :disabled="lectureSeule" @click="retirer(attribut)">Retirer l’attribut</button>
+      </details>
+      <p v-if="etat(attribut.diagnostic)" class="etat" :class="{ probleme: !attribut.diagnostic?.valeurLibelle && attribut.diagnostic?.statut !== 'absent' }">
+        {{ etat(attribut.diagnostic) }}
+      </p>
+    </div>
 
-    <p v-if="!attributsCasOuvert.length" class="vide">Aucun attribut sur ce cas.</p>
-    <table v-else class="table-attributs">
-      <thead>
-        <tr><th>Attribut</th><th>Origine</th><th>Valeur</th><th>Diagnostic</th><th></th></tr>
-      </thead>
-      <tbody>
-        <tr v-for="attribut in attributsCasOuvert" :key="attribut.attributId" :class="{ suspendu: attribut.origine !== 'saisi' && !statutDisponible(attribut.diagnostic?.statut, Boolean(attribut.diagnostic?.suspensionFamille)) }">
-          <td>
-            <b>{{ attribut.definition?.lib ?? 'Attribut absent' }}</b>
-            <span v-if="attribut.definition?.priv" class="badge-prive">privé</span>
-          </td>
-          <td>{{ ORIGINES[attribut.origine] }}</td>
-          <td>
-            <template v-if="attribut.origine === 'saisi'">
-              <select
-                v-if="attribut.definition?.type === 'modalites'"
-                :key="`${attribut.attributId}-${attribut.valeurSaisie ?? ''}`"
-                :value="attribut.valeurSaisie ?? ''"
-                :disabled="lectureSeule"
-                aria-label="Valeur saisie"
-                @change="definirValeurAttribut(attribut.attributId, ($event.target as HTMLSelectElement).value || null).catch(() => {})"
-              >
-                <option value="">— aucune valeur —</option>
-                <option v-for="modalite in modalitesDe(attribut.definition!)" :key="modalite.id" :value="modalite.id">{{ modalite.lib }}</option>
-              </select>
-              <input
-                v-else
-                :key="`texte-${attribut.attributId}-${attribut.valeurSaisie ?? ''}`"
-                class="valeur-texte"
-                :value="attribut.valeurSaisie ?? ''"
-                :disabled="lectureSeule"
-                aria-label="Valeur saisie"
-                @change="definirValeurAttribut(attribut.attributId, ($event.target as HTMLInputElement).value.trim() || null).catch(() => {})"
-              />
-            </template>
-            <template v-else>
-              <span v-if="attribut.diagnostic?.valeurLibelle" class="valeur-derivee">
-                {{ attribut.diagnostic.valeurLibelle }}
-                <small v-if="attribut.diagnostic.statut === 'coherent-incomplet'">avec avertissement</small>
-              </span>
-              <span v-else class="valeur-absente">—</span>
-            </template>
-          </td>
-          <td>
-            {{ libelleStatut(attribut) }}
-            <details v-if="attribut.origine !== 'saisi' && (attribut.diagnostic?.problemes.length || attribut.diagnostic?.observations.length)" class="detail-diagnostic">
-              <summary>Voir les observations</summary>
-              <p v-for="probleme in attribut.diagnostic?.problemes ?? []" :key="probleme" class="probleme">⚠ {{ probleme }}</p>
-              <ul>
-                <li v-for="(observation, index) in attribut.diagnostic?.observations ?? []" :key="index">
-                  {{ observation.entretienId }}<template v-if="observation.participationIndex !== null"> · locuteur {{ observation.participationIndex }}</template>
-                  : <b>{{ libelleValeurVariable(variableDe(attribut), observation.valeur) }}</b><template v-if="observation.invalide"> (modalité disparue)</template><template v-if="observation.sourceIllisible"> — source illisible</template>
-                </li>
-              </ul>
-            </details>
-          </td>
-          <td>
-            <button
-              v-if="attribut.origine === 'derivation-propre'"
-              class="danger"
-              :disabled="lectureSeule"
-              @click="retirerRecette(attribut)"
-            >Retirer la recette</button>
-            <span v-else-if="attribut.origine === 'derivation-famille'" class="note">Gérée par la famille</span>
-          </td>
-        </tr>
-      </tbody>
-    </table>
-    <details v-if="definitionsDisponiblesSaisie.length" class="ajout-attribut">
-      <summary>Saisir un attribut</summary>
-      <fieldset :disabled="lectureSeule || enregistrementEnCours">
-        <label>
-          Attribut
-          <select v-model="definitionChoisie">
-            <option value="" disabled>Choisir un attribut…</option>
-            <option v-for="definition in definitionsDisponiblesSaisie" :key="definition.id" :value="definition.id">
-              {{ definition.lib }}{{ definition.priv ? ' — privé' : '' }}
-            </option>
-          </select>
-        </label>
-        <template v-if="definitionChoisieObjet">
-          <label v-if="definitionChoisieObjet.type === 'modalites'">
-            Valeur
-            <select v-model="valeurNouvelle">
-              <option value="" disabled>Choisir une valeur…</option>
-              <option v-for="modalite in modalitesDe(definitionChoisieObjet)" :key="modalite.id" :value="modalite.id">{{ modalite.lib }}</option>
-            </select>
-          </label>
-          <label v-else>
-            Valeur — texte libre
-            <input v-model="valeurNouvelle" />
-          </label>
-          <button class="primaire" :disabled="!valeurNouvelle" @click="enregistrerValeurNouvelle">Enregistrer la valeur</button>
-        </template>
-        <p v-if="erreurSaisie" class="erreur">{{ erreurSaisie }}</p>
-      </fieldset>
-    </details>
+    <button v-if="!ajout" class="lien ajouter" :disabled="lectureSeule" @click="ouvrirAjout">+ Ajouter un attribut</button>
+    <form v-else class="boite" aria-label="Ajouter un attribut" @submit.prevent="ajouter">
+      <template v-if="aRemplir.length || aReprendre.length">
+        <label :for="`${prefixe}-choix`">Attribut</label>
+        <select :id="`${prefixe}-choix`" v-model="choix" class="champ" :disabled="occupe">
+          <option value="" disabled>Choisir…</option>
+          <optgroup v-if="aRemplir.length" label="À remplir vous-même">
+            <option v-for="{ id, lib } in aRemplir" :key="id" :value="`attribut:${id}`">{{ lib }}</option>
+          </optgroup>
+          <optgroup v-if="aReprendre.length" label="Repris des entretiens">
+            <option v-for="{ id, lib } in aReprendre" :key="id" :value="`variable:${id}`">{{ lib }}</option>
+          </optgroup>
+        </select>
+      </template>
+      <p v-else class="aide">Aucun attribut à ajouter. {{ dansFenetre ? 'Vous pouvez en créer dans l’écran des cas.' : 'Créez-en un pour l’utiliser dans vos cas.' }}</p>
 
-    <details v-if="peutDeriver" class="ajout-attribut">
-      <summary>Dériver un attribut des membres de la règle</summary>
-      <fieldset :disabled="lectureSeule || enregistrementEnCours || operationGlobaleEnCours">
-        <label>
-          Variable source — même portée que les observations du cas
-          <select v-model="variableDerivation">
-            <option value="" disabled>Choisir une variable…</option>
-            <option v-for="variable in variablesDerivables" :key="variable.id" :value="variable.id">
-              {{ variable.lib }}{{ variable.priv ? ' — privée' : '' }}
-            </option>
-          </select>
-        </label>
-        <template v-if="variableChoisie">
-          <p v-if="chargementApercu" role="status">Évaluation de la recette…</p>
-          <template v-else-if="apercuDerivation">
-            <p :class="statutDisponible(apercuDerivation.statut) ? 'avertissement' : 'erreur-bloc'">
-              {{ STATUTS[apercuDerivation.statut] }}
-              <template v-if="apercuDerivation.valeurLibelle"> — « {{ apercuDerivation.valeurLibelle }} »</template>
-            </p>
-            <ul class="observations-apercu">
-              <li v-for="(observation, index) in apercuDerivation.observations" :key="index">
-                {{ observation.entretienId }}<template v-if="observation.participationIndex !== null"> · locuteur {{ observation.participationIndex }}</template>
-                : <b>{{ libelleValeurVariable(variableChoisie, observation.valeur) }}</b><template v-if="observation.invalide"> (modalité disparue)</template><template v-if="observation.sourceIllisible"> — source illisible</template>
-              </li>
-            </ul>
-            <p v-if="!statutDisponible(apercuDerivation.statut) && apercuDerivation.statut !== 'absent'" class="erreur-bloc">
-              Cette recette ne peut pas être enregistrée : corrigez les données ou choisissez une autre variable.
-            </p>
-          </template>
-          <fieldset class="cible-derivation">
-            <legend>Attribut cible</legend>
-            <label class="case-cocher"><input v-model="cibleDerivation" type="radio" value="nouvelle" /> Créer l’attribut « {{ variableChoisie.lib }} »</label>
-            <div v-if="cibleDerivation === 'nouvelle'" class="nouvelle-definition">
-              <label>Libellé<input v-model="libNouvelAttribut" :placeholder="variableChoisie.lib" /></label>
-              <label class="case-cocher"><input v-model="privNouvelAttribut" type="checkbox" /> Attribut privé</label>
-              <p v-if="variableChoisie.priv && !privNouvelAttribut" class="avertissement">
-                La variable source est privée : un attribut public révélerait ses valeurs. La confidentialité est proposée privée par défaut.
-              </p>
-            </div>
-            <label class="case-cocher"><input v-model="cibleDerivation" type="radio" value="existante" /> Utiliser un attribut existant</label>
-            <label v-if="cibleDerivation === 'existante'">
-              Attribut
-              <select v-model="attributExistant">
-                <option value="" disabled>Choisir un attribut…</option>
-                <option v-for="definition in attributsExistantsDerivables" :key="definition.id" :value="definition.id">
-                  {{ definition.lib }}{{ definition.priv ? ' — privé' : '' }}
-                </option>
-              </select>
-            </label>
-            <p v-if="cibleDerivation === 'existante' && variableChoisie.priv
-              && attributExistant && !attributsCas[attributExistant]?.priv" class="avertissement">
-              La variable source est privée, mais l’attribut existant est public.
-            </p>
-          </fieldset>
-          <button
-            class="primaire"
-            :disabled="!libelleCibleValide()
-              || !apercuDerivation
-              || apercuDerivation.statut === 'incoherent'
-              || apercuDerivation.statut === 'non-verifiable'"
-            @click="ajouterDerivation"
-          >Ajouter la dérivation</button>
+      <template v-if="definition">
+        <label :for="`${prefixe}-valeur`">Valeur</label>
+        <select v-if="definition.type === 'modalites'" :id="`${prefixe}-valeur`" v-model="valeur" class="champ">
+          <option value="" disabled>Choisir…</option>
+          <option v-for="modalite in definition.modalites" :key="modalite.id" :value="modalite.id">{{ modalite.lib }}</option>
+        </select>
+        <input v-else :id="`${prefixe}-valeur`" v-model="valeur" class="champ" />
+      </template>
+      <template v-else-if="variable">
+        <p v-if="apercu" :class="calculable ? 'aide' : 'probleme'" role="status">
+          <template v-if="apercu.valeurLibelle">Valeur trouvée : « {{ apercu.valeurLibelle }} ». Elle suivra les entretiens.</template>
+          {{ etat(apercu) }}
+        </p>
+        <p v-else-if="!erreur" class="aide" role="status">Lecture des entretiens…</p>
+        <template v-if="calculable">
+          <label :for="`${prefixe}-nom`">Nom de l’attribut</label>
+          <input :id="`${prefixe}-nom`" v-model="nom" class="champ" />
+          <p v-if="dejaSurLeCas" class="probleme">Ce cas a déjà un attribut de ce nom.</p>
+          <label v-if="!existant" class="case"><input v-model="prive" type="checkbox" /> Attribut privé</label>
+          <p v-if="variable.priv && !(existant ? existant.priv : prive)" class="probleme">
+            La variable « {{ variable.lib }} » est privée : ce nouvel attribut montrerait ses valeurs.
+          </p>
         </template>
-        <p v-if="erreurDerivation" class="erreur">{{ erreurDerivation }}</p>
-      </fieldset>
-    </details>
+      </template>
+      <p v-if="erreur" class="probleme" role="alert">{{ erreur }}</p>
+
+      <div class="choix-final">
+        <button type="button" class="bouton" :disabled="occupe" @click="ajout = false">Annuler</button>
+        <button class="bouton fort" :disabled="!pret || occupe || operationGlobaleEnCours">Ajouter</button>
+      </div>
+      <template v-if="!dansFenetre">
+        <button type="button" class="lien" @click="emit('nouvelAttribut')">Créer un nouvel attribut</button>
+        <button v-if="casOuvert.familleId" type="button" class="lien" @click="emit('attributsFamille', casOuvert.familleId)">
+          Reprendre une valeur des entretiens pour toute la famille
+        </button>
+      </template>
+    </form>
   </section>
 </template>
 
 <style scoped>
-.attributs-cas { margin-top: 1rem; border-top: 1px solid #ddd; padding-top: .8rem; }
-.attributs-cas header h3 { margin: 0 0 .2rem; }
-.aide { font-size: .82rem; color: #666; margin: 0 0 .6rem; }
-.table-attributs { width: 100%; border-collapse: collapse; font-size: .9rem; }
-.table-attributs th { text-align: left; font-size: .78rem; color: #777; border-bottom: 1px solid #ddd; padding: .3rem .4rem; }
-.table-attributs td { border-bottom: 1px solid #eee; padding: .4rem; vertical-align: top; }
-.table-attributs tr.suspendu td { background: #fff8f7; }
-.badge-prive { margin-left: .4rem; padding: .05rem .35rem; border-radius: 999px; background: #fdecea; color: #b3261e; font-size: .7rem; }
-.valeur-derivee small { color: #a06a00; }
-.valeur-absente { color: #999; }
-.valeur-texte { width: 100%; box-sizing: border-box; }
-.detail-diagnostic summary { cursor: pointer; color: #555; font-size: .8rem; }
-.detail-diagnostic ul { margin: .3rem 0 0; padding-left: 1.2rem; font-size: .8rem; }
-.detail-diagnostic .probleme { margin: .2rem 0 0; font-size: .8rem; }
-.note { font-size: .78rem; color: #888; }
-.ajout-attribut { margin-top: .8rem; }
-.ajout-attribut summary { cursor: pointer; color: #2e73d8; }
-.ajout-attribut fieldset { display: grid; gap: .6rem; border: 1px solid #ddd; border-radius: 6px; margin-top: .5rem; }
-.ajout-attribut label { display: grid; gap: .25rem; font-size: .85rem; color: #555; }
-.ajout-attribut select, .ajout-attribut input { width: 100%; box-sizing: border-box; }
-.case-cocher { display: flex; align-items: center; gap: .4rem; }
-.case-cocher input { width: auto; flex: none; }
-.cible-derivation { padding: .5rem; }
-.nouvelle-definition { display: grid; gap: .4rem; padding-left: 1.2rem; }
-.observations-apercu { margin: .3rem 0; padding-left: 1.2rem; font-size: .82rem; }
-.avertissement { padding: .4rem; background: #fff8e1; border-left: 4px solid #e0a03a; font-size: .82rem; }
-.erreur { color: #b3261e; }
-.erreur-bloc { padding: .4rem; background: #fdecea; border-left: 4px solid #c62828; font-size: .82rem; color: #b3261e; }
-.primaire { border-color: #1565c0; background: #2e73d8; color: #fff; }
-.danger { color: #b3261e; }
-.vide { color: #888; }
+.attribut { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: center; gap: .2rem .5rem; margin-top: .5rem; }
+.attribut > label { overflow-wrap: anywhere; }
+small { color: #6b6b66; font-size: .74rem; }
+.attribut .etat { grid-column: 1 / -1; margin: 0 0 .3rem; color: #6b6b66; font-size: .78rem; }
+.attribut .etat.probleme, .probleme { color: #b3261e; font-size: .78rem; }
+.attribut .calcul summary { display: flex; align-items: center; justify-content: space-between; gap: .4rem; width: auto; min-height: 2rem; box-sizing: border-box; padding: .2rem .5rem; border-radius: 6px; background: #eff1f6; color: #222; list-style: none; }
+.attribut .calcul summary:hover { background: #e4e9f3; text-decoration: none; }
+.calcul summary span { overflow-wrap: anywhere; }
+/* Le détail prend toute la largeur de la colonne, pas seulement celle de la valeur. */
+.calcul[open] { grid-column: 1 / -1; }
+.calcul ul { margin: .4rem 0 0; padding-left: 1.1rem; line-height: 1.4; }
+.lien.retrait { margin-top: .3rem; color: #b3261e; }
+.ajouter { margin-top: .5rem; }
+.boite { display: grid; gap: .4rem; margin-top: .7rem; padding: .65rem; border: 1px solid #ddd; border-radius: 8px; background: #fff; }
+.boite p { margin: 0; }
+.case { display: flex; align-items: center; gap: .4rem; }
+.case input { margin: 0; }
+.choix-final { display: flex; justify-content: flex-end; gap: .4rem; margin-top: .2rem; }
 </style>

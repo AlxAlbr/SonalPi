@@ -190,6 +190,43 @@ test('le commentaire survit à fermer → rouvrir (persisté avec les annotation
   await app2.close()
 })
 
+test('la surbrillance d’un passage commenté couvre le texte, pas les soulignés des thèmes', async () => {
+  const { app, page } = await ouvrirEntretien('sonal-com-surbrillance-')
+  try {
+    // Un commentaire, puis deux thèmes superposés sur un seul de ses mots.
+    const commentaires = page.locator('.colonne-gauche [data-onglet="commentaires"]')
+    await commentaires.click()
+    await selectionner(page, 'Karine habite Lyon')
+    await page.locator('.panneau.commentaires').getByRole('button', { name: '+ Commentaire', exact: true }).click()
+    await remplirModale(page, 'Karine D.', 'Présentation')
+    for (const theme of ['Famille', 'Travail']) {
+      await selectionner(page, 'habite')
+      await coderTheme(page, theme)
+    }
+    await commentaires.click()
+
+    /** Bas de la surbrillance et de chaque zone soulignée ; les traits occupent 5 px en bas de cette zone. */
+    const mesurer = (surbrillance: string) => page.evaluate((classe) => {
+      const bas = (selecteur: string) => [...document.querySelectorAll(selecteur)].map((e) => e.getBoundingClientRect().bottom)
+      return { surbrillances: bas(classe), soulignes: bas('.editeur .soulignes') }
+    }, surbrillance)
+    const verifier = async (surbrillance: string) => {
+      const { surbrillances, soulignes } = await mesurer(surbrillance)
+      expect(surbrillances.length).toBeGreaterThan(1)
+      expect(soulignes).toHaveLength(1)
+      expect(Math.max(...surbrillances)).toBeLessThanOrEqual(soulignes[0] - 5)
+      // Même hauteur sur toute la surbrillance, que le texte soit codé ou non.
+      expect(Math.max(...surbrillances) - Math.min(...surbrillances)).toBeLessThan(1)
+    }
+    await page.locator('.panneau.commentaires .aller-commentaire').click()
+    await verifier('.editeur .reperage-hit')
+    await page.locator('.editeur .annot').first().hover()
+    await verifier('.editeur .survol-commentaire')
+  } finally {
+    await app.close()
+  }
+})
+
 // --- aides locales ---
 
 async function ouvrirEntretien(prefixe: string) {

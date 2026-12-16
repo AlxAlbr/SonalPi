@@ -1,3 +1,5 @@
+import type { Interligne } from './affichageTexte'
+
 /** Disponibilité des commandes selon le travail affiché dans l’application. */
 export interface EtatMenuApplication {
   travail: boolean
@@ -15,6 +17,8 @@ export interface EtatMenuApplication {
   ajouter: boolean
   trier: boolean
   trierContenu: boolean
+  /** Réglages du texte de l’entretien affiché, null hors d’un entretien. */
+  affichageTexte: { taille: number; interligne: Interligne } | null
 }
 
 export const MENU_ACCUEIL: EtatMenuApplication = {
@@ -31,4 +35,5 @@ export const MENU_ACCUEIL: EtatMenuApplication = {
   ajouter: false,
   trier: false,
   trierContenu: false,
+  affichageTexte: null,
 }

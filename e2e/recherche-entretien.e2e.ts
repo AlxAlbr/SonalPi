@@ -30,6 +30,17 @@ test('rechercher, naviguer, remplacer et fermer la boîte', async () => {
 
   await recherche.fill('de')
   await expect(barre.locator('.compte')).toHaveText('1/3')
+  // Sur la bande, l'occurrence courante ressort et les autres s'estompent, comme sur les cartes du corpus.
+  const marqueurs = page.locator('.bande .occ-marqueur')
+  await expect(marqueurs).toHaveCount(3)
+  await expect(marqueurs.nth(0)).toHaveCSS('opacity', '1')
+  await expect(marqueurs.nth(1)).toHaveCSS('opacity', '0.3')
+  if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/recherche.png` })
+  await marqueurs.nth(1).click()
+  await expect(barre.locator('.compte')).toHaveText('2/3')
+  await expect(marqueurs.nth(1)).toHaveClass(/courant/)
+  await expect(marqueurs.nth(0)).toHaveClass(/attenue/)
+  await marqueurs.nth(0).click()
   await barre.getByTitle('Occurrence précédente').click()
   await expect(barre.locator('.compte')).toHaveText('3/3')
   await barre.getByTitle('Occurrence suivante (Entrée)').click()

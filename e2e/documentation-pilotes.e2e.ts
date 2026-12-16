@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { lancer, attendreAccueil, fermerAiguillage, selectionner, ouvrirPreparation } from './util'
+import { lancer, attendreAccueil, fermerAiguillage, selectionner, ouvrirPreparation, creerTheme } from './util'
 import { choisirDossierExemple, configurerSourcesExemples } from './exemples-util'
 
 /** Les captures du manuel ne sont renouvelées que sur demande explicite. */
@@ -104,11 +104,7 @@ test('manuel : créer un thème et coder un passage sur sa copie du corpus exemp
     await expect(page.locator('.editeur')).toContainText("surtout pour l'aide aux devoirs")
     await page.locator('[data-onglet="themes"]').click()
     await page.locator('.themes-coder .gabarit-action').click()
-    await page.locator('.modale-themes').getByRole('button', { name: '+ Thème', exact: true }).click()
-    const nom = page.locator('.liste-thm li[data-nom="Nouveau thème"] .nom-thm')
-    await nom.fill('Engagement bénévole')
-    await nom.press('Enter')
-    await expect(page.locator('.liste-thm li[data-nom="Engagement bénévole"]')).toBeVisible()
+    await creerTheme(page, 'Engagement bénévole')
     await page.locator('.modale-themes .fermer').click()
 
     const phrase = "Je suis bénévole à la Maison des Habitants, surtout pour l'aide aux devoirs"

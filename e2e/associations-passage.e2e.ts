@@ -33,8 +33,7 @@ test('les associations du passage ne sont plus affichées dans l’entretien', a
     await ouvrirMenuSelection(page, 'Karine habite Lyon')
     await page.getByRole('menuitem', { name: /Ajouter au recueil/ }).click()
     dialogue = page.getByRole('dialog', { name: 'Ajouter à un recueil', exact: true })
-    await dialogue.getByRole('checkbox', { name: 'Créer un nouveau recueil' }).uncheck()
-    await dialogue.getByRole('combobox').first().selectOption({ label: 'Citations terrain' })
+    await dialogue.locator('.carte').filter({ hasText: 'Citations terrain' }).click()
     await dialogue.getByRole('button', { name: 'Ajouter le passage', exact: true }).click()
     await page.getByRole('button', { name: 'Fermer la confirmation' }).click()
 

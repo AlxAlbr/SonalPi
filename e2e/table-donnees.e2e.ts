@@ -11,6 +11,7 @@ import {
   retourCorpus,
   ouvrirEditionVariables,
   fermerEditionVariables,
+  creerVariableOuverte,
 } from './util'
 import { ecrireSeedDemo } from '../test/seedDemo'
 
@@ -27,12 +28,7 @@ import { ecrireSeedDemo } from '../test/seedDemo'
 async function creerVarEntretien(page: import('@playwright/test').Page, libMod: string) {
   await entrerDonnees(page)
   await ouvrirEditionVariables(page)
-  await page.locator('.modale-vars .corpus-tete .mini', { hasText: "+ var. d'entretien" }).click()
-  const li = page.locator('.modale-vars .liste-var > li').first()
-  await li.locator('.mini', { hasText: '+ modalité' }).click()
-  const mod = li.locator('.lib-mod').first()
-  await mod.fill(libMod)
-  await mod.press('Tab')
+  await creerVariableOuverte(page, 'entretien', 'Nouvelle variable', [libMod])
   await fermerEditionVariables(page)
   await retourCorpus(page)
 }

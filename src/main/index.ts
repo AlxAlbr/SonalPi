@@ -1348,8 +1348,8 @@ function enregistrerIpcCorpus(): () => Promise<void> {
   ipcMain.handle('corpus:ajouterCategorie', (_e, nom: string, parent: string | null) =>
     executerDefinitions('theme.creer', (cible) => cible.ajouterCategorie(nom, parent)),
   )
-  ipcMain.handle('corpus:modifierCategorie', (_e, id: string, patch: PatchCategorie) =>
-    executerDefinitions('theme.modifier', (cible) => cible.modifierCategorie(id, patch)),
+  ipcMain.handle('corpus:modifierCategorie', (_e, ids: string | string[], patch: PatchCategorie) =>
+    executerDefinitions('theme.modifier', (cible) => cible.modifierCategorie(ids, patch)),
   )
   ipcMain.handle('corpus:importerThemes', (_e, themes: unknown) =>
     executerDefinitions('theme.creer', (cible) => cible.importerThemes(themes)),
@@ -1357,10 +1357,10 @@ function enregistrerIpcCorpus(): () => Promise<void> {
   ipcMain.handle('corpus:deplacerCategorie', (_e, id: string, sens: -1 | 1) =>
     executerDefinitions('theme.deplacer', (cible) => cible.deplacerCategorie(id, sens)),
   )
-  ipcMain.handle('corpus:migrerCategorie', (_e, id: string, nouveauParent: string | null) =>
-    executerDefinitions('theme.migrer', (cible) => cible.migrerCategorie(id, nouveauParent)),
+  ipcMain.handle('corpus:migrerCategorie', (_e, ids: string | string[], nouveauParent: string | null) =>
+    executerDefinitions('theme.migrer', (cible) => cible.migrerCategorie(ids, nouveauParent)),
   )
-  ipcMain.handle('corpus:supprimerCategorie', (_e, id: string, exceptId?: string, avecCodages?: boolean) => {
+  ipcMain.handle('corpus:supprimerCategorie', (_e, ids: string | string[], exceptId?: string, avecCodages?: boolean) => {
     if (exceptId !== undefined) throw new Error('Enregistrez et fermez l’entretien avant de supprimer ce thème.')
     // Retirer des codages dans plusieurs entretiens n'est possible que sur un corpus local.
     if (avecCodages && contextesDistants.actuel) {
@@ -1370,15 +1370,15 @@ function enregistrerIpcCorpus(): () => Promise<void> {
       return executerGitLab((contexte) =>
         contexte.executerDefinitions(
           'theme.supprimer',
-          (cible) => cible.supprimerCategorie(id),
+          (cible) => cible.supprimerCategorie(ids),
         )).then((resultat) => resultat.valeur)
     }
     return executerDefinitions(
       'theme.supprimer',
-      (cible) => cible.supprimerCategorie(id, exceptId, avecCodages),
+      (cible) => cible.supprimerCategorie(ids, exceptId, avecCodages),
     )
   })
-  ipcMain.handle('corpus:usagesParCategorie', () => store.usagesParCategorie())
+  ipcMain.handle('corpus:usagesParCategorie', (_e, exceptId?: string) => store.usagesParCategorie(exceptId))
 
   // Catégories de note (définitions corpus) : lecture simple, mutations sous transaction, comme les autres définitions.
   ipcMain.handle('corpus:categoriesNote', () => store.categoriesNote())
@@ -1991,30 +1991,28 @@ function enregistrerIpcCorpus(): () => Promise<void> {
       (contexte) => contexte.appliquerRegleLot(cibles),
     ) ?? appliquerRegleLotLocal(store, cibles)
   })
-  ipcMain.handle('corpus:compterUsagesCategorie', (_e, code: string, exceptId?: string) =>
-    store.compterUsagesCategorie(code, exceptId),
-  )
 
   // Variables & modalités (EAV) — définitions : sous transaction distant.
   ipcMain.handle('corpus:ajouterVariable', (_e, lib: string, portee: 'entretien' | 'participation') =>
     executerDefinitions('variable.creer', (cible) => cible.ajouterVariable(lib, portee)),
   )
-  ipcMain.handle('corpus:modifierVariable', (_e, id: string, patch: Partial<Pick<Variable, 'lib' | 'portee' | 'priv'>>) =>
-    executerDefinitions('variable.modifier', (cible) => cible.modifierVariable(id, patch)),
+  ipcMain.handle('corpus:modifierVariable', (_e, ids: string | string[], patch: Partial<Pick<Variable, 'lib' | 'portee' | 'priv'>>) =>
+    executerDefinitions('variable.modifier', (cible) => cible.modifierVariable(ids, patch)),
   )
   ipcMain.handle('corpus:usagesDonnee', (_e, idVar: string, idMod?: string, exceptId?: string) =>
     store.usagesDonnee(idVar, idMod, exceptId),
   )
-  ipcMain.handle('corpus:supprimerVariable', (_e, id: string, exceptId?: string, avecValeurs?: boolean) => {
+  ipcMain.handle('corpus:usagesVariables', (_e, exceptId?: string) => store.usagesVariables(exceptId))
+  ipcMain.handle('corpus:supprimerVariable', (_e, ids: string | string[], exceptId?: string, avecValeurs?: boolean) => {
     if (exceptId !== undefined) throw new Error('Enregistrez et fermez l’entretien avant de supprimer cette variable.')
     // Effacer des valeurs dans plusieurs entretiens n'est possible que sur un corpus local.
     if (avecValeurs && contextesDistants.actuel) {
       throw new Error('Une variable qui a des valeurs dans d’autres entretiens ne peut pas être supprimée depuis un corpus partagé.')
     }
-    return executerDefinitions('variable.supprimer', (cible) => cible.supprimerVariable(id, exceptId, avecValeurs))
+    return executerDefinitions('variable.supprimer', (cible) => cible.supprimerVariable(ids, exceptId, avecValeurs))
   })
-  ipcMain.handle('corpus:ajouterModalite', (_e, idVar: string, lib: string) =>
-    executerDefinitions('modalite.creer', (cible) => cible.ajouterModalite(idVar, lib)),
+  ipcMain.handle('corpus:ajouterModalite', (_e, idVar: string, libs: string | string[]) =>
+    executerDefinitions('modalite.creer', (cible) => cible.ajouterModalite(idVar, libs)),
   )
   ipcMain.handle('corpus:modifierModalite', (_e, idVar: string, idMod: string, lib: string) =>
     executerDefinitions('modalite.modifier', (cible) => cible.modifierModalite(idVar, idMod, lib)),

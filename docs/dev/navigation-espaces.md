@@ -90,9 +90,9 @@ Le [guide pédagogique](accueil/parcours.md) n’est pas un historique de consul
 
 ## Actions contextuelles sans navigation forcée
 
-Ajouter la sélection à un cas ou un recueil utilise un dialogue limité à cette
-action, pas le gestionnaire complet. Celui-ci reste dans l’espace Organiser et
-est monté au premier accès.
+Ajouter la sélection à un cas ou un recueil, ou en modifier un, se fait dans une fenêtre
+posée sur l’entretien. Elle montre leur contenu avec les composants de l’espace
+Organiser, sans ouvrir celui-ci.
 
 La sélection est capturée avant l’ouverture, puis vérifiée par
 `enregistrerRepereSelection(attendu)` à la confirmation. Annuler avant confirmation
@@ -100,9 +100,9 @@ n’écrit rien. Une réussite ne sélectionne pas l’objet dans le gestionnair
 et ne force pas à changer d’espace. Les droits et publications restent ceux des
 commandes métier ordinaires.
 
-La consultation d’un cas ou recueil associé à la sélection empile le passage
-courant dans les retours. Les règles de calcul des associations et les reprises
-d’ajout sont décrites avec les [cas](organiser/cas.md#associations-du-passage-sélectionné)
+Passer de cette fenêtre à l’espace Organiser empile le passage
+courant dans les retours. Le contenu des panneaux de l’entretien et les reprises
+d’ajout sont décrits avec les [cas](organiser/cas.md#cas-et-recueils-dans-lentretien)
 et les [recueils](organiser/recueils.md#ajouter-et-modifier-sans-perdre-les-références).
 
 ## Où intervenir et vérifier

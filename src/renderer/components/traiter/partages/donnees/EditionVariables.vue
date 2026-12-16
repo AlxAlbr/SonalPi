@@ -1,30 +1,29 @@
 <script setup lang="ts">
-import { ref, onMounted, nextTick, computed } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { utiliserSonal } from '../../../../composables/sonal'
 import { operationGlobaleEnCours } from '../../../../operationGlobaleCorpus'
 import DialogueSuppression from '../DialogueSuppression.vue'
+import FenetreEdition from '../FenetreEdition.vue'
+import ListeSuppression from '../ListeSuppression.vue'
+import StatutExport from '../StatutExport.vue'
+import { useCoches } from '../../../../composables/corpus/useCoches'
+import ListeModalites from './ListeModalites.vue'
+import { MODELES_MODALITES, type ModeleModalites } from './modelesModalites'
 
 /**
- * Fenêtre d'ÉDITION des variables : « Ajouter/modifier une variable » — le
- * crayon ouvre une modale, la Table de données reste une grille de SAISIE plein
- * écran. On y définit la STRUCTURE de la base :
- *  - portée (entretien / locuteur) — fixée à la création : la VALEUR vit chez
- *    son propriétaire (meta.valeursGen ou Locuteur.valeursLoc), en changer
- *    orphelinerait les valeurs posées ;
- *  - statut publique/privée (privée = exclue des exports) ;
- *  - modalités (le dictionnaire), à la main, via un MODÈLE pré-rempli (intégré
- *    ou importé — « Mes modèles »), ou par export/import d'un fichier JSON.
- *  Supprimer une variable ou une modalité demande toujours une confirmation, qui signale ses valeurs saisies.
- *  Ces valeurs peuvent être effacées avec elle ; les règles des cas, elles, empêchent la suppression.
+ *  Fenêtre d'édition des variables : la Table de données sert à la saisie, ici on définit la structure.
+ *   - portée (entretien ou locuteur), fixée à la création : en changer perdrait les valeurs déjà saisies ;
+ *   - statut publique ou privée (privée = exclue des exports) ;
+ *   - modalités, saisies à la main, collées, ou reprises d'un modèle.
+ *  Cocher des variables propose de les modifier ou de les supprimer ensemble.
+ *  Toute suppression demande une confirmation, qui signale les valeurs saisies.
  */
 defineEmits<{ fermer: [] }>()
 
-/** Portée ciblée (crayon du panneau Données d’un entretien) : la fenêtre ne
- *  montre QUE les variables de cette portée et ne propose que le bouton
- *  « + var. » correspondant — comme les autres crayons de l’app, elle ouvre
- *  l’édition SANS créer quoi que ce soit. Sans portée (table de données), tout
- *  est visible. */
-const props = defineProps<{ portee?: 'entretien' | "participation" }>()
+/** Portée ciblée par le panneau Données d'un entretien : la fenêtre ne montre alors que ces variables.
+ *  Sans portée (table de données), tout est visible. */
+const props = defineProps<{ portee?: Portee }>()
+type Portee = 'entretien' | 'participation'
 
 const {
   variables,
@@ -35,528 +34,364 @@ const {
   ajouterVariable,
   renommerVariable,
   basculerPriveeVariable,
-  ajouterModalite,
+  ajouterModalites,
   ajouterModalitesModele,
   renommerModalite,
-  donneeASupprimer,
-  demanderSuppressionDonnee,
-  confirmerSuppressionDonnee,
+  donneesASupprimer,
+  demanderSuppressionVariables,
+  demanderSuppressionModalite,
+  confirmerSuppressionDonnees,
 } = utiliserSonal()
 
-const valeursTotal = computed(() => (donneeASupprimer.value ? donneeASupprimer.value.n + donneeASupprimer.value.autres : 0))
-const suppressionPossible = computed(() => !!donneeASupprimer.value
-  && !donneeASupprimer.value.blocage && donneeASupprimer.value.cas === 0 && !(valeursTotal.value > 0 && donneeASupprimer.value.partage))
-
-/** Modèles de modalités pré-remplies INTÉGRÉS. Les modèles IMPORTÉS vivent à
- *  part (`modelesUtilisateur`, registre du profil) et sont proposés dans le
- *  même sélecteur. */
-const MODELES: { cle: string; nom: string; libs: string[] }[] = [
-  { cle: 'sexe', nom: 'Sexe', libs: ['Homme', 'Femme', 'Autre'] },
-  {
-    cle: 'age5',
-    nom: 'Age en classes de 5',
-    libs: ['Moins de 20 ans', '20-24 ans', '25-29 ans', '30-34 ans', '35-39 ans', '40-44 ans', '45-49 ans', '50-54 ans', '55-59 ans', '60-64 ans', '65 ans et plus'],
-  },
-  {
-    cle: 'age10',
-    nom: 'Age en classes de 10',
-    libs: ['Moins de 18 ans', '18-24 ans', '25-34 ans', '35-44 ans', '45-54 ans', '55-64 ans', '65 ans et plus'],
-  },
-  {
-    cle: 'pcs1',
-    nom: 'PCS Niveau 1',
-    libs: [
-      '1 - Agriculteurs exploitants',
-      '2 - Artisans, commerçants et chefs d’entreprise',
-      '3 - Cadres et professions intellectuelles supérieures',
-      '4 - Professions intermédiaires',
-      '5 - Employés',
-      '6 - Ouvriers',
-      '7 - Autre',
-    ],
-  },
-  {
-    cle: 'pcs2',
-    nom: 'PCS Niveau 2',
-    libs: [
-      '10 - Exploitants de l’agriculture, sylviculture, pêche et aquaculture',
-      '21 - Artisans',
-      '22 - Commerçants et assimilés',
-      '23 - Chefs d’entreprise de plus de 10 personnes',
-      '31 - Professions libérales',
-      '33 - Cadres administratifs et techniques de la fonction publique',
-      '34 - Professeurs et professions scientifiques supérieures',
-      '35 - Professions de l’information, de l’art et des spectacles',
-      '37 - Cadres des services administratifs et commerciaux d’entreprise',
-      '38 - Ingénieurs et cadres techniques d’entreprise',
-      '42 - Professions de l’enseignement primaire et professionnel, de la formation continue et du sport',
-      '43 - Professions intermédiaires de la santé et du travail social',
-      '44 - Ministres du culte et religieux consacrés',
-      '45 - Professions intermédiaires de la fonction publique (administration, sécurité)',
-      '46 - Professions intermédiaires administratives et commerciales des entreprises',
-      '47 - Techniciens',
-      '48 - Agents de maîtrise (hors maîtrise administrative)',
-      '52 - Employés administratifs de la fonction publique, agents de service et auxiliaires de santé',
-      '53 - Policiers, militaires, pompiers, agents de sécurité privée',
-      "54 - Employés administratifs d'entreprise",
-      '55 - Employés de commerce',
-      '56 - Personnels des services directs aux particuliers',
-      '62 - Ouvriers qualifiés de type industriel',
-      '63 - Ouvriers qualifiés de type artisanal',
-      '64 - Conducteurs de véhicules de transport, chauffeurs-livreurs, coursiers',
-      '65 - Conducteurs d’engins, caristes, magasiniers et ouvriers du transport (non routier)',
-      '67 - Ouvriers peu qualifiés de type industriel',
-      '68 - Ouvriers peu qualifiés de type artisanal',
-      '69 - Ouvriers agricoles, des travaux forestiers, de la pêche et de l’aquaculture',
-    ],
-  },
-  {
-    cle: 'statut',
-    nom: "Statut d'activité",
-    libs: ['Étudiant', 'Travailleur à temps plein', 'Travailleur à temps partiel', 'Chômeur', 'Retraité', 'Autre'],
-  },
-]
-
-function appliquerModele(idVar: string, evt: Event) {
-  const sel = evt.target as HTMLSelectElement
-  const modele = modelesTous.value.find((m) => m.cle === sel.value)
-  sel.value = '' // le select reste une COMMANDE (« modèles… »), pas un état
-  if (modele) ajouterModalitesModele(idVar, modele.nom, modele.libs)
-}
-
-/** Modèles proposés au sélecteur : les INTÉGRÉS et les IMPORTÉS (registre du
- *  profil) normalisés sur le même gabarit — les importés portent une clé
- *  `user:…` (jamais de collision avec les clés intégrées). */
-const modelesTous = computed(() => [
-  ...MODELES.map((m) => ({ cle: m.cle, nom: m.nom, libs: m.libs, perso: false })),
-  ...modelesUtilisateur.value.map((m) => ({
-    cle: `user:${m.nom}`,
-    nom: m.nom,
-    libs: m.modalites,
-    perso: true,
-  })),
-])
-const modelesIntegres = computed(() => modelesTous.value.filter((m) => !m.perso))
-const modelesPerso = computed(() => modelesTous.value.filter((m) => m.perso))
-
-// UX de création : la variable neuve est AUTO-FOCUSÉE et son texte
-// présélectionné, pour nommer directement sans effacer « Nouvelle variable ».
-const nouveauId = ref<string | null>(null)
+// --- Liste et variable affichée ---
+const recherche = ref('')
 const variablesListees = computed(() =>
   props.portee ? variables.value.filter((v) => v.portee === props.portee) : variables.value,
 )
-// Registre des champs nom RENDUS (rempli à chaque rendu, vidé au démontage) :
-// la liste se rafraîchit avant que creerVariable pose nouveauId, donc le focus
-// se pose APRÈS nextTick, sur l'élément déjà présent — jamais au montage.
-const champsNom = new Map<string, HTMLInputElement>()
-function noterChampNom(el: HTMLInputElement | null, id: string) {
-  if (el) champsNom.set(id, el)
-  else champsNom.delete(id)
-}
-async function creerVariable(portee: 'entretien' | 'participation') {
-  const id = await ajouterVariable(portee)
-  nouveauId.value = id
-  await nextTick() // attendre que la ligne (le champ nom) soit rendue
-  const el = champsNom.get(id)
-  if (el) el.focus() // le @focus du champ sélectionne le texte
-  nouveauId.value = null
+const variablesAffichees = computed(() => {
+  const texte = recherche.value.trim().toLocaleLowerCase('fr')
+  return variablesListees.value.filter((v) => v.lib.toLocaleLowerCase('fr').includes(texte))
+})
+const groupes = computed(() => ([
+  { portee: 'entretien', titre: 'Par entretien', ajouter: 'Ajouter une variable d’entretien' },
+  { portee: 'participation', titre: 'Par locuteur', ajouter: 'Ajouter une variable de locuteur' },
+] as const)
+  .filter((g) => !props.portee || g.portee === props.portee)
+  .map((g) => ({ ...g, variables: variablesAffichees.value.filter((v) => v.portee === g.portee) })))
+
+const choisie = ref<string | null>(null)
+const variable = computed(() =>
+  variablesListees.value.find((v) => v.id === choisie.value) ?? variablesListees.value[0] ?? null,
+)
+
+function afficher(id: string) {
+  choisie.value = id
+  actionsVisibles.value = false
+  menuModeles.value = false
+  exportOuvert.value = false
 }
 
-// Export d'un modèle : formulaire inline (nom du modèle) dans la ligne du bas.
-const exportPour = ref<string | null>(null) // id de la variable en cours d'export
+const champNom = ref<HTMLInputElement | null>(null)
+/** La nouvelle variable s'ouvre avec son nom sélectionné, prêt à être remplacé. */
+async function creerVariable(portee: Portee) {
+  recherche.value = ''
+  afficher(await ajouterVariable(portee))
+  await nextTick()
+  champNom.value?.focus()
+}
+
+function nombreModalites(n: number): string {
+  return n === 0 ? 'texte libre' : `${n} modalité${n > 1 ? 's' : ''}`
+}
+
+// --- Cases à cocher et actions groupées ---
+const {
+  coches, actionsVisibles, elementsCoches: variablesCochees, libelleCoches, actionsGroupees,
+  idsCoches, basculerCoche, cocherTout,
+} = useCoches({
+  elements: () => variablesListees.value,
+  affiches: () => variablesAffichees.value,
+  libelles: ['variable cochée', 'variables cochées'],
+})
+const statutCoche = computed(() => {
+  const statuts = new Set(variablesCochees.value.map((v) => v.priv))
+  return statuts.size === 1 ? [...statuts][0] : null
+})
+
+// --- Modalités : les actions restent liées à la variable affichée au moment de la saisie ---
+const ajoutPour = (idVar: string) => (libelles: string[]) => ajouterModalites(idVar, libelles)
+const renommagePour = (idVar: string) => (modalite: { id: string }, libelle: string) => renommerModalite(idVar, modalite.id, libelle)
+
+// --- Modèles de modalités ---
+const menuModeles = ref(false)
+const modelesPerso = computed<ModeleModalites[]>(() =>
+  modelesUtilisateur.value.map((m) => ({ cle: `user:${m.nom}`, nom: m.nom, libs: m.modalites })),
+)
+const groupesModeles = computed(() => [
+  { titre: 'Modèles fournis', modeles: MODELES_MODALITES },
+  { titre: 'Mes modèles', modeles: modelesPerso.value },
+].filter((g) => g.modeles.length))
+
+function appliquerModele(modele: ModeleModalites) {
+  menuModeles.value = false
+  if (variable.value) return ajouterModalitesModele(variable.value.id, modele.nom, modele.libs)
+}
+async function importerModele() {
+  menuModeles.value = false
+  const message = await importerModeleUtilisateur()
+  if (message) messageVar.value = message
+}
+
+const exportOuvert = ref(false)
 const nomExport = ref('')
-function commencerExport(idVar: string) {
-  exportPour.value = idVar
-  const v = variables.value.find((x) => x.id === idVar)
-  nomExport.value = v?.lib || ''
-  // Focus APRÈS le rendu du formulaire (nextTick) — le clic sur le bouton a
-  // prêté le focus au bouton lui-même, le champ doit le reprendre.
+function commencerExport() {
+  menuModeles.value = false
+  nomExport.value = variable.value?.lib ?? ''
+  exportOuvert.value = true
   void nextTick(() => document.getElementById('nom-export')?.focus())
 }
-function annulerExport() {
-  exportPour.value = null
-}
 async function confirmerExport() {
-  const v = variables.value.find((x) => x.id === exportPour.value)
   const nom = nomExport.value.trim()
-  if (!v || !nom) return
-  annulerExport()
-  const contenu = JSON.stringify(
-    { nom, modalites: v.modalites.map((m) => m.lib) },
-    null,
-    2,
-  )
-  // Écrit le fichier choisi ; renvoie le chemin ou null si annulé (pas d'erreur).
+  if (!variable.value || !nom) return
+  exportOuvert.value = false
+  const contenu = JSON.stringify({ nom, modalites: variable.value.modalites.map((m) => m.lib) }, null, 2)
   await window.sonal.dialog.choisirExport(`${nom}.json`, contenu)
 }
 
-/** Import GLOBAL (« Importer un modèle… ») : dialogue JSON → registre du profil
- *  (remplacement par nom) → message de retour dans la ligne du haut. */
-async function importerModele() {
-  const msg = await importerModeleUtilisateur()
-  if (msg) messageVar.value = msg
-}
+// --- Confirmation de suppression ---
+const demande = computed(() => donneesASupprimer.value)
+const seule = computed(() => (demande.value?.elements.length === 1 ? demande.value.elements[0] : null))
+const supprimables = computed(() => demande.value?.elements.filter((e) => e.possible) ?? [])
+const valeursPerdues = computed(() => supprimables.value.reduce((total, e) => total + e.n + e.autres, 0))
+const valeursSeule = computed(() => (seule.value ? seule.value.n + seule.value.autres : 0))
+const titreSuppression = computed(() => {
+  if (!demande.value) return ''
+  if (!seule.value) return `Supprimer ${demande.value.elements.length} variables ?`
+  return `Supprimer ${demande.value.idMod === undefined ? 'la variable' : 'la modalité'} « ${seule.value.nom} » ?`
+})
+const libelleSuppression = computed(() => {
+  if (seule.value) return valeursSeule.value > 0 ? 'Supprimer quand même' : 'Supprimer'
+  return supprimables.value.length > 1 ? `Supprimer ces ${supprimables.value.length} variables` : 'Supprimer cette variable'
+})
 
 onMounted(() => {
-  // Repartir propre (pas de message de refus d'un passage précédent).
+  // Repartir sans le message d'un passage précédent.
   messageVar.value = null
   void lireModelesUtilisateur()
 })
 </script>
 
 <template>
-  <div class="voile" @click.self="$emit('fermer')">
-    <div class="modale-vars">
-      <div class="corpus-tete">
-        <h3>Édition des variables</h3>
-        <button
-          v-if="!portee || portee === 'entretien'"
-          class="mini"
-          title="Créer une variable d'entretien (une valeur par entretien)"
-          @click="creerVariable('entretien')"
-        >
-          + var. d'entretien
-        </button>
-        <button
-          v-if="!portee || portee === 'participation'"
-          class="mini"
-          title="Créer une variable de locuteur (une valeur par locuteur)"
-          @click="creerVariable('participation')"
-        >
-          + var. de locuteur
-        </button>
-        <button class="mini" title="Importer un modèle de modalités (JSON) dans « Mes modèles »" @click="importerModele()">
-          ⬆ Importer un modèle…
-        </button>
-        <button class="fermer" title="Fermer" @click="$emit('fermer')">✕</button>
-      </div>
-      <p class="aide-thm">
-        Nom, statut (publique = visible dans les exports), modalités · « modèles… » pré-remplit les
-        modalités (intégrés ou importés) · sans modalité, la variable se saisit en texte libre dans la table
-        <template v-if="portee">· seules les variables de portée {{ portee }} sont listées</template>
-      </p>
-
-      <p v-if="messageVar" class="msg-thm">{{ messageVar }}</p>
-
-      <!-- La suppression attend la fermeture des entretiens concernés. -->
-      <DialogueSuppression
-        :ouvert="!!donneeASupprimer"
-        :titre="donneeASupprimer ? `Supprimer ${donneeASupprimer.idMod === undefined ? 'la variable' : 'la modalité'} « ${donneeASupprimer.nom} » ?` : ''"
-        :peut-supprimer="suppressionPossible"
-        :libelle-supprimer="valeursTotal > 0 ? 'Supprimer quand même' : 'Supprimer'"
-        :occupe="operationGlobaleEnCours"
-        @confirmer="confirmerSuppressionDonnee"
-        @annuler="donneeASupprimer = null"
-      >
-        <template v-if="donneeASupprimer">
-          <p v-if="valeursTotal > 0" class="alerte-usage">
-            <span aria-hidden="true">⚠</span>
-            <span>
-              {{ donneeASupprimer.idMod === undefined ? 'Cette variable a' : 'Cette modalité est choisie dans' }}
-              <b>{{ valeursTotal }} valeur(s) saisie(s)</b><template v-if="donneeASupprimer.n > 0 && donneeASupprimer.autres > 0">
-                ({{ donneeASupprimer.n }} dans cet entretien, {{ donneeASupprimer.autres }} dans d’autres entretiens)</template><template v-else-if="donneeASupprimer.autres > 0">
-                dans le corpus</template>.
-              La supprimer efface aussi ces valeurs, qui redeviennent vides — <b>irréversible</b>.
-            </span>
-          </p>
-          <p v-else-if="donneeASupprimer.cas === 0" class="usage-nul">Aucune valeur n’est saisie.</p>
-          <p v-if="donneeASupprimer.cas > 0" class="alerte-usage">
-            <span aria-hidden="true">⚠</span>
-            <span>
-              Elle sert aussi à <b>{{ donneeASupprimer.cas }} cas ou famille(s) de cas</b> (règles ou dérivations).
-              Retirez d’abord ces usages dans « Organiser & Exporter », onglet Cas : elle ne peut pas être supprimée d’ici.
-            </span>
-          </p>
-          <p v-if="donneeASupprimer.blocage" class="usage-partage">{{ donneeASupprimer.blocage }}</p>
-          <p v-if="donneeASupprimer.cas === 0 && valeursTotal > 0 && donneeASupprimer.partage" class="usage-partage">
-            Sur un corpus partagé, les valeurs saisies ne peuvent pas être effacées d’ici.
-            Videz d’abord ces valeurs dans la table de données.
-          </p>
-        </template>
-      </DialogueSuppression>
-
-      <p v-if="variablesListees.length === 0" class="vide">
-        <template v-if="portee">Aucune variable de portée {{ portee }} — « + var. de {{ portee }} ».</template>
-        <template v-else>Aucune variable — « + var. d'entretien » ou « + var. de locuteur ».</template>
-      </p>
-
-      <ul class="liste-var">
-        <li v-for="v in variablesListees" :key="v.id">
-          <div class="var-tete">
-            <span
-              class="portee"
-              :class="v.portee"
-              :title="v.portee === 'entretien' ? 'Une valeur par entretien' : 'Une valeur par locuteur'"
-            >{{ v.portee === 'entretien' ? 'ent' : 'loc' }}</span>
+  <FenetreEdition
+    v-model:recherche="recherche"
+    class="modale-vars"
+    titre="Variables"
+    libelle-recherche="Rechercher une variable"
+    :nb-affiches="variablesAffichees.length"
+    :nb-affiches-coches="variablesAffichees.filter((v) => coches.includes(v.id)).length"
+    :libelle-coches="libelleCoches"
+    :actions-visibles="actionsGroupees"
+    @cocher-tout="cocherTout"
+    @voir-actions="actionsVisibles = true"
+    @fermer="$emit('fermer')"
+  >
+    <template #liste>
+      <section v-for="g in groupes" :key="g.portee" class="fe-section">
+        <div class="fe-section-tete">
+          <h3>{{ g.titre }}</h3>
+          <button class="fe-lien ajouter-var" :aria-label="g.ajouter" :title="g.ajouter" @click="creerVariable(g.portee)">+ Ajouter</button>
+        </div>
+        <ul class="liste-var">
+          <li
+            v-for="v in g.variables"
+            :key="v.id"
+            class="fe-ligne"
+            :class="{ choisie: !actionsGroupees && v.id === variable?.id }"
+            :data-nom="v.lib"
+          >
             <input
-              class="nom-var"
-              :ref="(el) => noterChampNom(el as HTMLInputElement | null, v.id)"
-              :value="v.lib"
-              :title="v.lib"
+              type="checkbox"
+              class="fe-case"
+              :aria-label="`Cocher ${v.lib}`"
+              :checked="coches.includes(v.id)"
+              @change="basculerCoche(v.id)"
+            />
+            <button class="fe-choix" :aria-current="!actionsGroupees && v.id === variable?.id" :title="v.lib" @click="afficher(v.id)">
+              <span class="fe-choix-nom">{{ v.lib }}</span>
+              <span class="fe-choix-note">{{ v.priv ? 'privée · ' : '' }}{{ nombreModalites(v.modalites.length) }}</span>
+            </button>
+          </li>
+        </ul>
+        <p v-if="!g.variables.length" class="fe-vide">{{ recherche.trim() ? 'Aucun résultat.' : 'Aucune variable.' }}</p>
+      </section>
+    </template>
+
+    <!-- Actions sur les variables cochées. -->
+    <template v-if="actionsGroupees">
+      <div class="fe-contenu">
+        <p v-if="messageVar" class="msg-thm">{{ messageVar }}</p>
+        <div class="fe-tete-coches">
+          <h3>{{ libelleCoches }}</h3>
+          <button class="fe-lien" @click="cocherTout(false)">Tout décocher</button>
+        </div>
+        <p class="fe-aide fe-noms-coches">{{ variablesCochees.map((v) => v.lib).join(', ') }}</p>
+        <StatutExport
+          :prive="statutCoche"
+          :libelles="['Publiques', 'Privées']"
+          aide="Les variables privées sont exclues des exports."
+          @changer="basculerPriveeVariable(idsCoches(), $event)"
+        />
+      </div>
+      <footer class="fe-pied">
+        <button class="fe-supprimer" :disabled="operationGlobaleEnCours" @click="demanderSuppressionVariables(idsCoches())">
+          {{ variablesCochees.length > 1 ? `Supprimer ces ${variablesCochees.length} variables…` : 'Supprimer cette variable…' }}
+        </button>
+      </footer>
+    </template>
+
+    <template v-else-if="variable">
+      <div :key="variable.id" class="fe-contenu detail-var">
+        <p v-if="messageVar" class="msg-thm">{{ messageVar }}</p>
+        <div class="fe-rang">
+          <label class="fe-groupe large">
+            <span class="fe-intitule">Nom</span>
+            <input
+              ref="champNom"
+              class="fe-champ fe-nom nom-var"
+              :value="variable.lib"
               @focus="($event.target as HTMLInputElement).select()"
               @keyup.enter="($event.target as HTMLInputElement).blur()"
-              @change="renommerVariable(v.id, $event)"
+              @change="renommerVariable(variable.id, $event)"
             />
-            <select
-              class="modeles"
-              title="Ajouter les modalités d'un modèle pré-rempli (intégré ou importé)"
-              @change="appliquerModele(v.id, $event)"
-            >
-              <option value="" selected>modèles…</option>
-              <optgroup label="Intégrés">
-                <option v-for="m in modelesIntegres" :key="m.cle" :value="m.cle">{{ m.nom }}</option>
-              </optgroup>
-              <optgroup v-if="modelesPerso.length" label="Mes modèles">
-                <option v-for="m in modelesPerso" :key="m.cle" :value="m.cle">{{ m.nom }}</option>
-              </optgroup>
-            </select>
-            <button
-              class="statut"
-              :class="{ privee: v.priv }"
-              :title="v.priv ? 'Privée — exclue des exports (clic : rendre publique)' : 'Publique — visible dans les exports (clic : rendre privée)'"
-              @click="basculerPriveeVariable(v.id, !v.priv)"
-            >
-              {{ v.priv ? '🔒 privée' : '🔓 publique' }}
-            </button>
-            <button class="x" title="Supprimer la variable" :disabled="operationGlobaleEnCours" @click="demanderSuppressionDonnee(v.id)">✕</button>
-          </div>
-          <p v-if="v.modalites.length === 0" class="note-libre">
-            Aucune modalité — saisie en <b>texte libre</b> dans la table (chaque valeur saisie crée sa
-            modalité ; « autre… » garde ensuite la saisie libre).
-          </p>
-          <ul class="liste-mod">
-            <li v-for="m in v.modalites" :key="m.id" class="lig-mod">
-              <span class="code-mod" title="Code d'export de la modalité">{{ m.mExport }}</span>
-              <input
-                class="lib-mod"
-                :value="m.lib"
-                @keyup.enter="($event.target as HTMLInputElement).blur()"
-                @change="renommerModalite(v.id, m.id, $event)"
-              />
-              <button class="x-mod" title="Supprimer la modalité" :disabled="operationGlobaleEnCours" @click="demanderSuppressionDonnee(v.id, m.id)">✕</button>
-            </li>
-          </ul>
-          <div class="actions-mod">
-            <button class="mini" @click="ajouterModalite(v.id)">+ modalité</button>
-            <button
-              class="mini export"
-              title="Exporter le nom et les modalités de cette variable comme modèle (JSON)"
-              :disabled="v.modalites.length === 0"
-              @click="commencerExport(v.id)"
-            >⤓ Exporter ce  modèle</button>
-            <span v-if="exportPour === v.id" class="export-form">
-              <label for="nom-export">Nom du modèle :</label>
-              <input
-                id="nom-export"
-                v-model="nomExport"
-                placeholder="ex. Niveau d'études"
-                @keyup.enter="confirmerExport()"
-                @keyup.esc="annulerExport()"
-              />
-              <button class="mini" @click="confirmerExport()">Exporter</button>
-              <button class="mini" @click="annulerExport()">Annuler</button>
+            <span class="fe-aide portee" :class="variable.portee">
+              {{ variable.portee === 'entretien' ? 'Une valeur par entretien' : 'Une valeur par locuteur' }}
             </span>
+          </label>
+          <StatutExport
+            :prive="variable.priv"
+            :libelles="['Publique', 'Privée']"
+            :aide="variable.priv ? 'Exclue des exports' : 'Visible dans les exports'"
+            @changer="basculerPriveeVariable(variable.id, $event)"
+          />
+        </div>
+
+        <ListeModalites
+          :modalites="variable.modalites"
+          :note="variable.modalites.length ? undefined : 'Sans modalité, cette variable se remplit en texte libre. Ajoutez des modalités pour proposer une liste de choix.'"
+          :ajouter="ajoutPour(variable.id)"
+          :renommer="renommagePour(variable.id)"
+          :sans-suppression="operationGlobaleEnCours"
+          @supprimer="demanderSuppressionModalite(variable.id, $event.id)"
+        >
+          <template #commandes>
+            <div class="fe-menu-ancre">
+              <button class="fe-bouton bouton-modeles" :aria-expanded="menuModeles" @click="menuModeles = !menuModeles">Modèles ▾</button>
+              <template v-if="menuModeles">
+                <div class="fe-menu-fond" @click="menuModeles = false"></div>
+                <div class="fe-menu menu-modeles">
+                  <template v-for="g in groupesModeles" :key="g.titre">
+                    <span class="fe-intitule titre-menu">{{ g.titre }}</span>
+                    <button v-for="m in g.modeles" :key="m.cle" class="modele" :data-modele="m.cle" @click="appliquerModele(m)">
+                      <span>{{ m.nom }}</span>
+                      <small>{{ m.libs.join(', ') }}</small>
+                    </button>
+                  </template>
+                  <hr />
+                  <button class="importer-modele" @click="importerModele">Importer un modèle…</button>
+                  <button class="export" :disabled="!variable.modalites.length" @click="commencerExport">Exporter ces modalités comme modèle…</button>
+                </div>
+              </template>
+            </div>
+          </template>
+
+          <div v-if="exportOuvert" class="export-form">
+            <label for="nom-export">Nom du modèle</label>
+            <input
+              id="nom-export"
+              v-model="nomExport"
+              class="fe-champ"
+              placeholder="ex. Niveau d'études"
+              @keyup.enter="confirmerExport"
+              @keyup.esc="exportOuvert = false"
+            />
+            <button class="fe-bouton" @click="confirmerExport">Exporter</button>
+            <button class="fe-bouton" @click="exportOuvert = false">Annuler</button>
           </div>
-        </li>
-      </ul>
-    </div>
-  </div>
+        </ListeModalites>
+      </div>
+      <footer class="fe-pied">
+        <button class="fe-supprimer supprimer-var" :disabled="operationGlobaleEnCours" @click="demanderSuppressionVariables([variable.id])">
+          Supprimer cette variable…
+        </button>
+      </footer>
+    </template>
+    <p v-else class="fe-invite">Aucune variable pour le moment. Utilisez « + Ajouter » dans la liste pour en créer une.</p>
+  </FenetreEdition>
+
+  <!-- La suppression attend la fermeture des entretiens concernés. -->
+  <DialogueSuppression
+    :ouvert="!!demande"
+    :titre="titreSuppression"
+    :peut-supprimer="supprimables.length > 0"
+    :libelle-supprimer="libelleSuppression"
+    :occupe="operationGlobaleEnCours"
+    @confirmer="confirmerSuppressionDonnees"
+    @annuler="donneesASupprimer = null"
+  >
+    <template v-if="demande && seule">
+      <p v-if="valeursSeule > 0" class="alerte-usage">
+        <span aria-hidden="true">⚠</span>
+        <span>
+          {{ demande.idMod === undefined ? 'Cette variable a' : 'Cette modalité est choisie dans' }}
+          <b>{{ valeursSeule }} valeur(s) saisie(s)</b><template v-if="seule.n > 0 && seule.autres > 0">
+            ({{ seule.n }} dans cet entretien, {{ seule.autres }} dans d’autres entretiens)</template><template v-else-if="seule.autres > 0">
+            dans le corpus</template>.
+          La supprimer efface aussi ces valeurs, qui redeviennent vides — <b>irréversible</b>.
+        </span>
+      </p>
+      <p v-else-if="seule.cas === 0" class="usage-nul">Aucune valeur n’est saisie.</p>
+      <p v-if="seule.cas > 0" class="alerte-usage">
+        <span aria-hidden="true">⚠</span>
+        <span>
+          Elle sert aussi à <b>{{ seule.cas }} cas ou famille(s) de cas</b> (règles ou dérivations).
+          Retirez d’abord ces usages dans « Organiser & Exporter », onglet Cas : elle ne peut pas être supprimée d’ici.
+        </span>
+      </p>
+      <p v-if="seule.blocage" class="usage-partage">{{ seule.blocage }}</p>
+      <p v-if="seule.cas === 0 && valeursSeule > 0 && demande.partage" class="usage-partage">
+        Sur un corpus partagé, les valeurs saisies ne peuvent pas être effacées d’ici.
+        Videz d’abord ces valeurs dans la table de données.
+      </p>
+    </template>
+    <template v-else-if="demande">
+      <p v-if="valeursPerdues > 0" class="alerte-usage">
+        <span aria-hidden="true">⚠</span>
+        <span>
+          <b>{{ valeursPerdues }} valeur(s) saisie(s)</b> seront aussi effacées et redeviendront vides — <b>irréversible</b>.
+        </span>
+      </p>
+      <ListeSuppression :elements="demande.elements" :usage="['valeur saisie', 'valeurs saisies']" />
+    </template>
+  </DialogueSuppression>
 </template>
 
 <style scoped>
-/* .voile/.modale-* : même idiome que EditionThemes (fenêtre au-dessus de la vue). */
-.voile {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.35);
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding-top: 8vh;
-  z-index: 50;
+.menu-modeles {
+  top: calc(100% + 0.3rem);
+  right: 0;
+  width: 25rem;
+  max-height: min(28rem, 58vh);
 }
-.modale-vars,
-.modale-vars * {
-  box-sizing: border-box;
+.titre-menu {
+  padding: 0.4rem 0.6rem 0.2rem;
 }
-.modale-vars {
-  width: min(620px, 92vw);
-  max-height: 80vh;
-  overflow-y: auto;
-  background: #fff;
-  border: 1px solid #d6dce8;
-  border-radius: 10px;
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.25);
-  padding: 0.8rem 1rem 1rem;
-}
-/* .corpus-tete/.mini/.aide-thm/.msg-thm/.vide/.x : styles GLOBAUX (base.css). */
-.corpus-tete {
-  gap: 0.5rem;
-  flex-wrap: wrap; /* l'en-tête porte désormais 3 boutons + le titre */
-}
-.corpus-tete h3 {
-  flex: 1;
-}
-.fermer {
-  border: none;
-  background: none;
-  color: #888;
-  cursor: pointer;
-  font-size: 0.9rem;
-}
-.liste-var {
-  list-style: none;
-  margin: 0.3rem 0 0;
-  padding: 0;
-  display: flex;
+.menu-modeles .modele {
   flex-direction: column;
-  gap: 0.5rem;
+  align-items: stretch;
+  gap: 0.05rem;
 }
-.liste-var > li {
-  border: 1px solid #e5e5ef;
-  border-radius: 6px;
-  padding: 0.4rem 0.45rem;
-  background: #fafafe;
-}
-.var-tete {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-}
-.portee {
-  font-size: 0.62rem;
-  font-weight: 700;
-  padding: 0.05rem 0.3rem;
-  border-radius: 3px;
-  color: #fff;
-  flex: none;
-}
-.portee.entretien {
-  background: #5c6bc0;
-}
-.portee.participation {
-  background: #8a6d3b;
-}
-/* Nom de la variable : largeur RÉDUITE pour laisser la place au sélecteur
- * « modèles… » qui suit — un nom trop long se TRONQUE (ellipsis, supporté par
- * Chromium sur les inputs) et s'affiche en entier au survol (title) ou au
- * focus (sélection). */
-.nom-var {
-  flex: 1 1 6rem;
-  min-width: 0;
-  max-width: 13rem;
-  border: 1px solid #ccc;
-  border-radius: 4px;
-  padding: 0.15rem 0.35rem;
-  font-size: 0.82rem;
+.modele small {
+  margin: 0;
+  overflow: hidden;
+  color: #5f6875;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
-/* Statut publique/privée : bascule à deux états. */
-.statut {
-  flex: none;
-  border: 1px solid #ccc;
-  border-radius: 10px;
-  background: #fff;
-  cursor: pointer;
-  font-size: 0.68rem;
-  padding: 0.1rem 0.4rem;
-  color: #555;
-}
-.statut.privee {
-  border-color: #b06e0f;
-  background: #fff8ec;
-  color: #b06e0f;
-}
-/* Variable sans modalité = saisie libre dans la table (l'affordance est ICI,
-   au moment où l'utilisateur décide de ne pas en définir). */
-.note-libre {
-  margin: 0.3rem 0 0 1.3rem;
-  font-size: 0.7rem;
-  color: #999;
-  font-style: italic;
-}
-/* Modalités en LIGNES (code d'export + libellé) : les libellés longs (PCS…)
-   ont la place, contrairement à des puces. */
-.liste-mod {
-  list-style: none;
-  margin: 0.35rem 0 0;
-  padding: 0 0 0 1.3rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.15rem;
-}
-.lig-mod {
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-}
-.code-mod {
-  font-family: monospace;
-  font-size: 0.7rem;
-  color: #888;
-  width: 1.6rem;
-  flex: none;
-  text-align: right;
-}
-.lib-mod {
-  flex: 1;
-  min-width: 0;
-  border: 1px solid #ddd;
-  border-radius: 4px;
-  padding: 0.1rem 0.3rem;
-  font-size: 0.75rem;
-  background: #fff;
-}
-.x-mod {
+.menu-modeles hr {
+  width: 100%;
+  margin: 0.35rem 0;
   border: none;
-  background: none;
-  color: #c33;
-  cursor: pointer;
-  font-size: 0.7rem;
-  flex: none;
-}
-.actions-mod {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.4rem;
-  margin: 0.3rem 0 0 1.3rem;
-}
-/* Le sélecteur « modèles… » vit dans la ligne du haut, à côté du nom : il ne
- * pousse pas le reste de la ligne (flex: none) et reste plafonné à la largeur
- * de « Age en classes de 10 » (le plus long des intégrés) — au-delà, le select
- * tronque le libellé choisi. */
-.modeles {
-  border: 1px solid #ccc;
-  border-radius: 5px;
-  font-size: 0.72rem;
-  padding: 0.1rem 0.2rem;
-  color: #666;
-  background: #fff;
-  flex: none;
-  min-width: 7rem;
-  max-width: 10.5rem;
-}
-/* Export d'un modèle : bouton grisé sans modalités, formulaire inline qui prend
- * la place du bouton le temps de la saisie (Entrée = exporter, Échap = quitter). */
-.mini.export:disabled {
-  opacity: 0.5;
-  cursor: default;
+  border-top: 1px solid #e5e5ef;
 }
 .export-form {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  border-radius: 6px;
+  background: #f5f7fb;
 }
 .export-form label {
-  font-size: 0.72rem;
-  color: #666;
-}
-.export-form input {
-  width: 11rem;
-  border: 1px solid #ccc;
-  border-radius: 4px;
-  padding: 0.12rem 0.35rem;
-  font-size: 0.75rem;
+  white-space: nowrap;
 }
 </style>

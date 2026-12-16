@@ -30,6 +30,7 @@ import { useLexicoCorpus } from './corpus/useLexicoCorpus'
 import { useSyntheseCorpus } from './corpus/useSyntheseCorpus'
 import { useSourcesAnalyseCorpus } from './corpus/useSourcesAnalyseCorpus'
 import { useAnalysesCroisees } from './corpus/useAnalysesCroisees'
+import type { ElementASupprimer } from './corpus/elementASupprimer'
 import { useEspacesTravail } from './useEspacesTravail'
 import { useOperationsAterminer } from './corpus/useOperationsAterminer'
 import type { OperationAterminer } from '../../shared/corpus/operationsAterminer'
@@ -38,6 +39,9 @@ import type { SousEspaceAnalyse, SousEspaceOrganisation, SousEspacePreparation, 
 import { useEntretien } from './useEntretien'
 import { CATALOGUE_ONGLETS, ongletsAffiches, ouvrirChoixOnglets, type OngletEntretien } from './entretien/ongletsEntretien'
 import { useAudio } from './useAudio'
+import {
+  changerTailleTexte, choisirInterligne, interligne, reinitialiserAffichageTexte, tailleTexte,
+} from './entretien/affichageTexte'
 import { useGuide } from './parcours/useGuide'
 import { useExemples } from './useExemples'
 import type { DestinationGuide } from './parcours/types'
@@ -331,15 +335,14 @@ export function creerSonal() {
     deselectionnerCorpus,
     reinitialiser: reinitialiserSelectionCorpus,
   } = selectionCorpus
-  // Confirmation de suppression d'un thème, depuis l'écran Corpus comme depuis l'entretien (orchestration).
+  // Confirmation de suppression d'un ou plusieurs thèmes, depuis l'écran Corpus comme depuis l'entretien.
   //  `n` : codages dans l'entretien ouvert ; `autres` : codages dans les autres entretiens ;
   //  `partage` : corpus distant, où l'on ne peut pas retirer des codages d'autres entretiens.
-  const themeASupprimer = ref<{ id: string; nom: string; n: number; autres: number; partage: boolean; blocage: string | null } | null>(null)
-  // Même principe pour une variable ou une modalité (`idMod`) : `n` et `autres` comptent des valeurs saisies,
+  //  Les éléments dont `possible` est faux sont conservés, les autres peuvent être supprimés.
+  const themesASupprimer = ref<{ elements: ElementASupprimer[]; partage: boolean } | null>(null)
+  // Même principe pour des variables ou une modalité (`idMod`) : `n` et `autres` comptent des valeurs saisies,
   //  `cas` les règles ou dérivations des cas qui s'en servent et empêchent la suppression.
-  const donneeASupprimer = ref<{
-    idVar: string; idMod?: string; nom: string; n: number; autres: number; cas: number; partage: boolean; blocage: string | null
-  } | null>(null)
+  const donneesASupprimer = ref<{ elements: ElementASupprimer[]; partage: boolean; idMod?: string } | null>(null)
 
   const mediasCorpus = useMediasCorpus({
     membership: corpus.membership,
@@ -1126,8 +1129,8 @@ export function creerSonal() {
     analysesCroisees.reinitialiserAnalysesCroisees()
     sourcesAnalyseCorpus.reinitialiserSourcesAnalyse()
     confirmationAjout.value = null
-    themeASupprimer.value = null
-    donneeASupprimer.value = null
+    themesASupprimer.value = null
+    donneesASupprimer.value = null
     libererContexteAjout('cas')
     libererContexteAjout('recueil')
     retours.terminerConsultation()
@@ -1147,88 +1150,123 @@ export function creerSonal() {
     if (casCorpus.casActifs.value) void casCorpus.actualiserMateriauxCas()
   })
 
-  // --- Suppression d'un thème (croise corpus ↔ entretien) ---
+  // --- Suppression de thèmes (croise corpus ↔ entretien) ---
   function blocageSuppressionDefinition(usagesOuverts: number): string | null {
     if (!ent.ouvertId.value || !entretienEditable.value) return null
     return usagesOuverts > 0 ? 'Cet entretien utilise cette définition. Enregistrez-le et fermez-le avant de la supprimer depuis le corpus.' : null
   }
 
+  /** Un élément sert encore dans l'entretien ouvert, dans un corpus partagé ou dans des cas : il est conservé. */
+  function elementASupprimer(id: string, nom: string, n: number, autres: number, cas: number): ElementASupprimer {
+    const blocage = blocageSuppressionDefinition(n)
+    const partage = idDistantCourant.value !== null
+    return { id, nom, n, autres, cas, blocage, possible: !blocage && cas === 0 && !(n + autres > 0 && partage) }
+  }
+
+  /** Ce qui reste supprimable au moment de confirmer, et s'il faut aussi effacer des usages. */
+  function suppressionConfirmee(demande: { elements: ElementASupprimer[] }) {
+    const elements = demande.elements.filter((e) => e.possible && !blocageSuppressionDefinition(e.n))
+    return {
+      ids: elements.map((e) => e.id),
+      avecUsages: idDistantCourant.value === null && elements.some((e) => e.n + e.autres > 0),
+      refus: elements.length === 1
+        ? `« ${elements[0].nom} » vient d'être utilisé ailleurs : la suppression n'a pas été faite.`
+        : 'Un des éléments cochés vient d’être utilisé ailleurs : la suppression n\'a pas été faite.',
+    }
+  }
+
   /** Compte les usages et explique les éventuelles raisons de refus. */
-  async function demanderSuppressionTheme(id: string) {
+  async function demanderSuppressionThemes(ids: string[]) {
     ent.hintCodage.value = null
     corpus.messageTheme.value = null
     const revision = revisionCorpus.value
     const ouvert = ent.ouvertId.value
-    const autres = await window.sonal.corpus.compterUsagesCategorie(id, ouvert ?? undefined)
+    const usages = await window.sonal.corpus.usagesParCategorie(ouvert ?? undefined)
     if (revision !== revisionCorpus.value || ouvert !== ent.ouvertId.value) return
-    const n = ouvert ? ent.entretien.annotations.filter((a) => a.type === 'codage' && a.code === id).length : 0
-    themeASupprimer.value = { id, nom: corpus.nomTheme(id), n, autres, partage: idDistantCourant.value !== null, blocage: blocageSuppressionDefinition(n) }
+    const ouverts = ouvert ? ent.entretien.annotations.filter((a) => a.type === 'codage') : []
+    themesASupprimer.value = {
+      partage: idDistantCourant.value !== null,
+      elements: ids.map((id) => elementASupprimer(
+        id, corpus.nomTheme(id), ouverts.filter((a) => a.code === id).length, usages[id] ?? 0, 0,
+      )),
+    }
   }
   /** Supprime sans modifier ni publier un entretien encore ouvert. */
-  async function confirmerSuppressionTheme() {
-    const cible = themeASupprimer.value
+  async function confirmerSuppressionThemes() {
+    const demande = themesASupprimer.value
     // L'entretien ouvert est relu sur ce poste pendant la vérification : il doit être enregistré.
-    if (cible && ent.ouvertId.value) await ent.viderSauvegarde()
-    if (!cible || blocageSuppressionDefinition(cible.n) || (cible.n + cible.autres > 0 && cible.partage)) return
+    if (demande && ent.ouvertId.value) await ent.viderSauvegarde()
+    if (!demande) return
+    const { ids, avecUsages, refus } = suppressionConfirmee(demande)
+    if (!ids.length) return
     await lancerOperationGlobale(async () => {
       const revision = revisionCorpus.value
-      const local = idDistantCourant.value === null
-      const r = await window.sonal.corpus.supprimerCategorie(
-        cible.id, undefined, local && cible.n + cible.autres > 0,
-      )
+      const r = await window.sonal.corpus.supprimerCategorie(ids, undefined, avecUsages)
       if (revision !== revisionCorpus.value) return
       if (r.ok) {
         corpus.majCodebook(r.corpus.codebook)
         ent.rafraichir()
-        if (corpus.codeCourant.value === cible.id) corpus.codeCourant.value = corpus.codebook.value[0]?.id ?? ''
+        if (ids.includes(corpus.codeCourant.value)) corpus.codeCourant.value = corpus.codebook.value[0]?.id ?? ''
         await corpus.rafraichirUsages()
       } else {
-        corpus.messageTheme.value = `« ${cible.nom} » vient d'être utilisé ailleurs : la suppression n'a pas été faite.`
+        corpus.messageTheme.value = refus
       }
-      themeASupprimer.value = null
+      themesASupprimer.value = null
     })
   }
 
-  // --- Suppression d'une variable ou d'une modalité (même logique que les thèmes) ---
+  // --- Suppression de variables ou d'une modalité (même logique que les thèmes) ---
   const valeursOuvertes = () => ({ meta: ent.meta, participations: ent.locuteurs.value })
   /** Compte les valeurs et vérifie que l'entretien concerné n'est plus en édition. */
-  async function demanderSuppressionDonnee(idVar: string, idMod?: string) {
+  async function demanderSuppressionVariables(ids: string[]) {
+    corpus.messageVar.value = null
+    const revision = revisionCorpus.value
+    const ouvert = ent.ouvertId.value
+    const usages = await window.sonal.corpus.usagesVariables(ouvert ?? undefined)
+    if (revision !== revisionCorpus.value || ouvert !== ent.ouvertId.value) return
+    donneesASupprimer.value = {
+      partage: idDistantCourant.value !== null,
+      elements: ids.map((id) => elementASupprimer(
+        id, corpus.variables.value.find((v) => v.id === id)?.lib ?? id,
+        ouvert ? compterValeursVariable(valeursOuvertes(), id) : 0,
+        usages[id]?.valeurs ?? 0, usages[id]?.cas ?? 0,
+      )),
+    }
+  }
+  async function demanderSuppressionModalite(idVar: string, idMod: string) {
     corpus.messageVar.value = null
     const revision = revisionCorpus.value
     const ouvert = ent.ouvertId.value
     const usages = await window.sonal.corpus.usagesDonnee(idVar, idMod, ouvert ?? undefined)
     if (revision !== revisionCorpus.value || ouvert !== ent.ouvertId.value) return
-    const variable = corpus.variables.value.find((v) => v.id === idVar)
-    const nom = idMod === undefined
-      ? variable?.lib ?? idVar
-      : variable?.modalites.find((m) => m.id === idMod)?.lib ?? idMod
-    const n = ouvert ? compterValeursVariable(valeursOuvertes(), idVar, idMod) : 0
-    donneeASupprimer.value = {
-      idVar, idMod, nom, n,
-      autres: usages.valeurs, cas: usages.cas, partage: idDistantCourant.value !== null,
-      blocage: blocageSuppressionDefinition(n),
+    const nom = corpus.modalitesDe(idVar).find((m) => m.id === idMod)?.lib ?? idMod
+    donneesASupprimer.value = {
+      partage: idDistantCourant.value !== null, idMod,
+      elements: [elementASupprimer(
+        idVar, nom, ouvert ? compterValeursVariable(valeursOuvertes(), idVar, idMod) : 0, usages.valeurs, usages.cas,
+      )],
     }
   }
   /** La suppression ne modifie aucune valeur dans une session encore ouverte. */
-  async function confirmerSuppressionDonnee() {
-    const cible = donneeASupprimer.value
-    if (!cible || cible.cas > 0 || blocageSuppressionDefinition(cible.n) || (cible.n + cible.autres > 0 && cible.partage)) return
+  async function confirmerSuppressionDonnees() {
+    const demande = donneesASupprimer.value
+    if (!demande) return
+    const { ids, avecUsages, refus } = suppressionConfirmee(demande)
+    if (!ids.length) return
     await lancerOperationGlobale(async () => {
       const revision = revisionCorpus.value
-      const local = idDistantCourant.value === null
-      const avecValeurs = local && cible.n + cible.autres > 0
-      const r = cible.idMod === undefined
-        ? await window.sonal.corpus.supprimerVariable(cible.idVar, undefined, avecValeurs)
-        : await window.sonal.corpus.supprimerModalite(cible.idVar, cible.idMod, undefined, avecValeurs)
+      const r = demande.idMod === undefined
+        ? await window.sonal.corpus.supprimerVariable(ids, undefined, avecUsages)
+        : await window.sonal.corpus.supprimerModalite(ids[0], demande.idMod, undefined, avecUsages)
       if (revision !== revisionCorpus.value) return
       if (r.ok) {
         corpus.majVariables(r.corpus.variables)
         ent.rafraichir()
         await corpus.rafraichirMatrice()
       } else {
-        corpus.messageVar.value = `« ${cible.nom} » vient d'être utilisée ailleurs : la suppression n'a pas été faite.`
+        corpus.messageVar.value = refus
       }
-      donneeASupprimer.value = null
+      donneesASupprimer.value = null
     })
   }
 
@@ -1274,19 +1312,20 @@ export function creerSonal() {
     })
   }
 
-  async function ouvrirOccurrenceRecueilAssociee(recueilId: string, itemId: string): Promise<void> {
+  async function ouvrirOccurrenceRecueilAssociee(recueilId: string, itemId?: string): Promise<void> {
     await retours.suivreConsultation(async (valide) => {
       const recueil = corpus.recueils.value[recueilId]
       if (!recueil) {
         infoGlobale.value = 'Ce recueil a été supprimé.'
         return false
       }
-      if (!recueil.items.some((item) => item.id === itemId)) {
+      if (itemId && !recueil.items.some((item) => item.id === itemId)) {
         infoGlobale.value = 'Cette occurrence a été retirée du recueil.'
         return false
       }
       await afficherRecueils(recueilId, valide)
       if (!valide() || vue.value !== 'organiser' || recueilsCorpus.recueilOuvertId.value !== recueilId) return false
+      if (!itemId) return true
       await nextTick()
       const cible = [...document.querySelectorAll<HTMLElement>('[data-recueil-item]')]
         .find((element) => element.dataset.recueilItem === itemId)
@@ -1348,6 +1387,10 @@ export function creerSonal() {
   }
 
   async function fermerAjoutCas(abandonner = false): Promise<void> {
+    if (casCorpus.modificationCas.value) {
+      casCorpus.fermerCas()
+      return
+    }
     if (abandonner) casCorpus.annulerAssociationCas()
     else casCorpus.fermerCas()
     await retrouverPassageAjout('cas')
@@ -1355,6 +1398,8 @@ export function creerSonal() {
   }
   async function fermerAjoutRecueil(abandonner = false): Promise<void> {
     recueilsCorpus.fermerRecueils()
+    // Après une simple modification, il n'y a ni passage à retrouver ni tentative à oublier.
+    if (recueilsCorpus.modificationRecueil.value) return
     if (abandonner || (!recueilsCorpus.ajoutPassageEnAttente.value && !recueilsCorpus.creationRecueilAssociation.value)) recueilsCorpus.abandonnerAjoutPassage()
     await retrouverPassageAjout('recueil')
     if (!recueilsCorpus.ajoutPassageEnAttente.value && !recueilsCorpus.creationRecueilAssociation.value) libererContexteAjout('recueil')
@@ -1369,12 +1414,12 @@ export function creerSonal() {
     await retrouverPassageAjout('cas')
   }
 
-  async function confirmerAjoutRecueil(id: string, avantId: string | null, nouveauNom?: string): Promise<void> {
+  async function confirmerAjoutRecueil(id: string, avantId: string | null, nouveauNom?: string, commentaire = ''): Promise<void> {
     if (!entretienEditable.value || lectureSeule.value) throw new Error('Cet entretien est en lecture seule.')
     const revision = revisionCorpus.value
     if (nouveauNom !== undefined) id = await recueilsCorpus.creerRecueilPourAssociation(nouveauNom)
     if (revision !== revisionCorpus.value) return
-    await recueilsCorpus.ajouterSelectionAuRecueil(id, avantId)
+    await recueilsCorpus.ajouterSelectionAuRecueil(id, avantId, commentaire)
     if (revision !== revisionCorpus.value) return
     recueilsCorpus.abandonnerAjoutPassage()
     confirmationAjout.value = { type: 'recueil', destinations: [{ id, nom: corpus.recueils.value[id]?.nom ?? id }] }
@@ -1568,6 +1613,9 @@ export function creerSonal() {
       trier,
       trierContenu: trier && gesteDisponible('triContenu')
         && (idDistantCourant.value === null || ent.ouvertId.value === null),
+      affichageTexte: disponible && vue.value === 'entretien'
+        ? { taille: tailleTexte.value, interligne: interligne.value }
+        : null,
     }
   })
   // Une modification des données ne reconstruit pas le menu si ses choix restent identiques.
@@ -1584,6 +1632,12 @@ export function creerSonal() {
       'exporter-corpus': etatMenu.value.exporter,
       'exporter-entretien': etatMenu.value.exporterEntretien,
       'choisir-onglets-entretien': etatMenu.value.ongletsEntretien,
+      'agrandir-texte': etatMenu.value.affichageTexte !== null,
+      'reduire-texte': etatMenu.value.affichageTexte !== null,
+      'interligne-serre': etatMenu.value.affichageTexte !== null,
+      'interligne-normal': etatMenu.value.affichageTexte !== null,
+      'interligne-aere': etatMenu.value.affichageTexte !== null,
+      'affichage-texte-normal': etatMenu.value.affichageTexte !== null,
       'sauvegarde-zip': etatMenu.value.sauvegarder,
       'renommer-corpus': etatMenu.value.renommer,
       'convertir-distant': etatMenu.value.convertirDistant,
@@ -1600,6 +1654,24 @@ export function creerSonal() {
           break
         case 'choisir-onglets-entretien':
           ouvrirChoixOnglets()
+          break
+        case 'agrandir-texte':
+          changerTailleTexte(1)
+          break
+        case 'reduire-texte':
+          changerTailleTexte(-1)
+          break
+        case 'interligne-serre':
+          choisirInterligne('serre')
+          break
+        case 'interligne-normal':
+          choisirInterligne('normal')
+          break
+        case 'interligne-aere':
+          choisirInterligne('aere')
+          break
+        case 'affichage-texte-normal':
+          reinitialiserAffichageTexte()
           break
         case 'annuler-frappe':
         case 'retablir-frappe': {
@@ -1776,6 +1848,10 @@ export function creerSonal() {
     ouvrirCas: (id: string) => { retours.terminerConsultation(); return casCorpus.ouvrirCas(id) },
     ouvrirRecueil: (id: string) => { retours.terminerConsultation(); return recueilsCorpus.ouvrirRecueil(id) },
     afficherRecueilsPourAssociation,
+    // Choisir dans la fenêtre ne quitte pas l'entretien : le retour proposé reste valable.
+    choisirRecueilDansFenetre: recueilsCorpus.ouvrirRecueil,
+    choisirCasDansFenetre: casCorpus.ouvrirCas,
+    lireSourcesPassages: sourcesAnalyseCorpus.chargerSourcesAnalyse,
     entrerOrganisation: (...args: Parameters<typeof entrerOrganisation>) => { retours.terminerConsultation(); return entrerOrganisation(...args) },
     afficherCasPourAssociation, confirmerAjoutCas, confirmerAjoutRecueil, fermerAjoutCas, fermerAjoutRecueil,
     confirmationAjout, ouvrirDestinationAjout, fermerConfirmationAjout,
@@ -1789,8 +1865,8 @@ export function creerSonal() {
     afficherLexico: () => entrerAnalyse('lexico'),
     afficherSynthese: () => entrerAnalyse('synthese'),
     afficherAnalysesCroisees: () => entrerAnalyse('analyses-croisees'),
-    themeASupprimer,
-    donneeASupprimer,
+    themesASupprimer,
+    donneesASupprimer,
     corpusSelId,
     corpusSelMeta,
     selectionnerCorpus,
@@ -1896,10 +1972,11 @@ export function creerSonal() {
     confirmerSuppressionEntretien,
     reprise,
     reprendre,
-    demanderSuppressionTheme,
-    confirmerSuppressionTheme,
-    demanderSuppressionDonnee,
-    confirmerSuppressionDonnee,
+    demanderSuppressionThemes,
+    confirmerSuppressionThemes,
+    demanderSuppressionVariables,
+    demanderSuppressionModalite,
+    confirmerSuppressionDonnees,
     listeEntretiens,
     modaleNouveauCorpus,
     modaleCorpusDistant,

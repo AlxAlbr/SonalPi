@@ -251,7 +251,8 @@ function construireDecorations(
     const nbBarres = paragraphe ? paragraphe.maxCodages : codagesIci.length
     const etageDe = (a: Annotation, k: number) => etages[iparagraphe]?.get(a.id) ?? k
     const stylesCodage: string[] = []
-    if (nbBarres > 1) {
+    // Un passage non codé ne réserve rien : ses surbrillances gardent la hauteur du texte.
+    if (codagesIci.length > 0 && nbBarres > 1) {
       // Barre k (comptée depuis le bas) : l'étage le plus haut est le plus près du texte.
       const arrets: string[] = []
       for (let k = 0; k < nbBarres; k++) {
@@ -267,6 +268,7 @@ function construireDecorations(
       stylesCodage.push(`padding-bottom:${4 + 3 * (nbBarres - 1)}px`)
     } else if (codagesIci.length === 1) {
       stylesCodage.push(`box-shadow:inset 0 -2px 0 ${traitDe(codagesIci[0], resoudre)}`)
+      stylesCodage.push('padding-bottom:4px')
     }
     const marqueCodages = stylesCodage.join(';')
     // Taille de police du thème (parité SonalPi1) : sur un chevauchement, la plus grande l'emporte.
@@ -382,7 +384,7 @@ function construireDecorations(
     const style = nbBarres > 1
       ? `background-image:linear-gradient(to top, transparent ${3 * k}px, ${couleur} ${3 * k}px ${3 * k + 2}px, transparent ${3 * k + 2}px);` +
         `padding-bottom:${4 + 3 * (nbBarres - 1)}px`
-      : `background-image:linear-gradient(to top, ${couleur} 0 2px, transparent 2px)`
+      : `background-image:linear-gradient(to top, ${couleur} 0 2px, transparent 2px);padding-bottom:4px`
     decos.push(
       Decoration.inline(avant.to, apres.from, {
         nodeName: 'span',

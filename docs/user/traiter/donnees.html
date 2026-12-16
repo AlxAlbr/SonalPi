@@ -48,23 +48,23 @@
       </table>
     </div>
     <p>La définition est commune au corpus, mais <strong>la création de la variable ne remplit aucune réponse</strong>. Chaque entretien ou locuteur doit être renseigné. Une variable reçoit une seule valeur à la fois pour chacun d’eux ; choisir une autre réponse remplace la précédente.</p>
-    <p>La portée est fixée par le bouton utilisé à la création. L’édition ne propose pas de la changer ensuite : si vous avez choisi la mauvaise portée, créez une variable du bon type et reprenez les valeurs nécessaires. Ne supprimez l’ancienne qu’après vérification.</p>
+    <p>La portée est fixée par le bouton <strong>+ Ajouter</strong> utilisé à la création. L’édition ne propose pas de la changer ensuite : si vous avez choisi la mauvaise portée, créez une variable du bon type et reprenez les valeurs nécessaires. Ne supprimez l’ancienne qu’après vérification.</p>
     <p>Relier un locuteur à une personne du corpus ne copie pas automatiquement ses réponses dans les autres entretiens de cette personne.</p>
     <h2 id="creer">Créer une variable et ses réponses possibles</h2>
     <ol>
       <li>Dans la vue Corpus de <strong>Importer et traiter</strong>, ouvrez l’onglet <strong>Données</strong>.</li>
       <li>Dans le panneau <strong>Variables</strong>, cliquez sur le crayon <strong>Éditer les variables (nom, statut, modalités)</strong>.</li>
-      <li>Dans <strong>Édition des variables</strong>, cliquez sur <strong>+ var. d’entretien</strong> ou <strong>+ var. de locuteur</strong>, selon la portée choisie.</li>
-      <li>Saisissez le nom, puis appuyez sur <strong>Entrée</strong> ou quittez le champ pour l’appliquer.</li>
-      <li>Si vous connaissez déjà les réponses possibles, cliquez sur <strong>+ modalité</strong>, nommez chaque réponse et quittez son champ. Répétez pour les autres.</li>
+      <li>Dans la fenêtre <strong>Variables</strong>, cliquez sur <strong>+ Ajouter</strong> en face de <strong>Par entretien</strong> ou de <strong>Par locuteur</strong>, selon la portée choisie.</li>
+      <li>Saisissez le nom dans la partie droite, puis appuyez sur <strong>Entrée</strong> ou quittez le champ pour l’appliquer.</li>
+      <li>Si vous connaissez déjà les réponses possibles, saisissez chacune dans <strong>Ajouter une modalité</strong> et appuyez sur <strong>Entrée</strong>. Vous pouvez aussi y coller une liste : chaque ligne devient une modalité.</li>
     </ol>
     <p>Pour l’exemple, créez <strong>Lieu de rencontre</strong>, de portée entretien, avec les modalités <strong>En association</strong> et <strong>À domicile</strong>. Ajoutez ensuite <strong>Ancienneté</strong>, de portée locuteur, sans modalité pour commencer par une saisie libre.</p>
     <figure>
-      <img src="../medias/edition-variables.png" alt="La fenêtre Édition des variables présente Lieu de rencontre, de portée entretien, avec deux modalités, et Ancienneté, de portée locuteur, sans modalité.">
-      <figcaption>Les repères ent et loc distinguent les deux portées. Les modalités sont les réponses proposées à la saisie.</figcaption>
+      <img src="../medias/edition-variables.png" alt="La fenêtre Variables présente à gauche Lieu de rencontre, par entretien, et Ancienneté, par locuteur ; à droite, le nom, le statut publique et les deux modalités de Lieu de rencontre.">
+      <figcaption>La liste sépare les deux portées ; la variable sélectionnée se modifie à droite. Les modalités sont les réponses proposées à la saisie.</figcaption>
     </figure>
-    <p>Le menu <strong>modèles…</strong> peut ajouter une liste de modalités préétablie, par exemple <strong>Statut d’activité</strong> ou des classes d’âge. Il ajoute des réponses possibles ; il ne remplit pas les entretiens et ne remplace pas les réponses déjà saisies. Si la variable porte encore le nom « Nouvelle variable », le modèle lui donne aussi son nom.</p>
-    <p>Fermez avec la croix du haut. Les changements de définition sont appliqués au fil des actions ; cette croix ne les annule pas. Vous pouvez aussi ouvrir la même édition depuis le crayon de l’onglet <strong>Données</strong> d’un entretien : elle ne montre alors que les variables de la portée affichée.</p>
+    <p>Le menu <strong>Modèles</strong> peut ajouter une liste de modalités préétablie, par exemple <strong>Statut d’activité</strong> ou des classes d’âge. Il ajoute des réponses possibles ; il ne remplit pas les entretiens et ne remplace pas les réponses déjà saisies. Si la variable porte encore le nom « Nouvelle variable », le modèle lui donne aussi son nom.</p>
+    <p>Les changements de définition sont appliqués au fil des actions ; <strong>Fermer</strong> ne les annule pas. Vous pouvez aussi ouvrir la même édition depuis le crayon de l’onglet <strong>Données</strong> d’un entretien : elle ne montre alors que les variables de la portée affichée.</p>
     <h2 id="entretien">Saisir dans un entretien</h2>
     <ol>
       <li>Ouvrez l’entretien avec le crayon de sa carte et choisissez l’onglet <strong>Données</strong>.</li>
@@ -122,22 +122,24 @@
     </ol>
     <p class="retenir"><strong>Sans le filtre, la valeur commune peut remplacer les réponses déjà saisies.</strong> La valeur « — », ou une saisie libre vide, efface les valeurs des cibles. Fermer la fenêtre après l’application n’annule pas le lot. Si un entretien est refusé, les autres peuvent tout de même avoir été modifiés : vérifiez le bilan.</p>
     <h2 id="privee">Comprendre publique et privée</h2>
-    <p>Une nouvelle variable est <strong>publique</strong>. Dans <strong>Édition des variables</strong>, cliquez sur son bouton de statut pour la rendre <strong>privée</strong>, ou pour la rendre publique à nouveau.</p>
+    <p>Une nouvelle variable est <strong>publique</strong>. Dans l’édition des variables, sélectionnez-la et choisissez <strong>Privée</strong> ou <strong>Publique</strong> sous <strong>Dans les exports</strong>.</p>
     <p>Le statut privé exclut cette variable des exports de lecture, comme les documents TXT, HTML ou Word contenant des variables. Le CSV l’exclut aussi par défaut, mais vous pouvez choisir de l’y inclure explicitement. Ce statut ne masque pas sa colonne dans le corpus et ne réserve pas l’accès à une seule personne.</p>
     <p class="retenir"><strong>« Privée » ne signifie pas « absente de tous les fichiers ».</strong> Le corpus et un export <strong>.sonal complet</strong> peuvent conserver la variable et ses réponses. Avant de partager, vérifiez le contenu du fichier produit et son format ; le statut ne retire pas non plus les informations sensibles déjà présentes dans la transcription ou l’enregistrement.</p>
     <h2 id="modifier">Renommer, effacer une valeur ou supprimer</h2>
     <p>Le crayon ouvre l’édition des définitions. Renommer une variable ou une modalité change son libellé <strong>dans tout le corpus</strong>, sans demander de ressaisir les réponses qui l’utilisent. Pour corriger une réponse d’un seul entretien, changez plutôt sa cellule.</p>
     <ul>
       <li><strong>Effacer une valeur :</strong> choisissez <strong>—</strong> dans la liste, ou validez un champ libre vide. La variable et les modalités restent disponibles. Une case vide signifie « non renseigné », pas une réponse « Non ».</li>
-      <li><strong>Supprimer une modalité ou une variable :</strong> cliquez sur sa croix dans l’édition. Une confirmation s’affiche toujours. Si des valeurs sont saisies, un encadré jaune indique combien ; <strong>Supprimer quand même</strong> efface ces valeurs, qui redeviennent vides, dans tous les entretiens. Sur un corpus partagé, les valeurs saisies doivent d’abord être vidées dans la table.</li>
+      <li><strong>Supprimer une modalité ou une variable :</strong> dans l’édition, cliquez sur la croix de la modalité, ou sur <strong>Supprimer cette variable…</strong>. Une confirmation s’affiche toujours. Si des valeurs sont saisies, un encadré jaune indique combien ; <strong>Supprimer quand même</strong> efface ces valeurs, qui redeviennent vides, dans tous les entretiens. Sur un corpus partagé, les valeurs saisies doivent d’abord être vidées dans la table.</li>
       <li><strong>Entretiens ouverts :</strong> enregistrez et fermez les entretiens concernés avant de supprimer leur variable ou modalité depuis le corpus. Sur un corpus partagé, tous les entretiens en édition doivent être fermés, y compris sur les autres postes. La suppression ne publie pas automatiquement leur travail.</li>
       <li><strong>Usages dans les cas :</strong> une variable ou une modalité qui sert à des règles ou des dérivations de cas ne peut pas être supprimée. La confirmation l’indique ; retirez d’abord ces usages dans <strong>Organiser &amp; Exporter</strong>, onglet Cas.</li>
     </ul>
     <p>Une définition inutilisée peut être supprimée sans confirmation supplémentaire. Préférez réaffecter ou effacer les réponses après vérification, plutôt que supprimer pour corriger une seule cellule. Le texte des entretiens n’est pas modifié par ces opérations.</p>
+    <h3>Agir sur plusieurs variables à la fois</h3>
+    <p>Dans l’édition, cochez des variables dans la liste, ou utilisez <strong>Tout cocher</strong> ; pendant une recherche, seules les variables trouvées sont cochées. La partie droite permet alors de les rendre toutes <strong>publiques</strong> ou <strong>privées</strong>, ou de les supprimer ensemble. La confirmation indique combien de valeurs sont saisies pour chacune. Les variables qui ne peuvent pas être supprimées sont listées à part, avec la raison ; elles restent dans le corpus.</p>
     <h2 id="modeles">Réutiliser un modèle, sans exporter les réponses</h2>
-    <p>Dans l’édition, <strong>Exporter ce modèle</strong> enregistre le nom et les modalités d’une variable dans un fichier JSON. Indiquez le nom du modèle, cliquez sur <strong>Exporter</strong>, puis choisissez où conserver le fichier. Les valeurs des entretiens et des locuteurs ne sont pas incluses.</p>
-    <p>Pour réutiliser ce fichier, cliquez sur <strong>Importer un modèle…</strong>. Il devient disponible dans <strong>Mes modèles</strong> du menu <strong>modèles…</strong>, sur ce poste. Sélectionnez-le sur la variable à compléter : l’import seul ne crée pas de variable et ne renseigne aucune réponse.</p>
-    <p>Pour exporter les réponses, utilisez <a href="#csv">Exporter CSV… dans la table</a>. <strong>Exporter ce modèle</strong> ne remplit pas ce rôle et n’est pas une sauvegarde de votre corpus.</p>
+    <p>Dans l’édition, sélectionnez une variable et ouvrez le menu <strong>Modèles</strong>. <strong>Exporter ces modalités comme modèle…</strong> enregistre le nom et les modalités d’une variable dans un fichier JSON. Indiquez le nom du modèle, cliquez sur <strong>Exporter</strong>, puis choisissez où conserver le fichier. Les valeurs des entretiens et des locuteurs ne sont pas incluses.</p>
+    <p>Pour réutiliser ce fichier, cliquez sur <strong>Importer un modèle…</strong> dans le même menu. Il devient disponible sous <strong>Mes modèles</strong>, sur ce poste. Sélectionnez-le sur la variable à compléter : l’import seul ne crée pas de variable et ne renseigne aucune réponse.</p>
+    <p>Pour exporter les réponses, utilisez <a href="#csv">Exporter CSV… dans la table</a>. L’export d’un modèle ne remplit pas ce rôle et n’est pas une sauvegarde de votre corpus.</p>
     <nav class="suite" aria-label="Suite de la lecture">
       <a href="organiser-themes.html" rel="prev">← Précédent : organiser ses thèmes</a>
       <a href="../index.html">Sommaire</a>

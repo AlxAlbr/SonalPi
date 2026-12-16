@@ -133,7 +133,7 @@ automatique. Ces explorations libres se retrouvent aussi dans les Récents. **Re
 mon corpus** conserve vos modifications et ne réimporte pas les entretiens supprimés
 ou renommés.
 
-La recherche dans le texte de tous les entretiens reste accessible avec **Ctrl + F**, et non depuis la barre d’icônes.
+La recherche dans le texte de tous les entretiens reste accessible avec **Ctrl + F**, et non depuis la barre d’icônes. Une fois la recherche lancée, trois vues sont proposées au-dessus des cartes : **Vue d’ensemble** garde tous les entretiens, **Entretiens concernés** n’affiche que ceux où le texte a été trouvé, et **Extraits** donne à lire les passages trouvés les uns à la suite des autres. Les flèches **‹** et **›** du panneau de recherche parcourent toutes les occurrences, d’un entretien à l’autre ; celles placées au-dessus d’un transcript restent dans cet entretien. Fermer ou effacer la recherche fait revenir toutes les cartes.
 
 Les onglets **Documents du projet** et **Documents exemples** de l’espace **Préparer et suivre** séparent les fichiers propres au corpus des modèles fournis avec SonalPi (voir [docs-cadre.md](docs-cadre.md)).
 
@@ -144,9 +144,10 @@ Dans un entretien du parcours, l’Accueil nomme le parcours actif, rappelle sa 
 ## Ajouter un passage à un cas ou à un recueil
 
 Dans l’entretien, sélectionnez le passage puis ouvrez son menu contextuel.
-**Associer à un cas…** et **Ajouter au recueil…** ouvrent chacun un dialogue
-limité au passage et aux destinations possibles. Vous pouvez créer un cas manuel
-ou un recueil simple ; pour un recueil existant, choisissez aussi l’emplacement.
+**Associer à un cas…** et **Ajouter au recueil…** ouvrent une fenêtre qui montre le
+contenu du cas ou du recueil, avec le passage là où il sera ajouté. Vous pouvez aussi
+créer un cas ou un recueil. Dans un recueil, le passage arrive à la fin : cliquez entre
+deux éléments pour le placer ailleurs, et ajoutez-lui un commentaire si vous le souhaitez.
 
 Confirmer ajoute une référence, sans copier le texte ni quitter l’entretien.
 La confirmation propose d’ouvrir la destination, uniquement si vous le souhaitez.
@@ -155,21 +156,28 @@ Annuler ou appuyer sur Échap avant confirmation n’ajoute rien.
 Après une erreur, **Réessayer** reprend la tentative sans doublon ; un recueil
 déjà créé reste disponible si vous abandonnez l’ajout du passage.
 
-## Voir où un passage est utilisé
+## Voir les cas et les recueils depuis un entretien
 
-Lorsque vous sélectionnez du texte, le volet **Associations du passage** apparaît
-au-dessus de la transcription. Il reste replié pour ne pas encombrer la lecture.
-Dépliez-le pour voir les cas et recueils qui couvrent exactement la sélection,
-l’englobent ou la chevauchent.
+Deux panneaux, **Cas** et **Recueils**, s’ouvrent à droite du texte comme les notes et
+les données. Leurs boutons ne sont pas affichés au départ : ouvrez les réglages de
+l’affichage (⚙, au-dessus du texte) et cochez-les sous **Boutons au-dessus du texte**.
+Trois boutons peuvent être affichés à la fois ; décochez-en un pour en ajouter un autre.
+Masquer un bouton ne supprime rien.
 
-Pour un cas, le résumé distingue **Ajout manuel** et **Inclus automatiquement**,
-avec la règle concernée. Pour un recueil, le nom n’est affiché qu’une fois. Si le
-même passage y figure à plusieurs endroits, choisissez l’occurrence à ouvrir.
-Le retour **Revenir au passage…** restaure ensuite l’entretien et la sélection.
+Le panneau **Recueils** montre en entier les recueils qui citent l’entretien ouvert : titres,
+textes et passages, y compris ceux des autres entretiens. Le panneau **Cas** montre les
+passages de l’entretien ouvert ; **Dans les autres entretiens** déplie le reste du cas.
 
-Un message de vérification incomplète signifie qu’une référence ou une règle n’a
-pas pu être contrôlée. Dans ce cas, l’absence de résultat ne signifie pas qu’il
-n’existe aucune association. La consultation reste disponible en lecture seule.
+- cliquez sur un passage encadré pour le retrouver dans le texte ;
+- cliquez sur le nom du cas ou du recueil pour replier son contenu ;
+- cliquez sur **Modifier** pour travailler sur le cas ou le recueil dans une fenêtre, sans
+  quitter l’entretien. **Ouvrir dans « Organiser et exporter »** mène à l’écran complet ;
+  **Revenir au passage…** vous ramène ensuite à l’entretien ;
+- sélectionnez du texte puis cliquez sur **+ Passage** pour l’ajouter à un cas ou à un recueil.
+
+Un cas peut aussi réunir de lui-même tout l’entretien, ou toutes les paroles de certaines
+personnes : le panneau l’indique en une ligne, sans répéter ces passages.
+En lecture seule, les panneaux restent consultables, sans ajout possible.
 
 ## Chargement et actualisation
 

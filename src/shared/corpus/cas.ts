@@ -403,7 +403,7 @@ function enregistrerDefinitionAttribut(
   }
   if (Object.values(attributs).some((autre) =>
     normaliserNomCas(autre.lib) === normaliserNomCas(definition.lib))) {
-    throw new Error('Un attribut porte déjà ce libellé.')
+    throw new Error('Un autre attribut porte déjà ce nom.')
   }
   attributs[definition.id] = definition
 }
@@ -438,7 +438,7 @@ export function appliquerCommandeCas(
       if (!existante && !membres.length) return cible
       if (!identiques(membres, [...commande.membresAttendus].sort())) throw new Error('Les membres de la famille ont changé.')
       if ((existante?.derivationsAttributs ?? []).length) {
-        throw new Error('Retirez d’abord les recettes d’attributs dérivés de cette famille.')
+        throw new Error('Retirez d’abord les attributs calculés de cette famille.')
       }
       for (const id of membres) {
         delete cible[id].familleId
@@ -501,28 +501,32 @@ export function appliquerCommandeCas(
       if (!lib.trim()) throw new Error('Le libellé de l’attribut est obligatoire.')
       if (Object.values(attributs).some((autre) => autre.id !== commande.attributId
         && normaliserNomCas(autre.lib) === normaliserNomCas(lib))) {
-        throw new Error('Un attribut porte déjà ce libellé.')
+        throw new Error('Un autre attribut porte déjà ce nom.')
       }
     }
     if (patch.modalites !== undefined) {
       validerModalitesAttribut(patch.modalites)
-      if (courante.type === 'texte' && patch.modalites.length) {
-        throw new Error('Un attribut de texte ne possède pas de modalités.')
-      }
     }
     const modifiee: DefinitionAttributCas = {
       ...courante,
       ...(patch.lib !== undefined ? { lib: patch.lib.trim() } : {}),
       ...(patch.priv !== undefined ? { priv: patch.priv } : {}),
-      ...(patch.modalites !== undefined ? { modalites: patch.modalites.map((modalite) =>
-        ({ ...modalite, lib: modalite.lib.trim() })) } : {}),
+      // Avec des modalités on choisit dans une liste, sans modalité on écrit librement.
+      ...(patch.modalites !== undefined ? {
+        type: patch.modalites.length ? 'modalites' as const : 'texte' as const,
+        modalites: patch.modalites.map((modalite) => ({ ...modalite, lib: modalite.lib.trim() })),
+      } : {}),
     }
     if (patch.modalites !== undefined) {
       const conserves = new Set(modifiee.modalites.map((modalite) => modalite.id))
       const utilisee = Object.values(cible).some((cas) => Object.entries(cas.valeursAttributsSaisis ?? {})
         .some(([attributId, valeur]) =>
           attributId === commande.attributId && !conserves.has(valeur)))
-      if (utilisee) throw new Error('Une modalité encore utilisée par une valeur saisie ne peut pas être retirée.')
+      if (utilisee) {
+        throw new Error(courante.type === 'texte'
+          ? 'Des cas ont déjà une valeur écrite librement : videz-la avant d’ajouter des modalités.'
+          : 'Une modalité encore utilisée par une valeur saisie ne peut pas être retirée.')
+      }
     }
     if (!identiques(courante, modifiee)) attributs[commande.attributId] = modifiee
     return cible
@@ -534,7 +538,7 @@ export function appliquerCommandeCas(
     if (!attributs[commande.attributId]) throw new Error("Cet attribut n'existe plus.")
     const usages = compterUsagesAttributCas({ cas: cible, famillesCas: deps.familles ?? {} }, commande.attributId)
     if (usages.valeursSaisies || usages.derivationsFamilles || usages.derivationsCas) {
-      throw new Error('Cet attribut est encore utilisé ; traitez d’abord ses valeurs et recettes.')
+      throw new Error('Cet attribut est encore utilisé ; retirez d’abord ses valeurs.')
     }
     delete attributs[commande.attributId]
     return cible
@@ -571,7 +575,7 @@ export function appliquerCommandeCas(
         derivation.attributId === commande.derivation.attributId)
       if (existante) {
         if (identiques(existante, commande.derivation)) return cible
-        throw new Error('Cet attribut est déjà dérivé pour cette famille.')
+        throw new Error('Cet attribut est déjà calculé pour cette famille.')
       }
       if (membres.some((id) => cible[id].valeursAttributsSaisis?.[commande.derivation.attributId] !== undefined)) {
         throw new Error('Un cas de la famille porte déjà une valeur saisie pour cet attribut.')
@@ -582,9 +586,9 @@ export function appliquerCommandeCas(
     }
     const derivations = famille.derivationsAttributs ?? []
     const index = derivations.findIndex((derivation) => derivation.attributId === commande.attributId)
-    if (index < 0) throw new Error('Cette recette a déjà été retirée.')
+    if (index < 0) throw new Error('Cet attribut a déjà été retiré.')
     if (!identiques(derivations[index], commande.attendu)) {
-      throw new Error('La recette a changé. Actualisez la famille avant de la retirer.')
+      throw new Error('Cet attribut a changé. Actualisez la famille avant de le retirer.')
     }
     derivations.splice(index, 1)
     if (!derivations.length) delete famille.derivationsAttributs
@@ -701,7 +705,7 @@ export function appliquerCommandeCas(
     const definition = deps.attributs?.[commande.attributId]
     if (!definition) throw new Error("Cet attribut n'existe plus.")
     if (derivationAttributCas(casCourant, deps.familles, commande.attributId)) {
-      throw new Error('Cet attribut est dérivé pour ce cas ; saisissez-le sous un attribut distinct.')
+      throw new Error('Cet attribut est calculé pour ce cas ; choisissez un autre attribut pour le remplir à la main.')
     }
     const valeurs = casCourant.valeursAttributsSaisis ?? {}
     const actuelle = valeurs[commande.attributId] ?? null
@@ -756,7 +760,7 @@ export function appliquerCommandeCas(
       derivation.attributId === commande.derivation.attributId)
     if (existante) {
       if (identiques(existante, commande.derivation)) return cible
-      throw new Error('Cet attribut est déjà dérivé pour ce cas.')
+      throw new Error('Cet attribut est déjà calculé pour ce cas.')
     }
     if (commande.definition) enregistrerDefinitionAttribut(attributs, commande.definition)
     casCourant.derivationsPropres = [...(casCourant.derivationsPropres ?? []), structuredClone(commande.derivation)]
@@ -767,9 +771,9 @@ export function appliquerCommandeCas(
   if (commande.type === 'retirer-derivation-cas') {
     const derivations = casCourant.derivationsPropres ?? []
     const index = derivations.findIndex((derivation) => derivation.attributId === commande.attributId)
-    if (index < 0) throw new Error('Cette recette a déjà été retirée.')
+    if (index < 0) throw new Error('Cet attribut a déjà été retiré.')
     if (!identiques(derivations[index], commande.attendu)) {
-      throw new Error('La recette a changé. Actualisez le cas avant de la retirer.')
+      throw new Error('Cet attribut a changé. Actualisez le cas avant de le retirer.')
     }
     derivations.splice(index, 1)
     if (!derivations.length) delete casCourant.derivationsPropres

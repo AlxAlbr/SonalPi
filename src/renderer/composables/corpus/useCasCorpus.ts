@@ -1,4 +1,5 @@
 import { computed, ref, toRaw, watch, type Ref } from 'vue'
+import { nettoyerMessage } from '../../erreurs'
 import type { EntretienFichier, EntretienRef, Variable } from '../../../shared/format'
 import type { InventaireIdentitesLocuteurs } from '../../../shared/corpus/inventaireLocuteurs'
 import { projeterNomsLocuteurs } from '../../../shared/corpus/nomsLocuteurs'
@@ -27,23 +28,17 @@ import {
   type VariableCandidateFamille,
 } from "../../../shared/corpus/observationsAttributs"
 import {
-  projeterCas,
   projeterCasDepuisSourcesPreparees,
   type PassageCasProjete,
   type ProjectionCas,
   type SourceCasChargee,
   type ModeMateriauxCas,
 } from "../../editor/cas"
+import { entretiensDesCas } from '../../editor/associationsEntretien'
 import { preparerSourcesPassages, type ModeTextePassage } from '../../editor/passages'
 import { lancerOperationGlobale } from '../../operationGlobaleCorpus'
 
 const nouvelId = (prefixe: string): string => `${prefixe}-${globalThis.crypto.randomUUID()}`
-
-export interface ApercuPersonneCas {
-  entretiens: number
-  passages: number
-  sourcesIndisponibles: number
-}
 
 export type ChoixLotCas =
   | { type: "locuteurs"; ids: string[]; inclureEnqueteurs: boolean }
@@ -66,7 +61,8 @@ export interface ApercuLotCas {
   casExistants: string[]
 }
 
-function cleRegles(regles: RegleCas[]): string {
+/** Deux cas réunissent la même chose quand cette clé est identique. */
+export function cleRegles(regles: RegleCas[]): string {
   return JSON.stringify(regles.flatMap((regle) => regle.type === 'modalite'
     ? [`modalite:${regle.variableId}:${regle.modaliteId}:${regle.portee}:${regle.portee === "participation" && regle.inclureEnqueteurs}`]
     : regle.type === 'entretiens'
@@ -113,7 +109,9 @@ export function useCasCorpus(deps: {
     )
   }
   const casOuverts = ref(false)
-  const casActifs = computed(() => Boolean(deps.panneauActif?.value))
+  /** Vrai quand la fenêtre sert à modifier un cas, faux quand elle ajoute un passage. */
+  const modificationCas = ref(false)
+  const casActifs = computed(() => Boolean(deps.panneauActif?.value) || casOuverts.value)
   const casOuvertId = ref<string | null>(null)
   const modeTexteCas = ref<ModeTextePassage>('pseudonymise')
   const modeMateriauxCas = ref<ModeMateriauxCas>('tous')
@@ -191,23 +189,11 @@ export function useCasCorpus(deps: {
       } catch (erreur) {
         sources.set(entretienId, {
           ok: false,
-          raison: erreur instanceof Error ? erreur.message : String(erreur),
+          raison: nettoyerMessage(erreur),
         })
       }
     }))
     return sources
-  }
-
-  function idsSources(casCourants: Cas[]): string[] {
-    const ids = new Set<string>()
-    for (const courant of casCourants) {
-      for (const regle of courant.regles) {
-        const sources = regle.type === 'entretiens' ? regle.entretienIds : Object.keys(deps.membership.value)
-        for (const id of sources) ids.add(id)
-      }
-      for (const rattachement of courant.rattachements) ids.add(rattachement.source.entretienId)
-    }
-    return [...ids]
   }
 
   function corpusPourProjections() {
@@ -235,7 +221,7 @@ export function useCasCorpus(deps: {
       const inventaire = courants.some((courant) => courant.regles.some((regle) => membresPersonnesRegle(regle).length > 0))
         ? await chargerInventaireLocuteurs()
         : null
-      const sources = await chargerSources(idsSources(courants))
+      const sources = await chargerSources(entretiensDesCas(courants, deps.membership.value))
       if (maGeneration !== generation) return
       const personnes = Object.fromEntries((inventaire ? projeterNomsLocuteurs(inventaire) : []).map((personne) => [personne.id, personne]))
       const preparees = preparerSourcesPassages(sources)
@@ -265,22 +251,23 @@ export function useCasCorpus(deps: {
     try {
       await rafraichirProjections()
     } catch (erreur) {
-      if (corpusAttendu === generationCorpus) messageCas.value = erreur instanceof Error ? erreur.message : String(erreur)
+      if (corpusAttendu === generationCorpus) messageCas.value = nettoyerMessage(erreur)
     }
   }
 
-  async function actualiserCas(): Promise<void> {
+  /** Relit tout ; une actualisation automatique laisse en place le message d'un refus récent. */
+  async function actualiserCas(automatique = false): Promise<void> {
     const corpusAttendu = generationCorpus
     const actualisation = ++generationActualisation
     chargementCas.value = true
-    messageCas.value = null
+    if (!automatique) messageCas.value = null
     try {
       await chargerInventaireLocuteurs(true)
       if (corpusAttendu !== generationCorpus || actualisation !== generationActualisation) return
       await rafraichirProjections()
     } catch (erreur) {
       if (corpusAttendu === generationCorpus && actualisation === generationActualisation) {
-        messageCas.value = erreur instanceof Error ? erreur.message : String(erreur)
+        messageCas.value = nettoyerMessage(erreur)
       }
     } finally {
       if (corpusAttendu === generationCorpus && actualisation === generationActualisation) chargementCas.value = false
@@ -297,8 +284,19 @@ export function useCasCorpus(deps: {
       titreEntretien: deps.membership.value[selection.entretienId]?.titre
         ?? selection.entretienId,
     }
+    modificationCas.value = false
+    casOuverts.value = true
+    casOuvertId.value = ajoutCasEnAttente.value?.casIds[0] ?? null
+    messageCas.value = null
+  }
+
+  /** Ouvre un cas par-dessus l'entretien, sans passage à ajouter. */
+  async function modifierCasDansFenetre(id: string): Promise<void> {
+    deps.fermerRecueils()
+    modificationCas.value = true
     casOuverts.value = true
     messageCas.value = null
+    await ouvrirCas(id)
   }
 
   function fermerCas(): void {
@@ -356,7 +354,7 @@ export function useCasCorpus(deps: {
     } catch (erreur) {
       if (corpusAttendu !== generationCorpus) throw erreur
       etatSauvegardeCas.value = 'conflit'
-      messageCas.value = `Modification non enregistrée : ${erreur instanceof Error ? erreur.message : String(erreur)}`
+      messageCas.value = `Modification non enregistrée : ${nettoyerMessage(erreur)}`
       try {
         const corpus = await window.sonal.corpus.ouvrir()
         if (corpusAttendu !== generationCorpus) throw erreur
@@ -369,39 +367,6 @@ export function useCasCorpus(deps: {
         // L'erreur initiale reste celle affichée.
       }
       throw erreur
-    }
-  }
-
-  async function previsualiserPersonne(
-    personneId: string,
-    inclureEnqueteurs: boolean,
-  ): Promise<ApercuPersonneCas> {
-    const inventaire = await chargerInventaireLocuteurs()
-    const personne = projeterNomsLocuteurs(inventaire).find((candidate) => candidate.id === personneId)
-    if (!personne) throw new Error("Cette personne n'existe plus.")
-    const sources = await chargerSources(Object.keys(deps.membership.value))
-    const date = new Date().toISOString()
-    const projection = projeterCas({
-      membership: deps.membership.value,
-      locuteurs: { [personne.id]: personne },
-    }, {
-      id: 'apercu',
-      nom: personne.nom,
-      memo: '',
-      creeLe: date,
-      modifieLe: date,
-      regles: [{ type: "locuteur", locuteurId: personneId, inclureEnqueteurs }],
-      rattachements: [],
-    }, sources, modeTexteCas.value)
-    const entretiens = new Set(projection.passages.map((passage) =>
-      passage.origine.type === 'manuel'
-        ? passage.origine.source.entretienId
-        : passage.origine.entretienId))
-    return {
-      entretiens: entretiens.size,
-      passages: projection.passages.length,
-      sourcesIndisponibles: projection.diagnosticsRegles
-        .filter((diagnostic) => diagnostic.type !== 'locuteur-introuvable').length,
     }
   }
 
@@ -432,7 +397,7 @@ export function useCasCorpus(deps: {
         regles: [regle], rattachements: [],
       }
     })
-    const sources = preparerSourcesPassages(await chargerSources(idsSources(nouveaux)))
+    const sources = preparerSourcesPassages(await chargerSources(entretiensDesCas(nouveaux, deps.membership.value)))
     if (corpusAttendu !== generationCorpus) throw new Error('Le corpus a changé. Recommencez la création.')
     const personnes = Object.fromEntries((inventaire ? projeterNomsLocuteurs(inventaire) : []).map((personne) => [personne.id, personne]))
     return nouveaux.map((cas) => {
@@ -500,7 +465,7 @@ export function useCasCorpus(deps: {
         throw new Error('Prévisualisez la famille dans le corpus courant.')
       }
       const cas = brut.cas.filter((item) => item.selectionne && !item.dejaPresent).map((item) => structuredClone(toRaw(item.cas)))
-      if (!cas.length) throw new Error('Choisissez au moins une modalité.')
+      if (!cas.length) throw new Error('Choisissez au moins un cas à créer.')
       creationFamilleEnAttente.value = { type: brut.completion ? 'completer-famille' : 'creer-famille', famille: structuredClone(toRaw(brut.famille)), cas }
     }
     const commande = structuredClone(toRaw(creationFamilleEnAttente.value!))
@@ -560,38 +525,6 @@ export function useCasCorpus(deps: {
         creeLe: date,
         modifieLe: date,
         regles: [],
-        rattachements: [],
-      },
-    })
-    casOuvertId.value = id
-    return id
-  }
-
-  async function creerCasDepuisPersonne(params: {
-    personneId: string
-    nom: string
-    memo: string
-    inclureEnqueteurs: boolean
-  }): Promise<string> {
-    const inventaire = await chargerInventaireLocuteurs()
-    if (!inventaire.locuteurs.some((personne) => personne.id === params.personneId)) {
-      throw new Error("Cette personne n'existe plus.")
-    }
-    const date = new Date().toISOString()
-    const id = nouvelId('cas')
-    await commanderCas({
-      type: 'creer',
-      cas: {
-        id,
-        nom: params.nom,
-        memo: params.memo,
-        creeLe: date,
-        modifieLe: date,
-        regles: [{
-          type: "locuteur",
-          locuteurId: params.personneId,
-          inclureEnqueteurs: params.inclureEnqueteurs,
-        }],
         rattachements: [],
       },
     })
@@ -662,27 +595,27 @@ export function useCasCorpus(deps: {
     }
   }
 
-  async function renommerCas(nom: string): Promise<void> {
-    const courant = casOuvert.value
+  async function renommerCas(nom: string, id = casOuvertId.value): Promise<void> {
+    const courant = id ? deps.cas.value[id] : null
     if (courant) await commanderCas({
       type: 'renommer', casId: courant.id, attendu: courant.nom, nom,
     })
   }
 
-  async function modifierMemoCas(memo: string): Promise<void> {
-    const courant = casOuvert.value
-    if (courant) await commanderCas({
+  async function modifierMemoCas(memo: string, id = casOuvertId.value): Promise<void> {
+    const courant = id ? deps.cas.value[id] : null
+    if (courant && courant.memo !== memo) await commanderCas({
       type: 'modifier-memo', casId: courant.id, attendu: courant.memo, memo,
     })
   }
 
-  async function supprimerCas(): Promise<void> {
-    const courant = casOuvert.value
+  async function supprimerCas(id = casOuvertId.value): Promise<void> {
+    const courant = id ? deps.cas.value[id] : null
     if (!courant) return
     await commanderCas({
       type: 'supprimer-cas', casId: courant.id, attenduModifieLe: courant.modifieLe,
     })
-    casOuvertId.value = null
+    if (casOuvertId.value === courant.id) casOuvertId.value = null
   }
 
   async function retirerRattachementCas(rattachement: RattachementCas): Promise<void> {
@@ -696,6 +629,17 @@ export function useCasCorpus(deps: {
     })
   }
 
+  /** Remettre un passage demande de pouvoir relire son entretien publié. */
+  const retraitCasAnnulable = (): boolean => deps.definitionsAvecSources()
+
+  /** Remet dans son cas un passage qui vient d'en être retiré. */
+  async function retablirRattachementCas(casId: string, rattachement: RattachementCas): Promise<void> {
+    await commanderCas({
+      type: 'ajouter-rattachements', casIds: [casId],
+      rattachement: structuredClone(toRaw(rattachement)),
+    })
+  }
+
   /** Inventaire des usages d'une définition, pour annoncer la suppression. */
   function usagesAttribut(attributId: string) {
     return compterUsagesAttributCas(
@@ -704,19 +648,20 @@ export function useCasCorpus(deps: {
     )
   }
 
-  /** Enregistre une définition partagée ; l'ordre suit la fin du registre. */
+  /** Enregistre une définition partagée, à la fin de la liste, et renvoie son identifiant. */
   async function creerDefinitionAttribut(params: {
     lib: string
     type: 'texte' | 'modalites'
     priv: boolean
     modalites: Array<{ id?: string; lib: string }>
-  }): Promise<void> {
+  }): Promise<string> {
+    const id = nouvelId('attribut-cas')
     const ordre = Object.values(attributsCasRef.value)
       .reduce((maximum, definition) => Math.max(maximum, definition.ordre), 0)
     await commanderCas({
       type: 'creer-attribut',
       definition: {
-        id: nouvelId('attribut-cas'),
+        id,
         lib: params.lib,
         type: params.type,
         priv: params.priv,
@@ -727,11 +672,13 @@ export function useCasCorpus(deps: {
         })),
       },
     })
+    return id
   }
 
+  /** Modifie une définition ; une modalité fournie sans identifiant est nouvelle. */
   async function modifierDefinitionAttribut(
     attributId: string,
-    patch: Partial<Pick<DefinitionAttributCas, 'lib' | 'priv' | 'modalites'>>,
+    changements: Partial<Pick<DefinitionAttributCas, 'lib' | 'priv'>> & { modalites?: Array<{ id?: string; lib: string }> },
   ): Promise<void> {
     const courante = attributsCasRef.value[attributId]
     if (!courante) throw new Error("Cet attribut n'existe plus.")
@@ -739,7 +686,13 @@ export function useCasCorpus(deps: {
       type: 'modifier-attribut',
       attributId,
       attendu: structuredClone(toRaw(courante)),
-      patch: structuredClone(toRaw(patch)),
+      patch: {
+        ...(changements.lib !== undefined ? { lib: changements.lib } : {}),
+        ...(changements.priv !== undefined ? { priv: changements.priv } : {}),
+        ...(changements.modalites ? {
+          modalites: changements.modalites.map(({ id, lib }) => ({ id: id ?? nouvelId('mod-attribut'), lib })),
+        } : {}),
+      },
     })
   }
 
@@ -747,9 +700,9 @@ export function useCasCorpus(deps: {
     await commanderCas({ type: 'supprimer-attribut', attributId })
   }
 
-  /** Saisit (ou efface) une valeur sur le cas ouvert, sous valeur attendue. */
-  async function definirValeurAttribut(attributId: string, valeur: string | null): Promise<void> {
-    const courant = casOuvert.value
+  /** Saisit une valeur sur un cas, ou l'efface ; par défaut sur le cas ouvert. */
+  async function definirValeurAttribut(attributId: string, valeur: string | null, id = casOuvertId.value): Promise<void> {
+    const courant = id ? deps.cas.value[id] : null
     if (!courant) throw new Error('Aucun cas ouvert.')
     await commanderCas({
       type: 'definir-valeur-attribut',
@@ -798,7 +751,7 @@ export function useCasCorpus(deps: {
     if (!famille) throw new Error('La famille n’existe plus.')
     const variable = variablesCas.value.find((v) => v.id === params.variableSourceId)
     if (!variable || variable.portee !== famille.origine.portee) {
-      throw new Error('La variable source est absente ou sa portée ne correspond pas à la famille.')
+      throw new Error('Cette variable ne peut pas être utilisée pour cette famille.')
     }
     const { derivation, definition } = construireRecette(
       params, famille.origine.portee,
@@ -817,7 +770,7 @@ export function useCasCorpus(deps: {
     if (!famille) throw new Error('La famille n’existe plus.')
     const attendu = (famille.derivationsAttributs ?? []).find((derivation) =>
       derivation.attributId === attributId)
-    if (!attendu) throw new Error('Cette recette a déjà été retirée.')
+    if (!attendu) throw new Error('Cet attribut a déjà été retiré.')
     await commanderCas({
       type: 'retirer-derivation-famille', familleId, attributId,
       attendu: structuredClone(toRaw(attendu)),
@@ -844,12 +797,12 @@ export function useCasCorpus(deps: {
     const variable = variablesCas.value.find((v) => v.id === variableSourceId)
     const portee = porteeObservationsCas(courant)
     if (!variable || variable.portee !== portee) {
-      throw new Error('La variable doit avoir la même portée que les observations du cas.')
+      throw new Error('Cette variable ne peut pas être utilisée pour ce cas.')
     }
     const derivation: DerivationAttributCas = {
       attributId: 'apercu', variableSourceId, porteeSource: variable.portee,
     }
-    const sources = await chargerSources(idsSources([courant]))
+    const sources = await chargerSources(entretiensDesCas([courant], deps.membership.value))
     return resoudreDerivationCas(corpusPourProjections(), courant, derivation, sources)
   }
 
@@ -892,7 +845,7 @@ export function useCasCorpus(deps: {
     const courant = deps.cas.value[casId]
     if (!courant) throw new Error('Ce cas n’existe plus.')
     const portee = porteeObservationsCas(courant)
-    if (!portee) throw new Error('Un cas manuel ne peut pas recevoir d’attribut dérivé.')
+    if (!portee) throw new Error('Ce cas ne réunit rien automatiquement : ses attributs se remplissent à la main.')
     const { derivation, definition } = construireRecette(params, portee)
     return lancerOperationGlobale(() => commanderCas({
       type: 'ajouter-derivation-cas', casId, derivation,
@@ -905,7 +858,7 @@ export function useCasCorpus(deps: {
     if (!courant) throw new Error('Ce cas n’existe plus.')
     const attendu = (courant.derivationsPropres ?? []).find((derivation) =>
       derivation.attributId === attributId)
-    if (!attendu) throw new Error('Cette recette a déjà été retirée.')
+    if (!attendu) throw new Error('Cet attribut a déjà été retiré.')
     await commanderCas({
       type: 'retirer-derivation-cas', casId, attributId,
       attendu: structuredClone(toRaw(attendu)),
@@ -928,15 +881,24 @@ export function useCasCorpus(deps: {
 
   watch(casOuvertId, () => { modeMateriauxCas.value = 'tous' }, { flush: 'sync' })
 
-  if (deps.panneauActif) {
-    watch(deps.panneauActif, (actif) => {
-      if (actif) void actualiserCas()
-    }, { immediate: true })
-  }
+  // La fenêtre emprunte le cas ouvert : l'écran des cas retrouve le sien à la fermeture.
+  let avantFenetre: { id: string | null; mode: ModeMateriauxCas } = { id: null, mode: 'tous' }
+  watch(casOuverts, (ouverts) => {
+    if (ouverts) {
+      avantFenetre = { id: casOuvertId.value, mode: modeMateriauxCas.value }
+      return
+    }
+    casOuvertId.value = avantFenetre.id && deps.cas.value[avantFenetre.id] ? avantFenetre.id : null
+    modeMateriauxCas.value = avantFenetre.mode
+  }, { flush: 'sync' })
+
+  watch(casActifs, (actifs) => {
+    if (actifs) void actualiserCas()
+  }, { immediate: true })
   watch([deps.cas, variablesCas, famillesCas, attributsCasRef, deps.membership], () => {
     if (casOuvertId.value && !deps.cas.value[casOuvertId.value]) casOuvertId.value = null
     if (casActifs.value && etatSauvegardeCas.value !== 'enregistrement…') {
-      void actualiserCas()
+      void actualiserCas(true)
     }
   })
 
@@ -963,6 +925,8 @@ export function useCasCorpus(deps: {
     casOuvert,
     casOuvertId,
     casOuverts,
+    modificationCas,
+    modifierCasDansFenetre,
     casActifs,
     actualiserCas,
     actualiserMateriauxCas,
@@ -983,19 +947,19 @@ export function useCasCorpus(deps: {
     reinitialiserCas,
     ouvrirCas,
     rafraichirProjectionsCas: rafraichirProjections,
-    previsualiserPersonne,
     entretiensCas,
     preparerLotCas,
     creerLotCas,
     creationCasEnAttente,
     abandonnerCreationCas,
     creerCasVide,
-    creerCasDepuisPersonne,
     associerSelectionCas,
     renommerCas,
     modifierMemoCas,
     supprimerCas,
     retirerRattachementCas,
+    retraitCasAnnulable,
+    retablirRattachementCas,
     changerModeTexteCas,
     voirPassageCas,
   }

@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CorpusStore } from '../src/main/corpusStore'
 import { tmpdir } from 'node:os'
-import { attendreCorpus, fermerAiguillage, fermerEditionThemes, ouvrirEditionThemes, ouvrirSurCorpus, retourCorpus } from './util'
+import { attendreCorpus, fermerAiguillage, creerTheme, fermerEditionThemes, ouvrirEditionThemes, ouvrirSurCorpus, retourCorpus } from './util'
 
 let app: ElectronApplication
 let page: Page
@@ -155,11 +155,7 @@ test('transfert vers une catégorie nouvelle : création au parent demandé et s
 
 test('fusion : deux thématiques peuvent rejoindre une troisième thématique existante', async () => {
   await ouvrirEditionThemes(page)
-  await page.locator('.liste-thm li[data-nom="Famille"] .mini-sous').click()
-  const enfant = page.locator('.liste-thm li[data-nom="Nouveau sous-thème"] .nom-thm')
-  await enfant.fill('Enfant de Famille')
-  await enfant.press('Enter')
-  await expect(page.locator('.liste-thm li[data-nom="Enfant de Famille"]')).toHaveCount(1)
+  await creerTheme(page, 'Enfant de Famille', 'Famille')
   await fermerEditionThemes(page)
   await page.getByRole('button', { name: 'Fusionner…', exact: true }).click()
   await modale().getByRole('combobox', { name: 'Première thématique', exact: true }).selectOption('cat_001')

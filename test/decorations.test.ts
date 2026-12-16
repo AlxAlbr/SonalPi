@@ -67,9 +67,9 @@ function codage(id: string, from: number, to: number): Annotation {
 }
 
 describe('décorations — soulignés multi-codages', () => {
-  test('un seul codage → box-shadow simple, sans padding ajouté', () => {
+  test('un seul codage → box-shadow simple, un peu sous le texte', () => {
     const s = styles(etat([codage('a', 1, 5)]))
-    expect(s).toEqual(['box-shadow:inset 0 -2px 0 couleur(a)'])
+    expect(s).toEqual(['box-shadow:inset 0 -2px 0 couleur(a);padding-bottom:4px'])
   })
 
   test('deux codages même plage → dégradé 2 barres + arrêt final transparent', () => {
@@ -103,6 +103,14 @@ describe('décorations — soulignés multi-codages', () => {
     expect(s[2]).toContain('couleur(b) 3px 5px')
   })
 
+  test('un commentaire sans codage ne réserve pas de place aux soulignés des voisins', () => {
+    const commentaire = { id: 'n', type: 'commentaire', from: 6, to: 8, auteur: 'x', texte: 'note' } as Annotation
+    const s = styles(etat([codage('a', 1, 5), codage('b', 1, 5), commentaire]))
+    expect(s).toHaveLength(2)
+    expect(s.filter((style) => style.includes('padding-bottom'))).toHaveLength(1)
+    expect(s).toContain('background-color:rgba(255, 213, 79, 0.18)')
+  })
+
   test('infobulle du passage codé : nom du thème, pas l\'id brut', () => {
     const sansNom = titres(etat([codage('cat-3', 1, 5)]))
     expect(sansNom).toEqual(['cat-3']) // pas de résolveur → repli sur l'id
@@ -126,7 +134,7 @@ describe('décorations — thème inactif', () => {
   test('un thème actif reste affiché quand un autre est inactif', () => {
     // 'a' inactif, 'b' actif : seule la barre de b reste (box-shadow simple).
     const s = styles(etat([codage('a', 1, 5), codage('b', 1, 7)], { estCodeActif: inactifs(new Set(['a'])) }))
-    expect(s).toContain('box-shadow:inset 0 -2px 0 couleur(b)')
+    expect(s).toContain('box-shadow:inset 0 -2px 0 couleur(b);padding-bottom:4px')
     // Le souligné de a n'apparaît nulle part (ni dégradé, ni box-shadow).
     expect(s.join(' ')).not.toContain('couleur(a)')
   })
@@ -134,7 +142,7 @@ describe('décorations — thème inactif', () => {
   test('chevauchement : le thème inactif ne compte pas pour la hauteur des barres', () => {
     // b actif seul sur toute la plage → un seul souligné, pas de dégradé multi-barres.
     const s = styles(etat([codage('a', 1, 7), codage('b', 1, 7)], { estCodeActif: inactifs(new Set(['a'])) }))
-    expect(s).toEqual(['box-shadow:inset 0 -2px 0 couleur(b)'])
+    expect(s).toEqual(['box-shadow:inset 0 -2px 0 couleur(b);padding-bottom:4px'])
   })
 
   test('le comptage et le titre ignorent le thème inactif', () => {

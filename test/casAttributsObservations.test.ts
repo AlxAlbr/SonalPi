@@ -72,7 +72,7 @@ describe('résolution d’une dérivation — famille Établissement (portée lo
     const diagnostic = resoudreDerivationCas(corpus, corpus.cas!['cas-f-a'], derivation('taille'), lectures)
     expect(diagnostic.statut).toBe('coherent-incomplet')
     expect(diagnostic.valeur).toBe('taille1')
-    expect(diagnostic.problemes.join(' ')).toMatch(/1 valeur\(s\) manquante/)
+    expect(diagnostic.problemes.join(' ')).toMatch(/1 valeur manque/)
   })
 
   test('deux tailles pour A : incohérent, et indisponible pour toute la famille A/B/C', () => {
@@ -84,7 +84,7 @@ describe('résolution d’une dérivation — famille Établissement (portée lo
     const a = resoudreDerivationCas(corpus, corpus.cas!['cas-f-a'], derivation('taille'), lectures)
     expect(a.statut).toBe('incoherent')
     expect(a.valeur).toBeNull()
-    expect(a.problemes.join(' ')).toMatch(/Plusieurs valeurs distinctes/)
+    expect(a.problemes.join(' ')).toMatch(/Plusieurs valeurs différentes/)
     const b = resoudreDerivationCas(corpus, corpus.cas!['cas-f-b'], derivation('taille'), lectures)
     expect(b.statut).toBe('coherent')
     const famille = evaluerDerivationFamille(corpus, familleCas(), derivation('taille'), lectures)
@@ -170,11 +170,11 @@ describe('résolution d’une dérivation — famille Établissement (portée lo
     const corpus = corpusAvecFamille()
     const lectures = sources(sourceFamille())
     expect(resoudreDerivationCas(corpus, corpus.cas!['cas-f-a'], derivation('inconnue'), lectures).problemes[0])
-      .toMatch(/absente ou sa portée a changé/)
+      .toMatch(/n’existe plus ou ne décrit plus/)
     const casEntretiens: Cas = { id: 'e', nom: 'E', memo: '', creeLe: dateFamille, modifieLe: dateFamille,
       regles: [{ type: 'entretiens', entretienIds: ['e1'] }], rattachements: [] }
     expect(resoudreDerivationCas(corpus, casEntretiens, derivation('taille'), lectures).problemes[0])
-      .toMatch(/portée des observations/)
+      .toMatch(/ne correspond plus au contenu du cas/)
   })
 })
 
@@ -192,7 +192,7 @@ describe('résolution d’une dérivation — personnes et sources entières', (
     const diagnostic = resoudreDerivationCas(corpus, cas, derivation('age'), sources(e1, e2))
     expect(diagnostic.statut).toBe('incoherent')
     expect(diagnostic.observations.map((o) => o.valeur)).toEqual(['age1', 'age2'])
-    expect(diagnostic.problemes.join(' ')).toMatch(/incompatible avec un attribut unique/)
+    expect(diagnostic.problemes.join(' ')).toMatch(/aucune ne peut être retenue/)
   })
 
   test('sources entières : règles d’entretiens et de modalité d’entretien, valeurs générales', () => {
@@ -263,7 +263,7 @@ describe('projection des attributs d’un cas', () => {
       valeurLibelle: null,
       suspensionFamille: {},
     })
-    expect(projectionB.diagnostic?.problemes.join(' ')).toMatch(/suspendu pour toute la famille/)
+    expect(projectionB.diagnostic?.problemes.join(' ')).toMatch(/reste vide dans toute la famille/)
   })
 
   test('variables proposées à la famille : portée filtrée et disponibilité calculée', () => {

@@ -1,7 +1,6 @@
 import { ref } from 'vue'
 import type {
   CibleValeur,
-  CorpusFichier,
   ItemLotValeur,
   MatriceCorpus,
   ModeleEAV,
@@ -94,34 +93,28 @@ export function useVariablesCorpus(opts: { flush: () => Promise<void> }) {
     }
   }
 
-  async function basculerPriveeVariable(id: string, privee: boolean) {
-    const corpus = await window.sonal.corpus.modifierVariable(id, { priv: privee })
+  async function basculerPriveeVariable(ids: string | string[], privee: boolean) {
+    const corpus = await window.sonal.corpus.modifierVariable(ids, { priv: privee })
     majVariables(corpus.variables)
   }
 
-  async function ajouterModalite(idVar: string, libelle = 'Modalité') {
-    const corpus = await window.sonal.corpus.ajouterModalite(idVar, libelle)
+  async function ajouterModalites(idVar: string, libelles: string[]) {
+    const corpus = await window.sonal.corpus.ajouterModalite(idVar, [...libelles])
     majVariables(corpus.variables)
   }
 
   async function ajouterModalitesModele(idVar: string, nomModele: string, libelles: string[]) {
-    let corpus: CorpusFichier | null = null
-    for (const libelle of libelles) {
-      corpus = await window.sonal.corpus.ajouterModalite(idVar, libelle)
-    }
+    await ajouterModalites(idVar, libelles)
     const variable = variables.value.find((item) => item.id === idVar)
     if (variable && variable.lib === 'Nouvelle variable') {
-      corpus = await window.sonal.corpus.modifierVariable(idVar, { lib: nomModele })
-    }
-    if (corpus) majVariables(corpus.variables)
-  }
-
-  async function renommerModalite(idVar: string, idMod: string, evenement: Event) {
-    const libelle = (evenement.target as HTMLInputElement).value.trim()
-    if (libelle) {
-      const corpus = await window.sonal.corpus.modifierModalite(idVar, idMod, libelle)
+      const corpus = await window.sonal.corpus.modifierVariable(idVar, { lib: nomModele })
       majVariables(corpus.variables)
     }
+  }
+
+  async function renommerModalite(idVar: string, idMod: string, libelle: string) {
+    const corpus = await window.sonal.corpus.modifierModalite(idVar, idMod, libelle)
+    majVariables(corpus.variables)
   }
 
   async function lireModelesUtilisateur(): Promise<void> {
@@ -223,7 +216,7 @@ export function useVariablesCorpus(opts: { flush: () => Promise<void> }) {
     ajouterVariable,
     renommerVariable,
     basculerPriveeVariable,
-    ajouterModalite,
+    ajouterModalites,
     ajouterModalitesModele,
     renommerModalite,
     lireModelesUtilisateur,

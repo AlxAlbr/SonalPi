@@ -727,9 +727,7 @@ describe('CorpusStore — CRUD du codebook (thèmes)', () => {
       participations: [],
       meta: { valeursGen: {}, audioRef: null },
     }, [])
-    expect(store.compterUsagesCategorie('cat_002')).toBe(2)
-    expect(store.compterUsagesCategorie('cat_003')).toBe(0)
-    expect(store.usagesParCategorie().cat_002).toBe(2)
+    expect(store.usagesParCategorie()).toEqual({ cat_002: 2 })
   })
 
   test('supprimer est REFUSÉE si la catégorie est utilisée (avec compteur)', () => {

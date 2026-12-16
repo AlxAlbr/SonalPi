@@ -119,6 +119,92 @@ test('la carte d’un commentaire est à hauteur du passage et ne réduit que le
   }
 })
 
+test('en fin de tour, les cartes restent à droite du texte sans déborder sur le tour suivant', async () => {
+  const { app, page } = await ouvrirSurCorpus('sonal-carte-fin-')
+  try {
+    const fenetre = await app.browserWindow(page)
+    await fenetre.evaluate((w) => w.setContentSize(1366, 700))
+    await page.evaluate(async () => {
+      const api = window.sonal.corpus
+      const { id } = await api.creerEntretienVide('Fins de tour')
+      const lecture = await api.lireEntretien(id)
+      if (!lecture.ok) throw new Error('Lecture impossible')
+      const { formatVersion: _v, lastModified: _d, ...payload } = lecture.data
+      payload.participations = [
+        { id: 'a', index: 1, nom: 'Alice', locuteurRef: null, valeursLoc: {} },
+        { id: 'b', index: 2, nom: 'Bruno', locuteurRef: null, valeursLoc: {} },
+      ]
+      const paragraphe = (loc: number, text: string) => ({ type: 'paragraph', attrs: { loc }, content: [{ type: 'text', text }] })
+      payload.corpsTexte = { type: 'doc', content: [
+        paragraphe(2, 'Vous diriez que le quartier a changé depuis que vous êtes arrivé ?'),
+        paragraphe(1, 'Ah oui, les tilleuls ont beaucoup changé. Avant, c’était plus comment dire ? Il y avait plus de commerce, plus de vie. Maintenant, beaucoup de gens travaillent ailleurs. Mais la solidarité, elle est toujours là, ça je peux le dire.'),
+        paragraphe(2, 'Et l’avenir de l’association, vous le voyez comment ?'),
+        paragraphe(1, 'Bien.'),
+        paragraphe(2, 'C’est-à-dire ?'),
+      ] }
+      await api.ecrireEntretien(id, payload)
+    })
+    await ouvrirEntretienParTitre(page, 'Fins de tour')
+
+    /** Pour chaque carte : sa place par rapport au texte de son tour et au tour suivant. */
+    const mesurer = () => page.evaluate(() => [...document.querySelectorAll('.carte-commentaire')].map((carte) => {
+      const tour = carte.closest('p')!
+      const rectCarte = carte.getBoundingClientRect()
+      const marcheur = document.createTreeWalker(tour, NodeFilter.SHOW_TEXT, (n) =>
+        n.parentElement!.closest('.carte-commentaire, .gouttiere-loc') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)
+      const lignes: DOMRect[] = []
+      for (let n = marcheur.nextNode(); n; n = marcheur.nextNode()) {
+        const plage = document.createRange()
+        plage.selectNodeContents(n)
+        lignes.push(...plage.getClientRects())
+      }
+      const voisines = lignes.filter((l) => l.bottom > rectCarte.top && l.top < rectCarte.bottom)
+      return {
+        texte: carte.querySelector('.carte-texte')!.textContent,
+        sousLeTexte: rectCarte.bottom - Math.max(...lignes.map((l) => l.bottom)),
+        aCote: voisines.length > 0 && voisines.every((l) => l.right <= rectCarte.left),
+        // Place perdue à droite de la ligne qui précède la carte.
+        retraitAvant: tour.getBoundingClientRect().right
+          - Math.max(...lignes.filter((l) => l.bottom <= rectCarte.top && l.bottom > rectCarte.top - 25).map((l) => l.right)),
+        avantSuivant: tour.nextElementSibling!.getBoundingClientRect().top - rectCarte.bottom,
+      }
+    }))
+
+    await selectionner(page, 'peux')
+    await commenter(page, 'Fin de tour')
+    await expect(page.locator('.carte-commentaire')).toHaveCount(1)
+    const verifierFin = async () => {
+      const fin = (await mesurer()).find((m) => m.texte === 'Fin de tour')!
+      expect(fin.sousLeTexte).toBeLessThanOrEqual(5)
+      expect(fin.aCote).toBe(true)
+      expect(fin.avantSuivant).toBeGreaterThanOrEqual(0)
+    }
+    await verifierFin()
+    // Les lignes au-dessus de la carte gardent toute la largeur.
+    expect((await mesurer())[0].retraitAvant).toBeLessThan(150)
+
+    // Une réponse plus courte que sa carte lui laisse la place, sans toucher au tour suivant.
+    await selectionner(page, 'Bien')
+    await commenter(page, 'Tour court')
+    await expect(page.locator('.carte-commentaire')).toHaveCount(2)
+    const court = (await mesurer()).find((m) => m.texte === 'Tour court')!
+    expect(court.aCote).toBe(true)
+    expect(court.avantSuivant).toBeGreaterThanOrEqual(0)
+
+    // La place est revue quand la fenêtre change de largeur ou quand le texte change.
+    for (const largeur of [1100, 1800]) {
+      await fenetre.evaluate((w, l) => w.setContentSize(l, 700), largeur)
+      await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(largeur)
+      await expect(verifierFin).toPass({ timeout: 5000 })
+    }
+    await page.locator('.editeur p').nth(1).getByText('Ah oui').click()
+    await page.keyboard.type('Une phrase ajoutée au milieu du tour. ')
+    await verifierFin()
+  } finally {
+    await app.close()
+  }
+})
+
 test('un commentaire sur plusieurs tours n’affiche qu’une carte', async () => {
   const { app, page } = await ouvrirHorodate('sonal-carte-unique-')
   try {
@@ -171,8 +257,33 @@ test('l’écran occupe toute la fenêtre, avec le texte au centre et sa taille 
     expect(await page.locator('.editeur').evaluate((e) =>
       parseFloat(getComputedStyle(e).lineHeight) / parseFloat(getComputedStyle(e).fontSize))).toBeCloseTo(2.4, 1)
     if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/affichage.png` })
-    await reglages.getByRole('button', { name: 'Revenir à l’affichage normal' }).click()
-    expect(await taille()).toBeCloseTo(normale, 1)
+    const lettres = await reglages.locator('.petit-a, .grand-a').evaluateAll((boutons) => boutons.map((b) => {
+      const bouton = b.getBoundingClientRect()
+      const lettre = b.querySelector('span')!.getBoundingClientRect()
+      return [bouton.x + bouton.width / 2 - lettre.x - lettre.width / 2, bouton.y + bouton.height / 2 - lettre.y - lettre.height / 2]
+    }))
+    for (const ecart of lettres.flat()) expect(Math.abs(ecart)).toBeLessThan(0.6)
+    if (process.env.CAPTURES) await reglages.screenshot({ path: `${process.env.CAPTURES}/reglages.png` })
+
+    // Les mêmes réglages sont dans le menu Entretiens, qui suit le volet.
+    const menu = (action?: string) => app.evaluate(({ Menu }, choix) => {
+      const entrees = Menu.getApplicationMenu()!.items.find((i) => i.label === 'Entretiens')!.submenu!.items
+      const toutes = entrees.flatMap((i) => [i, ...(i.submenu?.items ?? [])])
+      if (choix) toutes.find((i) => i.label === choix)!.click()
+      return {
+        taille: entrees.find((i) => i.label.startsWith('Taille du texte'))!.label,
+        interligne: entrees.find((i) => i.label === 'Interligne')!.submenu!.items.find((i) => i.checked)!.label,
+      }
+    }, action)
+    await expect.poll(() => menu()).toEqual({ taille: 'Taille du texte (120 %)', interligne: 'Aéré' })
+    await menu('Agrandir le texte')
+    await expect(reglages.locator('.taille')).toHaveText('130 %')
+    await menu('Serré')
+    await expect(reglages.getByRole('button', { name: 'Serré' })).toHaveAttribute('aria-pressed', 'true')
+    await expect.poll(() => menu()).toEqual({ taille: 'Taille du texte (130 %)', interligne: 'Serré' })
+    await menu('Revenir à l’affichage normal du texte')
+    await expect.poll(taille).toBeCloseTo(normale, 1)
+    await expect(reglages.getByRole('button', { name: 'Revenir à l’affichage normal' })).toHaveCount(0)
   } finally {
     await app.close()
   }
@@ -250,10 +361,53 @@ test('sans sélection, un nouveau traitement porte sur tout le passage déjà tr
     await page.locator('[data-test="commentaire-valider"]').click()
     await expect.poll(() => textes()).toEqual(Array(3).fill('Passage repère ici.'))
 
+    // Passages emboîtés : le curseur vise le plus petit, ou le grand là où il est seul.
+    await selectionner(page, 'repère')
+    await coderTheme(page, 'Lieu')
+    await expect.poll(textes).toHaveLength(4)
+    await cliquerSur(page, 'repère', 'left')
+    // Le thème du petit passage est retiré, sans toucher au grand.
+    await coderTheme(page, 'Lieu')
+    await expect.poll(textes).toEqual(Array(3).fill('Passage repère ici.'))
+    await cliquerSur(page, 'ici', 'left')
+    await coderTheme(page, 'Lieu')
+    await expect.poll(textes).toEqual(Array(4).fill('Passage repère ici.'))
+
     // Ailleurs dans le texte, un simple curseur ne code toujours rien.
     await cliquerSur(page, 'Deuxième phrase', 'left')
     await coderTheme(page, 'Lieu')
-    await expect.poll(() => textes()).toHaveLength(3)
+    await expect.poll(() => textes()).toHaveLength(4)
+  } finally {
+    await app.close()
+  }
+})
+
+test('un message du panneau Thèmes reste visible quand la liste a défilé', async () => {
+  const { app, page } = await ouvrirHorodate('sonal-message-themes-')
+  try {
+    await page.locator('.onglets button[data-onglet="themes"]').click()
+    const panneau = page.locator('.panneau.themes-coder')
+    // Une fenêtre basse suffit à faire défiler la liste des thèmes.
+    const fenetre = await app.browserWindow(page)
+    await fenetre.evaluate((w) => w.setContentSize(1200, 420))
+    const defiler = () => panneau.evaluate((el) => {
+      const zone = el.closest('.zone-defilement')!
+      zone.scrollTop = zone.scrollHeight
+      return zone.scrollTop
+    })
+    await expect.poll(defiler).toBeGreaterThan(60)
+    await panneau.locator('.theme-coder').last().click()
+    const message = panneau.locator('.hint-codage')
+    await expect(message).toContainText('Sélectionne d’abord du texte')
+    await defiler()
+    const visible = await message.evaluate((el) => {
+      const zone = el.closest('.zone-defilement')!.getBoundingClientRect()
+      const boite = el.getBoundingClientRect()
+      const dessus = document.elementFromPoint(boite.x + boite.width / 2, boite.y + boite.height / 2)
+      return boite.top >= zone.top && boite.bottom <= zone.bottom && el.contains(dessus)
+    })
+    expect(visible).toBe(true)
+    if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/message.png` })
   } finally {
     await app.close()
   }

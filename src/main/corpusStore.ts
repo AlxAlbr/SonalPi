@@ -150,6 +150,11 @@ import {
  *  Le préfixe indique le type (ent/var/mod/cat) ;
  *  le reste est aléatoire et opaque (jamais séquentiel),
  *  pour éviter les conflits lors des fusions. */
+/** Un identifiant seul ou une liste : les opérations sur les définitions acceptent les deux. */
+function enListe(valeurs: string | string[]): string[] {
+  return Array.isArray(valeurs) ? valeurs : [valeurs]
+}
+
 function genId(prefixe: string): string {
   return prefixe + '-' + Math.random().toString(36).slice(2, 10)
 }
@@ -1567,10 +1572,11 @@ export class CorpusStore {
     return { id, corpus }
   }
 
-  modifierCategorie(id: string, patch: PatchCategorie): CorpusFichier {
+  /** Applique le même changement à un ou plusieurs thèmes, en une seule écriture. */
+  modifierCategorie(ids: string | string[], patch: PatchCategorie): CorpusFichier {
     this.verifierEcriture()
     const corpus = this.ouvrir()
-    corpusModel.modifierCategorie(corpus, id, patch)
+    for (const id of enListe(ids)) corpusModel.modifierCategorie(corpus, id, patch)
     this.ecrireJsonAtomique(this.corpusFile, corpus)
     return corpus
   }
@@ -1593,27 +1599,21 @@ export class CorpusStore {
     return corpus
   }
 
-  migrerCategorie(id: string, nouveauParent: string | null): CorpusFichier {
+  /** Place un ou plusieurs thèmes sous un autre ; leurs sous-thèmes les suivent. */
+  migrerCategorie(ids: string | string[], nouveauParent: string | null): CorpusFichier {
     this.verifierEcriture()
     const corpus = this.ouvrir()
-    corpusModel.migrerCategorie(corpus, id, nouveauParent)
+    for (const id of corpusModel.sommetsThemes(Object.values(corpus.codebook), enListe(ids))) {
+      corpusModel.migrerCategorie(corpus, id, nouveauParent)
+    }
     this.ecrireJsonAtomique(this.corpusFile, corpus)
     return corpus
   }
 
-  /** Usages d'une catégorie, `exceptId` excluant un entretien du comptage ;
-   *  sert à vérifier, à la suppression, qu'elle n'est pas utilisée ailleurs. */
-  compterUsagesCategorie(code: string, exceptId?: string): number {
-    const datas = this.chargerEntretiens()
-      .filter((e) => e.id !== exceptId)
-      .map((e) => e.data)
-    return corpusModel.compterUsagesCategorie(datas, code)
-  }
-
   /** Nombre d'usages de chaque catégorie dans l'ensemble des entretiens du corpus.
-   *  Fonction `usagesParCategorie` de shared/corpus. */
-  usagesParCategorie(): Record<string, number> {
-    return corpusModel.usagesParCategorie(this.datas())
+   *  `exceptId` exclut un entretien du comptage (l'entretien ouvert, compté par l'interface). */
+  usagesParCategorie(exceptId?: string): Record<string, number> {
+    return corpusModel.usagesParCategorie(this.chargerEntretiens().filter((e) => e.id !== exceptId).map((e) => e.data))
   }
 
   // Les réglages Lexico sont des définitions partagées du corpus.
@@ -1691,7 +1691,7 @@ export class CorpusStore {
   }
 
   /** Usages d'une catégorie de note : notes de TOUS les entretiens qui la référencent.
-   *  Scan des fichiers, comme `compterUsagesCategorie`. */
+   *  Scan des fichiers, comme `usagesParCategorie`. */
   compterUsagesCategorieNote(id: string): number {
     return compterUsagesCategorieNote(this.datas(), id)
   }
@@ -2001,17 +2001,21 @@ export class CorpusStore {
     })
   }
 
-  /** Supprime un thème après retrait de ses codages, si ce retrait a été confirmé. */
-  supprimerCategorie(id: string, exceptId?: string, avecCodages = false): ResultatSuppressionCategorie {
+  /** Supprime un ou plusieurs thèmes après retrait de leurs codages, si ce retrait a été confirmé.
+   *  Sur une liste, un seul refus annule l'ensemble. */
+  supprimerCategorie(ids: string | string[], exceptId?: string, avecCodages = false): ResultatSuppressionCategorie {
     this.verifierEcriture()
     if (exceptId !== undefined) throw new Error('Enregistrez et fermez l’entretien avant de supprimer ce thème.')
-    const usages = this.compterUsagesCategorie(id)
+    const liste = enListe(ids)
+    const parTheme = this.usagesParCategorie()
+    const usages = liste.reduce((total, id) => total + (parTheme[id] ?? 0), 0)
     if (usages > 0 && !avecCodages) return { ok: false, usages }
     if (avecCodages && this.lectureSeule) throw new Error('Le retrait global des codages exige un corpus local.')
     const avant = this.ouvrir()
     const corpus = structuredClone(avant)
-    corpusModel.retirerCategorie(corpus, id)
-    this.appliquerSuppressionDefinition(avant, corpus, (data) => corpusModel.retirerCodagesDuTheme(data, id))
+    for (const id of liste) corpusModel.retirerCategorie(corpus, id)
+    this.appliquerSuppressionDefinition(avant, corpus, (data) =>
+      liste.reduce((total, id) => total + corpusModel.retirerCodagesDuTheme(data, id), 0))
     return { ok: true, corpus }
   }
 
@@ -2026,20 +2030,23 @@ export class CorpusStore {
     return { id, corpus }
   }
 
-  modifierVariable(id: string, patch: Partial<Pick<Variable, 'lib' | 'portee' | 'priv'>>): CorpusFichier {
+  /** Applique le même changement à une ou plusieurs variables, en une seule écriture. */
+  modifierVariable(ids: string | string[], patch: Partial<Pick<Variable, 'lib' | 'portee' | 'priv'>>): CorpusFichier {
     this.verifierEcriture()
     corpusModel.validerPatchVariable(patch)
     const corpus = this.ouvrir()
-    corpusModel.modifierVariable(corpus, id, patch)
+    for (const id of enListe(ids)) corpusModel.modifierVariable(corpus, id, patch)
     this.ecrireJsonAtomique(this.corpusFile, corpus)
     return corpus
   }
 
-  ajouterModalite(idVar: string, lib: string): CorpusFichier {
+  /** Ajoute une ou plusieurs modalités à la suite, en une seule écriture. */
+  ajouterModalite(idVar: string, libs: string | string[]): CorpusFichier {
     this.verifierEcriture()
-    corpusModel.validerLibelleDonnee(lib)
+    const liste = enListe(libs)
+    for (const lib of liste) corpusModel.validerLibelleDonnee(lib)
     const corpus = this.ouvrir()
-    corpusModel.ajouterModalite(corpus, idVar, lib, () => genId('mod'))
+    for (const lib of liste) corpusModel.ajouterModalite(corpus, idVar, lib, () => genId('mod'))
     this.ecrireJsonAtomique(this.corpusFile, corpus)
     return corpus
   }
@@ -2072,19 +2079,33 @@ export class CorpusStore {
     return { valeurs, cas: compterUsagesCasVariable(this.ouvrir(), idVar, idMod) }
   }
 
-  /** Supprime une variable. Les règles et dérivations des cas bloquent toujours la suppression ;
+  /** Mêmes usages que `usagesDonnee`, pour toutes les variables en une seule lecture des entretiens. */
+  usagesVariables(exceptId?: string): Record<string, { valeurs: number; cas: number }> {
+    const datas = this.chargerEntretiens().filter((e) => e.id !== exceptId).map((e) => e.data)
+    const corpus = this.ouvrir()
+    return Object.fromEntries(Object.keys(corpus.variables).map((id) => [id, {
+      valeurs: corpusModel.compterUsagesVariable(datas, id), cas: compterUsagesCasVariable(corpus, id),
+    }]))
+  }
+
+  /** Supprime une ou plusieurs variables. Les règles et dérivations des cas bloquent toujours la suppression ;
    *  les valeurs saisies la bloquent aussi, sauf si l'appelant a demandé de les effacer (`avecValeurs`).
+   *  Sur une liste, un seul refus annule l'ensemble.
    *  Les valeurs sont effacées avant la définition : une interruption laisse la variable en place. */
-  supprimerVariable(id: string, exceptId?: string, avecValeurs = false): ResultatSuppression {
+  supprimerVariable(ids: string | string[], exceptId?: string, avecValeurs = false): ResultatSuppression {
     this.verifierEcriture()
     if (exceptId !== undefined) throw new Error('Enregistrez et fermez l’entretien avant de supprimer cette variable.')
-    const { valeurs, cas } = this.usagesDonnee(id)
+    const liste = enListe(ids)
+    const usages = this.usagesVariables()
+    const valeurs = liste.reduce((total, id) => total + (usages[id]?.valeurs ?? 0), 0)
+    const cas = liste.reduce((total, id) => total + (usages[id]?.cas ?? 0), 0)
     if (cas > 0 || (valeurs > 0 && !avecValeurs)) return { ok: false, usages: valeurs + cas }
     if (avecValeurs && this.lectureSeule) throw new Error('L’effacement global des valeurs exige un corpus local.')
     const avant = this.ouvrir()
     const corpus = structuredClone(avant)
-    corpusModel.retirerVariable(corpus, id)
-    this.appliquerSuppressionDefinition(avant, corpus, (data) => corpusModel.effacerValeursVariable(data, id))
+    for (const id of liste) corpusModel.retirerVariable(corpus, id)
+    this.appliquerSuppressionDefinition(avant, corpus, (data) =>
+      liste.reduce((total, id) => total + corpusModel.effacerValeursVariable(data, id), 0))
     return { ok: true, corpus }
   }
 

@@ -125,6 +125,32 @@ export function bornesSection(items: ItemRecueil[], titreId: string): { debut: n
   return { debut, fin }
 }
 
+/** Éléments qui se déplacent ensemble : un titre emmène toute sa section. */
+export function blocDeplace(items: ItemRecueil[], id: string): { debut: number; fin: number } {
+  const debut = items.findIndex((item) => item.id === id)
+  if (debut < 0) throw new Error("Cet item n'existe plus.")
+  return items[debut].type === 'titre' ? bornesSection(items, id) : { debut, fin: debut + 1 }
+}
+
+/**
+ *  Rang devant lequel placer l'élément pour le monter ou le descendre d'un cran,
+ *  ou `null` s'il est déjà au bout.
+ *  Une section passe par-dessus la section voisine entière.
+ */
+export function destinationDeplacement(items: ItemRecueil[], id: string, sens: -1 | 1): number | null {
+  const bloc = items.find((item) => item.id === id)
+  if (!bloc) return null
+  const { debut, fin } = blocDeplace(items, id)
+  if (sens < 0) {
+    if (debut === 0) return null
+    if (bloc.type !== 'titre') return debut - 1
+    const voisine = items.slice(0, debut).findLastIndex((item) => item.type === 'titre' && item.niveau <= bloc.niveau)
+    return Math.max(voisine, 0)
+  }
+  if (fin === items.length) return null
+  return bloc.type === 'titre' ? bornesSection(items, items[fin].id).fin : fin + 1
+}
+
 /** Applique une commande ciblée sans remplacer le corpus depuis une copie renderer. */
 export function appliquerCommandeRecueils(
   recueils: Record<string, Recueil> | undefined,

@@ -56,7 +56,8 @@ exporté**. Le CSV/TSV indique son état et ses diagnostics, et laisse les valeu
 indisponibles vides. Il propose une matrice large ou une table longue.
 
 L’export reprend la sélection du dernier calcul, pas seulement les lignes et
-colonnes visibles après recherche ou masquage des zéros. Il contient mesures et
+colonnes visibles après recherche ou masquage des zéros ; les thèmes y gardent
+l’ordre du corpus, quel que soit le tri choisi dans les en-têtes. Il contient mesures et
 intitulés, sans transcription ; les noms de thèmes et titres d’entretien restent
 des champs libres à vérifier avant diffusion.
 
@@ -72,6 +73,7 @@ sur le poste pour un corpus distant, sans publication automatique sur le serveur
 | Chargement partagé | `src/renderer/composables/corpus/useSourcesAnalyseCorpus.ts` |
 | Sélection, calcul et fraîcheur | `src/renderer/composables/corpus/useAnalysesCroisees.ts` |
 | Matrice et détail de cellule | `src/renderer/components/analyser/analyses-croisees/` |
+| En-têtes triables, partagés avec Lexico | `src/renderer/components/analyser/EnteteTri.vue`, `triColonnes.ts` |
 | Sérialisation et destination d’export | `src/shared/analysesCroisees/export.ts`, `src/main/index.ts` |
 
 Tests : `test/analysesCroisees.test.ts` (plages, mesures, indisponibilité et export)

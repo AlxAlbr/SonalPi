@@ -58,6 +58,7 @@ les descriptions disponibles.
 | Codage dans l’entretien | `src/renderer/composables/entretien/useAnnotationsEntretien.ts` |
 | Orchestration du codebook | `src/renderer/composables/corpus/useThemesCorpus.ts` |
 | Édition des thèmes | `src/renderer/components/traiter/partages/themes/EditionThemes.vue` |
+| Cadre commun aux fenêtres d’édition | `src/renderer/components/traiter/partages/FenetreEdition.vue` |
 | Panneau de codage | `src/renderer/components/traiter/entretien/PanneauThemesEntretien.vue` |
 | Consultation au corpus | `src/renderer/components/traiter/corpus/Corpus.vue` |
 | Opérations de réaffectation pures | `src/shared/corpus/themes.ts` |

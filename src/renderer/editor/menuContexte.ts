@@ -23,7 +23,7 @@ export interface CibleMenuContexte {
   commentaires: Annotation[]
   /** Plage proposée au geste « Commenter » : la sélection courante si non vide
    *  (snappée au mot), sinon les bornes de l'annotation couvrante la plus
-   *  large ; null s'il n'y a rien à commenter. */
+   *  petite ; null s'il n'y a rien à commenter. */
   plageCommenter: { from: number; to: number } | null
   /** Sélection libre, sans repli sur une annotation couvrante. */
   plageSelection: { from: number; to: number } | null
@@ -103,7 +103,7 @@ export function pluginMenuContexte(
             .sort((a, b) => a.from - b.from)
           const anon = anonCouvrante(entretien, pos.pos)
           // Sans plage dédiée, « Commenter » reprendra les bornes de l'annotation
-          // couvrante la plus large (le clic droit sur un codage commente LE codage).
+          // couvrante la plus petite (le clic droit sur un codage commente LE codage).
           plageCommenter ??= passageTraite(entretien.annotations, pos.pos, estCodeActif)
 
           if (!plageCommenter && !anon && codages.length === 0 && commentaires.length === 0) {

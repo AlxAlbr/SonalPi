@@ -186,10 +186,9 @@ describe('corpus — fusion d’import (idempotent par id, règle n°3)', () => 
 })
 
 describe('corpus — requêtes calculées depuis une liste d’entretiens', () => {
-  test('compterUsagesCategorie / usagesParCategorie balaient les annotations', () => {
+  test('usagesParCategorie balaie les annotations', () => {
     const e1 = ent([codage('cat_001', 0, 1), codage('cat_001', 1, 2)])
     const e2 = ent([codage('cat_002', 0, 1)])
-    expect(corpus.compterUsagesCategorie([e1, e2], 'cat_001')).toBe(2)
     expect(corpus.usagesParCategorie([e1, e2])).toEqual({ cat_001: 2, cat_002: 1 })
   })
 

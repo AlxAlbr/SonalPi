@@ -9,13 +9,6 @@ import * as valeursNatives from './valeursVariables'
  *  L'orchestration (le store) fournit la liste lue sur disque ; le CALCUL est PUR.
  */
 
-/** Nombre d'annotations (tous entretiens) qui référencent un code de thème. */
-export function compterUsagesCategorie(entretiens: EntretienFichier[], code: string): number {
-  let n = 0
-  for (const e of entretiens) for (const a of e.annotations) if (a.type === 'codage' && a.code === code) n++
-  return n
-}
-
 /** Retire d'un entretien tous les codages d'un thème ; renvoie le nombre de codages retirés. */
 export function retirerCodagesDuTheme(entretien: EntretienFichier, code: string): number {
   const avant = entretien.annotations.length
