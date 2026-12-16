@@ -203,16 +203,17 @@ async function enregistrer() {
 
 <style scoped>
 .pseudos-fond { position: fixed; inset: 0; z-index: 210; background: #0006; display: grid; place-items: center; }
-.pseudos-formulaire { box-sizing: border-box; width: min(560px, 92vw); max-height: 90dvh; overflow: auto; background: white; border-radius: 8px; padding: 1.2rem; }
+.pseudos-formulaire { box-sizing: border-box; width: min(560px, 92vw); max-height: 90dvh; overflow: auto; background: white; border-radius: 8px; padding: 1.2rem; font-size: .8rem; overflow-wrap: anywhere; }
 header { display: flex; align-items: center; justify-content: space-between; gap: .8rem; }
-h3 { margin: 0; }
+header button { flex: none; }
+h3 { margin: 0; font-size: 1rem; }
 fieldset { display: flex; flex-direction: column; align-items: flex-start; gap: .35rem; margin: .9rem 0; padding: 0; border: 0; }
 legend { margin-bottom: .3rem; padding: 0; font-weight: 600; }
 .champ-ligne { display: flex; align-items: center; gap: .35rem; align-self: stretch; }
 .champ-ligne input, .valeur-fixe { flex: 1; }
 .valeur-fixe { box-sizing: border-box; padding: .4rem; border: 1px solid #e1e5eb; border-radius: 4px; background: #f6f8fa; color: #444; }
 input { font: inherit; padding: .4rem; min-width: 0; }
-p, details { font-size: .88rem; }
+p, details { line-height: 1.4; }
 .aide { color: #555; }
 .erreur { color: #a12020; }
 .actions { display: flex; justify-content: flex-end; }

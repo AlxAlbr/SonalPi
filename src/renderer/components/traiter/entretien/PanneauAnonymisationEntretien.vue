@@ -1199,7 +1199,7 @@ td.col-pseudo {
   background: #f3f8ff;
 }
 .portee-dialogue-choix span {
-  font-size: 0.82rem;
+  font-size: 0.8rem;
   color: #4a5160;
 }
 .portee-dialogue-overlay {
@@ -1222,7 +1222,7 @@ td.col-pseudo {
   margin: 0 0 0.5rem;
 }
 .portee-dialogue p {
-  font-size: 0.85rem;
+  font-size: 0.8rem;
   color: #444;
   margin: 0 0 0.9rem;
   line-height: 1.4;

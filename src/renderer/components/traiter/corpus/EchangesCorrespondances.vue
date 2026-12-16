@@ -282,9 +282,10 @@ onUnmounted(() => { generation++; vivant = false; emit('activite', false) })
 
 <style scoped>
 .echanges-fond { position: fixed; inset: 0; z-index: 210; background: #0006; display: grid; place-items: center; }
-.echanges-boite { box-sizing: border-box; background: white; width: min(1000px, 94vw); max-height: 92dvh; overflow: auto; padding: 1.2rem; border-radius: 8px; font-size: .9rem; }
+.echanges-boite { box-sizing: border-box; background: white; width: min(1000px, 94vw); max-height: 92dvh; overflow: auto; padding: 1.2rem; border-radius: 8px; font-size: .8rem; line-height: 1.4; overflow-wrap: anywhere; }
 header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-h3 { margin: 0; }
+header button { flex: none; }
+h3 { margin: 0; font-size: 1rem; }
 .attention { background: #fff3df; padding: .6rem; border-left: 3px solid #ad6800; }
 .options { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: .7rem; }
 label { display: block; margin: .4rem 0; }
@@ -296,7 +297,7 @@ th:first-child { width: 24%; }
 th:last-child { width: 28%; }
 th { position: sticky; top: 0; background: #edf1f6; text-align: left; }
 td, th { padding: .5rem; border: 1px solid #ddd; vertical-align: top; overflow-wrap: anywhere; }
-small { display: block; color: #555; margin-top: .3rem; }
+small { display: block; font-size: .75rem; color: #555; margin-top: .3rem; }
 select, input, button { font: inherit; }
 button { padding: .4rem .6rem; cursor: pointer; }
 button:disabled { cursor: not-allowed; }

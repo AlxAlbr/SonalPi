@@ -131,15 +131,15 @@ function soumettre() {
 
 <style scoped>
 .regle-fond { position: fixed; inset: 0; z-index: 210; background: #0006; display: grid; place-items: center; }
-.regle-formulaire { box-sizing: border-box; width: min(520px, 92vw); max-height: 90dvh; overflow: auto; background: white; border-radius: 8px; padding: 1.2rem; }
-h3 { margin-top: 0; }
+.regle-formulaire { box-sizing: border-box; width: min(520px, 92vw); max-height: 90dvh; overflow: auto; background: white; border-radius: 8px; padding: 1.2rem; font-size: .8rem; overflow-wrap: anywhere; }
+h3 { margin-top: 0; font-size: 1rem; }
 fieldset { display: flex; flex-direction: column; align-items: flex-start; gap: .35rem; margin: .7rem 0; padding: 0; border: 0; }
 legend { margin-bottom: .3rem; padding: 0; font-weight: 600; }
 .champ-ligne { display: flex; align-items: center; gap: .35rem; align-self: stretch; }
 .champ-ligne input { flex: 1; }
 label { display: flex; flex-direction: column; gap: .25rem; margin: .7rem 0; font-weight: 600; }
 input, select { font: inherit; padding: .4rem; min-width: 0; }
-p { font-size: .85rem; }
+p { line-height: 1.4; }
 .aide { color: #555; }
 .erreur { color: #a12020; }
 .actions { display: flex; justify-content: flex-end; gap: .6rem; }

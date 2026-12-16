@@ -1231,6 +1231,7 @@ onUnmounted(() => {
   min-height: min-content;
 }
 .pseudo-haut { grid-column: 1 / -1; grid-row: 1; }
+.pseudo-haut, .pseudo-aide { font-size: .8rem; line-height: 1.4; }
 .pseudo-vide { grid-column: 1 / -1; grid-row: 2; }
 .pseudo-gauche {
   box-sizing: border-box;
@@ -1275,7 +1276,6 @@ onUnmounted(() => {
   font-size: 0.8rem;
 }
 .pseudo-message {
-  font-size: 0.82rem;
   color: #2e7d32;
   margin: 0.2rem 0 0;
 }
@@ -1560,7 +1560,7 @@ onUnmounted(() => {
 .pseudo-vide { color: #666; font-size: 0.9rem; }
 .pseudo-hint { color: #999; font-size: 0.78rem; margin-top: 0.4rem; }
 /* Opération restée à terminer : texte lisible et boutons à leur couleur normale. */
-.pseudo-suivi { margin: 0.6rem 0; padding: 0.6rem 0.8rem; border: 1px solid #c89735; border-radius: 6px; background: #fff8e8; color: #49320b; font-size: 0.85rem; }
+.pseudo-suivi { margin: 0.6rem 0; padding: 0.6rem 0.8rem; border: 1px solid #c89735; border-radius: 6px; background: #fff8e8; color: #49320b; }
 .pseudo-suivi h3 { margin: 0 0 0.3rem; font-size: 0.9rem; }
 .pseudo-suivi p { margin: 0.3rem 0; }
 .pseudo-suivi-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.4rem; }
@@ -1599,14 +1599,14 @@ onUnmounted(() => {
 .pseudo-tete { flex-wrap: wrap; gap: .5rem; }
 .ajouter-regle { border: 1px solid #1565c0; border-radius: 5px; background: white; padding: .3rem .55rem; cursor: pointer; }
 .ajouter-regle:disabled { border-color: #bbb; color: #888; cursor: not-allowed; }
-.pseudo-erreur { color: #b3261e; font-size: .82rem; }
+.pseudo-erreur { color: #b3261e; font-size: .8rem; }
 .pseudo-premiere-erreur { text-align: center; }
 .pseudo-premiere-erreur p { color: #b3261e; }
 .pseudo-filtres { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-bottom: .4rem; }
 .pseudo-filtres select { min-width: 0; max-width: 100%; padding: .3rem; }
 .garde-fond { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; background: rgba(0,0,0,.35); }
 .garde-dialogue { width: min(440px, 90vw); background: white; border-radius: 8px; padding: 1rem; box-shadow: 0 8px 30px rgba(0,0,0,.3); }
-.garde-dialogue h3 { margin-top: 0; }
+.garde-dialogue h3 { margin-top: 0; font-size: 1rem; }
 .garde-actions { display: flex; justify-content: flex-end; gap: .5rem; }
 .garde-actions button { border: 1px solid #bbb; border-radius: 5px; padding: .4rem .7rem; cursor: pointer; }
 

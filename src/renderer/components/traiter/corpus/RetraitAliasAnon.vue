@@ -116,12 +116,10 @@ onUnmounted(() => { vivant = false; generation++; reprendreTirage?.(); reprendre
   </div>
 </template>
 
+<style scoped src="./bilanRegleAnon.css"></style>
 <style scoped>
-.voile { position: fixed; inset: 0; z-index: 1100; background: #0006; display: flex; align-items: center; justify-content: center; padding: 1rem; }
-.dialogue { background: white; width: 46rem; max-width: 100%; max-height: calc(100vh - 2rem); overflow: auto; padding: 1.2rem; border-radius: .4rem; }
-header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; } h2 { margin: 0; font-size: 1.2rem; }
 fieldset { border: 1px solid #dde3ea; border-radius: 6px; margin: .8rem 0; padding: .6rem .8rem; }
 legend { font-weight: 600; padding: 0 .3rem; }
 fieldset label { display: block; margin: .45rem 0; line-height: 1.4; }
-p, li { overflow-wrap: anywhere; } .confirmation { display: block; margin: 1rem 0; } button { padding: .45rem .7rem; } details { margin: .6rem 0; } .erreur { color: #b00020; }
+details { margin: .6rem 0; }
 </style>
