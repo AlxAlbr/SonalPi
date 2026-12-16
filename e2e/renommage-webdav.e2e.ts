@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { ClientWebDAV } from '../src/main/webdav/client'
+import { observerInterruption } from './interruptionAnonWebDAV'
 import { ProviderFilesLock } from '../src/main/verrous/providerFilesLock'
 import { ProviderPutConditionnel } from '../src/main/verrous/providerPutConditionnel'
 import { fixtureRenommageAnon } from '../test/fixtures/renommageAnon'
@@ -46,7 +47,7 @@ async function connecter(page: Page, url: string, nouveau: boolean) {
   for (let n = 0; n < await secrets.count(); n++) await secrets.nth(n).fill('max-max-1234')
   await page.locator('.modale-distant .mini.ouvrir').first().click()
   // Première ouverture de ce corpus sur le poste : l'aiguillage mène aux entretiens.
-  await fermerAiguillage(page, 'entretiens', 120_000)
+  if (nouveau) await fermerAiguillage(page, 'entretiens', 120_000)
   await expect(page.locator('.corpus-ecran')).toBeVisible({ timeout: 90_000 })
   await page.getByRole('button', { name: 'Pseudonymisation', exact: true }).click()
 }
@@ -198,7 +199,7 @@ for (const port of [8080, 8081]) test.describe(`renommage WebDAV :${port}`, () =
       expect(publies).toEqual(['e3.json', 'corpus.crp', 'e1.json', 'e2.json', 'e3.json', 'e3.json'])
     } finally { await app?.close(); await b.nettoyer() }
   })
-  test('réponse et relecture perdues : suivi IPC, relance refuse les verrous persistants puis reprend sans rejeu', async ({}, info) => {
+  test('réponse et relecture perdues : contrôle des réservations à la relance puis reprise sans rejeu', async ({}, info) => {
     const b = await banc(port)
     let app: ElectronApplication | undefined
     try {
@@ -211,32 +212,32 @@ for (const port of [8080, 8081]) test.describe(`renommage WebDAV :${port}`, () =
       await modal.getByRole('button', { name: 'Renommer', exact: true }).click()
       await expect(modal).toContainText('Renommage à terminer', { timeout: 90_000 })
       await expect(modal).toContainText('Relire l’original ne prouve pas un refus')
-      const premier = await b.client.getTexte('entretiens/e1.json')
+      const interruption = await observerInterruption(b.client, port, /^rename-/)
       const processus = app.process(); await app.close(); app = undefined
       expect(processus.exitCode !== null || processus.signalCode !== null).toBe(true)
       app = await lancer(b.profil, { preserverSettings: true }); await instrumenter(app, b.client.config.baseUrl)
       page = await app.firstWindow(); await connecter(page, b.client.config.baseUrl, false)
       modal = await ouvrirDialogue(page, 'Nouvelle')
       await expect(modal).toContainText('Renommage à terminer')
-      await modal.getByRole('button', { name: 'Vérifier l’état', exact: true }).click()
-      await expect(modal.getByRole('alert')).toContainText('Impossible de vérifier l’avancement', { timeout: 90_000 })
-      expect(await app.evaluate(() => (globalThis as unknown as { sondeRenommage: Sonde }).sondeRenommage.publies)).toEqual([])
-      await page.screenshot({ path: info.outputPath('renommage-webdav-indetermine.png') })
-      // Le processus synthétique d’origine est mort : la libération extérieure ne vient pas de l’application.
-      const corpus = await b.client.getTexteAvecEtag('verrous/corpus.lock.json')
-      await b.client.supprimer('verrous/corpus.lock.json', corpus.etag!)
-      if (port === 8080) await b.client.deverrouiller('entretiens/e1.json')
-      else {
-        const entretien = await b.client.getTexteAvecEtag('verrous/e1.lock.json')
-        await b.client.supprimer('verrous/e1.lock.json', entretien.etag!)
+      await interruption.verifierInchanges()
+      const verifier = modal.getByRole('button', { name: 'Vérifier l’état', exact: true })
+      await verifier.click()
+      if (port === 8080) {
+        await expect(modal.getByRole('alert')).toContainText('Impossible de vérifier l’avancement', { timeout: 30_000 })
+        await expect(modal.getByRole('checkbox')).toHaveCount(0)
+        await page.screenshot({ path: info.outputPath('renommage-webdav-indetermine.png') })
+        await interruption.verifierRepriseCorpus()
+        await interruption.rendreCibleNative()
+        await verifier.click()
       }
-      await modal.getByRole('button', { name: 'Vérifier l’état', exact: true }).click()
       await expect(modal).toContainText('2 passages', { timeout: 90_000 })
+      await interruption.verifierLiberation()
+      expect(await app.evaluate(() => (globalThis as unknown as { sondeRenommage: Sonde }).sondeRenommage.publies)).toEqual([])
       const confirmer = modal.getByRole('button', { name: 'Renommer', exact: true })
       await expect(confirmer).toBeDisabled()
       await modal.getByRole('checkbox').check(); await confirmer.click()
       await expect(modal).not.toBeVisible({ timeout: 90_000 })
-      expect(await b.client.getTexte('entretiens/e1.json')).toBe(premier)
+      expect(await b.client.getTexte('entretiens/e1.json')).toBe(interruption.acquis)
       expect(await app.evaluate(() => (globalThis as unknown as { sondeRenommage: Sonde }).sondeRenommage.publies)).toEqual(['e2.json'])
     } finally { await app?.close(); await b.nettoyer() }
   })

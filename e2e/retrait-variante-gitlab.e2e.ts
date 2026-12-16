@@ -191,7 +191,7 @@ test.describe('Retrait de variante GitLab — parcours normal dans l’applicati
       await retourCorpus(page); await page.getByRole('button', { name: 'Pseudonymisation', exact: true }).click()
       const avant = (await b.lire('e1'))!.contenu
       expect(avant).toContain('Édition indépendante conservée.')
-      let dialogue = await preparer(page); await dialogue.getByRole('button', { name: 'Fermer', exact: true }).click()
+      let dialogue = await preparer(page); await dialogue.getByRole('button', { name: 'Annuler', exact: true }).click()
       expect((await b.lire('e1'))!.contenu).toBe(avant)
       dialogue = await preparer(page)
       const source = (await b.lire('corpus'))!, concurrent = JSON.parse(source.contenu)

@@ -1,6 +1,6 @@
 # Plan — Simplifier les messages et les actions de pseudonymisation
 
-**Statut : mise en œuvre en cours, recette distante et relecture utilisateur à terminer.** Point de départ : V2, branche `travail-pseudoV2max`, commit `7ec3913`.
+**Statut : parcours distants ciblés validés ; mesures de performance, fin de recette et relecture utilisateur à terminer.** Point de départ : V2, branche `travail-pseudoV2max`, commit `7ec3913`.
 
 ## 1. Résultat attendu
 
@@ -293,4 +293,15 @@ Comparaison avec `7ec3913` sur données fictives, dans Chromium. Comptage des gr
 
 La réduction reste inférieure à la cible indicative sur plusieurs bilans : les conséquences pour les exceptions, la visibilité des noms, le Journal et le consentement restent explicites. Pour une suppression, une dissociation ou un retrait de variante en ligne, la première lecture ne demande plus de clic de préparation ; une reprise exige toujours une vérification et un nouvel accord avant écriture.
 
-Recette à compléter : rejouer les scénarios GitLab en échec après correction, terminer la campagne Nextcloud, confronter les résultats à l’inventaire et faire relire les prototypes par des utilisateurs. Les captures de travail ne sont pas publiées.
+### Recette distante ciblée
+
+| Banc Electron | Premier passage | Scénarios en échec rejoués après correction des tests |
+|---|---:|---:|
+| GitLab | 19 réussis sur 20 | 1 réussi sur 1 |
+| Nextcloud A et B | 26 réussis sur 42 | 16 réussis sur 16 |
+
+Aucun scénario sauté dans cette sélection. Les 45 réussites initiales n’ont pas été rejouées. Les contrôles portent notamment sur les données conservées, les changements concurrents, le nouvel accord et les écritures réellement acceptées après interruption. Les bancs WebDAV distinguent les réservations abandonnées par ce poste des verrous natifs que l’application ne peut pas reprendre de force. Voir les [garanties par fournisseur](../../docs/dev/traiter/pseudonymisation/fournisseurs.md#webdav).
+
+Les dix scénarios WebDAV avec relance attendaient jusqu’à deux minutes chacun une fenêtre réservée à la première ouverture. Après correction de cette attente et des vérifications obsolètes, leur durée cumulée est passée d’environ 31 minutes en échec à 7 minutes en réussite. Ces durées mesurent les scénarios de test, pas le coût des opérations dans l’application.
+
+Restent notamment à vérifier les échanges de correspondances WebDAV, hors de cette sélection, et à comparer les appels distants avec `7ec3913`, y compris à l’ouverture et à l’annulation. Confronter les résultats à l’inventaire et faire relire les prototypes par des utilisateurs. Les captures de travail ne sont pas publiées.
