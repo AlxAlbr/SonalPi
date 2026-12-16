@@ -288,6 +288,15 @@ describe('ClientWebDAV — contrat de préconditions', () => {
 })
 
 describe('analyserMultistatus — mini-parseur XML borné', () => {
+  test('un bilan exige la version et le droit de lecture dans une réponse réussie', () => {
+    const prop = '<d:propstat><d:prop><d:getetag>&quot;v1&quot;</d:getetag><oc:permissions>RG</oc:permissions></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>'
+    const lisible = (contenu: string) => analyserMultistatus(`<d:response><d:href>/e1.json</d:href>${contenu}</d:response>`, true)[0].lectureAutorisee
+    expect(lisible(prop)).toBe(true)
+    expect(lisible(prop.replace('200 OK', '403 Forbidden'))).toBe(false)
+    expect(lisible(prop.replace('RG', 'G'))).toBe(false)
+    expect(lisible(prop.replace('&quot;v1', 'W/&quot;v1'))).toBe(false)
+    expect(lisible(prop + prop)).toBe(false)
+  })
   it('lit préfixes variés, entités, barres finales de collections', () => {
     const xml = `<?xml version="1.0"?>
 <D:multistatus xmlns:D="DAV:">

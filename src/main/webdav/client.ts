@@ -83,6 +83,7 @@ const DELAIS_PAR_DEFAUT: DelaisWebDAV = {
 /** Entrée d'un PROPFIND Depth:1 : chemin relatif + ETag (+ indicateur dossier,
  *  pour que le miroir distingue `entretiens/` d'un fichier homonyme). */
 export interface EntreePropfind {
+  lectureAutorisee?: boolean
   chemin: string // relatif à la racine du corpus, sans barre initiale
   etag: string | null // null = le serveur n'expose pas d'ETag (anomalie signalable)
   dossier: boolean
@@ -283,10 +284,11 @@ export class ClientWebDAV {
   /** PROPFIND Depth:1 sur un dossier relatif (« », « entretiens »).
    *  Renvoie les entrées ENFANTS (la collection interrogée elle-même est
    *  exclue), triées par chemin pour un diff déterministe. */
-  async propfind(dossierRelatif: string): Promise<EntreePropfind[]> {
+  async propfind(dossierRelatif: string, verifierLecture = false): Promise<EntreePropfind[]> {
     const corps = `<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:">
   <d:prop>
+    ${verifierLecture ? '<oc:permissions xmlns:oc="http://owncloud.org/ns"/>' : ''}
     <d:getetag/>
     <d:resourcetype/>
     <d:getcontentlength/>
@@ -294,7 +296,7 @@ export class ClientWebDAV {
   </d:prop>
 </d:propfind>`
     const xml = await this.requete<string>('PROPFIND', dossierRelatif, {
-      entetes: { Depth: '1', 'Content-Type': 'application/xml' },
+      entetes: { Depth: '1', 'Content-Type': 'application/xml', ...(verifierLecture ? { 'Cache-Control': 'no-cache' } : {}) },
       corps,
       statutsOk: [207],
       traiter: (reponse) => reponse.text(),
@@ -307,7 +309,7 @@ export class ClientWebDAV {
       '',
     )
     const cible = [cheminRacine, dossierRelatif].filter(Boolean).join('/')
-    return analyserMultistatus(xml)
+    return analyserMultistatus(xml, verifierLecture)
       .filter((e) => e.chemin === cible || e.chemin.startsWith(`${cible}/`))
       // La collection interrogée elle-même est exclue ;
       // seules ses entrées enfants reviennent, en chemins relatifs à la racine du corpus.
@@ -821,7 +823,16 @@ function valeurBalise(bloc: string, nomLocal: string): string | null {
   return texte.length ? decoderXml(texte) : ''
 }
 
-export function analyserMultistatus(xml: string): EntreePropfind[] {
+/** Nextcloud doit confirmer ensemble la version et le droit de lecture. */
+function lectureConfirmee(bloc: string, etag: string | null): boolean {
+  const proprietes = bloc.match(/<(?:[\w.-]+:)?propstat\b[\s\S]*?<\/(?:[\w.-]+:)?propstat>/gi) ?? []
+  if (!etag || !/^"[^"\r\n]+"$/.test(etag)) return false
+  const versions = proprietes.filter(p => valeurBalise(p, 'getetag') !== null)
+  return versions.length === 1 && /^HTTP\/\S+ 200\b/.test(valeurBalise(versions[0], 'status') ?? '')
+    && valeurBalise(versions[0], 'getetag') === etag && (valeurBalise(versions[0], 'permissions') ?? '').includes('R')
+}
+
+export function analyserMultistatus(xml: string, verifierLecture = false): EntreePropfind[] {
   const sorties: EntreePropfind[] = []
   // Blocs `<response>` (préfixe quelconque ou absent).
   const blocs = xml.match(/<(?:[\w.-]+:)?response\b[\s\S]*?<\/(?:[\w.-]+:)?response>/gi) ?? []
@@ -844,6 +855,7 @@ export function analyserMultistatus(xml: string): EntreePropfind[] {
     sorties.push({
       chemin,
       etag: etagBrut ? retirerGuillemets(etagBrut) : null,
+      ...(verifierLecture ? { lectureAutorisee: lectureConfirmee(bloc, etagBrut) } : {}),
       dossier,
       ...(taille !== undefined ? { taille } : {}),
       ...(typeMime ? { typeMime } : {}),

@@ -40,6 +40,11 @@ Le scan est une requête. Il ne pose aucune annotation et n’écrit aucun compt
 dans les fichiers. Le détail porte une empreinte du texte, des annotations et de
 la définition afin de refuser l’application d’un choix devenu périmé.
 
+Après une synchronisation sans changement, le panneau conserve les compteurs
+à jour et les choix en cours. Un changement du miroir invalide le scan ; le
+bouton **Actualiser** force aussi sa lecture. Ce mécanisme ne remplace pas
+le bilan sur les données publiées avant une modification de règle.
+
 L’application en lot depuis le corpus écrit chaque entretien séparément. Les
 poses, retraits, ajouts d’exception et retraits d’exception sont explicites ; une
 liste vide ne signifie jamais « appliquer partout ».
@@ -54,6 +59,15 @@ une variante qui n’appartient plus à la règle.
 `messagesPseudonymisation.ts` formule les effectifs et les états à partir des données de l’opération, pas des compteurs du tableau. `BilanRegleAnon.vue` présente les obstacles, les conséquences communes et les passages. Les commandes et les conditions du consentement restent propres à chaque opération. Les erreurs techniques ne sont pas recopiées dans la fenêtre.
 
 La fenêtre prépare le bilan à l’ouverture quand la demande est complète et autorisée. Un changement de nom annule le bilan et l’accord ; **Voir les changements** demande une nouvelle lecture. Une préparation n’applique rien. La confirmation consomme le jeton et le service revalide les données. Un refus local `bilan-perime` du renommage est distinct d’une interruption après envoi.
+
+#### Lectures des bilans partagés
+
+La suppression, la dissociation, le renommage, les retraits de variante ou d’alias et l’aperçu d’import partagent en mémoire les textes d’un inventaire complet. La première lecture les récupère sur le serveur, pas dans le miroir modifiable. Chaque demande recalcule son bilan et son accord reste indépendant.
+
+- GitLab (`gitlab/correspondances.ts`) : résoudre la branche. Au même commit, reprendre les textes du contexte. Sinon, relire `corpus.crp` et comparer les identifiants de contenu des entretiens dans l’arbre de ce commit. Une version absente impose de relire le fichier.
+- Nextcloud (`distant/bilanAnonWebDAV.ts`) : conserver les deux lectures de `corpus.crp` encadrant le bilan. Entre les deux, interroger le dossier `entretiens` une fois. Réutiliser un texte de la connexion uniquement si le serveur confirme le droit de lecture et le même ETag fort, sans ambiguïté ni taille contradictoire.
+
+Sans inventaire exploitable, le bilan revient aux lectures individuelles. Un échec de lecture n’est pas compensé par un ancien texte. La liste des membres, les limites de volume et les contrôles de disponibilité restent applicables. Les reprises et les vérifications avant écriture n’utilisent pas cette optimisation.
 
 **Vérifier l’état** ne répète pas l’écriture. **Voir la suite** demande un bilan des changements restants avant un nouvel accord. Une copie incomplète après enregistrement en ligne exige une actualisation ou une réouverture, jamais un deuxième envoi. Un suivi introuvable n’est pas un succès. Pour l’import WebDAV, la commande de reprise avec accord explicite contrôle les versions avant de terminer les fichiers restants.
 

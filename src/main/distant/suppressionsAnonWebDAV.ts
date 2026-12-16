@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { ouvrirBilanWebDAV } from './bilanAnonWebDAV'
 import { ErreurHttp, type ClientWebDAV } from '../webdav/client'
 import type { VerrouProvider } from '../verrous/types'
 import { FORMAT_VERSION, type CorpusFichier, type EntretienFichier } from '../../shared/format'
@@ -82,7 +83,7 @@ export class SuppressionsAnonWebDAV {
     if (this.lireSuivi()) throw new Error('Un lot de suppression reste à reprendre.')
     this.enCours = true
     try {
-      const s = await this.lireInventaire()
+      const s = await this.lireInventaire(undefined, true)
       if (s.corpus.suppressionAnon !== undefined) throw new Error('Une suppression publiée est déjà engagée.')
       return this.memoriser(s, demande)
     } finally { this.enCours = false }
@@ -368,9 +369,10 @@ export class SuppressionsAnonWebDAV {
       }
     }
   }
-  private async lireInventaire(maintenir?: () => Promise<void>): Promise<Instantane> {
+  private async lireInventaire(maintenir?: () => Promise<void>, premierBilan = false): Promise<Instantane> {
     await maintenir?.()
     const premier = await this.lire('corpus.crp'), corpus = this.corpus(premier.contenu)
+    const bilan = premierBilan ? await ouvrirBilanWebDAV(this.deps.client) : null
     const entretiens: Instantane['entretiens'] = []
     let octets = Buffer.byteLength(premier.contenu)
     if (octets > 64 * 1024 * 1024) throw new InventaireTropGrand('L’inventaire de suppression dépasse 64 Mio.')
@@ -378,10 +380,11 @@ export class SuppressionsAnonWebDAV {
       await maintenir?.()
       try {
         if (!idImportWebDAVSain(id)) throw new Error()
-        const source = await this.lire(`entretiens/${id}.json`)
+        const source = bilan?.retrouver(id) ?? await this.lire(`entretiens/${id}.json`)
         octets += Buffer.byteLength(source.contenu)
         if (octets > 64 * 1024 * 1024) throw new InventaireTropGrand('L’inventaire de suppression dépasse 64 Mio.')
         entretiens.push({ id, titre: membre.titre ?? id, data: this.entretien(source.contenu), source })
+        bilan?.noter(id, source)
       } catch (e) {
         if (e instanceof InventaireTropGrand) throw e
         entretiens.push({ id, titre: membre.titre ?? id })
@@ -390,6 +393,7 @@ export class SuppressionsAnonWebDAV {
     await maintenir?.()
     const dernier = await this.lire('corpus.crp')
     if (dernier.etag !== premier.etag || dernier.contenu !== premier.contenu) throw new Error('Le corpus a changé pendant l’inventaire. Recalculez la suppression.')
+    bilan?.terminer(entretiens.length)
     return { corpus, sourceCorpus: dernier, entretiens }
   }
   private async lire(chemin: string): Promise<Lecture> {

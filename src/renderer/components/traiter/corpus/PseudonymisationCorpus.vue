@@ -886,12 +886,13 @@ watch(scanAnonCharge, (charge) => {
   suppression.value = null
   suppressionEnCours.value = false
 }, { flush: 'sync' })
-async function actualiserPanneau() {
-  await charger(true)
+async function actualiserPanneau(force = true) {
+  // Un tirage sans changement ne périme pas les compteurs.
+  if (force || !scanFrais.value) await charger(true)
   if (props.actif && !retraitVariante.value && !retraitVarianteEnCours.value && !ajoutVarianteEnCours.value) await lireSuiviRetraitVariante()
 }
 watch(dernierTirage, () => {
-  if (props.actif && vue.value === 'corpus') void actualiserPanneau()
+  if (props.actif && vue.value === 'corpus') void actualiserPanneau(false)
 })
 function surResize() { bornerLargeur() }
 onMounted(() => {
@@ -913,7 +914,7 @@ onUnmounted(() => {
         titre="Pseudonymisation"
         aide="Les règles partagées par tous les entretiens du corpus."
       >
-          <button class="actualiser-pseudo" :disabled="scanAnonEnCours" @click="actualiserPanneau">{{ scanAnonEnCours ? 'Actualisation…' : '⟳ Actualiser' }}</button>
+          <button class="actualiser-pseudo" :disabled="scanAnonEnCours" @click="actualiserPanneau()">{{ scanAnonEnCours ? 'Actualisation…' : '⟳ Actualiser' }}</button>
           <div class="pseudo-outils-regles">
             <button aria-label="Import règles" title="Importer des règles ou des pseudonymes depuis un fichier" @click="ouvrirEchanges('import')">Import règles <span aria-hidden="true">📥</span></button>
             <button aria-label="Export règles" title="Exporter une table de règles et de pseudonymes" @click="ouvrirEchanges('export')">Export règles <span aria-hidden="true">📤</span></button>

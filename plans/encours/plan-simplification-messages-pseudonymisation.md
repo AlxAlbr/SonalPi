@@ -1,6 +1,6 @@
 # Plan — Simplifier les messages et les actions de pseudonymisation
 
-**Statut : parcours distants ciblés validés ; mesures de performance, fin de recette et relecture utilisateur à terminer.** Point de départ : V2, branche `travail-pseudoV2max`, commit `7ec3913`.
+**Statut : bilan automatique conservé, lectures incrémentales mesurées et correspondances WebDAV vérifiées ; fin de recette et relecture utilisateur à terminer.** Point de départ : V2, branche `travail-pseudoV2max`, commit `7ec3913`.
 
 ## 1. Résultat attendu
 
@@ -203,7 +203,7 @@ Chaque lot doit pouvoir être relu et testé séparément. Distinguer dans les c
 
 - [ ] Commencer par `RenommageVarianteAnon.vue` et `SuppressionRegleAnon.vue`, puis `DissociationRegleAnon.vue`, `RetraitVarianteAnon.vue`, `RetraitAliasAnon.vue`, `FormulaireRegleAnon.vue` et `EditionPseudosAnon.vue`.
 - [ ] Appliquer les maquettes, distinguer les règles sans usage, masquer les chiffres sans intérêt, replier les détails et associer les obstacles à des titres d’entretiens lisibles.
-- [ ] D’abord conserver le déroulement actuel. Dans un changement séparé, préparer automatiquement un bilan en lecture seule quand les données nécessaires sont connues et la consultation autorisée. Ne pas doubler une préparation déjà automatique. Pour un nouveau nom, attendre la fin de la saisie ou proposer `Voir les changements`, sans analyser à chaque frappe.
+- [x] Préparer automatiquement le bilan local et distant quand la demande est complète et autorisée. Ne pas doubler le bilan déjà automatique du retrait d’alias. Aucune analyse à chaque frappe : après modification du nom dans le bilan, `Voir les changements` demande un nouveau calcul.
 - [ ] Vérifier qu’ouvrir, fermer, revenir en arrière ou changer de règle ne déclenche jamais une application. Une préparation ne vaut pas confirmation.
 
 **Sortie :** l’effet et le risque sont compréhensibles sans déplier le détail ; chaque variante destructive reste explicitement confirmée.
@@ -291,7 +291,7 @@ Comparaison avec `7ec3913` sur données fictives, dans Chromium. Comptage des gr
 | Retrait de variante local, 32 passages dont 2 exceptions dans 5 entretiens | 123 → 61 | 123 → 61 | 0 → 0 |
 | Suppression GitLab incertaine après 3 entretiens | 140 → 21 | Aucune écriture proposée | 0 → 0 |
 
-La réduction reste inférieure à la cible indicative sur plusieurs bilans : les conséquences pour les exceptions, la visibilité des noms, le Journal et le consentement restent explicites. Pour une suppression, une dissociation ou un retrait de variante en ligne, la première lecture ne demande plus de clic de préparation ; une reprise exige toujours une vérification et un nouvel accord avant écriture.
+La réduction reste inférieure à la cible indicative sur plusieurs bilans : les conséquences pour les exceptions, la visibilité des noms, le Journal et le consentement restent explicites. Pour une suppression, une dissociation, un retrait de variante ou un renommage prérempli en ligne, le clic de préparation est supprimé (1 → 0). Une reprise exige toujours une vérification et un nouvel accord avant écriture.
 
 ### Recette distante ciblée
 
@@ -304,4 +304,56 @@ Aucun scénario sauté dans cette sélection. Les 45 réussites initiales n’on
 
 Les dix scénarios WebDAV avec relance attendaient jusqu’à deux minutes chacun une fenêtre réservée à la première ouverture. Après correction de cette attente et des vérifications obsolètes, leur durée cumulée est passée d’environ 31 minutes en échec à 7 minutes en réussite. Ces durées mesurent les scénarios de test, pas le coût des opérations dans l’application.
 
-Restent notamment à vérifier les échanges de correspondances WebDAV, hors de cette sélection, et à comparer les appels distants avec `7ec3913`, y compris à l’ouverture et à l’annulation. Confronter les résultats à l’inventaire et faire relire les prototypes par des utilisateurs. Les captures de travail ne sont pas publiées.
+Complément hors de cette sélection : `e2e/correspondances-webdav.e2e.ts`, 4/4 sur Nextcloud A et 4/4 sur B, sans saut. Vérification de l’avertissement de confidentialité, des données conservées et des reprises après relance sans rejeu.
+
+Essai avec préparation manuelle, non retenue : 796 tests Vitest, 37 scénarios Electron locaux, 5 sur chaque Nextcloud et 12 sur GitLab réussis, sans saut dans cette sélection. Sur GitLab, 11 réussites au premier passage et une relance isolée réussie après une erreur de résolution DNS (`EAI_AGAIN`). Construction, vérification des types et tests documentaires réussis. Ces relances ciblées ne constituent pas une réexécution de toute la campagne initiale.
+
+### Coût des opérations sur corpus partagé avant réutilisation des lectures
+
+**Décision : garder le bilan automatique**, y compris en ligne. L’essai manuel évitait la lecture en cas d’annulation avant bilan, mais imposait un clic supplémentaire à chaque opération. Les mesures de la variante manuelle ne décrivent donc pas l’interface retenue. La lecture anticipée à l’ouverture reste un écart au garde-fou de performance en cas d’annulation.
+
+Comparaison Electron entre `7ec3913`, `e74c401` (automatique, retenu) et l’essai manuel. Corpus synthétique de trois entretiens, dont deux concernés, même règle et profils neufs. Sonde temporaire sur `fetch` du processus principal installée avant connexion, limitée au projet GitLab ou au dossier WebDAV. Compteurs remis à zéro après ouverture du corpus et entre les étapes. Les actions du second poste sont exclues. Les temps sont des observations ponctuelles, pas une garantie de latence.
+
+| Action | Lectures à l’ouverture : référence → automatique → manuel | Lectures de l’ouverture au bilan demandé : référence → manuel |
+|---|---:|---:|
+| Suppression, dissociation, retrait de variante (chacun) | 0 → 5 → 0 | 5 → 5 |
+| Renommage prérempli GitLab | 0 → 7 → 0 | 7 → 7 |
+| Renommage prérempli WebDAV | 0 → 6 → 0 | 6 → 6 |
+| Import de correspondances | 0 → 0 → 0 | 5 → 5 après sélection du fichier |
+| Retrait d’alias | 5 → 5 → 5 | 5 → 5 |
+
+Le bilan demandé lit chaque entretien une fois. Aucun verrou ni écriture pendant ces préparations ; annuler avant ou après bilan n’ajoute aucun appel. Pour l’alias, choisir « Garder » ajoute zéro appel, puis passer à « Retirer » et revenir à « Garder » coûte cinq lectures par changement, comme à la référence. L’alias et les douze entretiens ont été mesurés sur GitLab et Nextcloud B. Sur A, comparaison directe référence → manuel pour les autres opérations.
+
+**Douze entretiens, suppression.** À l’ouverture, 0 → 14 → 0 lectures. Durée jusqu’à la fenêtre utilisable : 69 → 874 → 58 ms sur GitLab, 56 → 3 429 → 61 ms sur Nextcloud B. Le bilan demandé reste à 14 lectures (904 → 907 ms sur GitLab, 3 971 → 3 954 ms sur B). Ordre des trois mesures : référence → automatique → manuel. L’économie de l’essai manuel porte sur l’annulation avant bilan, pas sur la vérification des données.
+
+**Suppression partielle et reprise.** Un autre poste tient le deuxième entretien au premier accord, puis le rend. Vérification de la case décochée, nouvel accord et contrôle distant de la disparition de la règle et du suivi. Les compteurs ci-dessous sont identiques à la référence. Les durées additionnent les trois étapes, hors bilan initial et intervention du second poste.
+
+| Banc | Appels HTTP : premier accord / bilan de reprise / dernier accord | Lectures | Demandes d’acquisition ou reprise de verrou | Écritures métier HTTP | Durée référence → manuel |
+|---|---:|---:|---:|---:|---:|
+| GitLab | 32 / 5 / 29 | 43 | 10 | 4 | 11,77 → 11,75 s |
+| Nextcloud A | 43 / 5 / 42 | 46 | 4 | 4 | 27,54 → 26,00 s |
+| Nextcloud B | 44 / 5 / 42 | 47 | 4 | 4 | 27,04 → 26,47 s |
+
+Les appels incluent la gestion des verrous ; les acquisitions sont des demandes, pas un décompte des droits obtenus. Un commit GitLab peut modifier plusieurs fichiers. Les compteurs réseau concordent sur les 94 étapes comparées, sans mesure directe du temps processeur. Seule la suppression a été comparée jusqu’à l’écriture et à la reprise ; pour les autres actions, cette mesure porte sur l’ouverture, le bilan et l’annulation.
+
+### Détection des changements et réutilisation des lectures
+
+Le repérage des occurrences et la synchronisation du miroir sont distincts du bilan d’une modification. `MiroirDistant.tirer()` compare déjà les versions par fichier. Le bilan automatique vérifie ses propres sources publiées, indépendamment du miroir. Un entretien peut changer sans modification de `corpus.crp`.
+
+- [x] Ne pas relancer l’analyse locale du panneau après une synchronisation si les compteurs restent à jour. Conserver le suivi des opérations, la lecture après invalidation et l’actualisation manuelle (`test/retraitVarianteAnonPanneau.test.ts`).
+- [x] Réutiliser en mémoire les sources publiées vérifiées, de manière limitée au corpus et à la session. Sur GitLab, comparer le commit de la branche, puis les identifiants des fichiers si nécessaire. Sur Nextcloud, comparer les versions fortes des fichiers d’`entretiens/` par inventaire groupé et vérifier `corpus.crp`. Ne pas se fier à la seule copie locale ni à une date.
+- [x] Mesurer à froid, à l’identique et après une modification isolée par un autre poste. Vérifier aussi les ajouts, suppressions, changements de droits et versions absentes ou ambiguës. Sans preuve, relire ou bloquer. Ne réutiliser ni accord ni jeton ; préserver la revalidation avant écriture et les contrôles de disponibilité.
+
+**Mesures après optimisation.** Même sonde Electron, suppression sur douze entretiens, annulation puis réouverture. Le deuxième compte a ensuite modifié uniquement `e3.json`, sans changer `corpus.crp`. Le bilan suivant identifie bien trois entretiens concernés au lieu de deux. Les cellules indiquent les requêtes HTTP puis la durée jusqu’à l’affichage du bilan. Mesures ponctuelles sur bancs locaux, pas une moyenne.
+
+| Banc | Premier bilan | Sans changement | Un entretien modifié |
+|---|---:|---:|---:|
+| GitLab | 14 / 1 383 ms | 1 / 139 ms | 4 / 347 ms |
+| Nextcloud A | 14 / 3 900 ms | 3 / 874 ms | 4 / 1 359 ms |
+| Nextcloud B | 14 / 3 920 ms | 3 / 1 384 ms | 4 / 1 361 ms |
+
+Les trois colonnes représentent respectivement **12, 0, 1** téléchargements d’entretiens. L’annulation n’ajoute aucun appel. La première ouverture garde son coût, même en cas d’annulation. Le bénéfice concerne les bilans suivants, y compris d’autres actions sur le même corpus. Le bilan est recalculé en mémoire. Sans preuve de version, la vérification des métadonnées peut s’ajouter à une lecture complète (arbre paginé sur GitLab, inventaire du dossier sur Nextcloud).
+
+Avec trois entretiens, contrôle des aperçus de suppression, dissociation, retrait de variante, renommage, import et retrait d’alias. Sur GitLab et Nextcloud B, passer de « Garder » à « Retirer » puis revenir à « Garder » ne retélécharge aucun entretien inchangé. Pour la suppression partielle, les volumes premier accord / bilan de reprise / dernier accord restent ceux de la référence sur les trois bancs ; contrôle du résultat publié. Les tests de `test/gitlab/suppressionsAnon.test.ts` et `test/webdav/suppressionsAnon.test.ts` vérifient notamment qu’un ancien consentement ne peut pas couvrir un nouvel entretien.
+
+Restent la confrontation à l’inventaire, la fin de la revue ergonomique et d’accessibilité et la relecture des prototypes par des utilisateurs. Les captures de travail ne sont pas publiées.

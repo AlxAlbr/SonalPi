@@ -31,6 +31,18 @@ async function preparer() { nouveau('Nouvelle'); await rendu(); bouton('Voir les
 async function confirmer() { document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(); await rendu() }
 function detruire(app: App) { app.unmount(); apps.splice(apps.indexOf(app), 1) }
 
+test.each(['gitlab', 'webdav'] as const)('%s : un seul bilan automatique, aucune nouvelle lecture à la frappe ou à l’annulation', async (fournisseur) => {
+  const b = await monter(true, fournisseur, 'Nouvelle')
+  expect(b.api.apercuRenommageAnon).toHaveBeenCalledOnce()
+  expect(document.querySelector<HTMLInputElement>('input[type=checkbox]')!.checked).toBe(false)
+  nouveau('Autre'); await rendu()
+  expect(document.querySelector('input[type=checkbox]')).toBeNull()
+  bouton('Annuler').click(); await rendu()
+  expect(b.fermer).toHaveBeenCalledOnce()
+  expect(b.api.apercuRenommageAnon).toHaveBeenCalledOnce()
+  expect(b.api.renommerVarianteAnon).not.toHaveBeenCalled()
+})
+
 test('saisie transmise au bilan ; un slash ne peut pas devenir un pseudonyme littéral par renommage', async () => {
   const b = await monter(true, 'local', 'Nouvelle')
   expect(document.querySelector('textarea')!.value).toBe('Nouvelle')

@@ -6,6 +6,7 @@ import {
   ErreurGitLab,
   TAILLE_MAX_DOCUMENT_GITLAB,
 } from './client'
+import { LecteurGitLab } from './lecture'
 import { DUREE_BAIL_GITLAB_MS } from './parametresSession'
 
 export const DUREE_BAIL_MS = DUREE_BAIL_GITLAB_MS
@@ -34,6 +35,7 @@ export interface ActionCommitGitLab {
 }
 
 export interface FichierGitLab {
+  blobId?: string
   chemin: string
   commitId: string
   contenu: string
@@ -46,6 +48,7 @@ export interface GardeFichierGitLab {
 }
 
 export interface DepotCommitsGitLab {
+  inventorierBlobs?(dossier: string, sha: string): Promise<Map<string, string>>
   lireFichier(chemin: string, ref: string): Promise<FichierGitLab | null>
   /** Métadonnées nécessaires à une garde, sans télécharger le contenu. */
   lireGardeFichier(chemin: string, ref: string): Promise<GardeFichierGitLab | null>
@@ -171,11 +174,22 @@ interface BrancheGitLab {
 export class DepotCommitsGitLabClient implements DepotCommitsGitLab {
   constructor(private readonly client: ClientGitLab) {}
 
+  async inventorierBlobs(dossier: string, sha: string): Promise<Map<string, string>> {
+    const fichiers = new Map<string, string>()
+    for (const entree of await new LecteurGitLab(this.client, sha).inventorier(dossier)) {
+      if (entree.empreinte?.type === 'gitlab-blob' && /^[a-f0-9]{40}$/.test(entree.empreinte.valeur)) {
+        fichiers.set(entree.chemin, entree.empreinte.valeur)
+      }
+    }
+    return fichiers
+  }
+
   async lireFichier(chemin: string, ref: string): Promise<FichierGitLab | null> {
     verifierCheminGitLab(chemin)
     try {
       const reponse = await this.client.lireJson<{
         file_path: string
+        blob_id?: string
         content: string
         encoding: string
         last_commit_id: string
@@ -197,6 +211,7 @@ export class DepotCommitsGitLabClient implements DepotCommitsGitLab {
       return {
         chemin,
         commitId: reponse.corps.last_commit_id,
+        ...(reponse.corps.blob_id ? { blobId: reponse.corps.blob_id } : {}),
         contenu,
         executable: reponse.corps.execute_filemode,
       }

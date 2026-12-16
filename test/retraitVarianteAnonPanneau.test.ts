@@ -16,7 +16,7 @@ function modeleDe() {
     rafraichirScanAnon: vi.fn(async () => true), rafraichirReglesAnon: vi.fn(async () => {}), perimerScanAnon: vi.fn(),
     scanAnonCharge: ref(true), scanAnonPerime: ref(false), scanAnonEnCours: ref(false), scanAnonErreur: ref<string | null>(null),
     paramsAnon: ref({ prioriteValidation: 'corpus' }), majParamsAnon: vi.fn(), lectureSeule: ref(false), badgeVerrou: vi.fn(() => null),
-    capacitesDisponibles, pseudonymisationLigneEditable: vi.fn(() => true), gesteDisponible: vi.fn(() => capacitesDisponibles.value), vue: ref('corpus'), dernierTirage: ref(null),
+    capacitesDisponibles, pseudonymisationLigneEditable: vi.fn(() => true), gesteDisponible: vi.fn(() => capacitesDisponibles.value), vue: ref('corpus'), dernierTirage: ref<string | null>(null),
     fournisseurCourant: ref<string | null>('gitlab'), demandeDissociationAnon: ref(null), revisionCorpus: ref(1),
   }
 }
@@ -45,6 +45,23 @@ function apiDe(suivi: SuiviRetraitVarianteAnon) {
     apercuRetraitVarianteAnon: vi.fn(), apercuRepriseRetraitVarianteAnon: vi.fn(), retirerVarianteAnon: vi.fn(),
   }
 }
+
+test('sans changement, le tirage vérifie le suivi sans relire les entretiens', async () => {
+  const { modele, api } = await monter()
+  modele.rafraichirScanAnon.mockClear()
+  api.suiviRetraitVarianteAnon.mockClear()
+  modele.dernierTirage.value = '2026-01-01T10:00:00Z'; await rendu()
+  expect(modele.rafraichirScanAnon).not.toHaveBeenCalled()
+  expect(api.suiviRetraitVarianteAnon).toHaveBeenCalledOnce()
+
+  modele.scanAnonPerime.value = true
+  modele.dernierTirage.value = '2026-01-01T10:01:00Z'; await rendu()
+  expect(modele.rafraichirScanAnon).toHaveBeenCalledOnce()
+
+  modele.scanAnonPerime.value = false
+  bouton('⟳ Actualiser').click(); await rendu()
+  expect(modele.rafraichirScanAnon).toHaveBeenCalledTimes(2)
+})
 
 test('suivi persistant visible sans préparation distante automatique, y compris politique fermée', async () => {
   const b = await monter(); b.modele.capacitesDisponibles.value = false; await rendu()

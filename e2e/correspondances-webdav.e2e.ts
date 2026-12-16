@@ -47,7 +47,7 @@ async function connecter(page: Page, url: string, nouveau: boolean) {
   for (let n = 0; n < await secrets.count(); n++) await secrets.nth(n).fill('max-max-1234')
   await page.locator('.modale-distant .mini.ouvrir').first().click()
   // Première ouverture de ce corpus sur le poste : l'aiguillage mène aux entretiens.
-  await fermerAiguillage(page, 'entretiens', 120_000)
+  if (nouveau) await fermerAiguillage(page, 'entretiens', 120_000)
   await expect(page.locator('.corpus-ecran')).toBeVisible({ timeout: 90_000 })
 }
 async function dialogue(page: Page) {
@@ -60,7 +60,8 @@ async function dialogue(page: Page) {
 async function preparer(page: Page) {
   const modal = await dialogue(page)
   await modal.getByLabel('Fichiers JSON').setInputFiles({ name: 'synthetique.json', mimeType: 'application/json', buffer: Buffer.from(documentsImportWebDAV[0].texte) })
-  await expect(modal).toContainText('Fermez tous les entretiens sur ce poste')
+  await expect(modal).toContainText('Ce fichier contient les noms d’origine. Gardez-le confidentiel.')
+  await expect(modal).toContainText('Fermez tous les entretiens sur ce poste', { timeout: 90_000 })
   const cibles = modal.locator('table').nth(1).locator('tbody tr')
   await expect(cibles).toHaveCount(4, { timeout: 90_000 })
   const confirmer = modal.getByRole('button', { name: 'Confirmer l’import ciblé', exact: true })

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { ouvrirBilanWebDAV } from './bilanAnonWebDAV'
 import { ErreurHttp, type ClientWebDAV } from '../webdav/client'
 import { ProviderFilesLock } from '../verrous/providerFilesLock'
 import type { ContenuVerrou, VerrouProvider } from '../verrous/types'
@@ -86,7 +87,7 @@ export class RetraitsVarianteAnonWebDAV {
     if (this.lireSuivi()) throw new Error('Un retrait de variante reste à reprendre.')
     this.enCours = true
     try {
-      const s = await this.lireInventaire()
+      const s = await this.lireInventaire(undefined, true)
       if (s.corpus.retraitVarianteAnon !== undefined || s.corpus.suppressionAnon !== undefined || s.corpus.dissociationAnon !== undefined) throw new Error('Une opération publiée est déjà engagée.')
       return this.memoriser(s, demande)
     } finally { this.enCours = false }
@@ -377,9 +378,10 @@ export class RetraitsVarianteAnonWebDAV {
       }
     }
   }
-  private async lireInventaire(maintenir?: () => Promise<void>): Promise<Instantane> {
+  private async lireInventaire(maintenir?: () => Promise<void>, premierBilan = false): Promise<Instantane> {
     await maintenir?.()
     const premier = await this.lire('corpus.crp'), corpus = this.corpus(premier.contenu)
+    const bilan = premierBilan ? await ouvrirBilanWebDAV(this.deps.client) : null
     const entretiens: Instantane['entretiens'] = []
     let octets = Buffer.byteLength(premier.contenu)
     if (octets > 64 * 1024 * 1024) throw new InventaireTropGrand('L’inventaire de retrait dépasse 64 Mio.')
@@ -387,10 +389,11 @@ export class RetraitsVarianteAnonWebDAV {
       await maintenir?.()
       try {
         if (!idImportWebDAVSain(id)) throw new Error()
-        const source = await this.lire(`entretiens/${id}.json`)
+        const source = bilan?.retrouver(id) ?? await this.lire(`entretiens/${id}.json`)
         octets += Buffer.byteLength(source.contenu)
         if (octets > 64 * 1024 * 1024) throw new InventaireTropGrand('L’inventaire de retrait dépasse 64 Mio.')
         entretiens.push({ id, titre: membre.titre ?? id, data: this.entretien(source.contenu), source })
+        bilan?.noter(id, source)
       } catch (e) {
         if (e instanceof InventaireTropGrand) throw e
         entretiens.push({ id, titre: membre.titre ?? id })
@@ -399,6 +402,7 @@ export class RetraitsVarianteAnonWebDAV {
     await maintenir?.()
     const dernier = await this.lire('corpus.crp')
     if (dernier.etag !== premier.etag || dernier.contenu !== premier.contenu) throw new Error('Le corpus a changé pendant l’inventaire. Recalculez le retrait.')
+    bilan?.terminer(entretiens.length)
     return { corpus, sourceCorpus: dernier, entretiens }
   }
   private async lire(chemin: string): Promise<Lecture> {

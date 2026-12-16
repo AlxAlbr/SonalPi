@@ -80,7 +80,7 @@ export class RetraitsVarianteAnonGitLab {
       this.verifierContexte('preparation')
       this.exigerDisponible()
       if (this.lireSuivi()) throw new Error('Un retrait de variante reste à reprendre.')
-      const s = await this.lecteur.lireInstantane()
+      const s = await this.lecteur.lireBilan()
       exigerAbsenceSuppressionAnon(s.corpus)
       return this.memoriser(s, demande)
     })

@@ -22,6 +22,58 @@ const reprendre = async (b: Banc, s = b.service) => s.appliquer((await s.prepare
 const fichierJournal = (b: Banc) => join(b.dir, '.suppression-anon-gitlab.json')
 
 describe('suppression GitLab — moteur non activé dans l’application', () => {
+  test('un commit inchangé évite les téléchargements ; seul le nouveau fichier est relu au bilan suivant', async () => {
+    const b = banc(), depot = b.depot
+    const lire = depot.lireFichier.bind(depot)
+    vi.spyOn(depot, 'lireFichier').mockImplementation(async (chemin, ref) => {
+      const fichier = await lire(chemin, ref)
+      return fichier && { ...fichier, blobId: fichier.commitId }
+    })
+    const inventorierBlobs = vi.fn(async () => new Map([...depot.fichiers].map(([p, f]) => [p.split('/').at(-1)!, f.commitId])))
+    Object.assign(depot, { inventorierBlobs })
+    const tete = vi.spyOn(depot, 'resoudreTete')
+    const premier = await b.preparer()
+    expect(depot.lectures.size).toBe(4)
+    depot.lectures.clear()
+    premier.regle.pseudos = ['Faux']
+    const suivant = await b.preparer()
+    expect(suivant.regle.pseudos).toEqual(['Claire', 'Rebecca'])
+    expect(suivant.token).not.toBe(premier.token)
+    expect(tete).toHaveBeenCalledTimes(2)
+    expect(depot.lectures.size).toBe(0)
+    expect(inventorierBlobs).not.toHaveBeenCalled()
+
+    const chemin = 'racine/entretiens/e3.json'
+    const { id } = await depot.publierCommit('main', 'Modification distante', [{ action: 'update', file_path: chemin,
+      last_commit_id: depot.fichiers.get(chemin)!.commitId, content: JSON.stringify(b.lire('e1')) }])
+    const modifie = await b.preparer()
+    expect(modifie.bilan.entretiens).toBe(3)
+    expect(inventorierBlobs).toHaveBeenCalledWith('racine/entretiens', id)
+    expect([...depot.lectures.keys()]).toEqual(['racine/corpus.crp', chemin])
+    expect(commits(b)).toEqual([])
+
+    depot.lectures.clear()
+    await expect(b.service.appliquer(suivant.token, true)).rejects.toThrow('nouveaux usages')
+    expect(depot.lectures.has('racine/entretiens/e2.json')).toBe(true)
+    expect(commits(b)).toEqual([])
+  })
+
+  test('un inventaire indisponible impose une relecture et un autre contexte ne réutilise rien', async () => {
+    const b = banc()
+    await b.preparer()
+    const autre = new SuppressionsAnonGitLab({ ...b.options }, () => [])
+    b.depot.lectures.clear()
+    await autre.preparer(b.demande)
+    expect(b.depot.lectures.size).toBe(4)
+    await b.depot.publierCommit('main', 'Changement', [{ action: 'create', file_path: 'autre.txt', content: 'texte' }])
+    Object.assign(b.depot, { inventorierBlobs: async () => { throw new Error('Arbre indisponible') } })
+    b.depot.lectures.clear()
+    await b.preparer()
+    expect(b.depot.lectures.size).toBe(4)
+    vi.spyOn(b.depot, 'resoudreTete').mockRejectedValueOnce(new Error('Accès refusé'))
+    await expect(b.preparer()).rejects.toThrow('Accès refusé')
+  })
+
   test('serveur et non miroir ; retrait exact, texte et mémoire indépendants préservés', async () => {
     const b = banc(), a = await b.preparer()
     expect(a.regle.pseudos).toEqual(['Claire', 'Rebecca']); expect(a.bilan.annotations).toBe(8)

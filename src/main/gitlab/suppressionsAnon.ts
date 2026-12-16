@@ -85,7 +85,7 @@ export class SuppressionsAnonGitLab {
     return this.options.file.executer(async () => {
       this.exigerDisponible()
       if (this.lireSuivi()) throw new Error('Une suppression reste à reprendre.')
-      const s = await this.lecteur.lireInstantane()
+      const s = await this.lecteur.lireBilan()
       exigerAbsenceSuppressionAnon(s.corpus)
       return this.memoriser(s, demande)
     })

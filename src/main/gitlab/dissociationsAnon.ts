@@ -87,7 +87,7 @@ export class DissociationsAnonGitLab {
     return this.options.file.executer(async () => {
       this.exigerDisponible()
       if (this.lireSuivi()) throw new Error('Un lot de dissociation reste à reprendre.')
-      return this.memoriser(await this.lecteur.lireInstantane(), demande)
+      return this.memoriser(await this.lecteur.lireBilan(), demande)
     })
   }
   preparerReprise(operationId: string): Promise<ApercuDissociationGitLab> {

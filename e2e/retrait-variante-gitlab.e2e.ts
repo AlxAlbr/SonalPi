@@ -45,7 +45,6 @@ async function rouvrir(page: Page, shim: InterceptionOuvertureUrl, session: Sess
   await attendreAccueil(page); await page.locator('.recent').first().click()
   await expect(page.locator('.modale-distant')).toBeVisible()
   await authentifier(page, shim, session, /^Se reconnecter et ouvrir$/)
-  await fermerAiguillage(page, 'entretiens', 120_000)
   await attendreCorpus(page)
   await page.getByRole('button', { name: 'Pseudonymisation', exact: true }).click()
 }
@@ -59,9 +58,8 @@ async function dialogueRetrait(page: Page) {
 }
 async function preparer(page: Page) {
   const dialogue = await dialogueRetrait(page)
-  await expect(dialogue.getByRole('checkbox')).toHaveCount(0)
-
   await expect(dialogue).toContainText('6 passages dans 2 entretiens', { timeout: 30_000 })
+  await expect(dialogue.getByRole('checkbox')).not.toBeChecked()
   return dialogue
 }
 async function confirmer(dialogue: ReturnType<Page['getByRole']>) {

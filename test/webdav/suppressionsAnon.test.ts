@@ -55,6 +55,77 @@ function banc(natif: boolean, maintenant = Date.now) {
   }
   return { serveur, f, dir, sessions, miroirs, puts, acquisitions, pieges, panne, client, service, creer, corpus, entretien, tenir }
 }
+function bilanAvecVersions() {
+  const b = banc(false)
+  const lectures: string[] = []
+  b.pieges.avant = async (chemin, init) => { if (init.method === 'GET') lectures.push(chemin) }
+  const versions = () => Object.keys(b.corpus().membership).map(id => ({ chemin: `${id}.json`,
+    dossier: false, lectureAutorisee: true, etag: b.serveur.etagDe(`entretiens/${id}.json`) ?? null }))
+  const liste = vi.spyOn(b.client, 'propfind').mockImplementation(async () => versions())
+  return { ...b, lectures, liste, versions, preparer: () => b.service.preparer(demande) }
+}
+
+it('seuls les entretiens modifiés sont téléchargés pour le bilan, jamais de raccourci avant écriture', async () => {
+  const b = bilanAvecVersions()
+  const premier = await b.preparer()
+  expect(b.liste).not.toHaveBeenCalled()
+  expect(b.lectures).toHaveLength(5)
+  b.lectures.length = 0
+  const suivant = await b.preparer()
+  expect(suivant.token).not.toBe(premier.token)
+  expect(b.liste).toHaveBeenCalledExactlyOnceWith('entretiens', true)
+  expect(b.lectures).toEqual(['corpus.crp', 'corpus.crp'])
+  b.serveur.poser('entretiens/e3.json', JSON.stringify(b.entretien('e1')))
+  b.lectures.length = 0
+  expect((await b.preparer()).bilan.entretiens).toBe(3)
+  expect(b.lectures).toEqual(['corpus.crp', 'entretiens/e3.json', 'corpus.crp'])
+  expect(b.acquisitions).toEqual([])
+  b.lectures.length = 0
+  await expect(b.service.appliquer(suivant.token, true)).rejects.toThrow('nouveaux usages')
+  expect(b.lectures).toContain('entretiens/e2.json')
+  expect(b.puts).toEqual([])
+})
+
+it('ajout et retrait dans le corpus : seules les sources toujours présentes sont réutilisées', async () => {
+  const b = bilanAvecVersions(), corpus = b.corpus()
+  await b.preparer()
+  delete corpus.membership.e3
+  corpus.membership.e4 = { ...corpus.membership.e1, titre: 'Nouveau' }
+  b.serveur.poser('corpus.crp', JSON.stringify(corpus))
+  b.serveur.poser('entretiens/e4.json', JSON.stringify(b.entretien('e1')))
+  b.lectures.length = 0
+  const bilan = await b.preparer()
+  expect(bilan.entretiens.map(e => e.id)).toEqual(['e1', 'e2', 'e4'])
+  expect(b.lectures).toEqual(['corpus.crp', 'entretiens/e4.json', 'corpus.crp'])
+})
+
+it.each(['absente', 'faible', 'double', 'droits', 'taille', 'panne'])('version %s : pas de réutilisation sans preuve', async cas => {
+  const b = bilanAvecVersions()
+  await b.preparer()
+  const versions = b.versions()
+  if (cas === 'absente') versions.shift()
+  if (cas === 'faible') versions[0].etag = 'W/' + versions[0].etag
+  if (cas === 'double') versions.push(versions[0])
+  if (cas === 'droits') versions[0].lectureAutorisee = false
+  if (cas === 'taille') Object.assign(versions[0], { taille: 1 })
+  if (cas === 'panne') b.liste.mockRejectedValueOnce(new Error('Inventaire inaccessible'))
+  else b.liste.mockResolvedValueOnce(versions)
+  b.lectures.length = 0
+  await b.preparer()
+  expect(b.lectures).toContain('entretiens/e1.json')
+  expect(b.lectures).toHaveLength(cas === 'panne' ? 5 : 3)
+  expect(b.puts).toEqual([])
+})
+
+it('un accès retiré ne révèle pas les anciens passages', async () => {
+  const b = bilanAvecVersions()
+  await b.preparer()
+  b.liste.mockResolvedValueOnce([])
+  b.pieges.avant = async chemin => { if (chemin === 'entretiens/e1.json') throw new Error('Accès refusé') }
+  await expect(b.preparer()).rejects.toThrow('obstacles')
+  expect(b.puts).toEqual([])
+})
+
 for (const natif of [false, true]) describe(`suppression WebDAV : verrous ${natif ? 'natifs' : 'conditionnels'}`, () => {
   it('inventorie 300 membres mais ne verrouille ni ne remplace les non-cibles ; retire exactement les choix liés sans toucher aux mémoires et décisions indépendantes', async () => {
     const b = banc(natif), corpus = b.corpus()
