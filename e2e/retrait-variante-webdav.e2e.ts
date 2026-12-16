@@ -58,15 +58,15 @@ async function dialogue(page: Page) {
   if (await edition.isVisible()) {
     await edition.getByRole('button', { name: 'Retirer la variante Claire', exact: true }).click()
   }
-  const modal = page.getByRole('dialog', { name: 'Retirer une variante', exact: true }); await expect(modal).toBeVisible(); return modal
+  const modal = page.getByRole('dialog', { name: /^(Retirer «|Retrait de variante à terminer)/ }); await expect(modal).toBeVisible(); return modal
 }
 async function preparer(page: Page) {
   const modal = await dialogue(page)
-  await modal.getByRole('button', { name: 'Préparer le retrait de variante', exact: true }).click()
-  await expect(modal).toContainText('6 choix à remplacer dans 2 entretien(s)', { timeout: 90_000 }); return modal
+
+  await expect(modal).toContainText('6 passages dans 2 entretiens', { timeout: 90_000 }); return modal
 }
 async function confirmer(modal: ReturnType<Page['getByRole']>) {
-  await modal.getByRole('checkbox').check(); await modal.getByRole('button', { name: 'Remplacer les choix et retirer la variante', exact: true }).click()
+  await modal.getByRole('checkbox').check(); await modal.getByRole('button', { name: 'Remplacer et retirer', exact: true }).click()
 }
 async function banc(port: number) {
   const base = `http://localhost:${port}`, parent = new ClientWebDAV({ baseUrl: `${base}/remote.php/dav/files/max/MonCorpus`, identifiants: { utilisateur: 'max', motDePasse: 'max-max-1234' } })
@@ -96,22 +96,22 @@ for (const port of [8080, 8081]) test.describe(`Retrait variante WebDAV :${port}
       app = await b.lancement(); await instrumenter(app, b.client.config.baseUrl)
       const page = await app.firstWindow(); await connecter(page, b.client.config.baseUrl)
       let modal = await preparer(page)
-      await expect(modal).toContainText('3 exception(s) et 2 choix masqué(s)')
+      await expect(modal).toContainText('2 choix masqués seront aussi modifiés')
       await page.screenshot({ path: info.outputPath('retrait-webdav-normal.png') })
       await page.setViewportSize({ width: 760, height: 700 }); await page.screenshot({ path: info.outputPath('retrait-webdav-reduit.png') })
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
       await modal.getByRole('button', { name: 'Annuler', exact: true }).click()
       expect(await app.evaluate(() => (globalThis as unknown as { sondeRetrait: Sonde }).sondeRetrait.publies)).toEqual([])
       rendre = await b.tenir('e2'); modal = await preparer(page); await confirmer(modal)
-      await expect(modal).toContainText('3 choix remplacé(s)', { timeout: 90_000 })
+      await expect(modal).toContainText('1 entretien mis à jour', { timeout: 90_000 })
       await page.screenshot({ path: info.outputPath('retrait-webdav-partiel.png') })
       const acquis = await b.client.getTexte('entretiens/e1.json'), nonCible = await b.tiers.getTexteAvecEtag('entretiens/e3.json'), nouveau = JSON.parse(nonCible.contenu)
       nouveau.annotations[0].pseudo = 'Claire'; await b.tiers.putTexte('entretiens/e3.json', JSON.stringify(nouveau), { ifMatch: nonCible.etag! })
       await rendre(); rendre = undefined
-      await modal.getByRole('button', { name: 'Préparer la reprise', exact: true }).click()
-      await expect(modal).toContainText('4 choix à remplacer', { timeout: 90_000 })
+      await modal.getByRole('button', { name: 'Voir la suite', exact: true }).click()
+      await expect(modal).toContainText('4 passages', { timeout: 90_000 })
       await expect(modal.getByRole('checkbox')).not.toBeChecked()
-      await expect(modal.getByRole('button', { name: 'Remplacer les choix et retirer la variante', exact: true })).toBeDisabled()
+      await expect(modal.getByRole('button', { name: 'Remplacer et retirer', exact: true })).toBeDisabled()
       await confirmer(modal); await expect(modal).toBeHidden({ timeout: 90_000 })
       expect(await b.client.getTexte('entretiens/e1.json')).toBe(acquis)
       expect(await app.evaluate(() => (globalThis as unknown as { sondeRetrait: Sonde }).sondeRetrait.publies)).toEqual(['barriere', 'e1.json', 'e2.json', 'e3.json', 'retrait'])
@@ -135,9 +135,9 @@ for (const port of [8080, 8081]) test.describe(`Retrait variante WebDAV :${port}
       expect(source).toContain('Modification indépendante conservée.')
       const c = await b.tiers.getTexteAvecEtag('corpus.crp'), corpus = JSON.parse(c.contenu); corpus.reglesAnon.personne.categorie = 'Autre'
       await b.tiers.putTexte('corpus.crp', JSON.stringify(corpus), { ifMatch: c.etag! })
-      await confirmer(modal); await expect(modal).toContainText('Le retrait n’a pas pu être terminé', { timeout: 90_000 })
+      await confirmer(modal); await expect(modal).toContainText('Impossible de savoir si la dernière modification a été enregistrée.', { timeout: 90_000 })
       expect(await b.client.getTexte('entretiens/e1.json')).toBe(source)
-      await modal.getByRole('button', { name: 'Annuler', exact: true }).click()
+      await modal.getByRole('button', { name: 'Fermer', exact: true }).click()
       const actualiserCorpus = page.locator('button.btn-table').filter({ hasText: '⟳ Actualiser' })
       await actualiserCorpus.click()
       await expect(actualiserCorpus).toBeEnabled({ timeout: 90_000 })
@@ -155,8 +155,8 @@ for (const port of [8080, 8081]) test.describe(`Retrait variante WebDAV :${port}
       app = await b.lancement(); await instrumenter(app, b.client.config.baseUrl, 'finale')
       const page = await app.firstWindow(); await connecter(page, b.client.config.baseUrl)
       const modal = await preparer(page); await confirmer(modal)
-      await expect(modal).toContainText('Le serveur n’a pas confirmé le résultat', { timeout: 90_000 })
-      await expect(modal.getByRole('button', { name: 'Préparer la reprise', exact: true })).toBeDisabled()
+      await expect(modal).toContainText('Impossible de savoir si la dernière modification a été enregistrée', { timeout: 90_000 })
+      await expect(modal.getByRole('button', { name: 'Voir la suite', exact: true })).toHaveCount(0)
       await page.screenshot({ path: info.outputPath('retrait-webdav-indetermine.png') })
       expect(JSON.parse(await b.client.getTexte('corpus.crp')).reglesAnon.personne.pseudos).toEqual(['Rebecca'])
       await app.evaluate(() => { (globalThis as unknown as { sondeRetrait: Sonde }).sondeRetrait.perte = 'aucune' })
@@ -179,9 +179,9 @@ for (const port of [8080, 8081]) test.describe(`Retrait variante WebDAV :${port}
       app = await b.lancement(true); await instrumenter(app, b.client.config.baseUrl)
       page = await app.firstWindow(); await connecter(page, b.client.config.baseUrl, false)
       modal = await dialogue(page)
-      await modal.getByRole('button', { name: 'Vérifier l’état', exact: true }).click(); await expect(modal).toContainText('3 choix remplacé(s)', { timeout: 90_000 })
-      await modal.getByRole('button', { name: 'Préparer la reprise', exact: true }).click(); await expect(modal).toContainText('3 choix à remplacer', { timeout: 90_000 })
-      await confirmer(modal); await expect(modal).toContainText('3 choix remplacé(s)', { timeout: 90_000 })
+      await modal.getByRole('button', { name: 'Vérifier l’état', exact: true }).click(); await expect(modal).toContainText('1 entretien mis à jour', { timeout: 90_000 })
+      await modal.getByRole('button', { name: 'Voir la suite', exact: true }).click(); await expect(modal).toContainText('3 passages', { timeout: 90_000 })
+      await confirmer(modal); await expect(modal).toContainText('1 entretien mis à jour', { timeout: 90_000 })
       expect(await b.client.getTexteAvecEtag('verrous/corpus.lock.json')).toEqual(bail)
       expect(await b.client.getTexte('entretiens/e1.json')).toBe(acquis)
       expect(await app.evaluate(() => (globalThis as unknown as { sondeRetrait: Sonde }).sondeRetrait.publies)).toEqual([])
@@ -192,7 +192,7 @@ for (const port of [8080, 8081]) test.describe(`Retrait variante WebDAV :${port}
       await b.client.supprimer('verrous/corpus.lock.json', bail.etag!)
       if (port === 8080) { const actuel = await b.client.etatVerrouNatif('entretiens/e1.json'); expect(actuel).toEqual(cible); expect(actuel?.owner).toBe('max'); await b.client.deverrouiller('entretiens/e1.json') }
       else { const actuel = await b.client.getTexteAvecEtag('verrous/e1.lock.json'); expect(actuel).toEqual(cible); expect(JSON.parse(actuel.contenu).userId).toBe('max'); expect(JSON.parse(actuel.contenu).sessionId).toMatch(/^retrait-variante-/); await b.client.supprimer('verrous/e1.lock.json', actuel.etag!) }
-      await modal.getByRole('button', { name: 'Préparer la reprise', exact: true }).click(); await expect(modal).toContainText('3 choix à remplacer', { timeout: 90_000 })
+      await modal.getByRole('button', { name: 'Voir la suite', exact: true }).click(); await expect(modal).toContainText('3 passages', { timeout: 90_000 })
       await expect(modal.getByRole('checkbox')).not.toBeChecked(); await confirmer(modal); await expect(modal).toBeHidden({ timeout: 90_000 })
       expect(await b.client.getTexte('entretiens/e1.json')).toBe(acquis)
       expect(await app.evaluate(() => (globalThis as unknown as { sondeRetrait: Sonde }).sondeRetrait.publies)).toEqual(['e2.json', 'retrait'])

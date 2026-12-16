@@ -71,7 +71,7 @@ export function useAnonymisationCorpus() {
       } catch (erreur) {
         if (contexte !== generation) return false
         scanAnonPerime.value = true
-        scanAnonErreur.value = erreur instanceof Error ? erreur.message : 'Le scan a échoué.'
+        scanAnonErreur.value = 'Impossible de lire les compteurs. Vérifiez l’accès au corpus.'
         return false
       } finally {
         if (contexte === generation) {

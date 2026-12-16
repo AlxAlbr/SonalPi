@@ -53,7 +53,7 @@ function ariaTri(colonne: TriAnon) {
           <button v-if="modifiable" class="outil" :disabled="!modificationPossible" :aria-label="`Gérer les alias de ${ligne.regle.entite.join(' / ')}`" data-aide="Gérer les alias" @click="emit('modifierPseudos', ligne.regle.id, 'alias')">⋯</button>
         </div></td>
         <td class="cell-pseudo"><div class="valeur-action">
-          <span><span>{{ ligne.regle.pseudos.join(' / ') }}</span><span v-if="collisions.has(ligne.regle.id)" class="collision" title="Pseudo également déclaré pour une autre entité ; les règles restent indépendantes" aria-label="Collision de pseudo"> ⚠</span></span>
+          <span><span>{{ ligne.regle.pseudos.join(' / ') }}</span><span v-if="collisions.has(ligne.regle.id)" class="collision" title="Une autre règle utilise ce pseudonyme. Les règles restent distinctes." aria-label="Pseudonyme utilisé par une autre règle"> ⚠</span></span>
           <button v-if="modifiable" class="outil" :disabled="!modificationPossible" :aria-label="`Modifier les pseudonymes de ${ligne.regle.entite.join(' / ')}`" data-aide="Renommer le pseudo" @click="emit('modifierPseudos', ligne.regle.id, 'pseudo')">✎</button>
         </div></td>
         <td class="cell-etat"><BadgesAnon :compteurs="ligne.scan?.total" :variantes="ligne.scan?.variantes" :frais="frais" /></td>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { nombre, passages } from '../../../messagesPseudonymisation'
+const pseudonymises = (n: number) => nombre(n, 'passage pseudonymisé', 'passages pseudonymisés')
 import type { StatutScan } from '../../../../shared/corpus/scanAnon'
 defineProps<{ compteurs?: StatutScan; variantes?: Record<string, number>; frais?: boolean }>()
 </script>
@@ -8,14 +10,14 @@ defineProps<{ compteurs?: StatutScan; variantes?: Record<string, number>; frais?
     <span v-if="!compteurs" role="status">En attente…</span>
     <template v-else>
       <template v-if="variantes && Object.keys(variantes).length">
-        <span v-for="(nb, pseudo) in variantes" :key="pseudo" class="badge anon" :title="`${nb} anonymisée(s) avec ${pseudo}`" :aria-label="`${nb} anonymisée(s) avec ${pseudo}`">{{ nb }}</span>
+        <span v-for="(nb, pseudo) in variantes" :key="pseudo" class="badge anon" :title="`${pseudonymises(nb)} avec ${pseudo}`" :aria-label="`${pseudonymises(nb)} avec ${pseudo}`">{{ nb }}</span>
       </template>
-      <span v-else-if="compteurs.anon" class="badge anon" :title="`${compteurs.anon} anonymisée(s)`" :aria-label="`${compteurs.anon} anonymisée(s)`">{{ compteurs.anon }}</span>
-      <span v-if="compteurs.exc" class="badge exc" :title="`${compteurs.exc} exception(s) laissée(s) en clair`" :aria-label="`${compteurs.exc} exception(s)`">{{ compteurs.exc }}</span>
-      <span v-if="compteurs.non" class="badge non" :title="`${compteurs.non} occurrence(s) à traiter`" :aria-label="`${compteurs.non} occurrence(s) à traiter`">{{ compteurs.non }}</span>
-      <span v-if="compteurs.incl" class="incl" :title="`${compteurs.incl} incluse(s), masquée(s) par une décision englobante, hors compteurs traités`" :aria-label="`${compteurs.incl} incluse(s)`">*{{ compteurs.incl }}</span>
-      <span v-if="!compteurs.anon && !compteurs.exc && !compteurs.non && !compteurs.incl" title="Aucun usage textuel">—</span>
-      <span v-if="frais === false" title="Résultat périmé ou non confirmé" aria-label="Résultat périmé ou non confirmé">⟳</span>
+      <span v-else-if="compteurs.anon" class="badge anon" :title="pseudonymises(compteurs.anon)" :aria-label="pseudonymises(compteurs.anon)">{{ compteurs.anon }}</span>
+      <span v-if="compteurs.exc" class="badge exc" :title="nombre(compteurs.exc, 'exception laissée en clair', 'exceptions laissées en clair')" :aria-label="nombre(compteurs.exc, 'exception laissée en clair', 'exceptions laissées en clair')">{{ compteurs.exc }}</span>
+      <span v-if="compteurs.non" class="badge non" :title="`${passages(compteurs.non)} à traiter`" :aria-label="`${passages(compteurs.non)} à traiter`">{{ compteurs.non }}</span>
+      <span v-if="compteurs.incl" class="incl" :title="nombre(compteurs.incl, 'passage déjà masqué', 'passages déjà masqués')" :aria-label="nombre(compteurs.incl, 'passage déjà masqué', 'passages déjà masqués')">*{{ compteurs.incl }}</span>
+      <span v-if="!compteurs.anon && !compteurs.exc && !compteurs.non && !compteurs.incl" title="Aucun passage">—</span>
+      <span v-if="frais === false" title="Compteurs à actualiser" aria-label="Compteurs à actualiser">⟳</span>
     </template>
   </span>
 </template>

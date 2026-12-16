@@ -121,7 +121,7 @@ describe('cycle du scan', () => {
     corpus.perimerScanAnon()
     await corpus.rafraichirScanAnon()
     expect(corpus.scanAnonCharge.value).toBe(true)
-    expect(corpus.scanAnonErreur.value).toBe('Lecture impossible')
+    expect(corpus.scanAnonErreur.value).toBe('Impossible de lire les compteurs. Vérifiez l’accès au corpus.')
 
     await corpus.rafraichirScanAnon()
     expect(corpus.scanAnonCharge.value).toBe(true)

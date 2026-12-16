@@ -145,10 +145,10 @@ describe('affichage et applications réussies', () => {
 
   test('un échec corpus ne signale pas de réussite', async () => {
     const b = banc('Karine.')
-    b.creer.mockRejectedValueOnce(new Error('Indisponible'))
+    b.creer.mockRejectedValueOnce(new Error('Indisponible : /prive?token=secret'))
     b.anon.creerBrouillon('Karine', 'Claire')
     await b.anon.validerAvecPriorite('Karine', false)
-    expect(b.anon.hintAnon.value).toBe('Indisponible')
+    expect(b.anon.hintAnon.value).toBe('Partage interrompu. Vérifiez la règle du corpus avant de continuer.')
     expect(b.anon.applicationsAnon.value).toBe(0)
     expect(b.entretien.annotations).toHaveLength(0)
   })

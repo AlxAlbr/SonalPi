@@ -10,7 +10,7 @@ const apps: App[] = []
 afterEach(() => { for (const a of apps.splice(0)) a.unmount(); document.body.replaceChildren(); vi.restoreAllMocks() })
 async function rendu() { await nextTick(); await Promise.resolve(); await nextTick() }
 function bouton(texte: string) { return [...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === texte)! }
-const action = 'Remplacer les choix et retirer la variante'
+const action = 'Remplacer et retirer'
 async function monter(configurer?: (api: ReturnType<typeof apiDe>, apercu: ApercuRetraitVarianteAnon) => void, disponibleAvant = true) {
   const f = fixtureRetraitVarianteAnon(), apercu: ApercuRetraitVarianteAnon = { ...inventorierRetraitVarianteAnon(f.corpus, f.sources, f.demande), token: 'prive', lecture: 'local', applicationDisponible: true }
   const api = apiDe(apercu); configurer?.(api, apercu)
@@ -28,10 +28,10 @@ async function confirmer() { document.querySelector<HTMLInputElement>('input[typ
 test('bilan automatique, remplacement explicite, exceptions en clair et consentement avant toute écriture', async () => {
   const b = await monter()
   expect(b.api.apercuRetraitVarianteAnon).toHaveBeenCalledExactlyOnceWith(b.f.demande)
-  expect(document.body.textContent).toContain('6 choix à remplacer dans 2 entretien(s)')
-  expect(document.body.textContent).toContain('3 exception(s) et 2 choix masqué(s)')
-  expect(document.body.textContent).toContain('Les passages laissés en clair restent en clair')
-  expect(document.body.textContent).toContain('remplace ses choix liés par Rebecca')
+  expect(document.body.textContent).toContain('6 passages dans 2 entretiens')
+  expect(document.body.textContent).toContain('2 choix masqués seront aussi modifiés')
+  expect(document.body.textContent).toContain('Les exceptions restent en clair')
+  expect(document.body.textContent).toContain('son remplacement par « Rebecca »')
   expect(bouton(action).disabled).toBe(true); expect(b.api.retirerVarianteAnon).not.toHaveBeenCalled()
   await confirmer(); bouton(action).click(); await rendu()
   expect(b.api.retirerVarianteAnon).toHaveBeenCalledExactlyOnceWith('prive', true); expect(b.termine).toHaveBeenCalledExactlyOnceWith(b.apercu.bilan)
@@ -48,12 +48,12 @@ test.each(['capacite', 'contexte', 'demande'] as const)('changement de %s invali
   if (cas === 'contexte') b.contexte.value++
   if (cas === 'demande') b.demande.value = { ...b.demande.value, pseudoConserve: 'Autre' }
   await rendu(); expect(document.querySelector('input[type="checkbox"]')).toBeNull()
-  expect(bouton('Actualiser le bilan').disabled).toBe(true); expect(b.api.retirerVarianteAnon).not.toHaveBeenCalled()
+  expect(bouton('Actualiser le bilan')).toBeUndefined(); expect(b.api.retirerVarianteAnon).not.toHaveBeenCalled()
 })
 test.each(['session', 'obstacle'])('bilan ne donnant pas d’autorité : %s', async (cas) => {
   await monter((api, p) => api.apercuRetraitVarianteAnon.mockResolvedValueOnce({ ...p, applicationDisponible: cas !== 'session', faisable: cas !== 'obstacle', obstacles: cas === 'obstacle' ? [{ code: 'annotation-invalide', entretienId: 'e1' }] : [] }))
   expect(bouton(action).disabled).toBe(true); expect(document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.disabled).toBe(true)
-  expect(document.body.textContent).toContain(cas === 'session' ? 'fermez et rouvrez cette fenêtre' : 'Entretien e1')
+  expect(document.body.textContent).toContain(cas === 'session' ? 'Actualisez le corpus' : 'Entretien e1')
 })
 test('envoi unique, tirage suspendu et navigation bloquée jusqu’au résultat', async () => {
   const b = await monter(); await confirmer(); let terminer!: (r: typeof b.apercu.bilan) => void

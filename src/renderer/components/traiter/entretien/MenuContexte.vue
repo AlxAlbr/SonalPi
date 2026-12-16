@@ -98,7 +98,7 @@ onUnmounted(() => window.removeEventListener('keydown', surTouche))
             v-if="anon.etat === 'anonymise'"
             class="menu-ctx-action"
             role="menuitem"
-            title="Le texte reste lisible (pas de barré, marqueur pointillé) et ne sera plus capturé par l'anonymisation."
+            title="Le nom d’origine sera visible dans ce passage."
             @click="emit('basculer-exception')"
           >
             Laisser en clair (exception)
@@ -108,10 +108,10 @@ onUnmounted(() => window.removeEventListener('keydown', surTouche))
             :key="p"
             class="menu-ctx-action"
             role="menuitem"
-            title="Ré-anonymiser cette occurrence avec l'autre pseudo autorisé."
+            title="Pseudonymiser ce passage avec l’autre variante."
             @click="emit('basculer-pseudo', p)"
           >
-            ↺ Anonymiser plutôt comme « {{ p }} »
+            ↺ Utiliser « {{ p }} »
           </button>
           <button
             v-if="anon.etat === 'exception'"
@@ -120,7 +120,7 @@ onUnmounted(() => window.removeEventListener('keydown', surTouche))
             title="Le texte redevient barré avec son pseudo."
             @click="emit('basculer-anonymise')"
           >
-            Remettre en anonymisé
+            Pseudonymiser ce passage
           </button>
         </template>
 

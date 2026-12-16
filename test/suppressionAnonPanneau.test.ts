@@ -44,18 +44,18 @@ async function monter(entretiens = 0) {
   return { api }
 }
 
-test('une vérification qui échoue affiche sa raison sans empêcher la reprise', async () => {
+test('une vérification qui échoue conserve le dernier état et bloque la reprise', async () => {
   await monter()
   expect(document.body.textContent).toContain('Suppression de règle à terminer')
   bouton('Vérifier l’état')!.click(); await rendu()
-  expect(document.body.textContent).toContain('La vérification n’a pas abouti : Le corpus est réservé sur ce poste.')
-  expect(bouton('Reprendre la suppression')!.disabled).toBe(false)
+  expect(document.body.textContent).toContain('Impossible de vérifier l’avancement')
+  expect(bouton('Reprendre la suppression')).toBeUndefined()
 })
 
 test('abandon confirmé : la règle est conservée et le suivi disparaît', async () => {
   const { api } = await monter(2)
   bouton('Abandonner…')!.click(); await rendu()
-  expect(document.body.textContent).toContain('Les choix déjà retirés dans 2 entretien(s) ne seront pas rétablis.')
+  expect(document.body.textContent).toContain('Les choix déjà retirés dans 2 entretiens ne seront pas rétablis.')
   expect(api.abandonnerSuppressionAnon).not.toHaveBeenCalled()
   bouton('Abandonner la suppression')!.click(); await rendu()
   expect(api.abandonnerSuppressionAnon).toHaveBeenCalledWith('suppression-anon-prive')
@@ -66,7 +66,7 @@ test('abandon confirmé : la règle est conservée et le suivi disparaît', asyn
 test('abandon annulé : rien n’est envoyé', async () => {
   const { api } = await monter()
   bouton('Abandonner…')!.click(); await rendu()
-  bouton('Annuler')!.click(); await rendu()
+  bouton('Retour')!.click(); await rendu()
   expect(api.abandonnerSuppressionAnon).not.toHaveBeenCalled()
   expect(bouton('Abandonner…')).toBeDefined()
 })

@@ -104,18 +104,18 @@ test('manuel : pseudonymiser Fatima, poser une exception et contrôler la règle
     let exception = page.locator('.occ-list .occ').last()
     await exception.getByRole('button', { name: /Retirer l’exception/ }).click()
     await expect(exception).toHaveClass(/occ-non/)
-    await page.getByRole('button', { name: 'Valider', exact: true }).click()
-    await expect(page.locator('.pseudo-message')).toContainText('changement(s) enregistré(s)')
+    await page.getByRole('button', { name: 'Enregistrer', exact: true }).click()
+    await expect(page.locator('.pseudo-message')).toContainText('1 entretien mis à jour')
     await expect(page.locator('.occ-list .occ-non')).toHaveCount(1)
 
     exception = page.locator('.occ-list .occ-non')
     await exception.getByRole('checkbox').check()
-    await page.getByRole('button', { name: 'Valider', exact: true }).click()
+    await page.getByRole('button', { name: 'Enregistrer', exact: true }).click()
     await expect(page.locator('.occ-list .occ-anon')).toHaveCount(2)
 
     exception = page.locator('.occ-list .occ').last()
-    await exception.getByTitle('Marquer comme exception (ne pas anonymiser)').click()
-    await page.getByRole('button', { name: 'Valider', exact: true }).click()
+    await exception.getByTitle('Laisser en clair (exception)').click()
+    await page.getByRole('button', { name: 'Enregistrer', exact: true }).click()
     await expect(page.locator('.occ-list .occ-exc')).toHaveCount(1)
 
     const apresControle = lire()
@@ -145,7 +145,7 @@ test('manuel : deux pseudonymes se choisissent occurrence par occurrence dans l�
     await expect(page.locator('.editeur .anon')).toHaveCount(2)
 
     await clicDroit(page, page.locator('.editeur .anon').last())
-    await page.getByRole('menuitem', { name: '↺ Anonymiser plutôt comme « Amina »', exact: true }).click()
+    await page.getByRole('menuitem', { name: '↺ Utiliser « Amina »', exact: true }).click()
     await expect(page.locator('.editeur .anon[data-pseudo="Nadia"]')).toHaveCount(1)
     await expect(page.locator('.editeur .anon[data-pseudo="Amina"]')).toHaveCount(1)
     const ligne = page.locator('.ligne-anon', { hasText: 'Fatima' }).first()

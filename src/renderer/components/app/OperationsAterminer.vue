@@ -18,7 +18,7 @@ async function verifier() {
   await actualiserOperationsAterminer()
   if (!operations.value.length || erreur.value) return
   const heure = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  verification.value = `Vérifié à ${heure} : ${operations.value.length > 1 ? 'ces modifications restent' : 'cette modification reste'} à terminer. Ouvrez son suivi pour la reprendre.`
+  verification.value = `Vérifié à ${heure} : ${operations.value.length > 1 ? 'ces modifications restent' : 'cette modification reste'} à terminer.`
 }
 async function consulter(operation: OperationAterminer) {
   if (enCours.value || operationGlobaleEnCours.value) return
@@ -32,16 +32,16 @@ async function consulter(operation: OperationAterminer) {
   <section v-if="operations.length || erreur" class="operations-a-terminer" aria-label="Modifications à terminer" :aria-busy="lecture || enCours">
     <div role="status">
       <strong>{{ operations.length ? 'Une modification reste à terminer ou à vérifier.' : 'L’avancement des dernières modifications ne peut pas être vérifié.' }}</strong>
-      <p>Certaines actions peuvent être suspendues pour éviter des changements incomplets. Consultez le suivi pour continuer.</p>
+      <p>Certaines actions peuvent être suspendues jusqu’à la fin des modifications.</p>
     </div>
     <ul v-if="operations.length">
       <li v-for="operation in operations" :key="operation.type">
         <span>{{ operation.titre }}{{ operation.verificationImpossible ? ' : avancement indisponible.' : '.' }}</span>
         <button type="button" :disabled="lecture || enCours || operationGlobaleEnCours" @click="consulter(operation)">{{ boutons[operation.destination] }}</button>
-        <details v-if="operation.detail"><summary>Informations pour l’assistance</summary><p>{{ operation.detail }}</p></details>
+        <details v-if="operation.detail"><summary>Informations pour l’assistance</summary><p>{{ operation.destination === 'anon' || operation.destination === 'import' || operation.type === 'ajout-variante' ? `Vérification : ${operation.titre}.` : operation.detail }}</p></details>
       </li>
     </ul>
-    <p v-if="erreur && operations.length" role="alert">L’avancement ne peut pas être vérifié pour le moment. Le dernier suivi reste affiché.</p>
+    <p v-if="erreur && operations.length" role="alert">L’avancement ne peut pas être vérifié pour le moment. Le dernier état connu reste affiché.</p>
     <p v-if="verification" class="verification">{{ verification }}</p>
     <button type="button" :disabled="lecture || enCours || operationGlobaleEnCours" @click="verifier">Vérifier l’avancement</button>
   </section>

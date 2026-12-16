@@ -7,7 +7,8 @@ import { aplatir, occurrencesDe, plageVersPM, instructionsValiderAnon } from '..
 import { classerMatches, hitsAAAnonymiser, hitsDeCategorie, type HitAAAnonymiser } from '../../../shared/entretien/anon/compteursAnon'
 import { joindrePseudos } from '../../../shared/entretien/anon/pseudos'
 import { memoriserDefinitionLocale, retirerDefinitionLocale, validerMemoireLocale, normaliserPseudosDeclares, type DefinitionAnonLocale } from '../../../shared/entretien/anon/definitionsLocales'
-import { dedupliquerValeursAnon, validerDefinitionAnon } from '../../../shared/corpus/definitionsAnon'
+import { ligneModifiee, saisieNom, saisiePseudo } from '../../messagesPseudonymisation'
+import { aliasesCommuns, dedupliquerValeursAnon, validerDefinitionAnon } from '../../../shared/corpus/definitionsAnon'
 import { empreinteAnon, matchesAliases } from '../../../shared/entretien/anon/classification'
 import { parserAliases } from '../../../shared/entretien/anon/alias'
 import {
@@ -235,6 +236,7 @@ export function useAnonymisationEntretien(deps: {
     reglePseudos: string[]
     regleEntite?: string[]
     cas: 'brouillon' | 'fichier'
+    empreinte: string
     couvertureConfirmee?: string
   } | null>(null)
 
@@ -420,11 +422,11 @@ export function useAnonymisationEntretien(deps: {
     refuserCouverture()
     if (!demande || !suite || !deps.lireEditeur()) return
     if (empreinteEdition(demande.entite) !== demande.empreinte) {
-      hintAnon.value = 'Le texte ou les décisions ont changé. Examinez à nouveau la couverture des exceptions.'
+      hintAnon.value = 'Le texte ou vos choix ont changé. Vérifiez les passages laissés en clair.'
       return
     }
     try { await avecAttente('Mise à jour des pseudonymes du corpus…', async () => { await suite() }) }
-    catch { hintAnon.value = 'La promotion n’a pas pu aboutir. Vérifiez les règles du corpus avant de recommencer.' }
+    catch { hintAnon.value = 'Vérifiez la règle du corpus avant de continuer.' }
   }
 
   function instructionsCorpus(ligne: LigneAnon, pseudo: string, couvrir = false) {
@@ -442,7 +444,7 @@ export function useAnonymisationEntretien(deps: {
     if (!deps.lireEditeur()) return false
     const empreinte = empreinteEdition(ligne.entite)
     if (confirmation && confirmation !== empreinte) {
-      hintAnon.value = 'Le texte ou les décisions ont changé pendant la promotion. Recommencez après examen.'
+      hintAnon.value = 'Le texte ou vos choix ont changé. Vérifiez les passages avant de partager la règle.'
       return false
     }
     const instructions = instructionsCorpus(ligne, ligne.pseudo.split(' / ')[0])
@@ -461,11 +463,11 @@ export function useAnonymisationEntretien(deps: {
     const e = entite.trim()
     const p = pseudo.trim()
     if (!e) {
-      hintAnon.value = "Sélectionne d'abord un mot ou une expression dans le texte."
+      hintAnon.value = saisieNom
       return
     }
     if (!p) {
-      hintAnon.value = 'Saisis un pseudo pour cette entité.'
+      hintAnon.value = saisiePseudo
       return
     }
     hintAnon.value = null
@@ -565,17 +567,20 @@ export function useAnonymisationEntretien(deps: {
     const ligne = lignesDeclarees.value.find((l) => l.cle === cle)
     if (!ligne) return
     const clesLigne = clesDeLigne(ligne)
+    const version = empreinteEdition(entite)
     if (ligne.etat === 'corpus' && ligne.regle) {
       const ailleurs = await window.sonal.corpus.regleAnonUtiliseeAilleurs(
         ligne.regle,
         deps.ouvertId.value ?? undefined,
       )
+      if (version !== empreinteEdition(entite)) return
       if (ailleurs) {
-        hintAnon.value = "Vous ne pouvez pas supprimer cette règle car elle est utilisée dans d'autres entretiens."
+        hintAnon.value = 'Cette règle est utilisée dans d’autres entretiens. Pour la supprimer partout, ouvrez le corpus.'
         return
       }
     }
     const supprimer = async () => {
+      if (version !== empreinteEdition(entite)) return
       const ids = entretien.annotations
         .filter(
           (a) =>
@@ -693,7 +698,8 @@ export function useAnonymisationEntretien(deps: {
 
       return
     }
-    if (deps.categoriserRegle) await deps.categoriserRegle(ligne.regle, categorie || null)
+    try { await deps.categoriserRegle?.(ligne.regle, categorie || null) }
+    catch { hintAnon.value = 'Impossible de vérifier la catégorie. Actualisez le corpus.' }
   }
   /** Liste des catégories actives (vide = réglage désactivé → badge masqué). */
   const thematiquesActives = computed(() =>
@@ -720,7 +726,7 @@ export function useAnonymisationEntretien(deps: {
   async function promouvoirCorpus(ligne: LigneAnon, couvertureConfirmee?: string) {
     hintAnon.value = null
     try { await preparerPromotionCorpus(ligne, couvertureConfirmee) }
-    catch (erreur) { hintAnon.value = erreur instanceof Error ? erreur.message : 'La promotion a échoué.' }
+    catch { hintAnon.value = 'Partage interrompu. Vérifiez la règle du corpus avant de continuer.' }
   }
 
   async function preparerPromotionCorpus(ligne: LigneAnon, couvertureConfirmee?: string) {
@@ -735,7 +741,7 @@ export function useAnonymisationEntretien(deps: {
         ? dedupliquerValeursAnon((trouverBrouillon(brouillonsAnon.value, ligne.entite)?.pseudo ?? ligne.pseudo).split('/'))
         : pseudosCibleDeLigne(ligne)
     if (pseudosCible.length === 0) {
-      hintAnon.value = 'Saisis un pseudo avant de pousser cette entité au corpus.'
+      hintAnon.value = saisiePseudo
       return
     }
     try { validerDefinitionAnon(ligne.entite, pseudosCible) }
@@ -747,12 +753,13 @@ export function useAnonymisationEntretien(deps: {
     const versionEdition = empreinteEdition(ligne.entite)
     const existante = await window.sonal.corpus.regleAnonParEntite(ligne.entite)
     if (versionEdition !== empreinteEdition(ligne.entite)) {
-      hintAnon.value = 'La ligne a changé pendant la préparation. Recommencez la promotion.'
+      hintAnon.value = ligneModifiee
       return
     }
     if (existante && parserAliases(ligne.entite).some((alias) =>
       !existante.entite.flatMap(parserAliases).some((e) => e.toLocaleLowerCase('fr') === alias.toLocaleLowerCase('fr')))) {
-      hintAnon.value = 'Des alias nouveaux recouvrent une règle existante. Résolvez le groupe avant de le rattacher au corpus.'
+      const commun = parserAliases(ligne.entite).find(a => aliasesCommuns([a], existante.entite))
+      hintAnon.value = commun ? `« ${commun} » appartient déjà à la règle « ${existante.entite.join(' / ')} → ${existante.pseudos.join(' / ')} ». Vérifiez ses alias dans le corpus.` : 'Vérifiez les alias de cette règle dans le corpus.'
       return
     }
     const memesPseudos = existante &&
@@ -764,10 +771,12 @@ export function useAnonymisationEntretien(deps: {
       // un collègue depuis notre dernier pull (données locales périmées).
       // Même traitement que « existante » ci-dessus : pseudos identiques →
       // on relie ; divergents → dialogue Aligner / Garder les deux.
-      if (res.existait && !memesPseudos) {
+      if (versionEdition !== empreinteEdition(ligne.entite)) { hintAnon.value = ligneModifiee; return }
+      if (res.existait && (!memesPseudos || res.regle.id !== existante?.id || JSON.stringify(res.regle.pseudos) !== JSON.stringify(existante.pseudos))) {
         dialoguePorteeCorpus.value = {
           entite: ligne.entite,
           pseudosCible,
+          empreinte: versionEdition,
           regleExistanteId: res.regle.id,
           reglePseudos: res.regle.pseudos,
           regleEntite: res.regle.entite,
@@ -784,6 +793,7 @@ export function useAnonymisationEntretien(deps: {
     dialoguePorteeCorpus.value = {
       entite: ligne.entite,
       pseudosCible,
+      empreinte: versionEdition,
       regleExistanteId: existante.id,
       reglePseudos: existante.pseudos,
       regleEntite: existante.entite,
@@ -799,7 +809,7 @@ export function useAnonymisationEntretien(deps: {
     const versionEdition = empreinteEdition(ligne.entite)
     await deps.rafraichirReglesCorpus?.()
     if (versionEdition !== empreinteEdition(ligne.entite)) {
-      hintAnon.value = 'La ligne a changé pendant la préparation. Recommencez la promotion.'
+      hintAnon.value = ligneModifiee
       return false
     }
     let nbAppliquees = 0
@@ -826,10 +836,15 @@ export function useAnonymisationEntretien(deps: {
     return true
   }
 
-  /** Dialogue : « Aligner » — la règle garde ses pseudos, l'entretien adopte son
-   *  pseudo primaire (posé/relié). */
-  async function alignerCorpus(confirmation?: string) {
+  function choixActuel() {
     const d = dialoguePorteeCorpus.value
+    if (!d || d.empreinte === empreinteEdition(d.entite)) return d
+    dialoguePorteeCorpus.value = null
+    hintAnon.value = ligneModifiee
+    return null
+  }
+  async function alignerCorpus(confirmation?: string) {
+    const d = choixActuel()
     if (!d) return
     const ligne = lignesAnon.value.find((l) => l.cle === cleEntite(d.entite))
     if (!ligne) return
@@ -841,7 +856,7 @@ export function useAnonymisationEntretien(deps: {
   /** Dialogue : « Garder les deux » — ajoute les pseudos de l'entretien à la
    *  règle (si ≤2), puis pose/relie en gardant la variante de l'entretien. */
   async function garderLesDeuxCorpus(confirmation?: string) {
-    const d = dialoguePorteeCorpus.value
+    const d = choixActuel()
     if (!d) return
     const ligne = lignesAnon.value.find((l) => l.cle === cleEntite(d.entite))
     if (!ligne) return
@@ -856,9 +871,12 @@ export function useAnonymisationEntretien(deps: {
     hintAnon.value = null
     await avecAttente('Mise à jour des pseudonymes du corpus…', async () => {
       try {
-        for (const p of d.pseudosCible) await window.sonal.corpus.regleAnonAjouterPseudo(d.regleExistanteId, p)
-      } catch (erreur) {
-        hintAnon.value = erreur instanceof Error ? erreur.message : 'L’ajout de variante a échoué.'
+        for (const p of d.pseudosCible) {
+          await window.sonal.corpus.regleAnonAjouterPseudo(d.regleExistanteId, p)
+          if (d.empreinte !== empreinteEdition(ligne.entite)) { hintAnon.value = ligneModifiee; return }
+        }
+      } catch {
+        hintAnon.value = 'Vérifiez les variantes de cette règle dans le corpus.'
         return
       }
       // La variante de l'entretien prime pour ses occurrences (garder les deux).
@@ -893,6 +911,7 @@ export function useAnonymisationEntretien(deps: {
     divergencesIgnorees.add(`${premiere.regleId}|${cleEntite(premiere.entite)}`)
     dialoguePorteeCorpus.value = {
       entite: premiere.entite,
+      empreinte: empreinteEdition(premiere.entite),
       pseudosCible: premiere.pseudosLocaux,
       regleExistanteId: premiere.regleId,
       reglePseudos: premiere.reglePseudos,
@@ -925,12 +944,11 @@ export function useAnonymisationEntretien(deps: {
   async function quitterCorpus(ligne: LigneAnon, cible: 'entretien' | 'brouillon') {
     if (!ligne.regle) return
     if (!deps.demanderDissociationCorpus) {
-      hintAnon.value = 'La modification exige le parcours global qualifié. Aucun changement n’a été effectué.'
+      hintAnon.value = 'Cette règle ne peut pas être modifiée ici.'
       return
     }
-    if (!await deps.demanderDissociationCorpus(ligne.regle, cible, ligne.entite)) {
-      hintAnon.value = 'Modification non engagée : aucun lien ni passage n’a été modifié.'
-    }
+    hintAnon.value = null
+    await deps.demanderDissociationCorpus(ligne.regle, cible, ligne.entite)
   }
 
   /** Champ « Pseudo » d'une ligne propre à l'entretien : la saisie remplace les variantes.
@@ -1018,7 +1036,7 @@ export function useAnonymisationEntretien(deps: {
     rafraichirCompteursAAAnonymiser()
     rafraichirReperage()
     deps.planifierSauvegarde()
-    hintAnon.value = `« ${regle.entite.join(' / ')} » est maintenant géré dans cet entretien seulement, avec « ${pseudo} ». Les autres entretiens gardent la règle du corpus.`
+    hintAnon.value = null
     return true
   }
 
@@ -1035,9 +1053,8 @@ export function useAnonymisationEntretien(deps: {
       hintAnon.value = 'Cette modification de la règle n’est pas disponible ici.'
       return false
     }
-    const engage = await deps.demanderEditionRegleCorpus(demande)
-    if (!engage) hintAnon.value = 'Modification non engagée : rien n’a été modifié.'
-    return engage
+    hintAnon.value = null
+    return deps.demanderEditionRegleCorpus(demande)
   }
 
   /** Après un ajout d'alias ou de variante, l'entretien relit la règle et recompte ses occurrences. */

@@ -169,7 +169,7 @@ for (const port of [8080, 8081]) test.describe(`Ajout de variante WebDAV :${port
       await modal.getByRole('button', { name: 'Annuler', exact: true }).click()
       expect(JSON.parse(await b.client.getTexte('corpus.crp')).reglesAnon.personne.pseudos).toEqual(['Claire'])
       const rendreCorpus = await b.tenir('corpus')
-      try { modal = await editer(page); await modal.getByRole('button', { name: 'Enregistrer', exact: true }).click(); await expect(modal.getByRole('alert')).toContainText('n’a pas pu être confirmé'); await modal.getByRole('button', { name: 'Fermer', exact: true }).click() }
+      try { modal = await editer(page); await modal.getByRole('button', { name: 'Ajouter la variante', exact: true }).click(); await expect(modal.getByRole('alert')).toContainText('non confirmé'); await modal.getByRole('button', { name: 'Fermer', exact: true }).click() }
       finally { await rendreCorpus() }
       modal = await editer(page)
       await page.screenshot({ path: info.outputPath('variante-webdav-normale.png') }); await page.setViewportSize({ width: 760, height: 700 })
@@ -177,7 +177,7 @@ for (const port of [8080, 8081]) test.describe(`Ajout de variante WebDAV :${port
       // Une troisième variante n'est pas proposée : le bouton d'ajout disparaît une fois le champ ouvert.
       await expect(modal.getByRole('button', { name: '+ Ajouter une variante', exact: true })).toHaveCount(0)
       await app.evaluate(() => { (globalThis as unknown as { sondeVarianteWebDAV: Sonde }).sondeVarianteWebDAV.lecturesEntretiens = 0 })
-      await modal.getByRole('button', { name: 'Enregistrer', exact: true }).click(); await expect(modal).toBeHidden()
+      await modal.getByRole('button', { name: 'Ajouter la variante', exact: true }).click(); await expect(modal).toBeHidden()
       await expect(page.locator('.pseudo-table tr', { hasText: 'Karine' }).getByText('Claire / Rebecca', { exact: true })).toBeVisible()
       const attendu = structuredClone(b.f.corpus); attendu.reglesAnon.personne.pseudos.push('Rebecca')
       expect(JSON.parse(await b.client.getTexte('corpus.crp'))).toEqual(attendu); expect(await b.sources()).toEqual(avant)
@@ -190,11 +190,13 @@ for (const port of [8080, 8081]) test.describe(`Ajout de variante WebDAV :${port
       app = await b.lancement(); await instrumenter(app, b.client.config.baseUrl); const page = await app.firstWindow(); await connecter(page, b.client.config.baseUrl)
       let modal = await editer(page); const s = await b.tiers.getTexteAvecEtag('corpus.crp'), c = JSON.parse(s.contenu); c.reglesAnon.personne.categorie = 'Autre'
       await b.tiers.putTexte('corpus.crp', JSON.stringify(c, null, 2), { ifMatch: s.etag! })
-      await modal.getByRole('button', { name: 'Enregistrer', exact: true }).click(); await expect(modal.getByRole('alert')).toContainText('n’a pas pu être confirmé')
+      await modal.getByRole('button', { name: 'Ajouter la variante', exact: true }).click(); await expect(modal.getByRole('alert')).toContainText('non confirmé')
       await modal.getByRole('button', { name: 'Fermer', exact: true }).click(); await page.locator('.synchro-zone button').click()
       await expect(page.locator('.synchro-zone button')).toBeEnabled()
-      await expect(page.locator('.pseudo-table tbody tr', { hasText: 'Karine' }).getByText('Autre', { exact: true })).toBeVisible()
-      modal = await editer(page); await modal.getByRole('button', { name: 'Enregistrer', exact: true }).click(); await expect(modal).toBeHidden()
+      await page.getByRole('button', { name: 'Paramètres de pseudonymisation' }).click()
+      await page.getByRole('checkbox', { name: /Activer les catégories/ }).check()
+      await expect(page.getByLabel('Catégorie de Karine', { exact: true })).toHaveValue('Autre')
+      modal = await editer(page); await modal.getByRole('button', { name: 'Ajouter la variante', exact: true }).click(); await expect(modal).toBeHidden()
       expect(JSON.parse(await b.client.getTexte('corpus.crp')).reglesAnon.personne).toMatchObject({ pseudos: ['Claire', 'Rebecca'], categorie: 'Autre' })
       expect(await app.evaluate(() => (globalThis as unknown as { sondeVarianteWebDAV: Sonde }).sondeVarianteWebDAV.publies)).toEqual(['corpus.crp'])
     } finally { if (app) await app.close(); await b.nettoyer() }
@@ -204,8 +206,8 @@ for (const port of [8080, 8081]) test.describe(`Ajout de variante WebDAV :${port
     try {
       app = await b.lancement(); await instrumenter(app, b.client.config.baseUrl, 'perte'); const page = await app.firstWindow(); await connecter(page, b.client.config.baseUrl)
       const avant = await b.sources(), modal = await editer(page)
-      await modal.getByRole('button', { name: 'Enregistrer', exact: true }).click(); await expect(modal.getByRole('alert')).toContainText('n’a pas pu être confirmé')
-      await expect(modal.getByRole('button', { name: 'Enregistrer', exact: true })).toBeDisabled()
+      await modal.getByRole('button', { name: 'Ajouter la variante', exact: true }).click(); await expect(modal.getByRole('alert')).toContainText('non confirmé')
+      await expect(modal.getByRole('button', { name: 'Ajouter la variante', exact: true })).toBeDisabled()
       await modal.getByRole('button', { name: 'Fermer', exact: true }).click()
       await app.evaluate(() => { (globalThis as unknown as { sondeVarianteWebDAV: Sonde }).sondeVarianteWebDAV.mode = 'normal' })
       await page.locator('.synchro-zone button').click()
@@ -219,7 +221,7 @@ for (const port of [8080, 8081]) test.describe(`Ajout de variante WebDAV :${port
     try {
       app = await b.lancement(); await instrumenter(app, b.client.config.baseUrl, 'kill'); let page = await app.firstWindow(); await connecter(page, b.client.config.baseUrl)
       const avant = await b.sources(), modal = await editer(page)
-      await modal.getByRole('button', { name: 'Enregistrer', exact: true }).click()
+      await modal.getByRole('button', { name: 'Ajouter la variante', exact: true }).click()
       await expect.poll(() => app!.evaluate(() => (globalThis as unknown as { sondeVarianteWebDAV: Sonde }).sondeVarianteWebDAV.accepte), { timeout: 90_000 }).toBe(true)
       const bail = (await b.verrou())!, detenteur = JSON.parse(bail.contenu)
       expect(detenteur.sessionId).toMatch(/^ajout-variante-/)
@@ -229,7 +231,7 @@ for (const port of [8080, 8081]) test.describe(`Ajout de variante WebDAV :${port
       await expect(page.locator('.pseudo-table tr', { hasText: 'Karine' }).getByText('Claire / Rebecca', { exact: true })).toBeVisible()
       expect(await b.verrou()).toEqual(bail); expect(await b.sources()).toEqual(avant)
       let autre = await editer(page, 'Ailleurs', 'Nouvelle / Alba')
-      await autre.getByRole('button', { name: 'Enregistrer', exact: true }).click(); await expect(autre.getByRole('alert')).toContainText('n’a pas pu être confirmé')
+      await autre.getByRole('button', { name: 'Ajouter la variante', exact: true }).click(); await expect(autre.getByRole('alert')).toContainText('non confirmé')
       await page.screenshot({ path: info.outputPath('variante-webdav-bail-persistant.png') })
       await autre.getByRole('button', { name: 'Fermer', exact: true }).click()
       expect(await b.verrou()).toEqual(bail)
@@ -238,7 +240,7 @@ for (const port of [8080, 8081]) test.describe(`Ajout de variante WebDAV :${port
       expect(await b.verrou()).toEqual(bail)
       // Le banc a prouvé la mort du processus et la génération exacte ; ce n’est pas une action produit.
       await b.client.supprimer('verrous/corpus.lock.json', bail.etag!)
-      autre = await editer(page, 'Ailleurs', 'Nouvelle / Alba'); await autre.getByRole('button', { name: 'Enregistrer', exact: true }).click(); await expect(autre).toBeHidden()
+      autre = await editer(page, 'Ailleurs', 'Nouvelle / Alba'); await autre.getByRole('button', { name: 'Ajouter la variante', exact: true }).click(); await expect(autre).toBeHidden()
       expect(await app.evaluate(() => (globalThis as unknown as { sondeVarianteWebDAV: Sonde }).sondeVarianteWebDAV.publies)).toEqual(['corpus.crp'])
       expect(JSON.parse(await b.client.getTexte('corpus.crp')).reglesAnon.personne.pseudos).toEqual(['Claire', 'Rebecca']); expect(await b.sources()).toEqual(avant)
     } finally { if (app) await app.close(); await b.nettoyer() }

@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from 'vue'
+import { nombre, passages, saisieNom, saisiePseudo } from '../../../messagesPseudonymisation'
+import { vDialogueAnon } from '../dialoguesAnon'
+import { validerDefinitionAnon } from '../../../../shared/corpus/definitionsAnon'
 import { utiliserSonal } from '../../../composables/sonal'
 import { operationGlobaleEnCours } from '../../../operationGlobaleCorpus'
 import EditionPseudosAnon from '../corpus/EditionPseudosAnon.vue'
@@ -82,9 +85,7 @@ function ouvrirRegle(regleId: string | undefined) {
 async function apresAjoutRegle(resultat: ResultatAjoutVarianteAnon, nature: 'alias' | 'variante') {
   regleEditee.value = null
   await apresAjoutRegleCorpus()
-  hintAnon.value = !resultat.ajoute ? 'Cette valeur était déjà déclarée. Aucun changement.'
-    : nature === 'alias' ? 'Alias ajouté à la règle du corpus : ses occurrences apparaissent à traiter.'
-      : 'Variante ajoutée à la règle du corpus. Aucun passage n’a été modifié.'
+  hintAnon.value = resultat.ajoute ? null : nature === 'alias' ? 'Cet alias existe déjà.' : 'Cette variante existe déjà.'
 }
 function demanderDepuisRegle(demande: Parameters<typeof demanderEditionRegleCorpus>[0]) {
   regleEditee.value = null
@@ -103,14 +104,21 @@ function nbAAAnonymiser(cle: string): number {
 function tooltipIncluses(cle: string): string {
   const n = lignesAnon.value.find((l) => l.cle === cle)?.nbIncluse ?? 0
   const pars = inclusesParCle.value[cle] ?? []
-  const qui = pars.length ? ` par « ${pars.join('», « ')}»` : ''
-  return `plus ${n} absorbée(s)${qui} (non comptée(s) ici)`
+  const qui = pars.length ? ` dans « ${pars.join(' », « ')} »` : ''
+  return nombre(n, 'passage déjà masqué', 'passages déjà masqués') + qui
 }
 // Plusieurs lignes vides : on saisit un nom, « passe à la ligne suivante » (Entrée) ;
 // le brouillon est persisté, et une nouvelle ligne vide s'ajoute si besoin.
 // Un bouton « + » sous le tableau ajoute des lignes.
 const lignesSaisie = ref<{ id: number; entite: string; pseudo: string }[]>([])
 const aideOuverte = ref(false)
+const erreurSaisie = ref<{ id: number; texte: string } | null>(null)
+const garderPossible = computed(() => {
+  const d = dialoguePorteeCorpus.value
+  if (!d) return false
+  try { validerDefinitionAnon(d.regleEntite ?? d.entite, [...d.reglePseudos, ...d.pseudosCible]); return true }
+  catch { return false }
+})
 let seqSaisie = 0
 const nouvelleLigneSaisie = () => ({ id: ++seqSaisie, entite: '', pseudo: '' })
 lignesSaisie.value = [nouvelleLigneSaisie(), nouvelleLigneSaisie()]
@@ -230,16 +238,14 @@ function validerLigne(l: { id: number; entite: string; pseudo: string }, majuscu
   if (props.lectureSeuleContenu) return
   const e = l.entite.trim()
   const p = l.pseudo.trim()
-  if (!e) {
-    hintAnon.value = "Saisis ou sélectionne d'abord un nom dans le texte."
-    return
-  }
-  if (!p) {
-    hintAnon.value = 'Saisis un pseudo pour cette entité.'
+  erreurSaisie.value = null
+  if (!e || !p) {
+    erreurSaisie.value = { id: l.id, texte: !e ? saisieNom : saisiePseudo }
+    if (!e) focusNom(l.id)
+    else focusPseudo(l.id)
     return
   }
   if (entiteExisteDeja(e)) {
-    hintAnon.value = `« ${e} » est déjà dans le tableau.`
     scrollerVersLigne(e)
     return
   }
@@ -247,6 +253,7 @@ function validerLigne(l: { id: number; entite: string; pseudo: string }, majuscu
   if (majuscule === undefined) {
     // Bouton ✓ : valide directement au niveau entretien.
     validerAnon(e, p)
+    if (hintAnon.value || confirmationCouverture.value) return
     l.entite = ''
     l.pseudo = ''
     return
@@ -264,7 +271,6 @@ function brouillonDepuisLigne(l: { id: number; entite: string; pseudo: string })
   const e = l.entite.trim()
   if (!e) return
   if (entiteExisteDeja(e)) {
-    hintAnon.value = `« ${e} » est déjà dans le tableau.`
     scrollerVersLigne(e)
     return
   }
@@ -287,7 +293,7 @@ function onBlurLigne(id: number, evt: FocusEvent) {
   const cible = evt.relatedTarget as Node | null
   if (cible && (evt.currentTarget as HTMLElement).contains(cible)) return
   const l = lignesSaisie.value.find((x) => x.id === id)
-  if (!l) return
+  if (!l || erreurSaisie.value?.id === id || confirmationCouverture.value) return
   const e = l.entite.trim()
   if (e && !entiteExisteDeja(e)) creerBrouillon(e, l.pseudo.trim())
   l.entite = ''
@@ -307,7 +313,25 @@ function surPseudoLigne(entite: string, etat: 'brouillon' | 'entretien' | 'corpu
 
 // Modifier le pseudo d'une règle du corpus : on demande où appliquer le changement.
 // `retrait` : une des deux variantes a été effacée ; `nouveau` est alors la variante conservée.
-const choixPortee = ref<{ entite: string; ancien: string; nouveau: string; retrait?: boolean; champ?: HTMLTextAreaElement } | null>(null)
+const choixPortee = ref<{ entite: string; ancien: string; nouveau: string; retrait?: boolean; champ?: HTMLTextAreaElement; version: string } | null>(null)
+function versionLigne(entite: string) {
+  const ligne = lignesAnon.value.find(l => l.entite === entite)
+  return JSON.stringify([ouvertId.value, revisionCorpus.value, ligne, reglesAnon.value.find(r => r.id === ligne?.regle)])
+}
+watch([ouvertId, revisionCorpus], () => {
+  annulerChoixPortee(); regleEditee.value = null; erreurSaisie.value = null
+  lignesSaisie.value = [nouvelleLigneSaisie(), nouvelleLigneSaisie()]
+})
+function retirerChoix(entite: string, suppression: boolean) {
+  const ligne = lignesAnon.value.find(l => l.entite === entite)
+  if (!ligne || props.lectureSeuleContenu) return
+  if (ligne.etat !== 'brouillon' && (suppression || ligne.etat === 'entretien')) {
+    const action = suppression ? `Supprimer la règle « ${entite} »` : `Remettre « ${entite} » en brouillon`
+    if (!window.confirm(`${action} ? Les pseudonymisations et exceptions de cette ligne seront retirées ici. Les noms d’origine pourront redevenir visibles.`)) return
+  }
+  if (suppression) void supprimerLigneAnon(entite)
+  else void changerPorteeAnon(entite, 'brouillon')
+}
 function proposerPorteePseudo(entite: string, valeur: string, champ?: HTMLTextAreaElement) {
   const ligne = lignesAnon.value.find((l) => l.entite === entite)
   if (!ligne) return
@@ -315,7 +339,7 @@ function proposerPorteePseudo(entite: string, valeur: string, champ?: HTMLTextAr
   const apres = valeur.split('/').map((p) => p.trim()).filter(Boolean)
   // Deux variantes dont une seule reste, inchangée : c'est un retrait de variante.
   if (avant.length === 2 && apres.length === 1 && avant.includes(apres[0])) {
-    choixPortee.value = { entite, ancien: avant.find((p) => p !== apres[0])!, nouveau: apres[0], retrait: true, champ }
+    choixPortee.value = { entite, version: versionLigne(entite), ancien: avant.find((p) => p !== apres[0])!, nouveau: apres[0], retrait: true, champ }
     return
   }
   const changes = apres.length === avant.length ? apres.flatMap((p, i) => (p !== avant[i] ? [i] : [])) : null
@@ -329,7 +353,7 @@ function proposerPorteePseudo(entite: string, valeur: string, champ?: HTMLTextAr
     hintAnon.value = 'Modifiez un seul pseudonyme à la fois.'
     return
   }
-  choixPortee.value = { entite, ancien: avant[changes[0]], nouveau: apres[changes[0]], champ }
+  choixPortee.value = { entite, version: versionLigne(entite), ancien: avant[changes[0]], nouveau: apres[changes[0]], champ }
 }
 function annulerChoixPortee() {
   const choix = choixPortee.value
@@ -340,6 +364,9 @@ function annulerChoixPortee() {
 async function appliquerChoixPortee(portee: 'corpus' | 'entretien') {
   const choix = choixPortee.value
   if (!choix) return
+  if (props.lectureSeuleContenu || choix.version !== versionLigne(choix.entite)) {
+    annulerChoixPortee(); hintAnon.value = 'Cette ligne a changé. Vérifiez le pseudonyme.'; return
+  }
   choixPortee.value = null
   const ligneChoix = lignesAnon.value.find((l) => l.entite === choix.entite)
   const fait = portee === 'entretien'
@@ -368,10 +395,12 @@ function surEntreePseudoLigne(
 }
 function scrollerVersLigne(entite: string) {
   rechercheAnon.value = ''
+  hintAnon.value = null
   const cle = entiteExisteDeja(entite) ?? entite.trim().toLowerCase()
   nextTick(() => {
     const el = document.querySelector(`[data-cle-anon="${CSS.escape(cle)}"]`)
     el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    el?.animate?.([{ outline: '3px solid #356ac3', background: '#e5f0ff' }, { outline: '3px solid transparent' }], 2000)
   })
 }
 // La sélection dans l'éditeur peuple le Nom de la PREMIÈRE ligne de saisie vide (ou en crée une).
@@ -389,7 +418,6 @@ function alimenterDepuisSelection() {
     if (l.entite.trim() && !entiteExisteDeja(l.entite)) creerBrouillon(l.entite.trim(), l.pseudo.trim())
   }
   if (entiteExisteDeja(texte)) {
-    hintAnon.value = `« ${texte} » est déjà dans le tableau.`
     scrollerVersLigne(texte)
     return
   }
@@ -528,7 +556,8 @@ function ouvrirDocumentationPseudo() {
   </label>
   <input v-if="thematiquesActives.length" v-model="rechercheAnon" type="search" class="recherche-anon"
     aria-label="Filtrer les pseudonymes" placeholder="Mot, pseudo ou catégorie…" />
-  <p v-if="hintAnon" class="gabarit-indication hint-codage">{{ hintAnon }}</p>
+  <p v-if="lectureSeuleContenu" role="status">Vous pouvez consulter les règles, mais pas les modifier.</p>
+  <p v-if="hintAnon && !dialoguePorteeCorpus && !regleEditee && !confirmationCouverture && !choixPortee" role="alert" class="gabarit-indication hint-codage">{{ hintAnon }}</p>
 
   <table class="tableau-anon">
     <thead>
@@ -572,21 +601,21 @@ function ouvrirDocumentationPseudo() {
         </td>
         <td class="col-actions">
           <div class="actions-empile">
-            <div class="portee-slider" :class="`portee-${l.etat}`" :title="l.etat === 'brouillon' ? 'Brouillon — draft local' : l.etat === 'entretien' ? 'Entretien — occurrences posées' : 'Corpus — règle partagée'">
+            <div class="portee-slider" :class="`portee-${l.etat}`" :title="l.etat === 'brouillon' ? 'Brouillon — pas encore appliqué' : l.etat === 'entretien' ? 'Entretien — occurrences posées' : 'Corpus — règle partagée'">
               <button
                 type="button"
                 class="portee-cran"
                 :class="{ actif: l.etat === 'brouillon' }"
                 :disabled="lectureSeuleContenu || l.etat === 'brouillon' || (l.etat === 'corpus' && (lectureSeule || !gesteDisponible('dissociationGlobale'))) || operationGlobaleEnCours"
-                :title="l.etat === 'corpus' ? !gesteDisponible('dissociationGlobale') ? 'Retour en chantier non disponible pour ce fournisseur' : 'Remettre cette règle en chantier dans cet entretien' : 'Brouillon — pas encore appliqué'"
-                @click="changerPorteeAnon(l.entite, 'brouillon')"
+                :title="l.etat === 'corpus' ? !gesteDisponible('dissociationGlobale') ? 'Dissociation indisponible' : 'Dissocier la règle avant le retour en brouillon' : 'Brouillon — retirer les choix de cet entretien'"
+                @click="retirerChoix(l.entite, false)"
               >🚧</button>
               <button
                 type="button"
                 class="portee-cran"
                 :class="{ actif: l.etat === 'entretien' }"
                 :disabled="lectureSeuleContenu || l.etat === 'entretien' || (l.etat === 'corpus' && (lectureSeule || !gesteDisponible('dissociationGlobale'))) || operationGlobaleEnCours"
-                :title="l.etat === 'corpus' ? !gesteDisponible('dissociationGlobale') ? 'Passage à l’entretien non disponible pour ce fournisseur' : 'Conserver cette règle seulement dans les entretiens qui l’utilisent' : 'Entretien — occurrences posées'"
+                :title="l.etat === 'corpus' ? !gesteDisponible('dissociationGlobale') ? 'Dissociation indisponible' : 'Dissocier la règle dans tous les entretiens' : 'Pseudonymiser dans cet entretien'"
                 @click="changerPorteeAnon(l.entite, 'entretien')"
               >📄</button>
               <button
@@ -630,13 +659,13 @@ function ouvrirDocumentationPseudo() {
                       v-if="v.nbAnonymise > 0"
                       type="button"
                       class="cpt-btn cpt-anon"
-                      :title="`Repérer les ${v.nbAnonymise} occurrence(s) anonymisée(s) « ${v.pseudo} »`"
+                      :title="`Repérer ${passages(v.nbAnonymise)} avec « ${v.pseudo} »`"
                       @click="demarrerReperage(l.cle, 'anonymise', v.pseudo)"
                     >{{ v.nbAnonymise }}</button><button
                       v-if="v.nbException > 0"
                       type="button"
                       class="cpt-btn cpt-exc"
-                      :title="`Repérer les ${v.nbException} exception(s) « ${v.pseudo} »`"
+                      :title="`Repérer ${nombre(v.nbException, 'exception')} pour « ${v.pseudo} »`"
                       @click="demarrerReperage(l.cle, 'exception', v.pseudo)"
                     >{{ v.nbException }}</button></span>
                 </template>
@@ -645,14 +674,14 @@ function ouvrirDocumentationPseudo() {
                     v-if="l.nbAnonymise > 0"
                     type="button"
                     class="cpt-btn cpt-anon"
-                    :title="`Repérer les ${l.nbAnonymise} occurrence(s) anonymisée(s)`"
+                    :title="`Repérer ${nombre(l.nbAnonymise, 'passage pseudonymisé', 'passages pseudonymisés')}`"
                     @click="demarrerReperage(l.cle, 'anonymise')"
                   >{{ l.nbAnonymise }}</button>
                   <button
                     v-if="l.nbException > 0"
                     type="button"
                     class="cpt-btn cpt-exc"
-                    :title="`Repérer les ${l.nbException} exception(s)`"
+                    :title="`Repérer ${nombre(l.nbException, 'exception')}`"
                     @click="demarrerReperage(l.cle, 'exception')"
                   >{{ l.nbException }}</button>
                 </template>
@@ -660,7 +689,7 @@ function ouvrirDocumentationPseudo() {
                   v-if="nbAAAnonymiser(l.cle) > 0"
                   type="button"
                   class="cpt-btn cpt-aanon"
-                  :title="`Repérer les ${nbAAAnonymiser(l.cle)} occurrence(s) à anonymiser`"
+                  :title="`Repérer ${passages(nbAAAnonymiser(l.cle))} à pseudonymiser`"
                   @click="demarrerReperage(l.cle, 'a-anonymiser')"
                 >{{ nbAAAnonymiser(l.cle) }}</button>
               </template>
@@ -677,7 +706,7 @@ function ouvrirDocumentationPseudo() {
                 class="x-anon"
                 title="Supprimer cette ligne"
                 :disabled="operationGlobaleEnCours"
-                @click="supprimerLigneAnon(l.entite)"
+                @click="retirerChoix(l.entite, true)"
               >✕</button>
             </div>
           </div>
@@ -692,6 +721,7 @@ function ouvrirDocumentationPseudo() {
         :key="l.id"
         class="ligne-anon saisie-anon"
         @focusout="onBlurLigne(l.id, $event)"
+        @input="erreurSaisie = null"
       >
         <td class="col-entite">
           <textarea
@@ -699,7 +729,7 @@ function ouvrirDocumentationPseudo() {
             rows="1"
             v-model="l.entite"
             :disabled="lectureSeuleContenu"
-            placeholder="nom…"
+            placeholder="nom…" aria-label="Nom à pseudonymiser"
             :ref="refNom(l.id)"
             @keydown.enter.prevent="brouillonDepuisLigne(l)"
           ></textarea>
@@ -710,12 +740,13 @@ function ouvrirDocumentationPseudo() {
             rows="1"
             v-model="l.pseudo"
             :disabled="lectureSeuleContenu"
-            placeholder="pseudo…"
+            placeholder="pseudo…" aria-label="Pseudonyme"
             :ref="refPseudo(l.id)"
             @keydown.enter.prevent="validerLigne(l, $event.shiftKey)"
           ></textarea>
         </td>
         <td class="col-actions">
+          <span v-if="erreurSaisie?.id === l.id" role="alert">{{ erreurSaisie.texte }}</span>
           <button class="ok-anon" title="Anonymiser toutes les occurrences" :disabled="lectureSeuleContenu" @click="validerLigne(l)">✓</button>
         </td>
       </tr>
@@ -724,7 +755,7 @@ function ouvrirDocumentationPseudo() {
 
   <Teleport to="body">
     <EditionPseudosAnon
-      v-if="regleEditee"
+      v-if="regleEditee" depuis-entretien
       :regle="regleEditee"
       :ajout-disponible="ajoutRegleDisponible"
       :renommage-disponible="renommageRegleDisponible"
@@ -737,21 +768,18 @@ function ouvrirDocumentationPseudo() {
       @retirer="(retire, conserve) => demanderDepuisRegle({ type: 'retrait-variante', regleId: regleEditee!.id, pseudoRetire: retire, pseudoConserve: conserve })"
       @retirer-alias="(alias) => demanderDepuisRegle({ type: 'retrait-alias', regleId: regleEditee!.id, alias })"
     />
-    <div v-if="choixPortee" class="portee-dialogue-overlay" role="dialog" aria-modal="true" aria-labelledby="choix-portee-titre" @click.self="annulerChoixPortee" @keydown.esc="annulerChoixPortee">
+    <div v-if="choixPortee" v-dialogue-anon="choixPortee.champ" class="portee-dialogue-overlay" role="dialog" aria-modal="true" aria-labelledby="choix-portee-titre" @click.self="annulerChoixPortee" @keydown.esc.stop.prevent="annulerChoixPortee">
       <div class="portee-dialogue">
-        <h4 id="choix-portee-titre">« {{ choixPortee.entite }} » vient d’une règle du corpus</h4>
-        <p v-if="choixPortee.retrait">Vous retirez la variante « {{ choixPortee.ancien }} » : ses passages prendront « {{ choixPortee.nouveau }} ». Où appliquer ce changement ?</p>
-        <p v-else>Vous remplacez « {{ choixPortee.ancien }} » par « {{ choixPortee.nouveau }} ». Où appliquer ce changement ?</p>
+        <h4 id="choix-portee-titre">Où remplacer « {{ choixPortee.ancien }} » par « {{ choixPortee.nouveau }} » pour « {{ choixPortee.entite }} » ?</h4>
+        <p v-if="choixPortee.retrait">La variante « {{ choixPortee.ancien }} » sera retirée. Ses passages prendront « {{ choixPortee.nouveau }} ».</p>
         <div class="portee-dialogue-choix">
-          <button @click="appliquerChoixPortee('corpus')">
-            <b>Dans tout le corpus</b>
-            <span v-if="choixPortee.retrait">La variante « {{ choixPortee.ancien }} » est retirée de la règle ; partout, ses passages prennent « {{ choixPortee.nouveau }} ». Cet entretien est enregistré et fermé, puis le bilan s’affiche avant confirmation.</span>
-            <span v-else>Tous les entretiens qui utilisent cette règle prennent « {{ choixPortee.nouveau }} ». Cet entretien est enregistré et fermé, puis le bilan s’affiche avant confirmation.</span>
-          </button>
           <button @click="appliquerChoixPortee('entretien')">
-            <b>Seulement dans cet entretien</b>
-            <span v-if="choixPortee.retrait">Cet entretien quitte la règle pour ce nom et utilise seulement « {{ choixPortee.nouveau }} ». Les autres entretiens gardent les deux variantes.</span>
-            <span v-else>Cet entretien quitte la règle pour ce nom et utilise « {{ choixPortee.nouveau }} ». Les autres entretiens gardent « {{ choixPortee.ancien }} ».</span>
+            <b>Dans cet entretien uniquement</b>
+            <span>Ce nom sera géré séparément ici, avec « {{ choixPortee.nouveau }} » comme seul pseudonyme.</span>
+          </button>
+          <button :disabled="choixPortee.retrait ? !retraitVarianteRegleDisponible : !renommageRegleDisponible" @click="appliquerChoixPortee('corpus')">
+            <b>Dans tout le corpus</b>
+            <span>Cet entretien sera enregistré et fermé. Vous verrez le bilan avant de confirmer.</span>
           </button>
         </div>
         <div class="portee-dialogue-actions">
@@ -760,44 +788,36 @@ function ouvrirDocumentationPseudo() {
       </div>
     </div>
     <!-- Le dialogue sort de la colonne collante afin de couvrir tout l'écran. -->
-    <div v-if="dialoguePorteeCorpus" class="portee-dialogue-overlay" @click.self="annulerDialogueCorpus">
+    <div v-if="dialoguePorteeCorpus && !confirmationCouverture" v-dialogue-anon class="portee-dialogue-overlay" role="dialog" aria-modal="true" aria-labelledby="choix-pseudo" @click.self="annulerDialogueCorpus" @keydown.esc.stop.prevent="annulerDialogueCorpus">
       <div class="portee-dialogue">
-        <h4>Pseudo divergent — « {{ dialoguePorteeCorpus.entite }} »</h4>
-        <p>
-          Une règle corpus existe déjà avec
-          <b>« {{ dialoguePorteeCorpus.reglePseudos.join(' / ') }} »</b> alors que cette ligne porte
-          <b>« {{ dialoguePorteeCorpus.pseudosCible.join(' / ') }} »</b>.
-        </p>
+        <h4 id="choix-pseudo">Quel pseudonyme utiliser pour « {{ dialoguePorteeCorpus.entite }} » ?</h4>
+        <p>Corpus : {{ dialoguePorteeCorpus.reglePseudos.join(' / ') }} · Cet entretien : {{ dialoguePorteeCorpus.pseudosCible.join(' / ') }}</p>
+        <p v-if="!garderPossible">Ces variantes ne peuvent pas être réunies dans une seule règle.</p>
         <p v-if="hintAnon" role="alert">{{ hintAnon }}</p>
         <div class="portee-dialogue-actions">
-          <button @click="alignerCorpus()">Aligner (pseudo du corpus)</button>
-          <button @click="garderLesDeuxCorpus()">Garder les deux</button>
+          <button :disabled="lectureSeuleContenu" @click="alignerCorpus()">Utiliser « {{ dialoguePorteeCorpus.reglePseudos[0] }} »</button>
+          <button v-if="garderPossible" :disabled="lectureSeuleContenu" @click="garderLesDeuxCorpus()">Garder les deux</button>
           <button @click="annulerDialogueCorpus">Annuler</button>
         </div>
       </div>
     </div>
-    <div v-if="confirmationCouverture" class="portee-dialogue-overlay" role="dialog" aria-modal="true" aria-labelledby="couverture-exceptions-titre">
+    <div v-if="confirmationCouverture" v-dialogue-anon @keydown.esc.stop.prevent="refuserCouverture" class="portee-dialogue-overlay" role="dialog" aria-modal="true" aria-labelledby="couverture-exceptions-titre">
       <div class="portee-dialogue">
-        <h4 id="couverture-exceptions-titre">Couvrir des exceptions internes ?</h4>
-        <p>{{ confirmationCouverture.nb }} occurrence(s) de « {{ confirmationCouverture.entite }} » contiennent une exception. La pseudonymisation englobante masquera le texte laissé volontairement en clair.</p>
-        <p>Les exceptions sont conservées et réapparaîtront au retrait de l’englobante.</p>
+        <h4 id="couverture-exceptions-titre">Masquer aussi le texte laissé en clair ?</h4>
+        <p>Dans {{ passages(confirmationCouverture.nb) }}, pseudonymiser « {{ confirmationCouverture.entite }} » masquera du texte laissé visible. Vos exceptions seront conservées.</p>
         <div class="portee-dialogue-actions">
           <button @click="refuserCouverture">Annuler</button>
-          <button @click="accepterCouverture">Confirmer la couverture</button>
+          <button :disabled="lectureSeuleContenu" @click="accepterCouverture">Masquer quand même</button>
         </div>
       </div>
     </div>
-    <div v-if="suggestionLiaison" class="portee-dialogue-overlay">
+    <div v-if="suggestionLiaison" v-dialogue-anon class="portee-dialogue-overlay" role="dialog" aria-modal="true" aria-labelledby="liaison-titre" @keydown.esc.stop.prevent="refuserSuggestionLiaison">
       <div class="portee-dialogue">
-        <h4>Pseudonymiser aussi : « {{ suggestionLiaison.entiteCoeur }} » ?</h4>
-        <p>
-          Vous venez de valider une entité commençant par un mot de liaison.
-          Créer aussi la règle générale <b>« {{ suggestionLiaison.entiteCoeur }} »</b>
-          (pseudo proposé : « {{ suggestionLiaison.pseudoCoeur }} »)&nbsp;?
-        </p>
+        <h4 id="liaison-titre">Pseudonymiser aussi « {{ suggestionLiaison.entiteCoeur }} » ?</h4>
+        <p>{{ suggestionLiaison.portee === 'corpus' ? 'Corpus' : 'Cet entretien' }} : {{ suggestionLiaison.entiteCoeur }} → {{ suggestionLiaison.pseudoCoeur }}</p>
         <div class="portee-dialogue-actions">
-          <button @click="accepterSuggestionLiaison">Oui</button>
-          <button @click="refuserSuggestionLiaison">Non</button>
+          <button @click="refuserSuggestionLiaison">Pas maintenant</button>
+          <button :disabled="lectureSeuleContenu" @click="accepterSuggestionLiaison">Pseudonymiser aussi</button>
         </div>
       </div>
     </div>
@@ -806,6 +826,8 @@ function ouvrirDocumentationPseudo() {
 </template>
 
 <style scoped>
+.portee-dialogue { overflow-wrap: anywhere; max-height: 90dvh; overflow: auto; }
+.portee-dialogue-actions { flex-wrap: wrap; }
 .selection-option {
   display: flex;
   align-items: center;

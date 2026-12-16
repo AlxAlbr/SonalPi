@@ -1,0 +1,7 @@
+.voile { position: fixed; inset: 0; z-index: 1100; background: #0006; display: grid; place-items: center; }
+.dialogue { box-sizing: border-box; background: white; width: min(44rem, 94vw); max-height: 92dvh; overflow: auto; overflow-wrap: anywhere; padding: 1.2rem; border-radius: .5rem; }
+header { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
+h2 { margin: 0; font-size: 1.2rem; }
+label { display: block; margin: 1rem 0; }
+button { padding: .45rem .7rem; margin: .15rem; }
+[role="alert"] { color: #a12020; }

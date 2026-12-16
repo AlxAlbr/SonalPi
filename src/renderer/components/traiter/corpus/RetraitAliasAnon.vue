@@ -4,23 +4,24 @@
  *  L'utilisateur choisit le sort des passages déjà pseudonymisés sous cet alias :
  *  les garder (propres à chaque entretien) ou les enlever (texte de nouveau visible).
  */
-import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { RegleAnon } from '../../../../shared/format'
 import type { ApercuRetraitAliasAnon, BilanRetraitAliasAnon, DemandeRetraitAliasAnon, MotifRefusRetraitAlias } from '../../../../shared/corpus/retraitAliasAnon'
-import { nettoyerMessage } from '../../../erreurs'
+import { indisponible, interruption, passages, portee, sansJournal } from '../../../messagesPseudonymisation'
 import { suspendreTirageAutomatique } from '../../../tirageAutomatique'
 
-const props = defineProps<{ regle: RegleAnon; alias: string; disponible: boolean; contexte: number }>()
+const props = defineProps<{ regle: RegleAnon; alias: string; distant?: boolean; disponible: boolean; contexte: number }>()
 const emit = defineEmits<{ fermer: []; termine: [bilan: BilanRetraitAliasAnon, alias: string]; activite: [occupe: boolean] }>()
-const mode = ref<DemandeRetraitAliasAnon['mode']>('conserver')
+const mode = ref<DemandeRetraitAliasAnon['mode'] | null>(null)
 const apercu = ref<ApercuRetraitAliasAnon | null>(null), confirme = ref(false), enCours = ref(false), incertain = ref(false)
-const erreur = ref<string | null>(null), diagnostic = ref<string | null>(null), boite = ref<HTMLDivElement | null>(null)
+const erreur = ref<string | null>(null), boite = ref<HTMLDivElement | null>(null)
+const choixManquant = computed(() => !!apercu.value?.bilan.decisions && !mode.value)
 let vivant = true, generation = 0, focusAvant: HTMLElement | null = null, reprendreTirage: (() => void) | null = null
 const motifs: Record<MotifRefusRetraitAlias, string> = {
   'source-indisponible': 'Cet entretien ne peut pas être lu. Vérifiez qu’il est accessible',
   'annotations-ambigues': 'Des passages marqués se contredisent dans cet entretien. Vérifiez-les avant de continuer',
   'memoire-locale-invalide': 'Les noms et pseudonymes enregistrés dans cet entretien doivent être vérifiés',
-  'definition-locale-differente': 'Cet entretien a déjà son propre pseudonyme pour ce nom. Choisissez plutôt d’enlever les pseudonymisations, ou harmonisez d’abord cet entretien',
+  'definition-locale-differente': 'Cet entretien a déjà son propre pseudonyme pour ce nom. Vérifiez la règle dans cet entretien',
   'brouillon-present': 'Ce nom est en cours de saisie dans le panneau Pseudonymisation de cet entretien. Terminez ou retirez cette saisie',
 }
 function activite(v: boolean) {
@@ -33,22 +34,21 @@ function fermer() { if (!enCours.value) emit('fermer') }
 async function preparer() {
   if (!props.disponible || enCours.value || incertain.value) return
   const g = ++generation
-  apercu.value = null; confirme.value = false; erreur.value = null; diagnostic.value = null; activite(true)
+  apercu.value = null; confirme.value = false; erreur.value = null; activite(true)
   try {
-    const a = await window.sonal.corpus.apercuRetraitAliasAnon({ regleAvant: JSON.parse(JSON.stringify(props.regle)), alias: props.alias, mode: mode.value })
+    const a = await window.sonal.corpus.apercuRetraitAliasAnon({ regleAvant: JSON.parse(JSON.stringify(props.regle)), alias: props.alias, mode: mode.value ?? 'conserver' })
     if (vivant && g === generation) apercu.value = a
   } catch (e) {
     if (vivant && g === generation) {
       erreur.value = 'Impossible de calculer le bilan. Fermez cette fenêtre, actualisez le corpus puis réessayez.'
-      diagnostic.value = nettoyerMessage(e)
     }
   } finally { if (vivant) activite(false) }
 }
 async function appliquer() {
   const a = apercu.value
-  if (!a || !props.disponible || !a.applicationDisponible || !a.faisable || !confirme.value || enCours.value || incertain.value) return
+  if (!a || choixManquant.value || a.bilan.mode !== (mode.value ?? 'conserver') || !props.disponible || !a.applicationDisponible || !a.faisable || !confirme.value || enCours.value || incertain.value) return
   const g = ++generation
-  apercu.value = null; confirme.value = false; erreur.value = null; diagnostic.value = null; activite(true)
+  apercu.value = null; confirme.value = false; erreur.value = null; activite(true)
   try {
     const bilan = await window.sonal.corpus.retirerAliasAnon(a.token, true)
     if (vivant && g === generation) emit('termine', bilan, props.alias)
@@ -56,13 +56,12 @@ async function appliquer() {
     if (vivant && g === generation) {
       incertain.value = true
       erreur.value = 'Le retrait n’a pas pu être terminé. Fermez cette fenêtre puis rouvrez le corpus pour vérifier ce qui a été enregistré, avant de recommencer.'
-      diagnostic.value = nettoyerMessage(e)
     }
   } finally { if (vivant) activite(false) }
 }
 // Le choix change le bilan (et ses obstacles) : on le recalcule.
-watch(mode, () => { void preparer() })
-watch(() => [props.regle.id, props.alias, props.disponible, props.contexte], () => { generation++; apercu.value = null; confirme.value = false })
+watch(mode, () => { void preparer() }, { flush: 'sync' })
+watch(() => [JSON.stringify(props.regle), props.alias, props.disponible, props.contexte], () => { generation++; apercu.value = null; confirme.value = false })
 function clavier(e: KeyboardEvent) {
   if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fermer() }
   if (e.key !== 'Tab' || !boite.value) return
@@ -86,31 +85,31 @@ onUnmounted(() => { vivant = false; generation++; reprendreTirage?.(); reprendre
 <template>
   <div class="voile" @click.self="fermer">
     <div ref="boite" class="dialogue" role="dialog" aria-modal="true" aria-labelledby="titre-retrait-alias" tabindex="-1" :aria-busy="enCours" @keydown="clavier">
-      <header><h2 id="titre-retrait-alias">Retirer un alias</h2><button :disabled="enCours" @click="fermer">Annuler</button></header>
-      <p>« <strong>{{ alias }}</strong> » ne fera plus partie de la règle <strong>{{ regle.entite.join(' / ') }}</strong> → {{ regle.pseudos.join(' / ') }}.</p>
-      <fieldset :disabled="enCours || incertain">
-        <legend>Que faire des passages déjà pseudonymisés sous « {{ alias }} » ?</legend>
-        <label><input v-model="mode" type="radio" value="conserver" /> Les garder pseudonymisés. Ils restent tels quels, mais ne dépendent plus de la règle du corpus : chaque entretien les gère lui-même.</label>
-        <label><input v-model="mode" type="radio" value="retirer" /> Enlever ces pseudonymisations. Le texte d’origine redevient visible à ces endroits.</label>
-      </fieldset>
-      <p v-if="enCours" role="status">Veuillez patienter…</p>
+      <header><h2 id="titre-retrait-alias">Retirer « {{ alias }} » de la règle « {{ regle.entite.filter(a => a !== alias).join(' / ') }} » ?</h2><button :disabled="enCours" @click="fermer">{{ incertain ? 'Fermer' : 'Annuler' }}</button></header>
+      <p v-if="enCours" role="status">Vérification en cours…</p>
       <template v-if="apercu">
-        <p v-if="!apercu.bilan.decisions">Aucun passage n’est pseudonymisé sous « {{ alias }} ». Seule la règle sera modifiée.</p>
-        <p v-else><strong>{{ apercu.bilan.decisions }} passage(s) concerné(s) dans {{ apercu.bilan.entretiens }} entretien(s)</strong>, dont {{ apercu.bilan.exceptions }} laissé(s) en clair.
-          {{ mode === 'conserver' ? 'Ils resteront tels quels.' : 'Leur texte d’origine redeviendra visible.' }}</p>
-        <p v-if="!apercu.applicationDisponible" role="alert">Un entretien est encore ouvert en modification, ou une autre opération reste à terminer. Fermez-le, puis fermez et rouvrez cette fenêtre.</p>
+        <p v-if="!apercu.bilan.decisions && apercu.faisable">Aucun passage traité pour cet alias. Seule la règle sera modifiée.</p>
+        <template v-if="apercu.bilan.decisions">
+          <p><strong>{{ portee(apercu.bilan.decisions, apercu.bilan.entretiens, apercu.bilan.exceptions) }}</strong></p>
+          <fieldset :disabled="enCours || incertain">
+            <legend>Que faire des passages déjà traités ?</legend>
+            <label><input v-model="mode" type="radio" name="retrait-alias" value="conserver" /> Garder les choix dans chaque entretien.</label>
+            <label><input v-model="mode" type="radio" name="retrait-alias" value="retirer" /> Retirer les choix pour cet alias. <strong>Les noms d’origine pourront redevenir visibles.</strong></label>
+          </fieldset>
+        </template>
+        <p>{{ sansJournal }} <template v-if="distant && apercu.bilan.decisions">{{ interruption }}</template></p>
+        <p v-if="!apercu.applicationDisponible" role="alert">{{ indisponible }}</p>
         <ul v-if="apercu.obstacles.length" role="alert"><li v-for="(o, i) in apercu.obstacles" :key="i">{{ o.titre }} : {{ motifs[o.code] }}.</li></ul>
         <details v-if="apercu.bilan.decisions"><summary>Voir les passages concernés</summary>
-          <details v-for="e in apercu.entretiens" :key="e.id"><summary>{{ e.titre }} — {{ e.anonymisees + e.exceptions }} passage(s)</summary>
+          <details v-for="e in apercu.entretiens" :key="e.id"><summary>{{ e.titre }} — {{ passages(e.anonymisees + e.exceptions) }}</summary>
             <ul><li v-for="u in e.passages" :key="u.annotationId">{{ u.extrait }} : {{ u.etat === 'exception' ? 'laissé en clair' : 'pseudonymisé' }}<template v-if="u.pseudo"> → {{ u.pseudo }}</template></li></ul>
           </details>
         </details>
-        <label class="confirmation"><input v-model="confirme" type="checkbox" :disabled="enCours || !apercu.faisable || !apercu.applicationDisponible" /> Je souhaite retirer « {{ alias }} » de cette règle.</label>
-        <button :disabled="enCours || !disponible || !apercu.faisable || !apercu.applicationDisponible || !confirme" @click="appliquer">Retirer l’alias</button>
+        <label class="confirmation"><input v-model="confirme" type="checkbox" :disabled="enCours || choixManquant || !apercu.faisable || !apercu.applicationDisponible" /> Je souhaite retirer « {{ alias }} » de cette règle.</label>
+        <button :disabled="enCours || !disponible || choixManquant || !apercu.faisable || !apercu.applicationDisponible || !confirme" @click="appliquer">Retirer l’alias</button>
       </template>
       <button v-else-if="!enCours" :disabled="!disponible || incertain" @click="preparer">Actualiser le bilan</button>
       <p v-if="erreur" role="alert" class="erreur">{{ erreur }}</p>
-      <details v-if="diagnostic"><summary>Informations pour l’assistance</summary><p>{{ diagnostic }}</p></details>
       <p v-if="!disponible">Le retrait d’un alias n’est pas disponible pour ce corpus.</p>
     </div>
   </div>
