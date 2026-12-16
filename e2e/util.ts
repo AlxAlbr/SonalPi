@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 // (le DOM n'est pas dans `lib` du tsconfig node ; `selectionner` s'exécute en contexte navigateur via page.evaluate →
 //  on tire les types DOM pour CE fichier.)
-import { expect, _electron as electron, type ElectronApplication, type Page } from '@playwright/test'
+import { expect, _electron as electron, type ElectronApplication, type Locator, type Page } from '@playwright/test'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -333,6 +333,60 @@ export async function ouvrirEditionThemes(page: Page): Promise<void> {
 export async function fermerEditionThemes(page: Page): Promise<void> {
   await page.locator('.modale-themes .fermer').click()
   await expect(page.locator('.modale-themes')).toHaveCount(0)
+}
+
+/** Choisit un thème dans la fenêtre d'édition et renvoie le volet qui permet de le modifier. */
+export async function choisirTheme(page: Page, nom: string): Promise<Locator> {
+  const volet = page.locator('.modale-themes .fe-detail')
+  await page.locator(`.liste-thm li[data-nom="${nom}"] .fe-choix`).click()
+  await expect(volet.locator('.nom-thm')).toHaveValue(nom)
+  return volet
+}
+
+/** Demande la suppression d'un thème ; la confirmation reste à valider. */
+export async function demanderSuppressionTheme(page: Page, nom: string): Promise<void> {
+  await (await choisirTheme(page, nom)).locator('.supprimer-thm').click()
+}
+
+/** Crée un thème, ou un sous-thème de `parent`, dans la fenêtre d'édition déjà ouverte. */
+export async function creerTheme(page: Page, nom: string, parent?: string): Promise<void> {
+  if (parent) await (await choisirTheme(page, parent)).locator('.ajouter-sous').click()
+  else await page.locator('.modale-themes .ajouter-thm').click()
+  const champ = page.locator('.modale-themes .nom-thm')
+  await expect(champ).toHaveValue(parent ? 'Nouveau sous-thème' : 'Nouveau thème')
+  await champ.fill(nom)
+  await champ.press('Enter')
+  await expect(page.locator(`.liste-thm li[data-nom="${nom}"]`)).toBeVisible()
+}
+
+/** Choisit une variable dans la fenêtre d'édition et renvoie le volet qui permet de la modifier. */
+export async function choisirVariable(page: Page, nom: string): Promise<Locator> {
+  const volet = page.locator('.modale-vars .fe-detail')
+  await page.locator(`.liste-var li[data-nom="${nom}"] .fe-choix`).click()
+  await expect(volet.locator('.nom-var')).toHaveValue(nom)
+  return volet
+}
+
+/** Crée une variable et ses modalités dans la fenêtre d'édition déjà ouverte. */
+export async function creerVariableOuverte(
+  page: Page, portee: 'entretien' | 'participation', nom: string, modalites: string[] = [],
+): Promise<Locator> {
+  const volet = page.locator('.modale-vars .fe-detail')
+  await page.getByRole('button', {
+    name: portee === 'entretien' ? 'Ajouter une variable d’entretien' : 'Ajouter une variable de locuteur', exact: true,
+  }).click()
+  await expect(volet.locator('.nom-var')).toHaveValue('Nouvelle variable')
+  if (nom !== 'Nouvelle variable') {
+    await volet.locator('.nom-var').fill(nom)
+    await volet.locator('.nom-var').press('Enter')
+    await expect(page.locator(`.liste-var li[data-nom="${nom}"]`)).toBeVisible()
+  }
+  for (const [i, libelle] of modalites.entries()) {
+    await volet.locator('.ajout-mod').fill(libelle)
+    await volet.locator('.ajout-mod').press('Enter')
+    await expect(volet.locator('.lig-mod')).toHaveCount(i + 1)
+  }
+  return volet
 }
 
 /** Ouvre la fenêtre d'édition des variables depuis le panneau de l'onglet Données. */

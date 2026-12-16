@@ -7,6 +7,8 @@ import {
   compterAnnotations,
   ouvrirEditionThemes,
   fermerEditionThemes,
+  choisirTheme,
+  demanderSuppressionTheme,
   selectionner,
 } from './util'
 
@@ -36,7 +38,7 @@ test('recolorer un thème (fenêtre d’édition, écran Corpus) se reflète sur
   // dans la fenêtre d'édition (fill dispatche input+change).
   await retourCorpus(page)
   await ouvrirEditionThemes(page)
-  await page.locator('.liste-thm li[data-nom="Famille"] .swatch').fill('#ff0000')
+  await (await choisirTheme(page, 'Famille')).locator('.swatch').fill('#ff0000')
   await fermerEditionThemes(page)
 
   await retourCorpus(page)
@@ -63,7 +65,7 @@ test('cliquer un thème dans l’onglet Thématique code la sélection (clic = c
 test('renommer un thème dans la fenêtre d’édition → reflété dans le panneau', async () => {
   const { app, page } = await ouvrirSurCorpus('sonal-thm-')
   await ouvrirEditionThemes(page)
-  const champ = page.locator('.liste-thm li[data-nom="Famille"] .nom-thm')
+  const champ = (await choisirTheme(page, 'Famille')).locator('.nom-thm')
   await champ.fill('Famille élargie')
   await champ.press('Enter')
   await expect(page.locator('.liste-thm li[data-nom="Famille élargie"]')).toHaveCount(1)
@@ -78,12 +80,9 @@ test('ajouter une description la rend consultable sans déclencher de codage', a
   await page.locator('.onglets button[data-onglet="themes"]').click()
   await ouvrirEditionThemes(page)
 
-  const ligne = page.locator('.liste-thm li[data-nom="Famille"]')
-  await ligne.getByRole('button', { name: 'Ajouter une description à Famille' }).click()
-  const description = ligne.locator('.description-thm')
+  const description = (await choisirTheme(page, 'Famille')).locator('.description-thm')
   await description.fill('Liens familiaux et relations entre générations.')
   await description.press('Tab')
-  await expect(ligne.getByRole('button', { name: 'Modifier la description de Famille' })).toBeVisible()
   await fermerEditionThemes(page)
 
   const theme = page.locator('.ligne-coder').filter({ has: page.locator('.theme-nom', { hasText: 'Famille' }) })
@@ -106,7 +105,7 @@ test('poser une taille de police sur un thème → les passages codés la porten
   // Taille 24 sur « Famille » depuis la fenêtre d'édition, ouverte ICI
   // (dans l'entretien — même fenêtre que côté Corpus).
   await ouvrirEditionThemes(page)
-  await page.locator('.liste-thm li[data-nom="Famille"] .taille-thm').selectOption('24')
+  await (await choisirTheme(page, 'Famille')).locator('.taille-thm').selectOption('24')
   await fermerEditionThemes(page)
   // Taille + GRAS, indissociables (parité SonalPi1 : son CSS généré pose les deux).
   // L'effet ne s'applique QU'AU marquage dans le texte ; le nom du thème dans
@@ -120,7 +119,7 @@ test('poser une taille de police sur un thème → les passages codés la porten
 
   // Revenir à la taille du texte (défaut 16) → le font-size disparaît du marquage.
   await ouvrirEditionThemes(page)
-  await page.locator('.liste-thm li[data-nom="Famille"] .taille-thm').selectOption('')
+  await (await choisirTheme(page, 'Famille')).locator('.taille-thm').selectOption('')
   await fermerEditionThemes(page)
   await expect(page.locator('.editeur .annot')).not.toHaveAttribute('style', /font-size/)
   await app.close()
@@ -172,8 +171,8 @@ test('créer un sous-thème → apparaît indenté sous son parent (hiérarchie)
   const { app, page } = await ouvrirSurCorpus('sonal-hier-')
   await ouvrirEditionThemes(page)
 
-  // « + sous » sur « Famille » (thème racine, ordre 0).
-  await page.locator('.liste-thm li[data-nom="Famille"] .mini-sous').click()
+  // « Ajouter un sous-thème » sur « Famille » (thème racine, ordre 0).
+  await (await choisirTheme(page, 'Famille')).locator('.ajouter-sous').click()
 
   // Un sous-thème apparaît, indenté (profondeur 1 → padding-left 1.1rem inline).
   const sous = page.locator('.liste-thm li[data-nom="Nouveau sous-thème"]')
@@ -196,21 +195,96 @@ test('supprimer un thème : confirmation toujours, usage signalé ; un thème ut
   await ouvrirEditionThemes(page)
   // Supprimer cat_001 (utilisé) → confirmation avec l'usage signalé, annulée : toujours 7 thèmes
   // (3 démo + le bloc Pondérations : parent + 3 enfants).
-  await page.locator('.liste-thm li[data-nom="Famille"] .x').click()
+  await demanderSuppressionTheme(page, 'Famille')
   await expect(page.locator('.confirm-suppr .alerte-usage')).toContainText('1 passage(s) codé(s)')
   await page.locator('.confirm-actions').getByRole('button', { name: 'Annuler', exact: true }).click()
   await expect(page.locator('.liste-thm li')).toHaveCount(7)
 
   // Supprimer « Lieu » (inutilisé) → confirmation sans alerte, puis retiré.
-  await page.locator('.liste-thm li[data-nom="Lieu"] .x').click()
+  await demanderSuppressionTheme(page, 'Lieu')
   await expect(page.locator('.confirm-suppr')).toContainText('n’est utilisé nulle part')
   await expect(page.locator('.confirm-suppr .alerte-usage')).toHaveCount(0)
   await page.locator('.confirm-actions').getByRole('button', { name: 'Supprimer', exact: true }).click()
   await expect(page.locator('.liste-thm li')).toHaveCount(6)
 
   // Le thème utilisé se supprime aussi, avec ses codages.
-  await page.locator('.liste-thm li[data-nom="Famille"] .x').click()
+  await demanderSuppressionTheme(page, 'Famille')
   await page.locator('.confirm-actions').getByRole('button', { name: 'Supprimer quand même', exact: true }).click()
   await expect(page.locator('.liste-thm li')).toHaveCount(5)
+  await app.close()
+})
+
+test('cocher des thèmes : même taille, désactivation, déplacement puis suppression groupée', async () => {
+  const { app, page } = await ouvrir('sonal-thm-lot-')
+  await coderPremierMot(page) // « Famille » utilisé 1×
+  await expect(page.locator('.tete .etat')).toHaveText('à jour')
+  await retourCorpus(page)
+  await ouvrirEditionThemes(page)
+  const volet = page.locator('.modale-themes .fe-detail')
+  const ligne = (nom: string) => page.locator(`.liste-thm li[data-nom="${nom}"]`)
+  const cocher = (nom: string) => page.getByRole('checkbox', { name: `Cocher ${nom}`, exact: true })
+  const definitions = () => page.evaluate(async () => {
+    const { codebook } = await window.sonal.corpus.ouvrir()
+    return Object.values(codebook).map(({ nom, taille, parent }) => ({ nom, taille, parent: parent && codebook[parent].nom }))
+  })
+
+  // Une même taille pour deux thèmes ; les autres ne bougent pas.
+  await cocher('Famille').check()
+  await cocher('Travail').check()
+  await expect(volet.locator('h3')).toHaveText('2 thèmes cochés')
+  await volet.locator('.taille-thm').selectOption('28')
+  await expect.poll(async () => (await definitions()).filter((t) => t.taille === 28).map((t) => t.nom)).toEqual(['Famille', 'Travail'])
+
+  // La couleur d'un des thèmes cochés peut être donnée à tous.
+  const pastilles = page.locator('.liste-thm .pastille')
+  const couleur = await pastilles.first().getAttribute('style')
+  await volet.getByRole('button', { name: 'Donner cette couleur à tous les thèmes cochés' }).first().click()
+  await expect(ligne('Travail').locator('.pastille')).toHaveAttribute('style', couleur!)
+
+  // Désactivation groupée, puis retour.
+  await volet.getByRole('button', { name: 'Désactivés', exact: true }).click()
+  await expect(page.locator('.liste-thm li.inactif')).toHaveCount(2)
+  await volet.getByRole('button', { name: 'Actifs', exact: true }).click()
+  await expect(page.locator('.liste-thm li.inactif')).toHaveCount(0)
+
+  // Consulter un thème garde les cases ; « Actions… » ramène aux actions groupées.
+  await ligne('Lieu').locator('.fe-choix').click()
+  await expect(volet.locator('.nom-thm')).toHaveValue('Lieu')
+  await page.getByRole('button', { name: 'Actions…', exact: true }).click()
+  await expect(volet.locator('h3')).toHaveText('2 thèmes cochés')
+
+  // Déplacement groupé sous « Lieu ».
+  await volet.locator('.choix-parent > button').click()
+  await volet.locator('.choix-parent .fe-menu').getByRole('button', { name: 'Lieu', exact: true }).click()
+  await expect.poll(async () => (await definitions()).filter((t) => t.parent === 'Lieu').map((t) => t.nom)).toEqual(['Famille', 'Travail'])
+
+  // Cocher un parent coche ses sous-thèmes ; un sous-thème peut être repris seul.
+  await volet.getByRole('button', { name: 'Tout décocher', exact: true }).click()
+  await cocher('Lieu').check()
+  await expect(volet.locator('h3')).toHaveText('3 thèmes cochés')
+  await cocher('Travail').uncheck()
+  await expect(cocher('Lieu')).toBeChecked()
+
+  // La confirmation détaille chaque thème ; Annuler ne change rien.
+  await volet.getByRole('button', { name: 'Supprimer ces 2 thèmes…', exact: true }).click()
+  const confirmation = page.locator('dialog.dialogue-suppression')
+  await expect(confirmation.locator('.alerte-usage')).toContainText('1 passage(s) codé(s)')
+  await expect(confirmation.locator('.supprimes li')).toHaveText(['Lieunon utilisé', 'Famille1 passage codé'])
+  await confirmation.getByRole('button', { name: 'Annuler', exact: true }).click()
+  await expect(page.locator('.liste-thm li')).toHaveCount(7)
+  await volet.getByRole('button', { name: 'Supprimer ces 2 thèmes…', exact: true }).click()
+  await confirmation.getByRole('button', { name: 'Supprimer ces 2 thèmes', exact: true }).click()
+  await expect(page.locator('.liste-thm li')).toHaveCount(5)
+  await expect(ligne('Travail')).toHaveCount(1)
+  expect(await page.evaluate(() => window.sonal.corpus.usagesParCategorie())).toEqual({})
+
+  // « Tout cocher » prend aussi les branches repliées, ou seulement les résultats d'une recherche.
+  await page.locator('.liste-thm .depliant[title="Replier les sous-thèmes"]').click()
+  await page.locator('.cocher-tout').check()
+  await expect(volet.locator('h3')).toHaveText('5 thèmes cochés')
+  await page.locator('.cocher-tout').uncheck()
+  await page.getByRole('searchbox', { name: 'Rechercher un thème' }).fill('important')
+  await page.locator('.cocher-tout').check()
+  await expect(volet.locator('h3')).toHaveText('3 thèmes cochés')
   await app.close()
 })

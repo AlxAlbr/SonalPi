@@ -66,8 +66,8 @@ par SonalPi1.
 
 Aucun compteur ni extrait thématique n’est stocké dans le codebook :
 
-- `compterUsagesCategorie` balaie les annotations pour une définition ;
-- `usagesParCategorie` calcule les compteurs de l’interface ;
+- `usagesParCategorie` compte les codages de chaque thème,
+  pour l’interface et avant une suppression ;
 - `resumeThematique` projette les codages d’un entretien sur l’axe de son texte ;
 - `resumesThematiques` produit les résumés du corpus.
 

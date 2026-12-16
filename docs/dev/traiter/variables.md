@@ -37,6 +37,9 @@ L’interface fixe la portée au moment de la création et ne propose pas de com
 pour réordonner les définitions ou les modalités. La sélection des colonnes dans
 la table ne change que leur affichage.
 
+Les gestes sur plusieurs variables cochées passent par les mêmes méthodes, qui
+acceptent un identifiant ou une liste : le lot est écrit et publié en une fois.
+
 Une variable ou une modalité utilisée ne se supprime pas en cascade. Le main
 compte les valeurs et les usages dans les cas ou familles avant d’autoriser le
 retrait. Les références de cas protègent également les changements de portée

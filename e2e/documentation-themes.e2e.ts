@@ -5,17 +5,17 @@ import { join } from 'node:path'
 import type { CorpusFichier } from '../src/shared/format'
 import {
   lancer, attendreAccueil, selectionner, retourCorpus, ouvrir,
-  ouvrirEditionThemes, fermerEditionThemes, coderTheme,
+  ouvrirEditionThemes, fermerEditionThemes, coderTheme, choisirTheme, creerTheme, demanderSuppressionTheme,
 } from './util'
 import { choisirDossierExemple, configurerSourcesExemples } from './exemples-util'
 
 const ligne = (page: Page, nom: string) => page.locator(`.liste-thm li[data-nom="${nom}"]`)
 
-async function nommerNouveau(page: Page, nom: string, enfant = false) {
-  const champ = ligne(page, enfant ? 'Nouveau sous-thème' : 'Nouveau thème').locator('.nom-thm')
-  await champ.fill(nom)
-  await champ.press('Enter')
-  await expect(ligne(page, nom)).toBeVisible()
+/** Range un thème sous un autre, ou au premier niveau. */
+async function placerSous(page: Page, nom: string, parent: string) {
+  const volet = await choisirTheme(page, nom)
+  await volet.locator('.choix-parent > button').click()
+  await volet.locator('.choix-parent .fe-menu').getByRole('button', { name: parent, exact: true }).click()
 }
 
 test('manuel : décrire, organiser et désactiver les thèmes sans modifier les codages existants', async () => {
@@ -39,46 +39,40 @@ test('manuel : décrire, organiser et désactiver les thèmes sans modifier les 
     await page.locator('.carte-ent').filter({ hasText: '1Coordinatrice' }).locator('.crayon').click()
     await page.locator('[data-onglet="themes"]').click()
     await ouvrirEditionThemes(page)
-    await page.locator('.modale-themes').getByRole('button', { name: '+ Thème', exact: true }).click()
-    await nommerNouveau(page, 'Engagement bénévole')
-    for (const nom of ['Motivations', 'Parcours']) {
-      await ligne(page, 'Engagement bénévole').locator('.mini-sous').click()
-      await nommerNouveau(page, nom, true)
-    }
-    await ligne(page, 'Motivations').getByRole('button', { name: 'Ajouter une description à Motivations' }).click()
+    await creerTheme(page, 'Engagement bénévole')
+    for (const nom of ['Motivations', 'Parcours']) await creerTheme(page, nom, 'Engagement bénévole')
+    const motivations = await choisirTheme(page, 'Motivations')
     const description = 'Coder les raisons de devenir bénévole. Exclure les tâches réalisées.'
-    await ligne(page, 'Motivations').locator('.description-thm').fill(description)
-    await ligne(page, 'Motivations').locator('.description-thm').press('Tab')
-    await expect(ligne(page, 'Motivations').getByRole('button', { name: 'Modifier la description de Motivations' })).toBeVisible()
+    await motivations.locator('.description-thm').fill(description)
+    await motivations.locator('.description-thm').press('Tab')
     if (process.env.SONAL_DOC_CAPTURES === '1') {
       await page.locator('.modale-themes').screenshot({ path: 'docs/user/medias/edition-themes.png' })
     }
 
     const noms = () => page.locator('.liste-thm li').evaluateAll((elements) => elements.map((e) => e.getAttribute('data-nom')))
-    await ligne(page, 'Parcours').getByTitle('Monter', { exact: true }).click()
+    await (await choisirTheme(page, 'Parcours')).locator('.monter').click()
     await expect.poll(async () => (await noms()).indexOf('Parcours') < (await noms()).indexOf('Motivations')).toBe(true)
-    await ligne(page, 'Parcours').getByTitle('Descendre', { exact: true }).click()
+    await (await choisirTheme(page, 'Parcours')).locator('.descendre').click()
     await expect.poll(async () => (await noms()).indexOf('Parcours') > (await noms()).indexOf('Motivations')).toBe(true)
     await ligne(page, 'Engagement bénévole').locator('.depliant').click()
     await expect(ligne(page, 'Motivations')).toHaveCount(0)
     await ligne(page, 'Engagement bénévole').locator('.depliant').click()
     await expect(ligne(page, 'Motivations')).toBeVisible()
 
-    await page.locator('.modale-themes').getByRole('button', { name: '+ Thème', exact: true }).click()
-    await nommerNouveau(page, 'Vie associative')
-    await ligne(page, 'Engagement bénévole').locator('.migrer').click()
+    await creerTheme(page, 'Vie associative')
+    const engagement = await choisirTheme(page, 'Engagement bénévole')
+    await engagement.locator('.choix-parent > button').click()
+    const destinations = engagement.locator('.choix-parent .fe-menu')
+    await expect(destinations.getByRole('button', { name: 'Vie associative', exact: true })).toBeVisible()
     for (const nom of ['Motivations', 'Parcours', 'Engagement bénévole']) {
-      await expect(page.locator('.dest-migration').getByRole('option', { name: nom, exact: true })).toHaveCount(0)
+      await expect(destinations.getByRole('button', { name: nom, exact: true })).toHaveCount(0)
     }
-    await page.locator('.confirm-actions').getByRole('button', { name: 'Annuler', exact: true }).click()
-    await ligne(page, 'Engagement bénévole').locator('.migrer').click()
-    await page.locator('.dest-migration').selectOption({ label: 'Vie associative' })
-    await page.locator('.confirm-actions').getByRole('button', { name: 'Déplacer', exact: true }).click()
+    await page.locator('.fe-menu-fond').click({ position: { x: 5, y: 5 } })
+    await expect(destinations).toHaveCount(0)
+    await placerSous(page, 'Engagement bénévole', 'Vie associative')
     await expect(ligne(page, 'Engagement bénévole')).toHaveAttribute('style', /padding-left:\s*1\.1rem/)
     await expect(ligne(page, 'Motivations')).toHaveAttribute('style', /padding-left:\s*2\.2rem/)
-    await ligne(page, 'Engagement bénévole').locator('.migrer').click()
-    await page.locator('.dest-migration').selectOption('')
-    await page.locator('.confirm-actions').getByRole('button', { name: 'Déplacer', exact: true }).click()
+    await placerSous(page, 'Engagement bénévole', 'Aucun (premier niveau)')
     await expect(ligne(page, 'Motivations')).toHaveAttribute('style', /padding-left:\s*1\.1rem/)
     await fermerEditionThemes(page)
 
@@ -101,10 +95,12 @@ test('manuel : décrire, organiser et désactiver les thèmes sans modifier les 
     await ouvrirEditionThemes(page)
     await expect(ligne(page, 'Engagement bénévole').locator('.usage')).toHaveText('0')
     await expect(ligne(page, 'Motivations').locator('.usage')).toHaveText('1')
-    await ligne(page, 'Motivations').locator('.nom-thm').fill('Raisons')
-    await ligne(page, 'Motivations').locator('.nom-thm').press('Enter')
-    await ligne(page, 'Raisons').locator('.swatch').fill('#21805a')
-    await ligne(page, 'Raisons').locator('.taille-thm').selectOption('24')
+    const raisons = await choisirTheme(page, 'Motivations')
+    await raisons.locator('.nom-thm').fill('Raisons')
+    await raisons.locator('.nom-thm').press('Enter')
+    await expect(ligne(page, 'Raisons')).toBeVisible()
+    await raisons.locator('.swatch').fill('#21805a')
+    await raisons.locator('.taille-thm').selectOption('24')
     await fermerEditionThemes(page)
     await expect(page.locator('.editeur .annot')).toHaveAttribute('title', 'Raisons')
     await expect(page.locator('.editeur .annot')).toHaveCSS('font-size', '24px')
@@ -112,8 +108,8 @@ test('manuel : décrire, organiser et désactiver les thèmes sans modifier les 
     expect(readFileSync(fichier, 'utf8')).toBe(avant)
 
     await ouvrirEditionThemes(page)
-    await ligne(page, 'Raisons').locator('.taille-thm').selectOption('')
-    await ligne(page, 'Engagement bénévole').locator('.actif input').uncheck()
+    await (await choisirTheme(page, 'Raisons')).locator('.taille-thm').selectOption('')
+    await (await choisirTheme(page, 'Engagement bénévole')).locator('.actif-thm input').uncheck()
     await fermerEditionThemes(page)
     await expect(page.locator('.editeur .annot')).toHaveAttribute('title', 'Raisons')
     await expect(page.locator('.editeur .annot')).not.toHaveAttribute('style', /font-size/)
@@ -133,7 +129,7 @@ test('manuel : décrire, organiser et désactiver les thèmes sans modifier les 
     await retourCorpus(page)
     await page.locator('.onglets-corpus').getByRole('button', { name: 'Thèmes', exact: true }).click()
     await ouvrirEditionThemes(page)
-    await expect(ligne(page, 'Engagement bénévole').locator('.actif input')).not.toBeChecked()
+    await expect(ligne(page, 'Engagement bénévole')).toHaveClass(/inactif/)
     await expect(ligne(page, 'Raisons').locator('.usage')).toHaveText('1')
     await expect(ligne(page, 'Raisons')).toHaveAttribute('style', /padding-left:\s*1\.1rem/)
     await fermerEditionThemes(page)
@@ -153,21 +149,19 @@ test('manuel : supprimer un parent conserve ses enfants et leurs codages', async
   try {
     await page.locator('[data-onglet="themes"]').click()
     await ouvrirEditionThemes(page)
-    await page.locator('.modale-themes').getByRole('button', { name: '+ Thème', exact: true }).click()
-    await nommerNouveau(page, 'Cadre associatif')
-    await ligne(page, 'Cadre associatif').locator('.mini-sous').click()
-    await nommerNouveau(page, 'Ressources', true)
+    await creerTheme(page, 'Cadre associatif')
+    await creerTheme(page, 'Ressources', 'Cadre associatif')
     await fermerEditionThemes(page)
     await selectionner(page, 'Lyon')
     await coderTheme(page, 'Ressources')
     await expect(page.locator('.tete .etat')).toHaveText('à jour')
     await retourCorpus(page)
     await ouvrirEditionThemes(page)
-    await ligne(page, 'Ressources').locator('.x').click()
+    await demanderSuppressionTheme(page, 'Ressources')
     await expect(page.locator('.confirm-suppr .alerte-usage')).toContainText('1 passage(s) codé(s)')
     await page.locator('.confirm-actions').getByRole('button', { name: 'Annuler', exact: true }).click()
     await expect(ligne(page, 'Ressources')).toBeVisible()
-    await ligne(page, 'Cadre associatif').locator('.x').click()
+    await demanderSuppressionTheme(page, 'Cadre associatif')
     await expect(page.locator('.confirm-suppr')).toContainText('n’est utilisé nulle part')
     await page.locator('.confirm-actions').getByRole('button', { name: 'Supprimer', exact: true }).click()
     await expect(ligne(page, 'Cadre associatif')).toHaveCount(0)
@@ -179,11 +173,11 @@ test('manuel : supprimer un parent conserve ses enfants et leurs codages', async
     await page.locator('[data-onglet="themes"]').click()
     await expect(page.locator('.editeur .annot')).toHaveAttribute('title', 'Ressources')
     await ouvrirEditionThemes(page)
-    await ligne(page, 'Ressources').locator('.x').click()
+    await demanderSuppressionTheme(page, 'Ressources')
     await expect(page.locator('.confirm-suppr')).toContainText('1 passage(s) codé(s)')
     await page.locator('.confirm-actions').getByRole('button', { name: 'Annuler', exact: true }).click()
     await expect(ligne(page, 'Ressources')).toBeVisible()
-    await ligne(page, 'Ressources').locator('.x').click()
+    await demanderSuppressionTheme(page, 'Ressources')
     await expect(page.locator('.confirm-suppr')).toContainText('fermez-le avant de la supprimer depuis le corpus')
     await expect(page.locator('.confirm-actions').getByRole('button', { name: 'Supprimer quand même', exact: true })).toHaveCount(0)
     await page.locator('.confirm-actions').getByRole('button', { name: 'Annuler', exact: true }).click()
@@ -191,7 +185,7 @@ test('manuel : supprimer un parent conserve ses enfants et leurs codages', async
     await expect(page.locator('.editeur .annot')).toHaveAttribute('title', 'Ressources')
     await retourCorpus(page)
     await ouvrirEditionThemes(page)
-    await ligne(page, 'Ressources').locator('.x').click()
+    await demanderSuppressionTheme(page, 'Ressources')
     await expect(page.locator('.confirm-suppr')).toContainText('1 passage(s) codé(s)')
     await page.locator('.confirm-actions').getByRole('button', { name: 'Supprimer quand même', exact: true }).click()
     await expect(ligne(page, 'Ressources')).toHaveCount(0)

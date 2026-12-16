@@ -11,6 +11,7 @@ import {
   retourCorpus,
   ouvrirEditionVariables,
   fermerEditionVariables,
+  creerVariableOuverte,
   ouvrirFormulaireNoteDansPanneau,
 } from './util'
 
@@ -27,17 +28,12 @@ import {
  *  avec une modalité `libMod`, puis revient au Corpus (pour enchaîner l'ouverture d'un entretien). */
 async function creerVariable(
   page: Page,
-  bouton: "+ var. d'entretien" | '+ var. de locuteur',
+  portee: 'entretien' | 'participation',
   libMod: string,
 ) {
   await entrerDonnees(page)
   await ouvrirEditionVariables(page)
-  await page.locator('.modale-vars .corpus-tete .mini', { hasText: bouton }).click()
-  const li = page.locator('.modale-vars .liste-var > li').first()
-  await li.locator('.mini', { hasText: '+ modalité' }).click() // + modalité
-  const modInput = li.locator('.lib-mod').first()
-  await modInput.fill(libMod)
-  await modInput.press('Tab') // @change → renomme la modalité
+  await creerVariableOuverte(page, portee, 'Nouvelle variable', [libMod])
   await fermerEditionVariables(page)
   await retourCorpus(page)
 }
@@ -55,7 +51,7 @@ test('Notes et Données partagent le volet droit et se replient au second clic',
   try {
     const page = await app.firstWindow()
     await entrerCorpus(page)
-    await creerVariable(page, "+ var. d'entretien", 'Lyon')
+    await creerVariable(page, 'entretien', 'Lyon')
     await entrerEntretien(page)
 
     const volet = page.locator('.volet-notes')
@@ -102,7 +98,7 @@ test('saisir une valeur (entretien) → persistée et reflétée par la matrice 
   const app1 = await lancer(dir)
   const page1 = await app1.firstWindow()
   await entrerCorpus(page1)
-  await creerVariable(page1, "+ var. d'entretien", 'Lyon')
+  await creerVariable(page1, 'entretien', 'Lyon')
   await entrerEntretien(page1) // saisie = écran Entretien
   await ongletDonnees(page1)
   await page1.locator('.saisie-eav-sel').first().selectOption({ label: 'Lyon' })
@@ -129,7 +125,7 @@ test('une valeur de portée locuteur vit chez SON locuteur (aucun sentinelle "al
   const page = await app.firstWindow()
   await entrerCorpus(page)
 
-  await creerVariable(page, '+ var. de locuteur', 'Femme')
+  await creerVariable(page, 'participation', 'Femme')
   await entrerEntretien(page)
   await ongletDonnees(page)
   // Fiche du 1er locuteur → choisir « Femme ».
@@ -148,7 +144,7 @@ test('une valeur de portée locuteur vit chez SON locuteur (aucun sentinelle "al
 
 test('supprimer une modalité utilisée : valeurs signalées, puis effacées avec elle', async () => {
   const { app, page } = await ouvrirSurCorpus('sonal-eav-')
-  await creerVariable(page, "+ var. d'entretien", 'Lyon')
+  await creerVariable(page, 'entretien', 'Lyon')
   await entrerEntretien(page)
   await ongletDonnees(page)
   await page.locator('.saisie-eav-sel').first().selectOption({ label: 'Lyon' })
@@ -160,14 +156,14 @@ test('supprimer une modalité utilisée : valeurs signalées, puis effacées ave
   await entrerDonnees(page)
   await ouvrirEditionVariables(page)
   const confirmation = page.locator('dialog.dialogue-suppression')
-  await page.locator('.modale-vars .liste-var > li').first().locator('.x-mod').first().click()
+  await page.locator('.modale-vars .x-mod').first().click()
   await expect(confirmation.locator('.alerte-usage')).toContainText('1 valeur(s) saisie(s)')
   await confirmation.getByRole('button', { name: 'Annuler', exact: true }).click()
-  await expect(page.locator('.modale-vars .liste-var > li').first().locator('.lig-mod')).toHaveCount(1)
+  await expect(page.locator('.modale-vars .lig-mod')).toHaveCount(1)
   // « Supprimer quand même » retire la modalité et efface la valeur saisie.
-  await page.locator('.modale-vars .liste-var > li').first().locator('.x-mod').first().click()
+  await page.locator('.modale-vars .x-mod').first().click()
   await confirmation.getByRole('button', { name: 'Supprimer quand même', exact: true }).click()
-  await expect(page.locator('.modale-vars .liste-var > li').first().locator('.lig-mod')).toHaveCount(0)
+  await expect(page.locator('.modale-vars .lig-mod')).toHaveCount(0)
   const valeurs = await page.evaluate(async () => {
     const corpus = await window.sonal.corpus.ouvrir()
     const idVar = Object.keys(corpus.variables)[0]
@@ -182,13 +178,13 @@ for (const portee of ['entretien', 'locuteur'] as const) {
     test(`suppression de ${suppression} de ${portee} : fermeture obligatoire si utilisée, Journal protégé sinon`, async () => {
       const { app, page } = await ouvrirSurCorpus('sonal-eav-journal-')
       try {
-        await creerVariable(page, portee === 'entretien' ? "+ var. d'entretien" : '+ var. de locuteur', 'A')
+        await creerVariable(page, portee === 'entretien' ? 'entretien' : 'participation', 'A')
         await entrerDonnees(page)
         await ouvrirEditionVariables(page)
-        const variable = page.locator('.modale-vars .liste-var > li').first()
-        await variable.locator('.mini', { hasText: '+ modalité' }).click()
-        await variable.locator('.lib-mod').nth(1).fill('B')
-        await variable.locator('.lib-mod').nth(1).press('Tab')
+        const variable = page.locator('.modale-vars .fe-detail')
+        await variable.locator('.ajout-mod').fill('B')
+        await variable.locator('.ajout-mod').press('Enter')
+        await expect(variable.locator('.lig-mod')).toHaveCount(2)
         await fermerEditionVariables(page)
         await retourCorpus(page)
         await entrerEntretien(page)
@@ -198,7 +194,7 @@ for (const portee of ['entretien', 'locuteur'] as const) {
         await select.selectOption({ label: 'B' })
         await expect(page.locator('.tete .etat')).toHaveText('à jour')
         await page.locator('.panneau.donnees .nouvelle-var').click()
-        await variable.locator(suppression === 'variable' ? '.x' : '.x-mod').nth(suppression === 'variable' ? 0 : 1).click()
+        await variable.locator(suppression === 'variable' ? '.supprimer-var' : '.x-mod').nth(suppression === 'variable' ? 0 : 1).click()
         const confirmation = page.locator('dialog.dialogue-suppression')
         await expect(confirmation).toContainText('Enregistrez-le et fermez-le')
         await expect(confirmation.getByRole('button', { name: /^Supprimer/ })).toHaveCount(0)
@@ -209,7 +205,7 @@ for (const portee of ['entretien', 'locuteur'] as const) {
           await entrerDonnees(page)
           await ouvrirEditionVariables(page)
         }
-        await variable.locator(suppression === 'variable' ? '.x' : '.x-mod').first().click()
+        await variable.locator(suppression === 'variable' ? '.supprimer-var' : '.x-mod').first().click()
         await expect(confirmation.getByRole('button', { name: 'Annuler', exact: true })).toBeFocused()
         await confirmation.getByRole('button', { name: /^Supprimer/ }).click()
         await expect(variable.locator('.lig-mod')).toHaveCount(suppression === 'variable' ? 0 : 1)
@@ -243,7 +239,7 @@ for (const portee of ['entretien', 'locuteur'] as const) {
 test('une suppression refusée conserve les valeurs dans l’entretien affiché et sur disque', async () => {
   const { app, page } = await ouvrirSurCorpus('sonal-eav-refus-')
   try {
-    await creerVariable(page, "+ var. d'entretien", 'A')
+    await creerVariable(page, 'entretien', 'A')
     await entrerEntretien(page)
     await ongletDonnees(page)
     const select = page.locator('.saisie-eav-sel').first()
@@ -256,7 +252,7 @@ test('une suppression refusée conserve les valeurs dans l’entretien affiché 
     await retourCorpus(page)
     await entrerDonnees(page)
     await ouvrirEditionVariables(page)
-    await page.locator('.modale-vars .liste-var > li .x').first().click()
+    await page.locator('.modale-vars .supprimer-var').click()
     await page.locator('dialog.dialogue-suppression').getByRole('button', { name: 'Supprimer quand même' }).click()
     await expect(page.locator('.modale-vars .msg-thm')).toContainText("la suppression n'a pas été faite")
     await fermerEditionVariables(page)
@@ -285,15 +281,15 @@ test('sous-onglets « Locuteur » / « Entretien » : le crayon ouvre l’éditi
   await expect(panneau.locator('.gabarit-vide')).toHaveText('Aucune variable de locuteur pour le moment. Cliquez sur « Modifier » pour en créer.')
 
   // Le crayon ouvre l’édition SANS créer rien d’emblée, bornée à la portée
-  // affichée : seul « + var. de locuteur » est proposé.
+  // affichée : seules les variables « Par locuteur » sont proposées.
   await panneau.locator('.nouvelle-var').click()
   await expect(page.locator('.modale-vars')).toBeVisible()
   await expect(page.locator('.modale-vars .liste-var > li')).toHaveCount(0)
-  await expect(page.locator('.modale-vars .corpus-tete .mini', { hasText: '+ var. de locuteur' })).toHaveCount(1)
-  await expect(page.locator('.modale-vars .corpus-tete .mini', { hasText: "+ var. d'entretien" })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Ajouter une variable de locuteur', exact: true })).toHaveCount(1)
+  await expect(page.getByRole('button', { name: 'Ajouter une variable d’entretien', exact: true })).toHaveCount(0)
 
   // La création reste possible DEPUIS la fenêtre, et reste de portée locuteur.
-  await page.locator('.modale-vars .corpus-tete .mini', { hasText: '+ var. de locuteur' }).click()
+  await page.getByRole('button', { name: 'Ajouter une variable de locuteur', exact: true }).click()
   await expect(page.locator('.modale-vars .liste-var > li')).toHaveCount(1)
   await expect(page.locator('.modale-vars .portee.participation')).toHaveCount(1)
   await expect(page.locator('.modale-vars .nom-var')).toBeFocused()
@@ -308,4 +304,54 @@ test('sous-onglets « Locuteur » / « Entretien » : le crayon ouvre l’éditi
   await expect(panneau.locator('.fiche-loc')).toHaveCount(0)
   await expect(panneau.locator('.gabarit-vide')).toHaveText('Aucune variable d’entretien pour le moment. Cliquez sur « Modifier » pour en créer.')
   await app.close()
+})
+
+test('cocher des variables : statut commun, suppression groupée et modalités collées', async () => {
+  const { app, page } = await ouvrirSurCorpus('sonal-eav-lot-')
+  try {
+    await creerVariable(page, 'entretien', 'Lyon')
+    await entrerEntretien(page)
+    await ongletDonnees(page)
+    await page.locator('.saisie-eav-sel').first().selectOption({ label: 'Lyon' })
+    await expect(page.locator('.tete .etat')).toHaveText('à jour')
+    await retourCorpus(page)
+    await entrerDonnees(page)
+    await ouvrirEditionVariables(page)
+    const volet = await creerVariableOuverte(page, 'entretien', 'Contexte')
+
+    // Coller plusieurs lignes ajoute autant de modalités.
+    await volet.locator('.ajout-mod').evaluate((champ) => {
+      const presse = new DataTransfer()
+      presse.setData('text/plain', 'Calme\nAnimé\n\nPressé\n')
+      champ.dispatchEvent(new ClipboardEvent('paste', { clipboardData: presse, bubbles: true, cancelable: true }))
+    })
+    await expect(volet.locator('.lig-mod')).toHaveCount(3)
+    expect(await volet.locator('.lib-mod').evaluateAll((champs) => champs.map((c) => (c as HTMLInputElement).value)))
+      .toEqual(['Calme', 'Animé', 'Pressé'])
+    // Une modalité tapée sans Entrée est gardée en quittant le champ.
+    await volet.locator('.ajout-mod').fill('Autre')
+    await volet.locator('.nom-var').click()
+    await expect(volet.locator('.lig-mod')).toHaveCount(4)
+
+    await creerVariableOuverte(page, 'participation', 'Sexe')
+    await page.getByRole('checkbox', { name: 'Cocher Nouvelle variable', exact: true }).check()
+    await page.getByRole('checkbox', { name: 'Cocher Contexte', exact: true }).check()
+    await expect(volet.locator('h3')).toHaveText('2 variables cochées')
+    await volet.getByRole('button', { name: 'Privées', exact: true }).click()
+    await expect(page.locator('.liste-var li', { hasText: 'privée' })).toHaveCount(2)
+
+    await volet.getByRole('button', { name: 'Supprimer ces 2 variables…', exact: true }).click()
+    const confirmation = page.locator('dialog.dialogue-suppression')
+    await expect(confirmation.locator('.alerte-usage')).toContainText('1 valeur(s) saisie(s)')
+    await confirmation.getByRole('button', { name: 'Supprimer ces 2 variables', exact: true }).click()
+    await expect(page.locator('.liste-var li')).toHaveCount(1)
+    await expect(page.locator('.liste-var li')).toHaveAttribute('data-nom', 'Sexe')
+    expect(await page.evaluate(async () => {
+      const corpus = await window.sonal.corpus.ouvrir()
+      const lecture = await window.sonal.corpus.lireEntretien(Object.keys(corpus.membership)[0])
+      return lecture.ok ? lecture.data.meta.valeursGen : null
+    })).toEqual({})
+  } finally {
+    await app.close()
+  }
 })

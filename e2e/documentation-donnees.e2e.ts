@@ -5,33 +5,15 @@ import { join } from 'node:path'
 import type { CorpusFichier, EntretienFichier } from '../src/shared/format'
 import {
   lancer, attendreAccueil, entrerCorpus, retourCorpus, entrerDonnees,
-  ouvrirEditionVariables, fermerEditionVariables,
+  ouvrirEditionVariables, fermerEditionVariables, choisirVariable, creerVariableOuverte,
 } from './util'
 import { choisirDossierExemple, configurerSourcesExemples } from './exemples-util'
 
-const variable = (page: Page, nom: string) => page.locator('.liste-var > li')
-  .filter({ has: page.getByTitle(nom, { exact: true }) })
+const ligneVariable = (page: Page, nom: string) => page.locator(`.liste-var li[data-nom="${nom}"]`)
 
 /** Bascule le panneau Données de l’entretien sur le sous-onglet demandé. */
 async function sousOngletDonnees(page: Page, portee: 'entretien' | 'participation') {
   await page.locator('.panneau.donnees .sous-onglet-bouton', { hasText: portee === 'entretien' ? 'Entretien' : 'Locuteur' }).click()
-}
-
-async function creerVariable(page: Page, nom: string, portee: 'entretien' | 'participation', modalites: string[] = []) {
-  await page.locator('.modale-vars').getByRole('button', {
-    name: portee === 'entretien' ? "+ var. d'entretien" : '+ var. de locuteur', exact: true,
-  }).click()
-  const champ = page.locator('.nom-var[title="Nouvelle variable"]')
-  await champ.fill(nom)
-  await champ.press('Enter')
-  await expect(variable(page, nom)).toBeVisible()
-  for (const [i, libelle] of modalites.entries()) {
-    await variable(page, nom).getByRole('button', { name: '+ modalité', exact: true }).click()
-    await expect(variable(page, nom).locator('.lig-mod')).toHaveCount(i + 1)
-    const modalite = variable(page, nom).locator('.lib-mod').last()
-    await modalite.fill(libelle)
-    await modalite.press('Enter')
-  }
 }
 
 test('manuel : saisir les deux portées, retrouver les mêmes valeurs et protéger les définitions utilisées', async () => {
@@ -58,9 +40,10 @@ test('manuel : saisir les deux portées, retrouver les mêmes valeurs et protég
     const avant = lireEntretien()
     await entrerDonnees(page)
     await ouvrirEditionVariables(page)
-    await creerVariable(page, 'Lieu de rencontre', 'entretien', ['En association', 'À domicile'])
-    await creerVariable(page, 'Ancienneté', 'participation')
+    await creerVariableOuverte(page, 'entretien', 'Lieu de rencontre', ['En association', 'À domicile'])
+    await creerVariableOuverte(page, 'participation', 'Ancienneté')
     if (process.env.SONAL_DOC_CAPTURES === '1') {
+      await choisirVariable(page, 'Lieu de rencontre')
       await page.locator('.modale-vars').screenshot({ path: 'docs/user/medias/edition-variables.png' })
     }
     await fermerEditionVariables(page)
@@ -118,19 +101,20 @@ test('manuel : saisir les deux portées, retrouver les mêmes valeurs et protég
     await ouvrirEditionVariables(page)
     // Supprimer une variable ou une modalité qui a des valeurs : la confirmation les signale, Annuler ne change rien.
     const confirmation = page.locator('dialog.dialogue-suppression')
-    await variable(page, 'Lieu de rencontre').locator('.var-tete > .x').click()
+    const lieuOuvert = await choisirVariable(page, 'Lieu de rencontre')
+    await lieuOuvert.locator('.supprimer-var').click()
     await expect(confirmation.locator('.alerte-usage')).toContainText('valeur(s) saisie(s)')
     await confirmation.getByRole('button', { name: 'Annuler', exact: true }).click()
-    await variable(page, 'Lieu de rencontre').locator('.lig-mod').first().locator('.x-mod').click()
+    await lieuOuvert.locator('.lig-mod').first().locator('.x-mod').click()
     await expect(confirmation.locator('.alerte-usage')).toContainText('valeur(s) saisie(s)')
     await confirmation.getByRole('button', { name: 'Annuler', exact: true }).click()
-    await expect(variable(page, 'Lieu de rencontre')).toHaveCount(1)
-    await variable(page, 'Lieu de rencontre').locator('.lib-mod').first().fill('Dans l’association')
-    await variable(page, 'Lieu de rencontre').locator('.lib-mod').first().press('Enter')
-    await variable(page, 'Lieu de rencontre').locator('.nom-var').fill('Lieu')
-    await variable(page, 'Lieu de rencontre').locator('.nom-var').press('Enter')
-    await variable(page, 'Lieu').locator('.statut').click()
-    await expect(variable(page, 'Lieu').locator('.statut')).toContainText('privée')
+    await expect(ligneVariable(page, 'Lieu de rencontre')).toHaveCount(1)
+    await lieuOuvert.locator('.lib-mod').first().fill('Dans l’association')
+    await lieuOuvert.locator('.lib-mod').first().press('Enter')
+    await lieuOuvert.locator('.nom-var').fill('Lieu')
+    await lieuOuvert.locator('.nom-var').press('Enter')
+    await lieuOuvert.getByRole('button', { name: 'Privée', exact: true }).click()
+    await expect(ligneVariable(page, 'Lieu')).toContainText('privée')
     await fermerEditionVariables(page)
     await expect(page.locator('.ligne-variable').filter({ hasText: 'Lieu' })).toContainText('privée')
     await expect(ligneEnt('1Coordinatrice').locator('select option:checked')).toHaveText('Dans l’association')
@@ -168,12 +152,13 @@ test('manuel : modèles sans réponses, lot limité aux lignes vides et suppress
     await retourCorpus(page)
     await entrerDonnees(page)
     await ouvrirEditionVariables(page)
-    await creerVariable(page, 'Relecture', 'entretien', ['À relire', 'Relu'])
+    await creerVariableOuverte(page, 'entretien', 'Relecture', ['À relire', 'Relu'])
     const fichier = join(racine, 'Relecture.json')
     await app.evaluate(({ dialog }, chemin) => {
       dialog.showSaveDialog = async () => ({ canceled: false, filePath: chemin })
     }, fichier)
-    await variable(page, 'Relecture').locator('.export').click()
+    await page.locator('.bouton-modeles').click()
+    await page.locator('.menu-modeles .export').click()
     await page.locator('.export-form').getByRole('button', { name: 'Exporter', exact: true }).click()
     await expect.poll(() => {
       try { return JSON.parse(readFileSync(fichier, 'utf8')) } catch { return null }
@@ -181,21 +166,25 @@ test('manuel : modèles sans réponses, lot limité aux lignes vides et suppress
     await app.evaluate(({ dialog }, chemin) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [chemin] })
     }, fichier)
-    await page.locator('.modale-vars').getByRole('button', { name: /Importer un modèle/ }).click()
+    await page.locator('.bouton-modeles').click()
+    await page.locator('.menu-modeles .importer-modele').click()
     await expect(page.locator('.modale-vars .msg-thm')).toContainText('Modèle « Relecture » importé')
     await expect(page.locator('.liste-var > li')).toHaveCount(1)
-    await creerVariable(page, 'Essai de modèle', 'participation')
-    await variable(page, 'Essai de modèle').locator('.modeles').selectOption('user:Relecture')
-    await expect(variable(page, 'Essai de modèle').locator('.lib-mod')).toHaveCount(2)
-    await variable(page, 'Essai de modèle').locator('.var-tete > .x').click()
+    await creerVariableOuverte(page, 'participation', 'Essai de modèle')
+    const volet = page.locator('.modale-vars .fe-detail')
+    await page.locator('.bouton-modeles').click()
+    await page.locator('.modele[data-modele="user:Relecture"]').click()
+    await expect(volet.locator('.lib-mod')).toHaveCount(2)
+    await volet.locator('.supprimer-var').click()
     await page.locator('dialog.dialogue-suppression').getByRole('button', { name: 'Supprimer', exact: true }).click()
-    await expect(variable(page, 'Essai de modèle')).toHaveCount(0)
-    await page.locator('.modale-vars').getByRole('button', { name: '+ var. de locuteur', exact: true }).click()
-    await variable(page, 'Nouvelle variable').locator('.modeles').selectOption('statut')
-    await expect(variable(page, "Statut d'activité").locator('.lib-mod')).toHaveCount(6)
-    await variable(page, "Statut d'activité").locator('.var-tete > .x').click()
+    await expect(ligneVariable(page, 'Essai de modèle')).toHaveCount(0)
+    await creerVariableOuverte(page, 'participation', 'Nouvelle variable')
+    await page.locator('.bouton-modeles').click()
+    await page.locator('.modele[data-modele="statut"]').click()
+    await expect(ligneVariable(page, "Statut d'activité")).toContainText('6 modalités')
+    await volet.locator('.supprimer-var').click()
     await page.locator('dialog.dialogue-suppression').getByRole('button', { name: 'Supprimer', exact: true }).click()
-    await expect(variable(page, "Statut d'activité")).toHaveCount(0)
+    await expect(ligneVariable(page, "Statut d'activité")).toHaveCount(0)
     await fermerEditionVariables(page)
 
     const ligne = (titre: string) => page.locator('.matrice tbody tr')
@@ -224,12 +213,13 @@ test('manuel : modèles sans réponses, lot limité aux lignes vides et suppress
     await expect(seed.locator('select')).toHaveValue('')
     await expect(ligne('Autre entretien').locator('select')).toHaveValue('')
     await ouvrirEditionVariables(page)
-    await variable(page, 'Relecture').locator('.x-mod').first().click()
+    const relecture = await choisirVariable(page, 'Relecture')
+    await relecture.locator('.x-mod').first().click()
     await page.locator('dialog.dialogue-suppression').getByRole('button', { name: 'Supprimer', exact: true }).click()
-    await expect(variable(page, 'Relecture').locator('.lib-mod')).toHaveCount(1)
-    await variable(page, 'Relecture').locator('.var-tete > .x').click()
+    await expect(relecture.locator('.lib-mod')).toHaveCount(1)
+    await relecture.locator('.supprimer-var').click()
     await page.locator('dialog.dialogue-suppression').getByRole('button', { name: 'Supprimer', exact: true }).click()
-    await expect(variable(page, 'Relecture')).toHaveCount(0)
+    await expect(ligneVariable(page, 'Relecture')).toHaveCount(0)
     await fermerEditionVariables(page)
     await expect(page.locator('.donnees-ecran')).toContainText('Aucune variable')
   } finally {

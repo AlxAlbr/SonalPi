@@ -132,6 +132,17 @@ export function migrerCategorie(
   cat.ordre = Object.values(corpus.codebook).reduce((m, c) => Math.max(m, c.ordre), -1) + 1
 }
 
+/** Parmi ces thèmes, ceux qui n'ont aucun ancêtre dans la liste :
+ *  déplacer ceux-là suffit, leurs sous-thèmes les suivent. */
+export function sommetsThemes(themes: readonly ThemeArbre[], ids: readonly string[]): string[] {
+  const parents = new Map(themes.map((theme) => [theme.id, theme.parent]))
+  const choisis = new Set(ids)
+  return ids.filter((id) => {
+    for (let p = parents.get(id); p != null; p = parents.get(p)) if (choisis.has(p)) return false
+    return true
+  })
+}
+
 /** Retire une catégorie du codebook, et PROMEUT ses enfants au parent du supprimé ;
  *  pas d'orphelins. La POLITIQUE refus-si-utilisée est décidée par
  *  l'orchestration. */

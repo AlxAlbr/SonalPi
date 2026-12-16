@@ -324,16 +324,16 @@ contextBridge.exposeInMainWorld('sonal', {
       parent: string | null = null,
     ): Promise<{ id: string; corpus: CorpusFichier }> =>
       invoquer('corpus:ajouterCategorie', nom, parent),
-    modifierCategorie: (id: string, patch: PatchCategorie): Promise<CorpusFichier> =>
-      invoquer('corpus:modifierCategorie', id, patch),
+    modifierCategorie: (ids: string | string[], patch: PatchCategorie): Promise<CorpusFichier> =>
+      invoquer('corpus:modifierCategorie', ids, patch),
     importerThemes: (themes: ThemeEchange[]): Promise<BilanImportThemes & { corpus: CorpusFichier }> =>
       invoquer('corpus:importerThemes', themes),
     deplacerCategorie: (id: string, sens: -1 | 1): Promise<CorpusFichier> =>
       invoquer('corpus:deplacerCategorie', id, sens),
-    migrerCategorie: (id: string, nouveauParent: string | null): Promise<CorpusFichier> =>
-      invoquer('corpus:migrerCategorie', id, nouveauParent),
-    supprimerCategorie: (id: string, exceptId?: string, avecCodages?: boolean): Promise<ResultatSuppressionCategorie> =>
-      invoquer('corpus:supprimerCategorie', id, exceptId, avecCodages),
+    migrerCategorie: (ids: string | string[], nouveauParent: string | null): Promise<CorpusFichier> =>
+      invoquer('corpus:migrerCategorie', ids, nouveauParent),
+    supprimerCategorie: (ids: string | string[], exceptId?: string, avecCodages?: boolean): Promise<ResultatSuppressionCategorie> =>
+      invoquer('corpus:supprimerCategorie', ids, exceptId, avecCodages),
     analyserOperationTheme: (demande: DemandeOperationTheme, operationPrecedente?: string): Promise<ApercuOperationTheme> =>
       invoquer('corpus:analyserOperationTheme', demande, operationPrecedente),
     detailsOperationTheme: (operationId: string, entretienId: string): Promise<DetailsOperationTheme> =>
@@ -349,8 +349,8 @@ contextBridge.exposeInMainWorld('sonal', {
       ipcRenderer.on('corpus:progressionOperationTheme', ecouteur)
       return () => ipcRenderer.removeListener('corpus:progressionOperationTheme', ecouteur)
     },
-    usagesParCategorie: (): Promise<Record<string, number>> =>
-      invoquer('corpus:usagesParCategorie'),
+    usagesParCategorie: (exceptId?: string): Promise<Record<string, number>> =>
+      invoquer('corpus:usagesParCategorie', exceptId),
     // Catégories de note (définitions corpus)
     categoriesNote: (): Promise<NoteCategory[]> => invoquer('corpus:categoriesNote'),
     ajouterCategorieNote: (
@@ -465,21 +465,21 @@ contextBridge.exposeInMainWorld('sonal', {
       invoquer('corpus:paramsAnonEcrire', params),
     regleAnonCategoriser: (id: string, categorie: string | null): Promise<RegleAnon | null> =>
       invoquer('corpus:regleAnonCategoriser', id, categorie),
-    compterUsagesCategorie: (code: string, exceptId?: string): Promise<number> =>
-      invoquer('corpus:compterUsagesCategorie', code, exceptId),
     ajouterVariable: (
       lib: string,
       portee: 'entretien' | 'participation',
     ): Promise<{ id: string; corpus: CorpusFichier }> =>
       invoquer('corpus:ajouterVariable', lib, portee),
-    modifierVariable: (id: string, patch: Partial<Pick<Variable, 'lib' | 'portee' | 'priv'>>): Promise<CorpusFichier> =>
-      invoquer('corpus:modifierVariable', id, patch),
+    modifierVariable: (ids: string | string[], patch: Partial<Pick<Variable, 'lib' | 'portee' | 'priv'>>): Promise<CorpusFichier> =>
+      invoquer('corpus:modifierVariable', ids, patch),
     usagesDonnee: (idVar: string, idMod?: string, exceptId?: string): Promise<{ valeurs: number; cas: number }> =>
       invoquer('corpus:usagesDonnee', idVar, idMod, exceptId),
-    supprimerVariable: (id: string, exceptId?: string, avecValeurs?: boolean): Promise<ResultatSuppression> =>
-      invoquer('corpus:supprimerVariable', id, exceptId, avecValeurs),
-    ajouterModalite: (idVar: string, lib: string): Promise<CorpusFichier> =>
-      invoquer('corpus:ajouterModalite', idVar, lib),
+    usagesVariables: (exceptId?: string): Promise<Record<string, { valeurs: number; cas: number }>> =>
+      invoquer('corpus:usagesVariables', exceptId),
+    supprimerVariable: (ids: string | string[], exceptId?: string, avecValeurs?: boolean): Promise<ResultatSuppression> =>
+      invoquer('corpus:supprimerVariable', ids, exceptId, avecValeurs),
+    ajouterModalite: (idVar: string, libs: string | string[]): Promise<CorpusFichier> =>
+      invoquer('corpus:ajouterModalite', idVar, libs),
     modifierModalite: (idVar: string, idMod: string, lib: string): Promise<CorpusFichier> =>
       invoquer('corpus:modifierModalite', idVar, idMod, lib),
     supprimerModalite: (idVar: string, idMod: string, exceptId?: string, avecValeurs?: boolean): Promise<ResultatSuppression> =>

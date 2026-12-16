@@ -122,8 +122,8 @@ export function useThemesCorpus(opts: { flush: () => Promise<void> }) {
     return resultat.id
   }
 
-  async function modifierTheme(id: string, patch: PatchCategorie) {
-    const corpus = await window.sonal.corpus.modifierCategorie(id, patch)
+  async function modifierTheme(ids: string | string[], patch: PatchCategorie) {
+    const corpus = await window.sonal.corpus.modifierCategorie(ids, patch)
     majCodebook(corpus.codebook)
   }
 
@@ -132,8 +132,8 @@ export function useThemesCorpus(opts: { flush: () => Promise<void> }) {
     majCodebook(corpus.codebook)
   }
 
-  async function migrerTheme(id: string, parentId: string | null) {
-    const corpus = await window.sonal.corpus.migrerCategorie(id, parentId)
+  async function migrerTheme(ids: string | string[], parentId: string | null) {
+    const corpus = await window.sonal.corpus.migrerCategorie(ids, parentId)
     majCodebook(corpus.codebook)
   }
 
