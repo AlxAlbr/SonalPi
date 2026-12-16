@@ -12,6 +12,7 @@ import { ref, type App } from 'vue'
 
 /** Message affiché par la bannière App (null = rien à afficher). */
 export const erreurGlobale = ref<string | null>(null)
+let contexteErreurGlobale: string | undefined
 
 /** Bannière jumelle, ton INFORMATIONNEL : événements rattrapés par l'app
  *  (ex. bascule automatique après suppression du dossier du corpus courant) ;
@@ -20,11 +21,17 @@ export const infoGlobale = ref<string | null>(null)
 
 export function effacerErreurGlobale(): void {
   erreurGlobale.value = null
+  contexteErreurGlobale = undefined
+}
+
+/** Lit le message seulement s'il concerne l'action demandée. */
+export function erreurGlobalePour(contexte: string): string | null {
+  return contexteErreurGlobale === contexte ? erreurGlobale.value : null
 }
 
 /** Efface un message seulement s'il est encore celui qui est affiché. */
 export function effacerErreurGlobaleSi(message: string): void {
-  if (erreurGlobale.value === message) erreurGlobale.value = null
+  if (erreurGlobale.value === message) effacerErreurGlobale()
 }
 
 export function effacerInfoGlobale(): void {
@@ -81,6 +88,7 @@ export function estRefusApplication(raison: unknown): boolean {
 export function afficherErreurGlobale(raison: unknown, contexte?: string): string {
   const detail = nettoyerMessage(raison)
   const message = contexte ? `${contexte} : ${detail}` : detail
+  contexteErreurGlobale = contexte
   erreurGlobale.value = message
   return message
 }

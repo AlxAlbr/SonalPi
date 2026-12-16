@@ -34,7 +34,7 @@ import {
   normaliserTableauBord,
   tableauBordParDefaut,
 } from '../../../shared/corpus/tableaubord'
-import { afficherErreurGlobale, effacerErreurGlobaleSi, infoGlobale } from '../../erreurs'
+import { afficherErreurGlobale, effacerErreurGlobaleSi, erreurGlobalePour, infoGlobale } from '../../erreurs'
 import { preparerFermetureEntretien, creerGardeOuverture, MESSAGE_OUVERTURE_EN_COURS } from '../../couturesApplication'
 import { avecAttente, pendantChoixUtilisateur } from '../../attente'
 import { TRAVAIL_GARDE, messageEnvoiArrete, raisonConnue } from '../../messagesDistant'
@@ -309,10 +309,13 @@ export function useCycleCorpus(deps: {
   }
 
   async function restaurerApresOuverture(operation: () => Promise<void>): Promise<void> {
+    const ancienRefus = erreurGlobalePour('Ouverture du corpus refusée')
     deps.effets.suspendreNavigationProjet()
     try {
       await operation()
       await deps.effets.restaurerNavigationProjet()
+      // Une ouverture réussie rend l'ancien refus caduc, mais pas les nouvelles erreurs.
+      if (ancienRefus) effacerErreurGlobaleSi(ancienRefus)
     } catch (erreur) {
       deps.effets.reactiverNavigationProjet()
       throw erreur

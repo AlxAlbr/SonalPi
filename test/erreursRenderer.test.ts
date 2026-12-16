@@ -5,6 +5,7 @@ import {
   effacerErreurGlobale,
   effacerErreurGlobaleSi,
   erreurGlobale,
+  erreurGlobalePour,
   nettoyerMessage,
 } from '../src/renderer/erreurs'
 
@@ -44,6 +45,22 @@ describe('bannière globale du renderer', () => {
     effacerErreurGlobaleSi(fermeture)
 
     expect(erreurGlobale.value).toBe('Une autre erreur est survenue.')
+  })
+
+  it('distingue le contexte courant sans déduire celui-ci du texte affiché', () => {
+    const message = afficherErreurGlobale('Serveur indisponible.', 'Ouverture du corpus refusée')
+    expect(erreurGlobalePour('Ouverture du corpus refusée')).toBe(message)
+    expect(erreurGlobalePour('Enregistrement refusé')).toBeNull()
+
+    afficherErreurGlobale(message)
+    expect(erreurGlobalePour('Ouverture du corpus refusée')).toBeNull()
+  })
+
+  it('oublie le contexte quand le message est fermé', () => {
+    const message = afficherErreurGlobale('Serveur indisponible.', 'Ouverture du corpus refusée')
+    effacerErreurGlobaleSi(message)
+    expect(erreurGlobale.value).toBeNull()
+    expect(erreurGlobalePour('Ouverture du corpus refusée')).toBeNull()
   })
 
   it('dit en langage courant une réponse brute du serveur', () => {
