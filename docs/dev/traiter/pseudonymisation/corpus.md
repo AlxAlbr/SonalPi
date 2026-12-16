@@ -49,6 +49,14 @@ Pour une règle à deux variantes, une pose peut préciser sa variante
 par la règle. Sans précision, la première variante est posée. Le moteur refuse
 une variante qui n’appartient plus à la règle.
 
+## Bilans, confirmations et suivi
+
+`messagesPseudonymisation.ts` formule les effectifs et les états à partir des données de l’opération, pas des compteurs du tableau. `BilanRegleAnon.vue` présente les obstacles, les conséquences communes et les passages. Les commandes et les conditions du consentement restent propres à chaque opération. Les erreurs techniques ne sont pas recopiées dans la fenêtre.
+
+La fenêtre prépare le bilan à l’ouverture quand la demande est complète et autorisée. Un changement de nom annule le bilan et l’accord ; **Voir les changements** demande une nouvelle lecture. Une préparation n’applique rien. La confirmation consomme le jeton et le service revalide les données. Un refus local `bilan-perime` du renommage est distinct d’une interruption après envoi.
+
+**Vérifier l’état** ne répète pas l’écriture. **Voir la suite** demande un bilan des changements restants avant un nouvel accord. Une copie incomplète après enregistrement en ligne exige une actualisation ou une réouverture, jamais un deuxième envoi. Un suivi introuvable n’est pas un succès. Pour l’import WebDAV, la commande de reprise avec accord explicite contrôle les versions avant de terminer les fichiers restants.
+
 ## Vue d’ensemble des opérations
 
 | Opération | Lit les entretiens | Modifie les décisions | Modifie la règle |

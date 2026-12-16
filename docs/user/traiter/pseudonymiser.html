@@ -62,7 +62,7 @@
       </table>
     </div>
     <p>Si vous quittez une ligne de saisie après avoir renseigné un nom, SonalPi la conserve comme brouillon. Pour partager une ligne déjà appliquée, cliquez sur <strong>🌐</strong>.</p>
-    <p>Pour changer le pseudonyme d’une ligne <strong>🌐</strong>, modifiez-le dans le tableau : SonalPi demande où appliquer le changement. <strong>Dans tout le corpus</strong> enregistre et ferme l’entretien, puis affiche le bilan du renommage avant confirmation. <strong>Seulement dans cet entretien</strong> fait quitter la règle à cet entretien pour ce nom : ses passages prennent le nouveau pseudonyme, les autres entretiens gardent celui du corpus. Pour revenir à la règle, cliquez de nouveau sur <strong>🌐</strong>.</p>
+    <p>Pour changer le pseudonyme d’une ligne <strong>🌐</strong>, modifiez-le dans le tableau : SonalPi demande où appliquer le changement. <strong>Dans tout le corpus</strong> enregistre et ferme l’entretien, puis affiche le bilan du renommage avant confirmation. <strong>Dans cet entretien uniquement</strong> fait quitter la règle à cet entretien pour ce nom : ses passages prennent le nouveau pseudonyme, les autres entretiens gardent celui du corpus. Pour revenir à la règle, cliquez de nouveau sur <strong>🌐</strong>.</p>
     <p class="retenir"><strong>Créer une règle de corpus ne décide pas automatiquement toutes ses occurrences dans les autres entretiens.</strong> La règle sert à les repérer ; vous devez ensuite contrôler ce qui doit être pseudonymisé, laissé en clair ou ignoré.</p>
     <p>La touche <strong>Entrée</strong> peut appliquer directement la portée prioritaire choisie dans les paramètres de pseudonymisation ; <strong>Maj+Entrée</strong> utilise l’autre portée. Si vous débutez, la coche <strong>✓</strong> puis les trois boutons d’état rendent le choix plus explicite.</p>
     <h3>Classer les entités par catégorie</h3>
@@ -77,7 +77,7 @@
       <li>Faites un clic droit sur l’occurrence barrée dans la transcription.</li>
       <li>Choisissez <strong>↺ Anonymiser plutôt comme « Amina »</strong>.</li>
     </ol>
-    <p>Les compteurs de la ligne sont alors séparés par variante. Les choix se font dans chaque entretien ; le détail du corpus reste en lecture seule lorsqu’une règle possède deux pseudonymes.</p>
+    <p>Les compteurs de la ligne sont alors séparés par variante. Vous pouvez également choisir la variante dans le détail du corpus : ce choix coche le passage pour le pseudonymiser.</p>
     <p class="notice">Une même ligne accepte soit plusieurs graphies avec un seul pseudonyme, soit une seule entité avec deux pseudonymes. Pour éviter les ambiguïtés, SonalPi refuse de combiner les deux situations.</p>
     <h2 id="exceptions">Laisser une occurrence en clair</h2>
     <p>Une règle peut convenir presque partout sans devoir masquer chaque emploi. Pour laisser une occurrence précise visible :</p>
@@ -85,7 +85,8 @@
       <li>Faites un clic droit sur l’occurrence pseudonymisée.</li>
       <li>Choisissez <strong>Laisser en clair (exception)</strong>.</li>
     </ol>
-    <p>Le texte n’est plus barré et reçoit un marquage discret. Il reste lié à la règle, mais une sortie pseudonymisée le conserve en clair. Pour revenir sur ce choix, faites un clic droit et choisissez <strong>Remettre en anonymisé</strong>.</p>
+    <p>Le texte n’est plus barré et reçoit un marquage discret. Il reste lié à la règle, mais une sortie pseudonymisée le conserve en clair. Pour revenir sur ce choix, faites un clic droit et choisissez <strong>Pseudonymiser ce passage</strong>.</p>
+    <p>Une expression plus longue peut masquer une exception. SonalPi vous avertit avant de la pseudonymiser. Si vous acceptez, l’exception est conservée et réapparaît quand vous retirez cette pseudonymisation.</p>
     <p class="retenir"><strong>Une exception est une décision volontaire de laisser ce passage visible.</strong> Ne l’utilisez pas seulement pour faire disparaître un marquage gênant : relisez son contexte avant le partage.</p>
     <h2 id="verifier-entretien">Vérifier les occurrences dans l’entretien</h2>
     <p>La dernière colonne de chaque ligne présente le bilan courant :</p>
@@ -104,14 +105,19 @@
       <li>Repérez la règle. Une ligne verte est entièrement traitée ; une ligne orange contient encore des passages à examiner. Les pastilles indiquent les nombres pseudonymisés, laissés en clair et à traiter.</li>
       <li>Cliquez sur le nom ou sur la <strong>loupe</strong> de la ligne, puis dépliez un entretien.</li>
       <li>Avec un seul pseudonyme, cochez une occurrence pour la pseudonymiser, décochez-la pour la remettre à traiter, ou utilisez <strong>🚫</strong> pour en faire une exception.</li>
-      <li>Cliquez sur <strong>Valider</strong>. <strong>Abandonner</strong> revient au dernier bilan enregistré.</li>
+      <li>Cliquez sur <strong>Enregistrer</strong>. <strong>Abandonner</strong> revient au dernier bilan enregistré.</li>
     </ol>
     <figure>
       <img src="../medias/verification-pseudonymisation.png" alt="Le tableau de pseudonymisation du corpus montre la règle Fatima vers Nadia, avec une occurrence pseudonymisée et une exception dans 1Coordinatrice. Le détail présente les deux passages et les commandes de validation.">
-      <figcaption>La loupe ouvre le contrôle par entretien ; aucune modification n’est enregistrée avant le bouton Valider.</figcaption>
+      <figcaption>La loupe ouvre le contrôle par entretien ; aucune modification n’est enregistrée avant le bouton Enregistrer.</figcaption>
     </figure>
-    <p>Si vous tentez de quitter ce panneau avec des changements en attente, SonalPi propose de les valider, de les abandonner ou de rester. Un entretien verrouillé ou une session en lecture seule reste consultable, mais ses décisions ne sont pas modifiables.</p>
+    <p>Si vous tentez de quitter ce panneau avec des changements en attente, choisissez <strong>Enregistrer</strong>, <strong>Abandonner les changements</strong> ou <strong>Rester</strong>. Un entretien verrouillé ou une session en lecture seule reste consultable, mais ses décisions ne sont pas modifiables.</p>
     <p>Les règles sans usage sont conservées avec un tiret. Un astérisque signale des occurrences masquées par une décision plus large ; ouvrez l’entretien pour comprendre leur contexte. Les filtres permettent d’afficher seulement les règles à traiter, avec exceptions, entièrement traitées ou inutilisées.</p>
+    <h3>Modifier ou retirer une règle</h3>
+    <p>Pour renommer un pseudonyme, cliquez dessus, modifiez-le et choisissez <strong>Voir les changements</strong>. Avant de confirmer, vérifiez le nombre d’entretiens et ouvrez au besoin <strong>Voir les passages concernés</strong>.</p>
+    <p><strong>Dissocier</strong> conserve les pseudonymes et les exceptions, mais chaque entretien les gère ensuite séparément. <strong>Supprimer partout</strong> retire ces choix : les noms d’origine peuvent redevenir visibles. Le Journal ne permet pas d’annuler ces actions.</p>
+    <p>En ligne, fermer la fenêtre ne défait pas les changements enregistrés. En cas de doute, choisissez <strong>Vérifier l’état</strong>. Si des passages restent à modifier, <strong>Voir la suite</strong> permet de les vérifier avant de donner un nouvel accord.</p>
+    <p class="retenir"><strong>Export règles</strong> produit une table de correspondance avec les noms d’origine. Gardez ce fichier confidentiel. Pour partager un texte pseudonymisé, utilisez l’export de l’entretien.</p>
     <h2 id="exporter">Préparer une sortie pseudonymisée</h2>
     <p>Dans <strong>Exporter cet entretien</strong>, choisissez le format puis vérifiez l’option <strong>Appliquer la pseudonymisation</strong>. Lorsqu’elle est activée, vous pouvez demander le <strong>rapport de pseudonymisation avant l’export</strong>. Il récapitule les remplacements configurés, les éléments conservés et ceux qui demandent une vérification manuelle.</p>
     <p>Dans le fichier produit, une occurrence décidée utilise son pseudonyme ; une exception reste en clair. Exporter ne modifie pas l’entretien source.</p>
