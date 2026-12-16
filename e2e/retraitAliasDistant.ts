@@ -8,7 +8,7 @@ export async function retirerAliasDistant(page: Page, mode: 'conserver' | 'retir
   await expect(dialogue).toContainText('8 passages dans 2 entretiens', { timeout: 90_000 })
   await expect(dialogue.getByRole('checkbox')).toBeDisabled()
   await expect(dialogue).toContainText('Les noms d’origine pourront redevenir visibles.')
-  const choix = dialogue.getByRole('radio', { name: mode === 'retirer' ? /Retirer les choix/ : /Garder les choix/ })
+  const choix = dialogue.getByRole('radio', { name: mode === 'retirer' ? /Retirer les pseudonymisations/ : /Garder les pseudonymisations/ })
   await choix.click()
   await expect(choix).toBeChecked({ timeout: 90_000 })
   const valider = dialogue.getByRole('button', { name: 'Retirer l’alias', exact: true })

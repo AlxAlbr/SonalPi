@@ -115,7 +115,7 @@ Utiliser le même ordre de lecture dans les cinq fenêtres : **action → effet 
 **Cas conditionnels à ne pas perdre :**
 
 - Aucun usage : « Cette règle n’est utilisée dans aucun entretien. Seule la règle sera retirée. » Ne pas annoncer une transformation locale fictive. Pour une variante inutilisée, même principe à l’échelle de la variante.
-- Alias : distinguer « Garder les choix dans chaque entretien » de « Retirer les choix pour cet alias ». Dans ce second cas, afficher le risque de réapparition des noms **au moment du choix**. Recalculer le bilan si le mode change.
+- Alias : distinguer « Garder les pseudonymisations et les exceptions » de « Retirer les pseudonymisations et les exceptions ». Dans ce second cas, afficher le risque de réapparition des noms **au moment du choix**. Le bilan initial étudie la conservation sans présélectionner la réponse. Le réutiliser si l’utilisateur choisit de garder les décisions ; recalculer si le mode du bilan change.
 - Deux règles portent le même pseudonyme : « Une autre règle utilise déjà “Claire”. Les deux règles resteront distinctes. » Ne pas présenter cette situation comme une fusion ou comme un blocage si elle ne l’est pas.
 - Renommer une variante ne change pas le pseudonyme mémorisé des exceptions ; retirer cette variante peut le remplacer sans les pseudonymiser. Distinguer **passages concernés** et **remplacements visibles**. Signaler les choix masqués ou qui redeviennent visibles lorsqu’ils existent.
 - Si l’action n’est pas annulable depuis le Journal, le préciser avant confirmation. En ligne, si une interruption peut laisser une partie des changements enregistrée, l’indiquer brièvement au moment de confirmer.
@@ -244,6 +244,8 @@ Chaque lot doit pouvoir être relu et testé séparément. Distinguer dans les c
 - [ ] Faire essayer sans explication préalable : « Où le pseudonyme changera-t-il ? », « Le nom d’origine peut-il redevenir visible ? », « Que reste-t-il à faire après l’interruption ? » Corriger tout cas où la réponse oblige à consulter l’assistance.
 
 ## 5. Mise en œuvre et garde-fous
+
+**Performances des corpus partagés.** À opération équivalente, la simplification de l’interface ne doit entraîner aucune lecture distante, acquisition de verrou, analyse complète du corpus ou écriture supplémentaire, sauf nécessité de sécurité démontrée. Comparer les appels avant et après, y compris à l’ouverture et en cas d’annulation. Préserver la revalidation avant écriture.
 
 - Créer `src/renderer/messagesPseudonymisation.ts` pour les formulations **réellement communes** : nombres et accords, bilans et états de blocage. Tester les fonctions pures. Garder les questions propres à un geste près de sa fenêtre. Ne pas créer de moteur générique de dialogues ou de transactions.
 - S’appuyer sur les données structurées existantes : opération, statut, effectifs, capacité et motifs connus. Ne pas piloter les boutons en analysant une phrase d’erreur. Quand l’information manque, utiliser un message prudent ; isoler toute évolution nécessaire du contrat de données.

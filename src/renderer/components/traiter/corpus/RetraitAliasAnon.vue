@@ -13,6 +13,8 @@ import { suspendreTirageAutomatique } from '../../../tirageAutomatique'
 const props = defineProps<{ regle: RegleAnon; alias: string; distant?: boolean; disponible: boolean; contexte: number }>()
 const emit = defineEmits<{ fermer: []; termine: [bilan: BilanRetraitAliasAnon, alias: string]; activite: [occupe: boolean] }>()
 const mode = ref<DemandeRetraitAliasAnon['mode'] | null>(null)
+// Le premier bilan étudie la conservation sans présélectionner la réponse.
+const modeBilan = computed(() => mode.value ?? 'conserver')
 const apercu = ref<ApercuRetraitAliasAnon | null>(null), confirme = ref(false), enCours = ref(false), incertain = ref(false)
 const erreur = ref<string | null>(null), boite = ref<HTMLDivElement | null>(null)
 const choixManquant = computed(() => !!apercu.value?.bilan.decisions && !mode.value)
@@ -36,7 +38,7 @@ async function preparer() {
   const g = ++generation
   apercu.value = null; confirme.value = false; erreur.value = null; activite(true)
   try {
-    const a = await window.sonal.corpus.apercuRetraitAliasAnon({ regleAvant: JSON.parse(JSON.stringify(props.regle)), alias: props.alias, mode: mode.value ?? 'conserver' })
+    const a = await window.sonal.corpus.apercuRetraitAliasAnon({ regleAvant: JSON.parse(JSON.stringify(props.regle)), alias: props.alias, mode: modeBilan.value })
     if (vivant && g === generation) apercu.value = a
   } catch (e) {
     if (vivant && g === generation) {
@@ -46,7 +48,7 @@ async function preparer() {
 }
 async function appliquer() {
   const a = apercu.value
-  if (!a || choixManquant.value || a.bilan.mode !== (mode.value ?? 'conserver') || !props.disponible || !a.applicationDisponible || !a.faisable || !confirme.value || enCours.value || incertain.value) return
+  if (!a || choixManquant.value || a.bilan.mode !== modeBilan.value || !props.disponible || !a.applicationDisponible || !a.faisable || !confirme.value || enCours.value || incertain.value) return
   const g = ++generation
   apercu.value = null; confirme.value = false; erreur.value = null; activite(true)
   try {
@@ -59,8 +61,7 @@ async function appliquer() {
     }
   } finally { if (vivant) activite(false) }
 }
-// Le choix change le bilan (et ses obstacles) : on le recalcule.
-watch(mode, () => { void preparer() }, { flush: 'sync' })
+watch(modeBilan, () => { void preparer() }, { flush: 'sync' })
 watch(() => [JSON.stringify(props.regle), props.alias, props.disponible, props.contexte], () => { generation++; apercu.value = null; confirme.value = false })
 function clavier(e: KeyboardEvent) {
   if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fermer() }
@@ -93,8 +94,8 @@ onUnmounted(() => { vivant = false; generation++; reprendreTirage?.(); reprendre
           <p><strong>{{ portee(apercu.bilan.decisions, apercu.bilan.entretiens, apercu.bilan.exceptions) }}</strong></p>
           <fieldset :disabled="enCours || incertain">
             <legend>Que faire des passages déjà traités ?</legend>
-            <label><input v-model="mode" type="radio" name="retrait-alias" value="conserver" /> Garder les choix dans chaque entretien.</label>
-            <label><input v-model="mode" type="radio" name="retrait-alias" value="retirer" /> Retirer les choix pour cet alias. <strong>Les noms d’origine pourront redevenir visibles.</strong></label>
+            <label><input v-model="mode" type="radio" name="retrait-alias" value="conserver" /> Garder les pseudonymisations et les exceptions. Chaque entretien les gérera séparément.</label>
+            <label><input v-model="mode" type="radio" name="retrait-alias" value="retirer" /> Retirer les pseudonymisations et les exceptions pour cet alias. <strong>Les noms d’origine pourront redevenir visibles.</strong></label>
           </fieldset>
         </template>
         <p>{{ sansJournal }} <template v-if="distant && apercu.bilan.decisions">{{ interruption }}</template></p>
