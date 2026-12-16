@@ -38,16 +38,15 @@ export function creerParcoursOrganisation(deps: DepsParcoursOrganisation): Defin
         const nav = navigation('cas')
         if (nav) return nav
         if (!document.querySelector('.creation-cas')) return '[data-tour="nouveau-cas"]'
-        if (!document.querySelector('.creation-lot-cas')) return '[data-tour="cas-depuis-entretiens"]'
-        if (document.querySelector('.apercu-lot')) return '[data-tour="confirmer-lot-cas"]'
+        if (!document.querySelector('.creation-cas[data-quoi="entretiens"]')) return '[data-tour="reunir-entretiens"]'
         if (!document.querySelector<HTMLInputElement>(`[data-tour="source-cas-${coordinatrice()}"]`)?.checked) return `[data-tour="source-cas-${coordinatrice()}"]`
-        return '[data-tour="previsualiser-cas"]'
+        return '[data-tour="confirmer-lot-cas"]'
       },
       fait: () => deps.sauvegardeCas.value === 'à jour' && !!coordinatrice() && Object.values(deps.cas.value).some((c) =>
         c.regles.some((r) => r.type === 'entretiens' && r.entretienIds.length === 1 && r.entretienIds[0] === coordinatrice())),
       texte: () => !sur('cas') ? 'Ouvrez « Cas » dans l’espace « Organiser et exporter ».'
-        : 'Cliquez sur « Nouveau cas », puis « Depuis des entretiens ». Cochez seulement « 1Coordinatrice », conservez « Un cas par entretien », puis prévisualisez et créez le cas.',
-      explication: () => 'Un cas réunit les matériaux d’une unité étudiée : une personne, un groupe ou, ici, un entretien entier. Il référence les sources sans les copier ; sa règle inclura aussi les futurs ajouts au texte.',
+        : 'Cliquez sur « Nouveau cas », puis « Des entretiens entiers ». Cochez seulement « 1Coordinatrice », puis cliquez sur « Créer le cas ».',
+      explication: () => 'Un cas réunit les matériaux d’une unité étudiée : une personne, un groupe ou, ici, un entretien entier. Les passages restent dans leurs entretiens, et le cas suit leurs corrections.',
       fini: () => 'Le cas réunit les matériaux de la coordinatrice. Les sources restent dans leur entretien d’origine. Vous pouvez compléter le mémo du cas pour préciser ce que vous souhaitez comparer.',
     },
     {

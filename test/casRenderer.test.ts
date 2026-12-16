@@ -99,6 +99,43 @@ describe('orchestration renderer des cas', () => {
     expect(outil.cas.chargementCas.value).toBe(false)
   })
 
+  test('les actions sur un cas visent celui qui est indiqué, même si un autre est ouvert', async () => {
+    const outil = outilLot()
+    const premier = await outil.cas.creerCasVide({ nom: 'Premier', memo: '' })
+    const second = await outil.cas.creerCasVide({ nom: 'Second', memo: '' })
+    await outil.cas.renommerCas('Premier renommé', premier)
+    await outil.cas.modifierMemoCas('Mémo du premier', premier)
+    expect(outil.dictionnaire.value[premier]).toMatchObject({ nom: 'Premier renommé', memo: 'Mémo du premier' })
+    expect(outil.dictionnaire.value[second]).toMatchObject({ nom: 'Second', memo: '' })
+    await outil.cas.supprimerCas(premier)
+    expect(outil.dictionnaire.value[premier]).toBeUndefined()
+    expect(outil.cas.casOuvertId.value).toBe(second)
+    await outil.cas.supprimerCas()
+    expect(outil.cas.casOuvertId.value).toBeNull()
+  })
+
+  test('le message d’un refus reste affiché après l’actualisation qui le suit', async () => {
+    const outil = outilLot(ref(true))
+    await outil.cas.creerCasVide({ nom: 'Premier', memo: '' })
+    const second = await outil.cas.creerCasVide({ nom: 'Second', memo: '' })
+    await expect(outil.cas.renommerCas('Premier', second)).rejects.toThrow()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(outil.cas.messageCas.value).toContain('Un cas porte déjà ce nom')
+    await outil.cas.actualiserCas()
+    expect(outil.cas.messageCas.value).toBeNull()
+  })
+
+  test('un passage retiré d’un cas peut y être remis à l’identique', async () => {
+    const outil = outilLot()
+    const id = await outil.cas.creerCasVide({ nom: 'Cas', memo: '' })
+    const rattachement = { id: 'r1', source: { entretienId: 'e1', repereId: 'p1' }, provenance: 'manuel' as const, creeLe: '2026-01-01T00:00:00.000Z' }
+    await outil.cas.retablirRattachementCas(id, rattachement)
+    await outil.cas.retirerRattachementCas(outil.dictionnaire.value[id].rattachements[0])
+    expect(outil.dictionnaire.value[id].rattachements).toEqual([])
+    await outil.cas.retablirRattachementCas(id, rattachement)
+    expect(outil.dictionnaire.value[id].rattachements).toEqual([rattachement])
+  })
+
   test('une actualisation échouée conserve la projection précédente', async () => {
     const outil = outilLot()
     await outil.cas.creerCasVide({ nom: 'Cas conservé', memo: '' })

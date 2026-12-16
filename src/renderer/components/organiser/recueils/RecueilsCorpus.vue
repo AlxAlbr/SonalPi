@@ -500,7 +500,7 @@ function quitter(item: ItemRecueilProjete, event: FocusEvent) {
   </section>
 </template>
 
-<style src="./commandes.css"></style>
+<style src="../partages/commandes.css"></style>
 <style scoped>
 .recueils-corpus {
   display: grid;
@@ -519,14 +519,6 @@ function quitter(item: ItemRecueilProjete, event: FocusEvent) {
 
 /* Document : l'en-tête reste en place, seule la feuille défile. */
 .document-recueil { position: relative; display: flex; flex-direction: column; border: 1px solid #ddd; border-radius: 8px; background: #fff; overflow: hidden; }
-.entete-document { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .7rem .9rem; border-bottom: 1px solid #e5e5ef; }
-.identite { flex: 1 1 14rem; min-width: 0; }
-.identite h2 { margin: 0; overflow: hidden; font-size: 1.05rem; text-overflow: ellipsis; white-space: nowrap; }
-.identite p { margin: .1rem 0 0; color: #6b6b66; font-size: .78rem; }
-.etat-enregistrement { color: #2e7d32; }
-.etat-enregistrement.conflit { color: #b3261e; }
-.affichage { display: flex; gap: .4rem; min-width: 0; }
-.affichage select.champ { flex: 0 1 auto; width: auto; }
 .export { position: relative; }
 .export .bouton.actif { border-color: #9db8e0; background: #dbe8fb; color: #1d4f91; }
 .menu-export {
@@ -548,8 +540,6 @@ function quitter(item: ItemRecueilProjete, event: FocusEvent) {
 .menu-export label { display: flex; align-items: center; gap: .4rem; cursor: pointer; }
 .menu-export input { margin: 0; }
 .formats { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; margin-top: .2rem; }
-.avertissement { margin: 0; padding: .45rem .9rem; background: #f7f8fb; color: #5d6472; font-size: .76rem; line-height: 1.4; }
-.avertissement.original { background: #fff2d9; color: #5c4300; }
 .feuille { flex: 1; min-height: 0; overflow-y: auto; padding: 1.2rem .3rem; }
 
 /* Le document se lit comme une page : un fond n'apparaît que sous l'élément survolé ou sélectionné. */
@@ -593,35 +583,6 @@ blockquote { margin: .1rem 0 0; white-space: pre-wrap; }
 .saisie::placeholder { color: #8a91a0; font-style: normal; font-weight: 400; }
 .diagnostic { margin: .1rem 0 0; color: #b3261e; font-size: .88rem; }
 
-/* Commandes de l'élément, posées sur son bord au survol ou en y arrivant au clavier. */
-.outils {
-  position: absolute;
-  right: .5rem;
-  bottom: calc(100% - .7rem);
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  height: 1.75rem;
-  border: 1px solid #cfd3da;
-  border-radius: 6px;
-  background: #fff;
-  color: #444b5a;
-  font-size: .78rem;
-  opacity: 0;
-  pointer-events: none;
-}
-li:hover > .outils, .outils:has(:focus-visible) { opacity: 1; pointer-events: auto; }
-.outils button { display: grid; place-items: center; min-width: 1.75rem; height: 100%; margin: 0; padding: 0; border: 0; border-radius: 5px; background: none; color: inherit; font: inherit; cursor: pointer; }
-.outils button:hover:not(:disabled) { background: #f0f6ff; color: #1d4f91; }
-.outils button:disabled { opacity: .35; cursor: default; }
-.outils button:focus-visible { outline: 2px solid #2e73d8; }
-.outils .voir { padding: 0 .6rem; }
-.outils svg { width: .95rem; height: .95rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.annulation { position: absolute; bottom: 1rem; left: 50%; z-index: 4; display: flex; align-items: center; gap: .9rem; padding: .4rem .4rem .4rem 1rem; border-radius: 8px; background: #232a39; color: #fff; font-size: .85rem; white-space: nowrap; transform: translateX(-50%); }
-.annulation button { margin: 0; padding: .3rem .8rem; border: 0; border-radius: 5px; background: #3d4860; color: #fff; font: inherit; cursor: pointer; }
-.annulation button:hover { background: #4d5a78; }
-
-.erreur { margin: 0; padding: .5rem .9rem; background: #fdecea; color: #b3261e; font-size: .82rem; }
 .vide { color: #6b6b66; }
 .grande { margin-top: 4rem; text-align: center; }
 

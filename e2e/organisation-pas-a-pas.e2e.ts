@@ -26,9 +26,8 @@ test('le parcours organise un cas, compose un recueil et exporte quatre entretie
     const id = Object.keys(initial.membership).find((id) => initial.membership[id].titre === '1Coordinatrice')!
     await page.locator('[data-tour="ouvrir-organisation-cas"]').click()
     await page.locator('[data-tour="nouveau-cas"]').click()
-    await page.locator('[data-tour="cas-depuis-entretiens"]').check()
+    await page.locator('[data-tour="reunir-entretiens"]').click()
     await page.locator(`[data-tour="source-cas-${id}"]`).check()
-    await page.locator('[data-tour="previsualiser-cas"]').click()
     await expect(page.locator('.fini-pp')).toHaveCount(0)
     await page.locator('[data-tour="confirmer-lot-cas"]').click()
     await expect(page.locator('.fini-pp')).toContainText('Réunir les matériaux')

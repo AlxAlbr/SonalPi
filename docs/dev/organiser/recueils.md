@@ -103,7 +103,7 @@ affiché pendant la relecture des passages, pour garder le défilement et le cur
 | Liste des recueils | `src/renderer/components/organiser/recueils/ListeRecueils.vue` |
 | Document, sélection et enregistrement | `src/renderer/components/organiser/recueils/RecueilsCorpus.vue` |
 | Ajout et réglages de l’élément sélectionné | `src/renderer/components/organiser/recueils/ActionsRecueil.vue` |
-| Champs et boutons communs | `src/renderer/components/organiser/recueils/commandes.css` |
+| Styles communs avec les cas | `src/renderer/components/organiser/partages/commandes.css` |
 | Dialogue d’ajout depuis l’entretien | `src/renderer/components/organiser/recueils/DialogueAjoutRecueil.vue` |
 
 Tests : `test/recueils.test.ts`, `test/recueilsStore.test.ts`,

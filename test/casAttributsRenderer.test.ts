@@ -155,7 +155,7 @@ test('une recette familiale fraîche devient suspendue partout après un conflit
     statut: 'coherent', valeur: null, valeurLibelle: null, suspensionFamille: {},
   })
   expect(api.attributsProjeteCas.value['cas-f-b'][0].diagnostic?.problemes.join(' '))
-    .toMatch(/suspendu pour toute la famille/)
+    .toMatch(/reste vide dans toute la famille/)
 
   locuteurA.valeursLoc.taille = 'petit'
   await api.rafraichirProjectionsCas()

@@ -57,6 +57,23 @@ Thèmes dans Synthèse, Entretiens dans Lexico, sans changer les critères ni la
 de calcul. Un filtre visant des cas supprimés reste signalé avec une action
 explicite de retrait. Retirer ce critère ne réécrit pas l’ancien résultat de Synthèse.
 
+## Écran et vocabulaire
+
+L’écran reprend les trois colonnes des recueils : les cas, les passages, la fiche.
+La création remplace les passages dans la colonne du milieu. Les attributs du corpus et
+ceux d’une famille s’ouvrent par-dessus le cas, dans le cadre commun aux fenêtres
+d’édition (`FenetreEdition.vue`), avec les mêmes gestes que les variables.
+
+L’interface n’emploie ni « règle », ni « recette », ni « dérivé » : un passage est
+*réuni automatiquement* ou *ajouté à la main*, un attribut est *rempli* ou *calculé*.
+Ces mots restent ceux du code et de cette page. `texteCas.ts` traduit les règles et
+les diagnostics en phrases ; toute nouvelle règle doit y recevoir la sienne.
+
+Le formulaire de création lit une fois le contenu de chaque personne ou entretien,
+puis compose les cas à partir de cette lecture. Retirer un passage s’annule en remettant
+le même rattachement ; un corpus qui ne relit pas ses sources publiées demande
+une confirmation à la place.
+
 ## Familles et attributs
 
 Une famille organise des cas issus des modalités d’une variable. Ses membres
@@ -67,6 +84,9 @@ ne crée aucun cas. Dissoudre la famille conserve les cas et leurs matériaux.
 Les attributs de cas forment un registre **distinct des variables d’entretien ou
 de locuteur**. Une valeur est saisie ou dérivée, jamais les deux sous le même
 identifiant. La dérivation stocke une recette, pas sa dernière valeur calculée.
+Modifier les modalités d’une définition règle aussi son type : une liste de choix
+s’il y en a, du texte libre sinon. Le changement est refusé si une valeur saisie
+n’aurait plus de sens.
 
 Elle observe uniquement les propriétaires sélectionnés par les règles, y compris
 ceux sans parole, et non les passages ajoutés manuellement. La portée de la
@@ -123,11 +143,17 @@ règles, ajouts, retraits, tirages et changement de corpus renouvellent le résu
 | Repères et remappage | `src/shared/entretien/reperesPassages.ts`, `src/renderer/editor/remap.ts` |
 | Publication et commande corpus | `src/main/casOrchestration.ts`, `src/main/corpusStore.ts`, `src/main/index.ts` |
 | Chargement, commandes et reprises | `src/renderer/composables/corpus/useCasCorpus.ts` |
-| Gestionnaire, familles et attributs | `src/renderer/components/organiser/cas/` |
+| Écran, passages et retrait annulable | `src/renderer/components/organiser/cas/CasCorpus.vue` |
+| Liste, familles, renommage et suppression | `src/renderer/components/organiser/cas/ListeCas.vue` |
+| Fiche : à vérifier, mémo, attributs, origine | `src/renderer/components/organiser/cas/FicheCas.vue`, `AttributsCasFiche.vue` |
+| Création et cas manquants d’une famille | `src/renderer/components/organiser/cas/CreationCas.vue` |
+| Attributs du corpus et d’une famille | `DefinitionsAttributsCas.vue`, `AttributsFamilleFiche.vue` |
+| Phrases affichées à propos d’un cas | `src/renderer/components/organiser/cas/texteCas.ts` |
+| Styles communs avec les recueils | `src/renderer/components/organiser/partages/commandes.css` |
 
 Tests de référence : `test/cas.test.ts`, `test/casProjection.test.ts`,
-`test/casOrchestration.test.ts`, `test/casFamilles.test.ts` et
-`test/casAttributsObservations.test.ts`. Les tests `cas*Renderer` et les scénarios
+`test/casOrchestration.test.ts`, `test/casFamilles.test.ts`,
+`test/casAttributsObservations.test.ts` et `test/texteCas.test.ts`. Les tests `cas*Renderer` et les scénarios
 `e2e/cas.e2e.ts`, `e2e/casFamilles.e2e.ts`, `e2e/casAttributs.e2e.ts` couvrent
 l’orchestration et l’interface. Pour la visibilité et les associations :
 `test/analysesCasVisibilite.test.ts`, `test/associationsPassage.test.ts`,

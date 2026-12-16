@@ -145,11 +145,4 @@ const dateCourte = (iso: string) => new Date(iso).toLocaleString([], { dateStyle
 .ouvrir { flex: 1; display: grid; gap: .15rem; min-width: 0; margin: 0; padding: .5rem 0 .5rem .6rem; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
 .ouvrir b, .ouvrir span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ouvrir span { color: #6b6b66; font-size: .76rem; }
-.points { flex: none; display: grid; place-items: center; width: 2rem; height: 2rem; margin: 0 .2rem; padding: 0; border: 0; border-radius: 6px; background: none; color: #444b5a; cursor: pointer; }
-.points:hover, .points[aria-expanded='true'] { background: #dfe9f8; }
-.points svg { width: 1.1rem; height: 1.1rem; fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; }
-.menu { position: absolute; top: calc(100% - .4rem); right: .2rem; z-index: 5; display: grid; padding: .25rem; border: 1px solid #d8dbe1; border-radius: 8px; background: #fff; box-shadow: 0 6px 20px rgba(0, 0, 0, .12); }
-.menu button { margin: 0; padding: .4rem .8rem; border: 0; border-radius: 5px; background: none; font: inherit; text-align: left; white-space: nowrap; cursor: pointer; }
-.menu button:hover { background: #f0f6ff; }
-.menu .supprimer { color: #b3261e; }
 </style>

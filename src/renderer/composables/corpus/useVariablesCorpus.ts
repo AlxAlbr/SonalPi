@@ -112,12 +112,9 @@ export function useVariablesCorpus(opts: { flush: () => Promise<void> }) {
     }
   }
 
-  async function renommerModalite(idVar: string, idMod: string, evenement: Event) {
-    const libelle = (evenement.target as HTMLInputElement).value.trim()
-    if (libelle) {
-      const corpus = await window.sonal.corpus.modifierModalite(idVar, idMod, libelle)
-      majVariables(corpus.variables)
-    }
+  async function renommerModalite(idVar: string, idMod: string, libelle: string) {
+    const corpus = await window.sonal.corpus.modifierModalite(idVar, idMod, libelle)
+    majVariables(corpus.variables)
   }
 
   async function lireModelesUtilisateur(): Promise<void> {

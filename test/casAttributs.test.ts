@@ -61,7 +61,7 @@ describe('cas — attributs : définitions', () => {
     const avant = structuredClone(corpus.attributsCas)
     commande({ type: 'creer-attribut', definition: { ...definitionAttribut(), lib: '  Taille  ' } })
     expect(corpus.attributsCas).toEqual(avant)
-    expect(() => commande({ type: 'creer-attribut', definition: definitionAttribut('autre', '  taille ') })).toThrow(/libellé/)
+    expect(() => commande({ type: 'creer-attribut', definition: definitionAttribut('autre', '  taille ') })).toThrow(/porte déjà ce nom/)
     expect(() => commande({ type: 'creer-attribut', definition: definitionAttribut('attr', 'Autre') })).toThrow(/identité/)
     expect(() => appliquerCommandeCas(corpus.cas, { type: 'creer-attribut', definition: definitionAttribut('x') },
       { maintenant: () => dateFamille, locuteurExiste: () => true, entretienExiste: () => true })).toThrow(/disponibles/)
@@ -85,6 +85,22 @@ describe('cas — attributs : définitions', () => {
     commande({ type: 'modifier-attribut', attributId: 'attr', attendu: attenduTexte,
       patch: { modalites: [{ id: 't2', lib: 'entre 10 et 100 personnes' }] } })
     expect(corpus.attributsCas!.attr.modalites).toHaveLength(1)
+  })
+
+  test('texte libre ou liste de choix selon la présence de modalités', () => {
+    const { corpus, commande } = modele()
+    commande({ type: 'creer', cas: casManuel() })
+    commande({ type: 'creer-attribut', definition: { id: 'txt', lib: 'Suivi', type: 'texte', priv: false, ordre: 1, modalites: [] } })
+    const modifier = (modalites: Array<{ id: string; lib: string }>) => commande({
+      type: 'modifier-attribut', attributId: 'txt', attendu: structuredClone(corpus.attributsCas!.txt), patch: { modalites },
+    })
+    modifier([{ id: 'm', lib: 'En cours' }])
+    expect(corpus.attributsCas!.txt).toMatchObject({ type: 'modalites', modalites: [{ id: 'm', lib: 'En cours' }] })
+    modifier([])
+    expect(corpus.attributsCas!.txt).toMatchObject({ type: 'texte', modalites: [] })
+    commande({ type: 'definir-valeur-attribut', casId: 'manuel', attributId: 'txt', attendu: null, valeur: 'À revoir' })
+    expect(() => modifier([{ id: 'm', lib: 'En cours' }])).toThrow(/écrite librement/)
+    expect(corpus.attributsCas!.txt.type).toBe('texte')
   })
 
   test('suppression refusée tant que l’attribut reste utilisé', () => {
@@ -137,10 +153,10 @@ describe('cas — saisie de valeurs d’attribut', () => {
     const famille = familleAvecCas(commande)
     commande({ type: 'creer-attribut', definition: definitionAttribut() })
     commande({ type: 'ajouter-derivation-famille', familleId: famille.id, membresAttendus: [casModalite('a').id, casModalite('b').id], derivation: derivation() })
-    expect(() => commande({ type: 'definir-valeur-attribut', casId: casModalite('a').id, attributId: 'attr', attendu: null, valeur: 't1' })).toThrow(/dérivé/)
+    expect(() => commande({ type: 'definir-valeur-attribut', casId: casModalite('a').id, attributId: 'attr', attendu: null, valeur: 't1' })).toThrow(/calculé/)
     commande({ type: 'creer', cas: { ...casManuel('avecRegle'), regles: [{ type: "locuteur", locuteurId: 'p1', inclureEnqueteurs: false }] } })
     commande({ type: 'ajouter-derivation-cas', casId: 'avecRegle', derivation: derivation() })
-    expect(() => commande({ type: 'definir-valeur-attribut', casId: 'avecRegle', attributId: 'attr', attendu: null, valeur: 't1' })).toThrow(/dérivé/)
+    expect(() => commande({ type: 'definir-valeur-attribut', casId: 'avecRegle', attributId: 'attr', attendu: null, valeur: 't1' })).toThrow(/calculé/)
     expect(corpus.cas!.avecRegle.valeursAttributsSaisis).toBeUndefined()
   })
 })
@@ -159,7 +175,7 @@ describe('cas — dérivations de famille', () => {
       derivation: derivation(), definition: definitionAttribut() })
     expect({ cas: corpus.cas, familles: corpus.famillesCas, attributs: corpus.attributsCas }).toEqual(avant)
     expect(() => commande({ type: 'ajouter-derivation-famille', familleId: famille.id, membresAttendus: membres,
-      derivation: derivation('attr', 'v') })).toThrow(/déjà dérivé/)
+      derivation: derivation('attr', 'v') })).toThrow(/déjà calculé/)
     expect(() => commande({ type: 'ajouter-derivation-famille', familleId: famille.id, membresAttendus: membres,
       derivation: derivation('attr2'), definition: { ...definitionAttribut('attr2'), id: 'autre' } })).toThrow(/correspond/)
     expect(() => commande({ type: 'ajouter-derivation-famille', familleId: famille.id, membresAttendus: [membres[0]],
@@ -187,10 +203,10 @@ describe('cas — dérivations de famille', () => {
     commande({ type: 'creer-attribut', definition: definitionAttribut('attr') })
     commande({ type: 'ajouter-derivation-famille', familleId: famille.id, membresAttendus: membres, derivation: derivation() })
     expect(() => commande({ type: 'retirer-derivation-famille', familleId: famille.id, attributId: 'attr', attendu: derivation('attr', 'v') })).toThrow(/changé/)
-    expect(() => commande({ type: 'dissoudre-famille', famille: structuredClone(corpus.famillesCas!.f), membresAttendus: membres })).toThrow(/recettes/)
+    expect(() => commande({ type: 'dissoudre-famille', famille: structuredClone(corpus.famillesCas!.f), membresAttendus: membres })).toThrow(/attributs calculés/)
     commande({ type: 'retirer-derivation-famille', familleId: famille.id, attributId: 'attr', attendu: derivation() })
     expect(corpus.famillesCas!.f.derivationsAttributs).toBeUndefined()
-    expect(() => commande({ type: 'retirer-derivation-famille', familleId: famille.id, attributId: 'attr', attendu: derivation() })).toThrow(/déjà été retirée/)
+    expect(() => commande({ type: 'retirer-derivation-famille', familleId: famille.id, attributId: 'attr', attendu: derivation() })).toThrow(/déjà été retiré/)
     commande({ type: 'dissoudre-famille', famille: structuredClone(corpus.famillesCas!.f), membresAttendus: membres })
     expect(corpus.famillesCas).toEqual({})
   })
@@ -210,8 +226,8 @@ describe('cas — dérivations propres', () => {
     const avant = structuredClone(corpus.cas!.p)
     commande({ type: 'ajouter-derivation-cas', casId: 'p', derivation: derivation() })
     expect(corpus.cas!.p).toEqual(avant)
-    expect(() => commande({ type: 'ajouter-derivation-cas', casId: 'p', derivation: derivation('attr', 'v') })).toThrow(/déjà dérivé/)
-    expect(() => commande({ type: 'definir-valeur-attribut', casId: 'p', attributId: 'attr', attendu: null, valeur: 't1' })).toThrow(/dérivé/)
+    expect(() => commande({ type: 'ajouter-derivation-cas', casId: 'p', derivation: derivation('attr', 'v') })).toThrow(/déjà calculé/)
+    expect(() => commande({ type: 'definir-valeur-attribut', casId: 'p', attributId: 'attr', attendu: null, valeur: 't1' })).toThrow(/calculé/)
   })
 
   test('règle d’entretiens dérive de variables d’entretien ; un membre de famille ne porte aucune recette propre', () => {
