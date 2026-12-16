@@ -102,7 +102,6 @@
 }
 .editeur .annot {
   border-radius: 2px;
-  padding-bottom: 4px;
 }
 
 /* Jointure entre deux passages proches d'un même thème : soulignée en transparence,
@@ -236,12 +235,15 @@
   border-radius: 2px;
   transition: background-color 0.2s;
 }
-/* Occurrence courante en repérage anon (loupe ◄ i/N ►) : flash jaune
- * transitoire, parité .reperage-hit SonalPi1 — non destructif. */
-.editeur .reperage-hit {
-  background: #fff3b0;
-  outline: 1px solid #f0c000;
-  border-radius: 2px;
+/* Passage retrouvé depuis un panneau (commentaire, pseudonyme, bande) : surligné en jaune.
+ * Sans contour ni arrondi : un passage codé est découpé en morceaux,
+ * qui doivent se lire comme une seule surbrillance.
+ * La même couleur remplace celle des annotations, et suit les mots agrandis par un thème. */
+.editeur .reperage-hit,
+.editeur .reperage-hit .annot,
+.editeur .survol-commentaire,
+.editeur .survol-commentaire .annot {
+  background-color: #ffe68a !important;
 }
 /* Occurrences de la recherche/remplacement (Ctrl+F) : orange pâle pour toutes,
  * orange soutenu pour l'occurrence courante (navigation ◄ i/N ►). */
@@ -256,17 +258,24 @@
 }
 
 /* --- Commentaires en marge (plugin commentairesMarge) ---------------------
- * La carte flotte à droite, à hauteur du début du passage commenté :
- * seules les lignes voisines se raccourcissent pour lui laisser la place,
- * le reste du tour garde toute la largeur.
+ * La carte flotte à droite, à hauteur du début du passage commenté
+ * (`--descente`, calculée dans placementCommentaires.ts) ou un peu plus haut
+ * en fin de tour, pour rester à côté du texte.
+ * Seules les lignes voisines se raccourcissent : `shape-outside` laisse
+ * toute la largeur à celles qui précèdent la carte.
  * Des cartes proches s'empilent. Dans une fenêtre étroite, elles sont masquées :
  * le passage garde sa teinte et son infobulle. */
+/* Un tour plus court que ses cartes s'agrandit : elles ne débordent pas sur le suivant. */
+.editeur p.tour-commente {
+  display: flow-root;
+}
 .editeur .carte-commentaire {
   float: right;
   clear: right;
   box-sizing: border-box;
   width: 13rem;
-  margin: 0.3rem 0 0.4rem 0.8rem;
+  margin: calc(0.3rem + var(--descente, 0px)) 0 0.4rem 0.8rem;
+  shape-outside: inset(calc(0.3rem + var(--descente, 0px)) 0 0 0);
   background: #fffbea;
   border: 1px solid #eadfa8;
   border-left: 3px solid #d9a800;
@@ -304,8 +313,4 @@
   -webkit-line-clamp: 4;
   -webkit-box-orient: vertical;
   overflow: hidden;
-}
-/* Le passage commenté reçoit une teinte renforcée pendant son repérage. */
-.editeur .survol-commentaire {
-  background-color: rgba(255, 213, 79, 0.55) !important;
 }

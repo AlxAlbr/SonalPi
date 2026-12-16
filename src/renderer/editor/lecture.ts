@@ -33,7 +33,7 @@ export function pluginLecture(): Plugin<PlageLue> {
         const plage = this.getState(state)
         if (plage == null || plage.a <= plage.de) return DecorationSet.empty
         return DecorationSet.create(state.doc, [
-          Decoration.inline(plage.de, plage.a, { class: 'plage-lue' }),
+          Decoration.inline(plage.de, plage.a, { nodeName: 'span', class: 'plage-lue' }),
         ])
       },
     },

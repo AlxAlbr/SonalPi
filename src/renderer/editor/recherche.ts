@@ -76,6 +76,7 @@ export function pluginRecherche(): Plugin<RechercheEtat> {
           state.doc,
           plages.map((p, i) =>
             Decoration.inline(p.de, p.a, {
+              nodeName: 'span',
               class: i === actif ? 'recherche-hit-active' : 'recherche-hit',
             }),
           ),

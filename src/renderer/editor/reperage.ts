@@ -29,7 +29,8 @@ export function pluginReperage(): Plugin<PlageReperage> {
         const plage = this.getState(state)
         if (plage == null || plage.a <= plage.de) return DecorationSet.empty
         return DecorationSet.create(state.doc, [
-          Decoration.inline(plage.de, plage.a, { class: 'reperage-hit' }),
+          // Son propre élément : posée sur celui des soulignés, la surbrillance descendrait jusqu'à eux.
+          Decoration.inline(plage.de, plage.a, { nodeName: 'span', class: 'reperage-hit' }),
         ])
       },
     },

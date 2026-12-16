@@ -35,10 +35,11 @@ function texteAvant(carte: HTMLElement): string {
 }
 
 describe('cartes des commentaires', () => {
-  test('la carte est placée au début du passage, pas en tête du tour', () => {
+  test('la carte est insérée en tête du tour, avant tout le texte', () => {
     const ed = ouvrir('<p>un deux trois</p>', [{ from: 4, to: 8, texte: 'note' }])
     expect(cartes(ed)).toHaveLength(1)
-    expect(texteAvant(cartes(ed)[0])).toBe('un ')
+    expect(texteAvant(cartes(ed)[0])).toBe('')
+    expect(cartes(ed)[0].parentElement!.classList.contains('tour-commente')).toBe(true)
   })
 
   test('un commentaire sur plusieurs tours n’a qu’une carte', () => {
