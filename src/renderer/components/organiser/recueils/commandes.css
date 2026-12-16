@@ -1,0 +1,38 @@
+/* Champs et boutons des recueils : une seule hauteur et un seul style dans les trois colonnes. */
+.recueils-corpus .champ,
+.recueils-corpus .bouton {
+  box-sizing: border-box;
+  min-width: 0;
+  height: 2rem;
+  border: 1px solid #cfd3da;
+  border-radius: 6px;
+  background: #fff;
+  color: #222;
+  font: inherit;
+  font-size: .82rem;
+}
+.recueils-corpus .champ { width: 100%; padding: 0 .5rem; }
+.recueils-corpus textarea.champ { height: auto; padding: .4rem .5rem; line-height: 1.4; resize: vertical; }
+.recueils-corpus .bouton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .35rem;
+  padding: 0 .65rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.recueils-corpus .bouton svg {
+  flex: none;
+  width: .95rem;
+  height: .95rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.recueils-corpus .bouton:hover:not(:disabled) { border-color: #9db8e0; background: #f0f6ff; }
+.recueils-corpus .bouton:disabled { opacity: .5; cursor: default; }
+.recueils-corpus .champ:focus-visible,
+.recueils-corpus .bouton:focus-visible { outline: 2px solid #2e73d8; outline-offset: 1px; }

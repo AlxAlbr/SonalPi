@@ -42,7 +42,7 @@ test('créer un recueil depuis un passage : annulation sans écriture, focus et 
     await expect(page.locator('.editeur')).toBeFocused()
     expect(await page.evaluate(() => window.getSelection()?.toString())).toBe('Karine habite Lyon')
     await page.getByRole('button', { name: 'Ouvrir le recueil « Citations du terrain »', exact: true }).click()
-    await expect(page.locator('.recueils-corpus .nom-recueil')).toHaveValue('Citations du terrain')
+    await expect(page.locator('.recueils-corpus .nom-recueil')).toHaveText('Citations du terrain')
     await expect(page.locator('.passage blockquote')).toHaveText('Karine habite Lyon')
     const recueils = await page.evaluate(async () => (await window.sonal.corpus.ouvrir()).recueils)
     expect(Object.values(recueils ?? {})).toHaveLength(1)

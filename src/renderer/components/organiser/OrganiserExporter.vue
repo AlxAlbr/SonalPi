@@ -62,7 +62,7 @@ watch(revisionCorpus, () => {
       <section class="accueil-principal">
         <h2>Organiser et exporter</h2>
         <p>Choisissez un outil pour réunir vos matériaux, composer un recueil ou exporter les entretiens du corpus.</p>
-        <p>Le répertoire ou les réglages restent à gauche ; le document, les vérifications et les résultats s’affichent à droite.</p>
+        <p>Le répertoire ou les réglages restent à gauche ; le document, les vérifications et les résultats s’affichent à côté. Pour un recueil, les actions de modification sont à droite.</p>
         <p class="repere">Les Cas et les Recueils référencent les passages d’origine : ils ne remplacent pas les entretiens.</p>
       </section>
     </div>
