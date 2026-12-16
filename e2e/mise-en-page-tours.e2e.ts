@@ -295,3 +295,34 @@ test('sans sélection, un nouveau traitement porte sur tout le passage déjà tr
     await app.close()
   }
 })
+
+test('un message du panneau Thèmes reste visible quand la liste a défilé', async () => {
+  const { app, page } = await ouvrirHorodate('sonal-message-themes-')
+  try {
+    await page.locator('.onglets button[data-onglet="themes"]').click()
+    const panneau = page.locator('.panneau.themes-coder')
+    // Une fenêtre basse suffit à faire défiler la liste des thèmes.
+    const fenetre = await app.browserWindow(page)
+    await fenetre.evaluate((w) => w.setContentSize(1200, 420))
+    const defiler = () => panneau.evaluate((el) => {
+      const zone = el.closest('.zone-defilement')!
+      zone.scrollTop = zone.scrollHeight
+      return zone.scrollTop
+    })
+    await expect.poll(defiler).toBeGreaterThan(60)
+    await panneau.locator('.theme-coder').last().click()
+    const message = panneau.locator('.hint-codage')
+    await expect(message).toContainText('Sélectionne d’abord du texte')
+    await defiler()
+    const visible = await message.evaluate((el) => {
+      const zone = el.closest('.zone-defilement')!.getBoundingClientRect()
+      const boite = el.getBoundingClientRect()
+      const dessus = document.elementFromPoint(boite.x + boite.width / 2, boite.y + boite.height / 2)
+      return boite.top >= zone.top && boite.bottom <= zone.bottom && el.contains(dessus)
+    })
+    expect(visible).toBe(true)
+    if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/message.png` })
+  } finally {
+    await app.close()
+  }
+})

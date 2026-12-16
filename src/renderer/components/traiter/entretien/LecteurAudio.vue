@@ -128,8 +128,8 @@ function styleSegmentBande(s: SegmentThematique): Record<string, string> {
     const t0 = tempsAuTexte(s.pos)
     const t1 = tempsAuTexte(s.posFin)
     if (t0 != null && t1 != null && t1 > t0) {
-      deb = (t0 / duree.value) * 100
-      fin = (t1 / duree.value) * 100
+      deb = Math.min(100, (t0 / duree.value) * 100)
+      fin = Math.min(100, (t1 / duree.value) * 100)
     }
   }
   const style: Record<string, string> = { left: deb + '%', width: fin - deb + '%' }
@@ -257,7 +257,7 @@ function clicBande(e: MouseEvent) {
         v-for="r in reperesRecherche"
         :key="'r' + r.i"
         class="occ-marqueur"
-        :class="{ courant: r.i === indexRecherche }"
+        :class="r.i === indexRecherche ? 'courant' : 'attenue'"
         :style="{ left: r.pourcent + '%' }"
         :title="`Aller à l'occurrence ${r.i + 1} — « ${rechercheTexte.trim()} »`"
         @click.stop="clicRepere(r.i)"
@@ -432,7 +432,7 @@ dès que les droits seront ouverts.
         v-for="r in reperesRecherche"
         :key="'r' + r.i"
         class="occ-marqueur"
-        :class="{ courant: r.i === indexRecherche }"
+        :class="r.i === indexRecherche ? 'courant' : 'attenue'"
         :style="{ left: r.pourcent + '%' }"
         :title="`Aller à l'occurrence ${r.i + 1} — « ${rechercheTexte.trim()} »`"
         @click.stop="clicRepere(r.i)"
@@ -602,7 +602,8 @@ dès que les droits seront ouverts.
   cursor: pointer;
   border: 1px solid #cbcbcb;
   border-radius: 3px;
-  overflow: hidden;
+  /* Les marqueurs de recherche dépassent de la bande, sans passer devant le reste de l'écran. */
+  isolation: isolate;
   background: linear-gradient(#00000040 0%, #fbf5f560 50%, #00000040 100%);
 }
 .onde {
@@ -610,6 +611,7 @@ dès que les droits seront ouverts.
   width: 100%;
   height: 100%;
   object-fit: fill;
+  border-radius: 2px;
   user-select: none;
   pointer-events: none;
 }
@@ -637,28 +639,6 @@ dès que les droits seront ouverts.
   background: #d84315;
   z-index: 2;
   pointer-events: none;
-}
-/* Repère de recherche : même barre jaune cerclée de rouge que sur les cartes Corpus,
-   sur toute la hauteur de la bande ; l'occurrence courante passe au rouge. */
-.occ-marqueur {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 4px;
-  margin-left: -2px;
-  background: rgb(254 255 0);
-  border: 2px solid #ff0000;
-  border-radius: 2px;
-  box-sizing: border-box;
-  cursor: pointer;
-  z-index: 3;
-}
-.occ-marqueur:hover,
-.occ-marqueur.courant {
-  background: rgb(255 0 0);
-  width: 6px;
-  margin-left: -3px;
-  box-shadow: 0 0 4px rgba(255, 0, 0, 0.5);
 }
 /* Segment du résumé thématique sur la bande — opacité 0.55 : la teinte du
    thème reste reconnaissable, l'onde reste lisible dessous. Jamais

@@ -1421,31 +1421,6 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
   background: #e2ecff;
   color: #1d4fa1;
 }
-/* Marqueur de recherche sur le « mur » d'ondes : même barre que dans le lecteur de l'entretien ;
-   elle dépasse un peu du cadre et se centre sur la position de l'occurrence. */
-.occ-marqueur {
-  position: absolute;
-  top: -4px;
-  bottom: -4px; /* dépasse un peu au-dessus ET en dessous du cadre */
-  width: 4px;
-  margin-left: -2px;
-  background: rgb(254 255 0);
-  border: 2px solid #ff0000;
-  border-radius: 2px;
-  cursor: pointer;
-  z-index: 10;
-  box-sizing: border-box;
-}
-.occ-marqueur:hover,
-.occ-marqueur.courant {
-  background: rgb(255 0 0);
-  width: 6px;
-  margin-left: -3px;
-  box-shadow: 0 0 4px rgba(255, 0, 0, 0.5);
-}
-.occ-marqueur.courant { z-index: 11; }
-/* Quand une occurrence est choisie, les autres du même entretien s'effacent pour la laisser ressortir. */
-.occ-marqueur.attenue:not(:hover) { opacity: 0.3; }
 .assigner-audio {
   margin-top: 0.6rem;
   width: 100%;

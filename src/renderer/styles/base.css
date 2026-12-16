@@ -232,3 +232,30 @@ body {
   -webkit-mask: url('../assets/icones/info.svg') center / contain no-repeat;
   mask: url('../assets/icones/info.svg') center / contain no-repeat;
 }
+
+/* --- Marqueurs de recherche ------------------------------------------------
+ * Une barre par occurrence, centrée sur sa position,
+ * sur les cartes du corpus comme sur la bande de l'entretien. */
+.occ-marqueur {
+  position: absolute;
+  top: -4px;
+  bottom: -4px; /* dépasse un peu au-dessus ET en dessous du cadre */
+  width: 4px;
+  margin-left: -2px;
+  background: rgb(254 255 0);
+  border: 2px solid #ff0000;
+  border-radius: 2px;
+  cursor: pointer;
+  z-index: 10;
+  box-sizing: border-box;
+}
+.occ-marqueur:hover,
+.occ-marqueur.courant {
+  background: rgb(255 0 0);
+  width: 6px;
+  margin-left: -3px;
+  box-shadow: 0 0 4px rgba(255, 0, 0, 0.5);
+}
+.occ-marqueur.courant { z-index: 11; }
+/* Quand une occurrence est choisie, les autres du même entretien s'effacent pour la laisser ressortir. */
+.occ-marqueur.attenue:not(:hover) { opacity: 0.3; }
