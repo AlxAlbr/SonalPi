@@ -446,7 +446,7 @@ contextBridge.exposeInMainWorld('sonal', {
     relireSuiviDissociationAnon: (operationId: string): Promise<BilanDissociationDistant> => invoquer('corpus:relireSuiviDissociationAnon', operationId),
     apercuRepriseDissociationAnon: (operationId: string): Promise<ApercuDissociationAnon> => invoquer('corpus:apercuRepriseDissociationAnon', operationId),
     apercuRenommageAnon: (demande: DemandeRenommageAnon): Promise<ApercuRenommageAnon> => invoquer('corpus:apercuRenommageAnon', demande),
-    renommerVarianteAnon: (token: string, confirmee: boolean): Promise<BilanRenommageAnon> => invoquer('corpus:renommerVarianteAnon', token, confirmee),
+    renommerVarianteAnon: (token: string, confirmee: boolean): Promise<BilanRenommageAnon | { refus: 'bilan-perime' }> => invoquer('corpus:renommerVarianteAnon', token, confirmee),
     suiviRenommageAnon: (): Promise<SuiviRenommageAnon | null> => invoquer('corpus:suiviRenommageAnon'),
     apercuRepriseRenommageAnon: (operationId: string): Promise<ApercuRenommageAnon> => invoquer('corpus:apercuRepriseRenommageAnon', operationId),
     regleAnonCreer: (entite: string, pseudos: string[], categorie?: string): Promise<{ regle: RegleAnon; existait: boolean }> =>

@@ -26,7 +26,8 @@
         <span><span aria-hidden="true">📄</span> Dissocier en gardant les pseudonymes dans les entretiens</span>
         <span><span class="croix" aria-hidden="true">✖</span> Supprimer la règle et les choix qui en dépendent</span>
       </div>
-      <p>Les variantes de pseudonyme se choisissent dans l’entretien. Les pseudonymes des locuteurs se gèrent dans le panneau Locuteurs.</p>
+      <p>Un alias est une autre graphie du même nom. Une variante est un autre pseudonyme. Une exception est un passage laissé en clair.</p>
+      <p>Décochez un passage ou retirez son exception pour le remettre à traiter. Pour les pseudonymes des locuteurs, ouvrez le panneau Locuteurs.</p>
     </div>
   </div>
 </template>

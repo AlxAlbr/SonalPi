@@ -666,11 +666,11 @@ export function creerSonal() {
       const premier = await window.sonal.corpus.apercuDissociationAnon({ regleId })
       const autres = premier.entretiens.filter((e) => e.id !== entretienId && e.annotations > 0)
       if (autres.length) {
-        const suite = cible === 'brouillon'
-          ? `Pour remettre cette règle en chantier dans cet entretien, ses usages dans ${autres.length} autre(s) entretien(s) doivent d’abord devenir locaux.`
-          : `Cette règle est aussi utilisée dans ${autres.length} autre(s) entretien(s). Tous ses usages devront devenir locaux.`
-        if (!window.confirm(`${suite}\n\nL’entretien courant sera enregistré et fermé avant le bilan. Continuer ?`)) return
-      }
+        const portee = autres.length === 1 ? 'un autre entretien' : `${autres.length} autres entretiens`
+        const suite = cible === 'brouillon' ? 'Le retour en brouillon se fera ensuite, dans cet entretien uniquement. Les noms pourront alors redevenir visibles.\n\n' : ''
+        if (!window.confirm(`Dissocier « ${entite} » ici et dans ${portee} ? Chaque entretien gardera ses choix.\n\n${suite}Cet entretien sera enregistré et fermé. Voir le bilan avant de confirmer ?`)) return
+      } else if (cible === 'brouillon' && !window.confirm(`Retirer « ${entite} » du corpus et revenir au brouillon ? Cet entretien sera enregistré et fermé. Ses pseudonymisations et exceptions pour ce nom seront retirées. Les noms d’origine pourront redevenir visibles.`)) return
+      if (entretienId !== ent.ouvertId.value || lectureSeule.value) return
       engagee = true
       const revision = revisionCorpus.value
       await retourCorpus()
@@ -698,7 +698,7 @@ export function creerSonal() {
       if (cible === 'brouillon') {
         const ligneLocale = ent.lignesAnon.value.find((ligne) => ligne.entite === entite)
         if (!ligneLocale || ligneLocale.etat !== 'entretien') {
-          throw new Error(`La règle dissociée n’est pas disponible comme règle locale (${ligneLocale?.etat ?? 'absente'}).`)
+          throw new Error('Règle dissociée. Vérifiez cet entretien avant de revenir au brouillon.')
         }
         await ent.changerPorteeAnon(entite, 'brouillon')
         await ent.sauver()

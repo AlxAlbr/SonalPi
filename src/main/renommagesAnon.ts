@@ -5,6 +5,8 @@ import type { InstantaneOperationTheme } from './operationsThemes'
 import { empreinteCorrespondance } from './tablesCorrespondance'
 import { inventorierRenommageAnon, preparerRenommageAnon, type ApercuRenommageAnon, type DemandeRenommageAnon } from '../shared/corpus/renommageAnon'
 
+export class BilanRenommagePerime extends Error {}
+
 export interface PreparationRenommageDistant {
   store: CorpusStore; demande: DemandeRenommageAnon; empreinteCorpus: string
   corpusAvant: CorpusFichier
@@ -94,7 +96,7 @@ export class RenommagesAnon {
     const actuel = p.store.instantaneCorrespondances(true, 64 * 1024 * 1024)
     const fichiers = empreintes(actuel)
     if (empreinteCorrespondance(actuel.corpus) !== p.corpus || fichiers.size !== p.entretiens.size
-      || [...p.entretiens].some(([id, hash]) => fichiers.get(id) !== hash)) throw new Error('Le corpus ou un entretien a changé depuis l’inventaire. Recalculez le renommage.')
+      || [...p.entretiens].some(([id, hash]) => fichiers.get(id) !== hash)) throw new BilanRenommagePerime('Le corpus ou un entretien a changé depuis l’inventaire. Recalculez le renommage.')
     const resultat = preparerRenommageAnon(actuel.corpus, sources(actuel), p.demande)
     if (!resultat.bilan.definitionModifiee && !resultat.entretiens.length) return resultat.bilan
     const date = new Date(this.maintenant()).toISOString()

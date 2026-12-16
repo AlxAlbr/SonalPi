@@ -16,6 +16,11 @@ export const MAX_ENTRETIENS_IMPORT_GITLAB = Math.floor((MAX_ACTIONS_PUBLICATION 
 const MAX_OCTETS_INSTANTANE = 64 * 1024 * 1024
 class LimiteInstantane extends Error {}
 
+// Les bilans du même contexte partagent les textes publiés, jamais les accords.
+const bilans = new WeakMap<OptionsTransactionsGitLab, {
+  sha: string; sourceCorpus: FichierGitLab; textes: Map<string, { contenu: string; blobId?: string }>
+}>()
+
 /** Prépare le ciblage publié et applique tout le choix dans un seul commit gardé. */
 export class CorrespondancesGitLab {
   private readonly racine: string
@@ -24,14 +29,33 @@ export class CorrespondancesGitLab {
   }
 
   instantane(): Promise<InstantaneOperationTheme> {
-    return this.options.file.executer(() => this.lireInstantane())
+    return this.options.file.executer(() => this.lireBilan())
   }
 
-  /** Lit le serveur sous la file déjà acquise par l’appelant. */
-  async lireInstantane(controlerJournal = true): Promise<InstantaneOperationTheme & { sha: string; sourceCorpus: FichierGitLab }> {
+  /** Seul un premier bilan peut réutiliser les textes d’un bilan précédent. */
+  lireBilan() {
+    this.exigerReconcilie()
+    return this.lireSources(true)
+  }
+
+  /** Les reprises et les contrôles d’écriture relisent toujours toutes les sources. */
+  async lireInstantane(controlerJournal = true) {
     if (controlerJournal) this.exigerReconcilie()
-    const sha = await this.options.depot.resoudreTete(this.options.destination.branche)
-    const sourceCorpus = await this.lire('corpus.crp', sha)
+    return this.lireSources(false)
+  }
+
+  private async lireSources(bilan: boolean): Promise<InstantaneOperationTheme & { sha: string; sourceCorpus: FichierGitLab }> {
+    const { depot, destination } = this.options
+    const sha = await depot.resoudreTete(destination.branche)
+    const precedent = bilan ? bilans.get(this.options) : undefined
+    const identique = precedent?.sha === sha
+    const sourceCorpus = identique ? { ...precedent.sourceCorpus } : await this.lire('corpus.crp', sha)
+    const textes = new Map<string, { contenu: string; blobId?: string }>()
+    let versions: Map<string, string> | undefined
+    if (precedent && !identique && depot.inventorierBlobs) {
+      try { versions = await depot.inventorierBlobs(this.chemin('entretiens'), sha) }
+      catch { /* Sans inventaire fiable, relire chaque fichier sur ce commit. */ }
+    }
     const corpus = this.decoderCorpus(sourceCorpus.contenu)
     let octets = Buffer.byteLength(sourceCorpus.contenu)
     const entretiens: InstantaneOperationTheme['entretiens'] = []
@@ -39,16 +63,24 @@ export class CorrespondancesGitLab {
       const titre = typeof membre?.titre === 'string' ? membre.titre : id
       try {
         this.verifierId(id)
-        const source = await this.lire(`entretiens/${id}.json`, sha)
+        const ancien = precedent?.textes.get(id)
+        const reutilisable = ancien && (identique || (ancien.blobId && ancien.blobId === versions?.get(`${id}.json`)))
+        const source = reutilisable ? ancien : await this.lire(`entretiens/${id}.json`, sha)
         octets += Buffer.byteLength(source.contenu)
         if (octets > MAX_OCTETS_INSTANTANE) throw new LimiteInstantane('L’inventaire publié dépasse 64 Mio. Ce corpus est trop volumineux pour cet aperçu ciblé.')
         const avant = this.decoderEntretien(source.contenu)
         const data = this.options.store.adapterEntretienOperationTheme(structuredClone(avant))
         entretiens.push({ id, titre, ok: true, avant, data })
+        if (bilan) textes.set(id, { contenu: source.contenu, blobId: source.blobId })
       } catch (e) {
         if (e instanceof LimiteInstantane) throw e
         entretiens.push({ id, titre, ok: false, motif: 'Entretien publié indisponible ou non pris en charge.' })
       }
+    }
+    if (bilan) {
+      if (textes.size === entretiens.length && octets <= MAX_OCTETS_INSTANTANE) {
+        bilans.set(this.options, { sha, sourceCorpus: { ...sourceCorpus }, textes })
+      } else bilans.delete(this.options)
     }
     return { corpus, entretiens, sha, sourceCorpus }
   }

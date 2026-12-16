@@ -25,7 +25,7 @@ async function monter(pseudos = ['Claire'], retraitAutorise = true) {
 }
 test('focus, explications et annulation ne publient rien', async () => {
   const b = await monter()
-  expect(document.activeElement?.tagName).toBe('INPUT'); expect(b.host.textContent).toContain('ne change aucun entretien')
+  expect(document.activeElement?.tagName).toBe('INPUT'); expect(b.host.textContent).toContain('Vous verrez le bilan')
   expect(b.host.querySelector('input')!.value).toBe('Claire')
   await b.ajouterVariante('Rebecca'); bouton('Annuler').click()
   expect(b.fermer).toHaveBeenCalledOnce(); expect(b.ajouter).not.toHaveBeenCalled()
@@ -38,7 +38,7 @@ test('confirmation unique, définition avant scellée et résultat sans mise en 
   const b = await monter(); await b.ajouterVariante('Rebecca'); b.submit(); b.submit(); await rendu()
   expect(b.ajouter).toHaveBeenCalledExactlyOnceWith({ regleAvant: { id: 'r', entite: ['Karine'], pseudos: ['Claire'], categorie: 'PER' }, pseudo: 'Rebecca' })
   expect(b.termine).toHaveBeenCalledOnce(); expect(b.activite.mock.calls).toEqual([[true], [false]])
-  expect(b.regle.value.pseudos).toEqual(['Claire']); expect(bouton('Enregistrer').disabled).toBe(true)
+  expect(b.regle.value.pseudos).toEqual(['Claire']); expect(bouton('Ajouter la variante').disabled).toBe(true)
 })
 test.each(['contexte', 'disponible', 'regle'] as const)('changement de %s interdit la confirmation', async (champ) => {
   const b = await monter(); await b.ajouterVariante('Rebecca')
@@ -46,7 +46,7 @@ test.each(['contexte', 'disponible', 'regle'] as const)('changement de %s interd
   if (champ === 'disponible') b.disponible.value = false
   if (champ === 'regle') b.regle.value.categorie = 'LOC'
   await rendu(); b.submit(); await rendu()
-  expect(b.ajouter).not.toHaveBeenCalled(); expect(bouton('Enregistrer').disabled).toBe(true)
+  expect(b.ajouter).not.toHaveBeenCalled(); expect(bouton('Ajouter la variante').disabled).toBe(true)
   expect(b.host.textContent).toContain('Fermez cette fenêtre')
 })
 test('envoi en cours : pas d’annulation, Escape, double envoi ni perte du focus', async () => {
@@ -87,7 +87,7 @@ test('erreur de publication : explication et assistance repliée, aucune deuxiè
 })
 test('piège de focus clavier et fermeture par Escape avant envoi', async () => {
   const b = await monter(), dialogue = b.host.querySelector<HTMLElement>('[role=dialog]')!
-  bouton('Enregistrer').focus(); dialogue.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
+  await b.saisir('Nouvelle'); bouton('Voir les changements').focus(); dialogue.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }))
   expect(document.activeElement).toBe(bouton('Annuler'))
   dialogue.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
   expect(b.fermer).toHaveBeenCalledOnce(); expect(b.ajouter).not.toHaveBeenCalled()

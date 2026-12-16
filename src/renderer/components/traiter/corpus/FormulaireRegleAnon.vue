@@ -5,7 +5,7 @@
  *  Une règle compte soit plusieurs alias avec un seul pseudonyme,
  *  soit une seule entité avec au plus deux variantes.
  */
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { validerDefinitionAnon, type DefinitionAnon } from '../../../../shared/corpus/definitionsAnon'
 const props = defineProps<{ categories: string[]; enCours: boolean; erreur: string | null }>()
 const emit = defineEmits<{ creer: [definition: DefinitionAnon]; fermer: [] }>()
@@ -22,7 +22,9 @@ function champs(groupe: 'alias' | 'pseudo') {
   return [...(formulaire.value?.querySelectorAll<HTMLInputElement>(`.champs-${groupe} input`) ?? [])]
 }
 function focaliserPremierChamp() { champs('alias')[0]?.focus() }
+const avant = document.activeElement as HTMLElement | null
 onMounted(focaliserPremierChamp)
+onUnmounted(() => { if (avant?.isConnected) avant.focus() })
 watch(() => props.enCours, async (enCours) => {
   await nextTick()
   if (enCours) formulaire.value?.focus()
@@ -73,8 +75,8 @@ function soumettre() {
 <template>
   <div class="regle-fond" role="dialog" aria-modal="true" aria-labelledby="nouvelle-regle-titre" @keydown.esc.stop.prevent="!enCours && emit('fermer')" @keydown="retenirFocus">
     <form ref="formulaire" tabindex="-1" class="regle-formulaire" :aria-busy="enCours" @submit.prevent="soumettre">
-      <h3 id="nouvelle-regle-titre">Ajouter une règle au corpus</h3>
-      <p>Cette création ne modifie aucun entretien. Les occurrences détectées apparaîtront à traiter.</p>
+      <h3 id="nouvelle-regle-titre">Créer une règle du corpus</h3>
+      <p>Les passages trouvés resteront à traiter.</p>
 
       <fieldset class="champs-alias">
         <legend>Entité originale</legend>
@@ -119,25 +121,25 @@ function soumettre() {
         >+ Ajouter une variante</button>
       </fieldset>
 
-      <p class="aide">Plusieurs alias avec un seul pseudonyme, ou une seule entité avec deux variantes de pseudonyme.</p>
+      <p class="aide">Choisissez plusieurs alias ou deux variantes, pas les deux.</p>
       <label v-if="categories.length">Catégorie<select v-model="categorie" :disabled="enCours"><option value="">Sans catégorie</option><option v-for="cat in categories" :key="cat" :value="cat">{{ cat }}</option></select></label>
       <p v-if="erreurLocale || erreur" class="erreur" role="alert">{{ erreurLocale || erreur }}</p>
-      <div class="actions"><button type="button" :disabled="enCours" @click="emit('fermer')">Annuler</button><button type="submit" :disabled="enCours">{{ enCours ? 'Création…' : 'Créer la définition' }}</button></div>
+      <div class="actions"><button type="button" :disabled="enCours" @click="emit('fermer')">Annuler</button><button type="submit" :disabled="enCours">{{ enCours ? 'Création…' : 'Créer la règle' }}</button></div>
     </form>
   </div>
 </template>
 
 <style scoped>
 .regle-fond { position: fixed; inset: 0; z-index: 210; background: #0006; display: grid; place-items: center; }
-.regle-formulaire { box-sizing: border-box; width: min(520px, 92vw); max-height: 90dvh; overflow: auto; background: white; border-radius: 8px; padding: 1.2rem; }
-h3 { margin-top: 0; }
+.regle-formulaire { box-sizing: border-box; width: min(520px, 92vw); max-height: 90dvh; overflow: auto; background: white; border-radius: 8px; padding: 1.2rem; font-size: .8rem; overflow-wrap: anywhere; }
+h3 { margin-top: 0; font-size: 1rem; }
 fieldset { display: flex; flex-direction: column; align-items: flex-start; gap: .35rem; margin: .7rem 0; padding: 0; border: 0; }
 legend { margin-bottom: .3rem; padding: 0; font-weight: 600; }
 .champ-ligne { display: flex; align-items: center; gap: .35rem; align-self: stretch; }
 .champ-ligne input { flex: 1; }
 label { display: flex; flex-direction: column; gap: .25rem; margin: .7rem 0; font-weight: 600; }
 input, select { font: inherit; padding: .4rem; min-width: 0; }
-p { font-size: .85rem; }
+p { line-height: 1.4; }
 .aide { color: #555; }
 .erreur { color: #a12020; }
 .actions { display: flex; justify-content: flex-end; gap: .6rem; }

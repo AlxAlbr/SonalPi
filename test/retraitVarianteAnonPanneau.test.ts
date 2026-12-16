@@ -16,7 +16,7 @@ function modeleDe() {
     rafraichirScanAnon: vi.fn(async () => true), rafraichirReglesAnon: vi.fn(async () => {}), perimerScanAnon: vi.fn(),
     scanAnonCharge: ref(true), scanAnonPerime: ref(false), scanAnonEnCours: ref(false), scanAnonErreur: ref<string | null>(null),
     paramsAnon: ref({ prioriteValidation: 'corpus' }), majParamsAnon: vi.fn(), lectureSeule: ref(false), badgeVerrou: vi.fn(() => null),
-    capacitesDisponibles, pseudonymisationLigneEditable: vi.fn(() => true), gesteDisponible: vi.fn(() => capacitesDisponibles.value), vue: ref('corpus'), dernierTirage: ref(null),
+    capacitesDisponibles, pseudonymisationLigneEditable: vi.fn(() => true), gesteDisponible: vi.fn(() => capacitesDisponibles.value), vue: ref('corpus'), dernierTirage: ref<string | null>(null),
     fournisseurCourant: ref<string | null>('gitlab'), demandeDissociationAnon: ref(null), revisionCorpus: ref(1),
   }
 }
@@ -46,18 +46,35 @@ function apiDe(suivi: SuiviRetraitVarianteAnon) {
   }
 }
 
+test('sans changement, le tirage vérifie le suivi sans relire les entretiens', async () => {
+  const { modele, api } = await monter()
+  modele.rafraichirScanAnon.mockClear()
+  api.suiviRetraitVarianteAnon.mockClear()
+  modele.dernierTirage.value = '2026-01-01T10:00:00Z'; await rendu()
+  expect(modele.rafraichirScanAnon).not.toHaveBeenCalled()
+  expect(api.suiviRetraitVarianteAnon).toHaveBeenCalledOnce()
+
+  modele.scanAnonPerime.value = true
+  modele.dernierTirage.value = '2026-01-01T10:01:00Z'; await rendu()
+  expect(modele.rafraichirScanAnon).toHaveBeenCalledOnce()
+
+  modele.scanAnonPerime.value = false
+  bouton('⟳ Actualiser').click(); await rendu()
+  expect(modele.rafraichirScanAnon).toHaveBeenCalledTimes(2)
+})
+
 test('suivi persistant visible sans préparation distante automatique, y compris politique fermée', async () => {
   const b = await monter(); b.modele.capacitesDisponibles.value = false; await rendu()
   expect(document.body.textContent).toContain('Retrait de variante à terminer')
-  expect(document.body.textContent).toContain('3 choix remplacé(s) dans 1 entretien(s)')
+  expect(document.body.textContent).toContain('1 entretien mis à jour')
   bouton('Voir le retrait').click(); await rendu()
   expect(document.querySelector('[role="dialog"]')).not.toBeNull()
-  expect(bouton('Préparer la reprise').disabled).toBe(true)
+  expect(bouton('Voir la suite').disabled).toBe(true)
   expect(b.api.apercuRetraitVarianteAnon).not.toHaveBeenCalled(); expect(b.api.apercuRepriseRetraitVarianteAnon).not.toHaveBeenCalled()
 })
 test('retrait en cours prioritaire sur toute nouvelle édition ou renommage', async () => {
   const b = await monter(); modifier().click(); await rendu()
-  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Retirer une variante')
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Retrait de variante à terminer')
   expect(b.api.suiviRenommageAnon).not.toHaveBeenCalled()
   expect(document.querySelector('input[aria-label="Pseudonymes"]')).toBeNull()
   expect(b.api.retirerVarianteAnon).not.toHaveBeenCalled()
@@ -89,7 +106,7 @@ test('suivi précédemment connu devenu absent ne permet pas une nouvelle éditi
   vi.useFakeTimers()
   const b = await monter(); b.api.suiviRetraitVarianteAnon.mockResolvedValue(null)
   bouton('⟳ Actualiser').click(); await rendu()
-  expect(document.body.textContent).toContain('Le suivi n’est plus disponible')
+  expect(document.body.textContent).toContain('Avancement introuvable')
   modifier().click(); await rendu()
   expect(document.querySelector('[role="dialog"]')).toBeNull(); expect(b.api.suiviRenommageAnon).not.toHaveBeenCalled()
 })

@@ -147,10 +147,25 @@ Une réponse perdue est reconnue uniquement si une relecture retrouve exactement
 l’image envoyée. Retrouver l’image originale ne prouve pas que le PUT a été
 refusé : le résultat reste indéterminé et aucun rejeu n’est autorisé.
 
-Les verrous persistants d’un processus arrêté ne sont ni hérités ni libérés
-automatiquement, même avec le même compte. L’application demande leur libération
-par leur détenteur ou par l’administration ; les bancs de test n’effectuent une
-intervention extérieure qu’après avoir prouvé l’arrêt du processus synthétique.
+Une relance n’hérite pas des droits du processus arrêté. La reprise dépend du
+type de réservation :
+
+- **Fichier de réservation** (corpus sur les deux bancs, entretiens sur le banc B) :
+  une opération autorisée peut reprendre une réservation abandonnée par ce poste
+  (expirée ou posée avant le lancement actuel). Elle vérifie la signature et
+  remplace la version lue sous condition, avec une nouvelle session. Rendre une
+  réservation consiste à la marquer `libre`, pas à supprimer son fichier. À
+  l’ouverture, une fois les opérations en suspens résolues, le poste peut ainsi
+  rendre sa propre réservation du corpus laissée par un ajout de variante.
+- **Verrou natif Nextcloud** (entretiens sur le banc A) : le compte ne permet pas
+  de distinguer deux postes. Si la vérification exige ce verrou et qu’il est
+  encore détenu, elle reste bloquée. Dans les scénarios d’interruption, seul le
+  banc le rend après avoir vérifié l’arrêt du processus synthétique, le détenteur
+  et l’état inchangé du verrou et du fichier.
+
+La reconnaissance d’un retrait de variante relit l’envoi sans reprendre les
+verrous. Après un nouveau bilan et un nouvel accord, seules les cibles restantes
+sont publiées. Un verrou sur un entretien déjà traité n’est pas levé pour finir le lot.
 
 Services principaux : `src/main/distant/*AnonWebDAV.ts` et leurs journaux
 spécialisés.

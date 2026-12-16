@@ -38,12 +38,12 @@ test('validation de « à Lyon » → modale, Oui crée « Lyon » ; « de Lyon 
   // « une » n'en fait pas partie).
   const modale = page.locator('.portee-dialogue')
   await expect(modale).toBeVisible({ timeout: 10_000 })
-  await expect(modale).toContainText('Pseudonymiser aussi : « Lyon » ?')
+  await expect(modale).toContainText('Pseudonymiser aussi « Lyon » ?')
   await expect(modale).toContainText('une grande ville')
 
   // « Oui » : la règle-cœur est créée à la même portée (corpus),
   // les occurrences de « Lyon » sont posées par le geste standard.
-  await modale.locator('button', { hasText: 'Oui' }).click()
+  await modale.locator('button', { hasText: 'Pseudonymiser aussi' }).click()
   await expect(modale).not.toBeVisible()
   await expect(page.locator('.nom-anon', { hasText: /^Lyon$/ })).toBeVisible()
 
@@ -72,10 +72,10 @@ test('« Non » ne crée rien et ne mémorise aucun refus', async () => {
 
   const modale = page.locator('.portee-dialogue')
   await expect(modale).toBeVisible({ timeout: 10_000 })
-  await expect(modale).toContainText('Pseudonymiser aussi : « Paris » ?')
+  await expect(modale).toContainText('Pseudonymiser aussi « Paris » ?')
 
   // « Non » : rien n'est créé ni mémorisé — seule l'entité validée existe.
-  await modale.locator('button', { hasText: 'Non' }).click()
+  await modale.locator('button', { hasText: 'Pas maintenant' }).click()
   await expect(modale).not.toBeVisible()
   await expect(page.locator('.nom-anon', { hasText: /^Paris$/ })).toHaveCount(0)
   expect(await compterAnnotations(page)).toBe(1) // « sur Paris » seule

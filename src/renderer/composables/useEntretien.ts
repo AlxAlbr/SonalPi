@@ -293,7 +293,6 @@ export function useEntretien(deps: {
     entretien,
     locuteurs,
     ouvertId,
-    ongletDroite,
     lireEditeur: () => editor.value ?? null,
     reglesAnon: deps.reglesAnon,
     rafraichirReglesCorpus: deps.rafraichirReglesCorpus,

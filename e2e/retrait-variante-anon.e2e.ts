@@ -13,15 +13,15 @@ async function installer(page: Page) {
   return { ids, regle }
 }
 const lire = (page: Page, ids: string[]) => page.evaluate(async (ids) => Promise.all(ids.map((id) => window.sonal.corpus.lireEntretien(id))), ids)
-const action = 'Remplacer les choix et retirer la variante'
+const action = 'Remplacer et retirer'
 async function preparer(page: Page) {
   await page.getByRole('button', { name: 'Pseudonymisation', exact: true }).click()
   await page.getByRole('button', { name: 'Modifier les pseudonymes de Karine', exact: true }).click()
   const edition = page.getByRole('dialog', { name: 'Modifier la règle', exact: true })
   await edition.getByRole('button', { name: 'Retirer la variante Claire', exact: true }).click()
-  const modal = page.getByRole('dialog', { name: 'Retirer une variante', exact: true })
-  await expect(modal).toContainText('6 choix à remplacer dans 2 entretien(s)')
-  await expect(modal).toContainText('3 exception(s) et 2 choix masqué(s)')
+  const modal = page.getByRole('dialog', { name: /^(Retirer «|Retrait de variante à terminer)/ })
+  await expect(modal).toContainText('6 passages dans 2 entretiens')
+  await expect(modal).toContainText('2 choix masqués seront aussi modifiés')
   return modal
 }
 test('retrait local par slash : annulation puis remplacement explicite, exceptions et indépendants préservés', async ({}, info) => {
@@ -30,7 +30,7 @@ test('retrait local par slash : annulation puis remplacement explicite, exceptio
     const { ids, regle } = await installer(page), avant = await lire(page, ids)
     let modal = await preparer(page)
     await expect(modal.getByRole('button', { name: action, exact: true })).toBeDisabled()
-    await expect(modal).toContainText('Les passages laissés en clair restent en clair')
+    await expect(modal).toContainText('Les exceptions restent en clair')
     await page.screenshot({ path: info.outputPath('retrait-variante-normal.png') })
     await page.setViewportSize({ width: 760, height: 700 }); await page.screenshot({ path: info.outputPath('retrait-variante-reduit.png') })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
@@ -38,7 +38,7 @@ test('retrait local par slash : annulation puis remplacement explicite, exceptio
     expect((await page.evaluate(() => window.sonal.corpus.reglesAnon())).find((r) => r.id === regle.id)!.pseudos).toEqual(['Claire', 'Rebecca'])
     await page.setViewportSize({ width: 1280, height: 900 }); modal = await preparer(page)
     await modal.getByRole('checkbox').check(); await modal.getByRole('button', { name: action, exact: true }).click()
-    await expect(modal).toHaveCount(0); await expect(page.locator('.pseudo-panneau')).toContainText('Variante retirée : 6 choix remplacé(s), dont 3 exception(s) conservée(s) en clair')
+    await expect(modal).toHaveCount(0); await expect(page.locator('.pseudo-panneau')).toContainText('Variante retirée. 2 entretiens mis à jour.')
     const apres = await lire(page, ids)
     for (let i = 0; i < ids.length; i++) {
       const a = avant[i], b = apres[i]; if (!a.ok || !b.ok) throw new Error('Fixture illisible.')
@@ -60,10 +60,10 @@ test('retrait local : non-cible périmée refuse puis nouveau bilan préserve so
     const tiers = await lire(page, ids.slice(2))
     await modal.getByRole('checkbox').check(); await modal.getByRole('button', { name: action, exact: true }).click()
     await expect(modal.getByRole('alert')).toContainText('rouvrez le corpus')
-    await modal.getByText('Informations pour l’assistance', { exact: true }).click(); await expect(modal).toContainText('changé depuis le bilan')
+    await modal.getByText('Informations pour l’assistance', { exact: true }).click(); await expect(modal).toContainText('Sur cet ordinateur')
     await expect(modal.getByRole('button', { name: 'Actualiser le bilan', exact: true })).toBeDisabled()
     expect(await lire(page, ids.slice(0, 2))).toEqual(avant)
-    await modal.getByRole('button', { name: 'Annuler', exact: true }).click()
+    await modal.getByRole('button', { name: 'Fermer', exact: true }).click()
     const frais = await preparer(page); await frais.getByRole('checkbox').check(); await frais.getByRole('button', { name: action, exact: true }).click()
     await expect(frais).toHaveCount(0); expect(await lire(page, ids.slice(2))).toEqual(tiers)
   } finally { await app.close() }

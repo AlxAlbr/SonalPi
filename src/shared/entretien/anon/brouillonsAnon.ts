@@ -97,8 +97,8 @@ export interface LigneAnon {
   entite: string
   /** Pseudo(s) affiché(s) — « a / b » pour une ligne multi. */
   pseudo: string
-  /** État dérivé : `entretien` si occurrences posées standalone (pas de règle),
-   *  `corpus` si au moins une occurrence est liée à une règle, sinon `brouillon`. */
+  /** Une règle du corpus peut être proposée sans occurrence déjà traitée.
+   *  Sinon, la ligne représente une règle appliquée, une définition locale ou un brouillon. */
   etat: EtatLigneAnon
   /** Id de la règle corpus liée (état `corpus`), sinon absent. */
   regle?: string

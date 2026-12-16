@@ -85,7 +85,7 @@ export class SuppressionsAnonGitLab {
     return this.options.file.executer(async () => {
       this.exigerDisponible()
       if (this.lireSuivi()) throw new Error('Une suppression reste à reprendre.')
-      const s = await this.lecteur.lireInstantane()
+      const s = await this.lecteur.lireBilan()
       exigerAbsenceSuppressionAnon(s.corpus)
       return this.memoriser(s, demande)
     })
@@ -146,7 +146,7 @@ export class SuppressionsAnonGitLab {
     const ciblesRetirees = j?.cibles.filter((c) => c.etat === 'a-faire' && !plan.entretiens.some((e) => e.id === c.id)).map((c) => c.id) ?? []
     const applicationDisponible = this.nombreCiblesFinales(j, s.corpus, plan.entretiens.map((e) => e.id)) <= MAX_CIBLES_SUPPRESSION_ANON_GITLAB
     const apercu: ApercuSuppressionGitLab = { ...structuredClone(plan.inventaire), token: randomUUID(), lecture: 'gitlab', applicationDisponible,
-      ciblesRetirees, ...(reprise ? { reprise } : {}), ...(applicationDisponible ? {} : { motifIndisponible: refusCibles }) }
+      ciblesRetirees, ...(reprise ? { reprise } : {}), ...(applicationDisponible ? {} : { motifIndisponible: refusCibles, limiteEntretiens: MAX_CIBLES_SUPPRESSION_ANON_GITLAB }) }
     if (Buffer.byteLength(JSON.stringify(apercu)) > 8 * 1024 * 1024) throw new Error('L’aperçu de suppression dépasse 8 Mio.')
     for (const [t, p] of this.cache) if (p.expire <= this.maintenant()) this.cache.delete(t)
     while (this.cache.size >= 3) this.cache.delete(this.cache.keys().next().value!)

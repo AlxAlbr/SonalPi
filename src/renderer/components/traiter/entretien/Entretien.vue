@@ -71,6 +71,7 @@ const {
   afficherCasPourAssociation,
   afficherRecueilsPourAssociation,
   rafraichirCompteursAAAnonymiser,
+  reglesAnon,
   tourHorodatage,
   retourCorpus,
   reprendre,
@@ -244,9 +245,10 @@ watch([voletNotesOuvert, ongletLateral], ([ouvert, onglet]) => {
 })
 const statistiquesOuvertes = ref(false)
 const interventionStatistique = ref<{ loc: number | null; pos: number } | null>(null)
-watch(() => outilVisible('anon'), (visible) => {
-  if (visible && ongletDroite.value !== 'anon') rafraichirCompteursAAAnonymiser()
-})
+// Le panneau peut rester visible quand on passe à un autre entretien.
+watch([() => outilVisible('anon'), ouvertId, reglesAnon], ([visible, id]) => {
+  if (visible && id) rafraichirCompteursAAAnonymiser()
+}, { immediate: true })
 const afficherStatistiquesAudio = computed(() => outilVisible('locuteurs') && statistiquesOuvertes.value)
 watch(afficherStatistiquesAudio, (afficher) => {
   if (!afficher) interventionStatistique.value = null

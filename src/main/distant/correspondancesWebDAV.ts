@@ -1,6 +1,7 @@
 import { exigerAbsenceDissociationWebDAV } from '../../shared/corpus/barriereDissociationWebDAV'
 import { randomUUID } from 'node:crypto'
 import type { CorpusStore } from '../corpusStore'
+import { ouvrirBilanWebDAV } from './bilanAnonWebDAV'
 import type { ClientWebDAV } from '../webdav/client'
 import { ErreurHttp } from '../webdav/client'
 import type { VerrouProvider } from '../verrous/types'
@@ -25,6 +26,7 @@ interface Dependances {
   maintenant?: () => number
   operationId?: () => string
 }
+export const MAX_ENTRETIENS_IMPORT_WEBDAV = 100
 class LimiteInventaire extends Error {}
 class RefusSourceImport extends Error {}
 class RefusVerrouImport extends Error {}
@@ -65,18 +67,20 @@ export class CorrespondancesWebDAV {
     this.exigerNouveau()
     const avant = await this.lire('corpus.crp')
     const corpus = this.decoderCorpus(avant.contenu)
+    const bilan = await ouvrirBilanWebDAV(this.deps.client)
     const entretiens: InstantaneOperationTheme['entretiens'] = []
     let octets = Buffer.byteLength(avant.contenu)
     for (const [id, membre] of Object.entries(corpus.membership)) {
       const titre = typeof membre?.titre === 'string' ? membre.titre : id
       try {
         if (!idImportWebDAVSain(id)) throw new Error('Identifiant d’entretien invalide.')
-        const lecture = await this.lire(`entretiens/${id}.json`)
+        const lecture = bilan.retrouver(id) ?? await this.lire(`entretiens/${id}.json`)
         octets += Buffer.byteLength(lecture.contenu)
         if (octets > 32 * 1024 * 1024) throw new LimiteInventaire('L’inventaire des correspondances dépasse 32 Mio.')
         const brut = this.decoderEntretien(lecture.contenu)
         const data = this.deps.store.adapterEntretienOperationTheme(structuredClone(brut))
         entretiens.push({ id, titre, ok: true, avant: brut, data })
+        bilan.noter(id, lecture)
       } catch (e) {
         if (e instanceof LimiteInventaire) throw e
         entretiens.push({ id, titre, ok: false, motif: 'Entretien publié indisponible ou non pris en charge.' })
@@ -84,6 +88,7 @@ export class CorrespondancesWebDAV {
     }
     const apres = await this.lire('corpus.crp')
     if (avant.etag !== apres.etag || avant.contenu !== apres.contenu) throw new Error('Le corpus a changé pendant l’inventaire. Recalculez l’aperçu.')
+    bilan.terminer(entretiens.length)
     return { corpus, entretiens }
   }
 
@@ -96,7 +101,7 @@ export class CorrespondancesWebDAV {
       if (!cible || !idImportWebDAVSain(cible.entretienId)) throw new Error('Cible inconnue ou invalide. Recalculez l’aperçu.')
       return cible.entretienId
     }))].sort()
-    if (!ids.length || ids.length > 100) throw new Error('Sélectionnez de 1 à 100 entretiens pour cet import WebDAV.')
+    if (!ids.length || ids.length > MAX_ENTRETIENS_IMPORT_WEBDAV) throw new Error(`Sélectionnez de 1 à ${MAX_ENTRETIENS_IMPORT_WEBDAV} entretiens pour cet import WebDAV.`)
     this.enCours = true
     try {
       return await this.avecVerrous(ids, async (renouveler, garantir) => {

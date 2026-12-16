@@ -1,6 +1,7 @@
 import { exigerAbsenceDissociationWebDAV } from '../../shared/corpus/barriereDissociationWebDAV'
 import { randomUUID } from 'node:crypto'
 import type { CorpusStore } from '../corpusStore'
+import { ouvrirBilanWebDAV } from './bilanAnonWebDAV'
 import { ErreurHttp, type ClientWebDAV } from '../webdav/client'
 import type { VerrouProvider } from '../verrous/types'
 import { FORMAT_VERSION, type CorpusFichier, type EntretienFichier } from '../../shared/format'
@@ -69,19 +70,21 @@ export class RenommagesAnonWebDAV {
     return { annotations: j.acquis.reduce((n, c) => n + c.annotations, 0), incluses: j.acquis.reduce((n, c) => n + c.incluses, 0),
       entretiens: new Set(j.acquis.map((c) => c.id)).size, definitionModifiee: j.definitionConfirmee,
       operationId: j.operationId, statut: j.envoi ? 'indetermine' : j.termine ? 'termine' : 'partiel',
+      ...(this.miroirIncomplet ? { miroirIncomplet: true } : {}),
       differes: j.cibles.filter((c) => c.etat === 'a-faire').map((c) => ({ id: c.id, motif: c.motif ?? 'Cible restant à publier.' })),
       nouvellesCibles: [...j.nouvellesCibles], ciblesRetirees: [...new Set(j.retirees)], ...(j.motif ? { motif: j.motif } : {}) }
   }
   async instantane(): Promise<InstantaneOperationTheme> {
     this.exigerLibre()
     if (this.lireSuivi()) throw new Error('Un lot de renommage reste à reprendre. Relisez son suivi avant un nouveau renommage.')
-    return this.lireInventaire()
+    return this.lireInventaire(undefined, true)
   }
-  private async lireInventaire(maintenir?: () => Promise<void>): Promise<InstantaneOperationTheme> {
+  private async lireInventaire(maintenir?: () => Promise<void>, premierBilan = false): Promise<InstantaneOperationTheme> {
     await maintenir?.()
     const premier = await this.lire('corpus.crp')
     const corpus = this.corpus(premier.contenu)
     exigerAbsenceDissociationWebDAV(corpus)
+    const bilan = premierBilan ? await ouvrirBilanWebDAV(this.deps.client) : null
     const entretiens: InstantaneOperationTheme['entretiens'] = []
     let octets = Buffer.byteLength(premier.contenu)
     if (octets > 64 * 1024 * 1024) throw new InventaireTropGrand('L’inventaire du renommage dépasse 64 Mio.')
@@ -90,12 +93,13 @@ export class RenommagesAnonWebDAV {
       const titre = membre.titre ?? id
       try {
         if (!idImportWebDAVSain(id)) throw new Error()
-        const source = await this.lire(`entretiens/${id}.json`)
+        const source = bilan?.retrouver(id) ?? await this.lire(`entretiens/${id}.json`)
         octets += Buffer.byteLength(source.contenu)
         if (octets > 64 * 1024 * 1024) throw new InventaireTropGrand('L’inventaire du renommage dépasse 64 Mio.')
         const avant = this.entretien(source.contenu)
         const data = this.deps.store.adapterEntretienOperationTheme(structuredClone(avant))
         entretiens.push({ id, titre, ok: true, avant, data })
+        bilan?.noter(id, source)
       } catch (e) {
         if (e instanceof InventaireTropGrand) throw e
         entretiens.push({ id, titre, ok: false, motif: 'Entretien publié indisponible ou non pris en charge.' })
@@ -104,6 +108,7 @@ export class RenommagesAnonWebDAV {
     await maintenir?.()
     const dernier = await this.lire('corpus.crp')
     if (premier.etag !== dernier.etag || premier.contenu !== dernier.contenu) throw new Error('Le corpus a changé pendant l’inventaire. Recalculez le renommage.')
+    bilan?.terminer(entretiens.length)
     return { corpus, entretiens }
   }
   private verifierRegle(j: LotRenommageWebDAV, corpus: CorpusFichier) {

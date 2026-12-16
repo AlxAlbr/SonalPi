@@ -20,9 +20,10 @@ import BoutonInfo from '../../app/BoutonInfo.vue'
 import SuppressionRegleAnon from './SuppressionRegleAnon.vue'
 import type { BilanSuppressionAnon, SuiviSuppressionAnon } from '../../../../shared/corpus/suppressionAnon'
 import { suspendreTirageAutomatique } from '../../../tirageAutomatique'
-import { nettoyerMessage } from '../../../erreurs'
+import { avancement, bilanLot, entretiens, lectureImpossible, nombre, reveles, suiviAbsent } from '../../../messagesPseudonymisation'
+import { vDialogueAnon } from '../dialoguesAnon'
 import type { BilanDissociationAnon, SuiviDissociationAnon } from '../../../../shared/corpus/dissociationAnon'
-import type { RegleAnon } from '../../../../shared/format'
+import { THEMATIQUES_DEFAUT, MOTS_LIAISON_DEFAUT, type RegleAnon } from '../../../../shared/format'
 import type { BilanRenommageAnon } from '../../../../shared/corpus/renommageAnon'
 import type { DefinitionAnon } from '../../../../shared/corpus/definitionsAnon'
 import { presenterReglesAnon, collisionsPseudos, type FiltreEtatAnon, type TriAnon } from '../../../../shared/corpus/presentationAnon'
@@ -45,6 +46,11 @@ const {
 } = utiliserSonal()
 const selectedRegleId = ref<string | null>(null)
 const messagePseudo = ref<string | null>(null)
+const erreurPseudo = ref('')
+const detailLot = ref<string[]>([])
+function effacerBilan() { messagePseudo.value = null; detailLot.value = [] }
+function actualisationImpossible() { erreurPseudo.value = 'Actualisez le corpus pour voir les changements. Ne répétez pas l’action.' }
+watch(selectedRegleId, effacerBilan, { flush: 'sync' })
 
 const scanPourRegle = computed(
   () => scanAnon.value.find((s) => s.regle.id === selectedRegleId.value) ?? null,
@@ -75,7 +81,7 @@ function entretiensRegle() {
   if (!s) return []
   return Object.entries(s.parEntretien).map(([id, st]) => ({
     id,
-    titre: membership.value[id]?.titre ?? id,
+    titre: membership.value[id]?.titre || 'Entretien sans titre',
     ...st,
   }))
 }
@@ -101,12 +107,12 @@ async function chargerDetails(id: string): Promise<boolean> {
   try {
     lecture = await window.sonal.corpus.lireEntretien(id)
   } catch {
-    if (generation === generationDetails) messagePseudo.value = 'Lecture de l’entretien impossible.'
+    if (generation === generationDetails) erreurPseudo.value = `Impossible de lire « ${membership.value[id]?.titre || 'Entretien sans titre'} ». Vérifiez son accès.`
     return false
   }
   if (generation !== generationDetails || regleId !== selectedRegleId.value) return false
   if (!lecture.ok) {
-    messagePseudo.value = 'Lecture de l’entretien impossible.'
+    erreurPseudo.value = `Impossible de lire « ${membership.value[id]?.titre || 'Entretien sans titre'} ». Vérifiez son accès.`
     return false
   }
   details.value[id] = scannerRegleDetaille(
@@ -205,48 +211,44 @@ function entToutTraite(anon: number, exc: number, incl: number, non: number): bo
 // Paramètres de pseudonymisation propres au corpus.
 const parametresOuverts = ref(false)
 const legendeOuverte = ref(false)
-const prioriteLocale = ref<'corpus' | 'entretien'>(paramsAnon.value.prioriteValidation)
-const motsLiaisonActif = ref(paramsAnon.value.motsLiaison?.actif ?? true)
-const motsLiaisonListe = ref((paramsAnon.value.motsLiaison?.liste ?? []).join(', '))
-const thematiquesActif = ref(paramsAnon.value.thematiques?.actif ?? false)
-const thematiquesListeTexte = ref((paramsAnon.value.thematiques?.liste ?? []).join(', '))
-watch(
-  () => paramsAnon.value,
-  (p) => {
-    prioriteLocale.value = p.prioriteValidation
-    motsLiaisonActif.value = p.motsLiaison?.actif ?? true
-    motsLiaisonListe.value = (p.motsLiaison?.liste ?? []).join(', ')
-    thematiquesActif.value = p.thematiques?.actif ?? false
-    thematiquesListeTexte.value = (p.thematiques?.liste ?? []).join(', ')
-  },
-  { deep: true },
-)
-watch(prioriteLocale, async (v) => {
-  if (v !== paramsAnon.value.prioriteValidation) {
-    await majParamsAnon({ ...paramsAnon.value, prioriteValidation: v })
-  }
-})
-/** Commit les mots de liaison : liste scindée sur espaces/virgules/points-virgules. */
-async function committerMotsLiaison() {
-  const liste = motsLiaisonListe.value
-    .split(/[\s,;]+/)
-    .map((m) => m.trim())
-    .filter(Boolean)
-  await majParamsAnon({
-    ...paramsAnon.value,
-    motsLiaison: { actif: motsLiaisonActif.value, liste },
-  })
+const prioriteLocale = ref<'corpus' | 'entretien'>('corpus')
+const motsLiaisonActif = ref(true)
+const motsLiaisonListe = ref('')
+const thematiquesActif = ref(false)
+const thematiquesListeTexte = ref('')
+const enregistrementParametres = ref(false)
+const erreurParametres = ref('')
+function afficherParametres() {
+  const p = paramsAnon.value
+  prioriteLocale.value = p.prioriteValidation
+  motsLiaisonActif.value = p.motsLiaison?.actif ?? true
+  motsLiaisonListe.value = (p.motsLiaison?.liste ?? MOTS_LIAISON_DEFAUT).join(', ')
+  thematiquesActif.value = p.thematiques?.actif ?? false
+  thematiquesListeTexte.value = (p.thematiques?.liste ?? THEMATIQUES_DEFAUT).join(', ')
 }
-/** Commit les thématiques (même découpage). */
-async function committerThematiques() {
-  const liste = thematiquesListeTexte.value
-    .split(/[\s,;]+/)
-    .map((m) => m.trim())
-    .filter(Boolean)
-  await majParamsAnon({
-    ...paramsAnon.value,
-    thematiques: { actif: thematiquesActif.value, liste },
-  })
+watch(paramsAnon, afficherParametres, { immediate: true })
+
+/** Transmettre des valeurs simples à Electron, sans les objets réactifs de Vue. */
+async function enregistrerParametres() {
+  if (lectureSeule.value || enregistrementParametres.value) return
+  enregistrementParametres.value = true
+  erreurParametres.value = ''
+  // Ne pas redécouper les listes importées quand on change un autre réglage.
+  const liste = (texte: string, actuelle?: string[]) => actuelle && actuelle.join(', ') === texte
+    ? [...actuelle]
+    : [...new Set(texte.split(/[\s,;]+/).filter(Boolean))]
+  try {
+    await majParamsAnon({
+      prioriteValidation: prioriteLocale.value,
+      motsLiaison: { actif: motsLiaisonActif.value, liste: liste(motsLiaisonListe.value, paramsAnon.value.motsLiaison?.liste) },
+      thematiques: { actif: thematiquesActif.value, liste: liste(thematiquesListeTexte.value, paramsAnon.value.thematiques?.liste) },
+    })
+  } catch {
+    afficherParametres()
+    erreurParametres.value = 'Les paramètres n’ont pas pu être enregistrés. Réessayez.'
+  } finally {
+    enregistrementParametres.value = false
+  }
 }
 /** Thématiques actives (vide si réglage désactivé). */
 const thematiquesListe = computed(() =>
@@ -255,8 +257,11 @@ const thematiquesListe = computed(() =>
 /** Assigne/retire la catégorie d'une règle puis rafraîchit le scan. */
 async function categoriser(regleId: string, categorie: string) {
   if (lectureSeule.value || !(await autoriserSortie())) return
-  await window.sonal.corpus.regleAnonCategoriser(regleId, categorie || null)
-  await rafraichirReglesAnon(false)
+  const revision = revisionCorpus.value
+  try {
+    await window.sonal.corpus.regleAnonCategoriser(regleId, categorie || null)
+    if (revision === revisionCorpus.value) await rafraichirReglesAnon(false)
+  } catch { if (revision === revisionCorpus.value) erreurPseudo.value = 'Impossible de vérifier la catégorie. Actualisez le corpus.' }
 }
 
 const echangesMode = ref<'import' | 'export' | null>(null)
@@ -288,10 +293,10 @@ async function lireSuiviRetraitVariante() {
     const suivi = await window.sonal.corpus.suiviRetraitVarianteAnon()
     if (!editionVivante || g !== generationSuiviRetrait || revision !== revisionCorpus.value || !props.actif) return
     if (!suivi && suiviRetraitVariante.value) {
-      erreurSuiviRetraitVariante.value = 'Le suivi n’est plus disponible. Vérifiez l’avancement avant tout nouveau retrait.'
+      erreurSuiviRetraitVariante.value = suiviAbsent
     } else { suiviRetraitVariante.value = suivi; erreurSuiviRetraitVariante.value = null }
   } catch {
-    if (editionVivante && g === generationSuiviRetrait && revision === revisionCorpus.value && props.actif) erreurSuiviRetraitVariante.value = 'Impossible de vérifier l’avancement. Relisez le suivi avant de continuer.'
+    if (editionVivante && g === generationSuiviRetrait && revision === revisionCorpus.value && props.actif) erreurSuiviRetraitVariante.value = lectureImpossible
   }
 }
 function memoriserSuiviRetraitVariante(suivi: SuiviRetraitVarianteAnon) {
@@ -310,7 +315,7 @@ async function relireSuiviRetraitVariante() {
     if (bilan.statut === 'termine') await apresRetraitVariante(bilan)
     else memoriserSuiviRetraitVariante({ ...bilan, demande })
   } catch {
-    if (editionVivante && g === generationSuiviRetrait && revision === revisionCorpus.value && props.actif) erreurSuiviRetraitVariante.value = 'Impossible de vérifier l’avancement. Réessayez la lecture du suivi avant de continuer.'
+    if (editionVivante && g === generationSuiviRetrait && revision === revisionCorpus.value && props.actif) erreurSuiviRetraitVariante.value = lectureImpossible
   } finally { retraitVarianteEnCours.value = false; reprendreTirage() }
 }
 async function ouvrirSuiviRetraitVariante() {
@@ -325,11 +330,11 @@ function retirerDepuisEdition(pseudoRetire: string, pseudoConserve: string) {
 async function apresRetraitVariante(bilan: BilanRetraitVarianteAnon) {
   retraitVariante.value = null; retraitVarianteEnCours.value = false
   generationSuiviRetrait++; suiviRetraitVariante.value = null; erreurSuiviRetraitVariante.value = null
-  messagePseudo.value = `Variante retirée : ${bilan.annotations} choix remplacé(s), dont ${bilan.exceptions} exception(s) conservée(s) en clair, dans ${bilan.entretiens} entretien(s). Aucun locuteur modifié.`
+  messagePseudo.value = bilan.entretiens ? `Variante retirée. ${entretiens(bilan.entretiens)} mis à jour.` : 'Variante retirée.'
   perimerScanAnon()
   await nextTick()
   try { await charger(true) }
-  catch { messagePseudo.value += ' Rouvrez le corpus pour vérifier sa définition, sans répéter le retrait.' }
+  catch { actualisationImpossible() }
 }
 let editionVivante = true
 onUnmounted(() => { editionVivante = false })
@@ -347,7 +352,7 @@ async function ouvrirEditionPseudos(id: string, volet: 'alias' | 'pseudo') {
         return
       }
       if (suiviRetraitVariante.value || erreurSuiviRetraitVariante.value) {
-        messagePseudo.value = 'Relisez le suivi du retrait de variante avant de modifier les pseudonymes.'
+        erreurPseudo.value = 'Vérifiez le retrait de variante avant de modifier les pseudonymes.'
         return
       }
     }
@@ -362,18 +367,16 @@ async function ouvrirEditionPseudos(id: string, volet: 'alias' | 'pseudo') {
       ajoutVariante.value = JSON.parse(JSON.stringify(regle)) as RegleAnon
     }
   } catch {
-    if (editionVivante && revision === revisionCorpus.value) messagePseudo.value = 'Impossible de vérifier le suivi des pseudonymes. Actualisez le corpus avant de les modifier.'
+    if (editionVivante && revision === revisionCorpus.value) erreurPseudo.value = 'Impossible de vérifier les pseudonymes. Actualisez le corpus avant de les modifier.'
   } finally { if (editionVivante && revision === revisionCorpus.value) ajoutVarianteEnCours.value = false }
 }
 async function apresAjoutVariante(resultat: ResultatAjoutVarianteAnon, nature: 'alias' | 'variante' = 'variante') {
   ajoutVariante.value = null; ajoutVarianteEnCours.value = false
-  messagePseudo.value = nature === 'alias'
-    ? resultat.ajoute ? 'Alias ajouté. Ses occurrences apparaissent à traiter ; aucun entretien n’a été modifié.' : 'Cet alias était déjà déclaré. Aucun changement.'
-    : resultat.ajoute ? 'Variante ajoutée. Aucun choix d’entretien ni locuteur n’a été modifié.' : 'Cette variante était déjà déclarée. Aucun changement.'
+  messagePseudo.value = resultat.ajoute ? null : nature === 'alias' ? 'Cet alias existe déjà.' : 'Cette variante existe déjà.'
   perimerScanAnon()
   await nextTick()
   try { await charger(true) }
-  catch { messagePseudo.value += ' Actualisez le corpus pour vérifier sa définition, sans répéter l’ajout.' }
+  catch { actualisationImpossible() }
 }
 
 const renommage = ref<{ regle: RegleAnon; pseudo: string; nouveau?: string } | null>(null)
@@ -387,17 +390,15 @@ function retirerAliasDepuisEdition(alias: string) {
   retraitAlias.value = { regle: JSON.parse(JSON.stringify(ajoutVariante.value)) as RegleAnon, alias }
   ajoutVariante.value = null
 }
-async function apresRetraitAlias(bilan: BilanRetraitAliasAnon, alias: string) {
+async function apresRetraitAlias(bilan: BilanRetraitAliasAnon) {
   retraitAlias.value = null; retraitAliasEnCours.value = false
-  messagePseudo.value = !bilan.decisions
-    ? `Alias « ${alias} » retiré de la règle. Aucun entretien n’était concerné.`
-    : bilan.mode === 'conserver'
-      ? `Alias « ${alias} » retiré. ${bilan.decisions} passage(s) restent pseudonymisés, gérés désormais dans leur entretien.`
-      : `Alias « ${alias} » retiré. ${bilan.decisions} pseudonymisation(s) enlevée(s) : le texte d’origine est de nouveau visible.`
+  messagePseudo.value = !bilan.decisions ? 'Alias retiré.' : bilan.mode === 'conserver'
+    ? `Alias retiré. Choix conservés dans ${entretiens(bilan.entretiens)}.`
+    : `Alias retiré. Choix supprimés dans ${entretiens(bilan.entretiens)}. Les noms d’origine peuvent redevenir visibles.`
   perimerScanAnon()
   await nextTick()
   try { await charger(true) }
-  catch { messagePseudo.value += ' Actualisez le corpus pour vérifier sa définition.' }
+  catch { actualisationImpossible() }
 }
 function renommerDepuisEdition(pseudo: string, nouveau: string) {
   if (!renommageDisponible.value || !ajoutVariante.value || ajoutVarianteEnCours.value) return
@@ -407,11 +408,11 @@ function renommerDepuisEdition(pseudo: string, nouveau: string) {
 async function apresRenommage(bilan: BilanRenommageAnon) {
   renommage.value = null
   renommageEnCours.value = false
-  messagePseudo.value = `Renommage effectué : ${bilan.annotations} annotation(s), dont ${bilan.incluses} masquée(s), dans ${bilan.entretiens} entretien(s). Aucun locuteur modifié.`
+  messagePseudo.value = bilan.entretiens ? `Pseudonyme modifié dans ${entretiens(bilan.entretiens)}.` : 'Pseudonyme modifié dans la règle.'
   perimerScanAnon()
   await nextTick()
   try { await charger(true) }
-  catch { messagePseudo.value += ' Actualisation impossible : relisez le corpus, sans rejouer le renommage.' }
+  catch { actualisationImpossible() }
 }
 
 const suppression = ref<RegleAnon | null>(null), suppressionEnCours = ref(false)
@@ -419,8 +420,9 @@ const suppressionDisponible = computed(() => !lectureSeule.value && gesteDisponi
 const suiviSuppression = ref<SuiviSuppressionAnon | null>(null), erreurSuiviSuppression = ref<string | null>(null)
 /** Échec de la dernière vérification ou du dernier abandon ; contrairement à un suivi illisible, il n'empêche pas de reprendre. */
 const alerteSuppression = ref<string | null>(null), confirmationAbandonSuppression = ref(false)
-const abandonSuppressionPossible = computed(() => fournisseurCourant?.value === 'webdav' && !!suiviSuppression.value
-  && suiviSuppression.value.statut !== 'indetermine' && !suiviSuppression.value.regleRetiree)
+const abandonSuppressionPossible = computed(() => !erreurSuiviSuppression.value && fournisseurCourant?.value === 'webdav' && !!suiviSuppression.value
+  && suiviSuppression.value.statut !== 'indetermine' && !suiviSuppression.value.regleRetiree && !suiviSuppression.value.miroirIncomplet)
+watch(suiviSuppression, () => { confirmationAbandonSuppression.value = false }, { flush: 'sync' })
 let generationSuiviSuppression = 0, suiviSuppressionVivant = true
 async function lireSuiviSuppression() {
   const g = ++generationSuiviSuppression, revision = revisionCorpus.value
@@ -428,10 +430,11 @@ async function lireSuiviSuppression() {
   try {
     const suivi = await window.sonal.corpus.suiviSuppressionAnon()
     if (suiviSuppressionVivant && g === generationSuiviSuppression && revision === revisionCorpus.value && props.actif) {
-      suiviSuppression.value = suivi; erreurSuiviSuppression.value = null
+      if (!suivi && suiviSuppression.value) erreurSuiviSuppression.value = suiviAbsent
+      else { suiviSuppression.value = suivi; erreurSuiviSuppression.value = null }
     }
   } catch {
-    if (suiviSuppressionVivant && g === generationSuiviSuppression && revision === revisionCorpus.value && props.actif) erreurSuiviSuppression.value = 'Impossible de vérifier l’avancement. Relisez le suivi avant de continuer.'
+    if (suiviSuppressionVivant && g === generationSuiviSuppression && revision === revisionCorpus.value && props.actif) erreurSuiviSuppression.value = lectureImpossible
   }
 }
 function memoriserSuiviSuppression(suivi: SuiviSuppressionAnon) {
@@ -453,27 +456,30 @@ async function relireSuiviSuppression() {
       alerteSuppression.value = `Vérifié à ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} : la suppression reste à terminer.`
     }
   } catch (e) {
-    if (suiviSuppressionVivant && g === generationSuiviSuppression && revision === revisionCorpus.value && props.actif) alerteSuppression.value = `La vérification n’a pas abouti : ${nettoyerMessage(e)}`
+    if (suiviSuppressionVivant && g === generationSuiviSuppression && revision === revisionCorpus.value && props.actif) erreurSuiviSuppression.value = lectureImpossible
   } finally { suppressionEnCours.value = false; reprendreTirage() }
 }
 /** Abandonne la suppression restée à terminer : la règle est conservée et le corpus redevient libre. */
 async function abandonnerSuppression() {
   const s = suiviSuppression.value
-  if (!s || suppressionEnCours.value || suppression.value) return
+  if (!s || !confirmationAbandonSuppression.value || !abandonSuppressionPossible.value || suppressionEnCours.value || suppression.value) return
+  const revision = revisionCorpus.value
   const reprendreTirage = suspendreTirageAutomatique()
   suppressionEnCours.value = true; alerteSuppression.value = null
   try {
     await window.sonal.corpus.abandonnerSuppressionAnon(s.operationId)
+    if (revision !== revisionCorpus.value || s !== suiviSuppression.value) return
     confirmationAbandonSuppression.value = false
     generationSuiviSuppression++; suiviSuppression.value = null; erreurSuiviSuppression.value = null
     messagePseudo.value = s.entretiens
-      ? `Suppression abandonnée : la règle est conservée. Les choix déjà retirés dans ${s.entretiens} entretien(s) ne sont pas rétablis.`
+      ? `Suppression abandonnée : la règle est conservée. Les choix déjà retirés dans ${entretiens(s.entretiens)} ne sont pas rétablis.`
       : 'Suppression abandonnée : la règle est conservée.'
     perimerScanAnon()
     await nextTick()
     try { await charger(true) } catch { /* La liste sera relue à la prochaine actualisation. */ }
   } catch (e) {
-    alerteSuppression.value = `L’abandon n’a pas abouti : ${nettoyerMessage(e)}`
+    if (revision !== revisionCorpus.value || s !== suiviSuppression.value) return
+    confirmationAbandonSuppression.value = false; erreurSuiviSuppression.value = 'Abandon non confirmé. Vérifiez l’état de la suppression.'
   } finally { suppressionEnCours.value = false; reprendreTirage() }
 }
 async function ouvrirRepriseSuppression() {
@@ -490,11 +496,11 @@ async function ouvrirSuppression(id: string) {
 async function apresSuppression(bilan: BilanSuppressionAnon) {
   suppression.value = null; suppressionEnCours.value = false
   generationSuiviSuppression++; suiviSuppression.value = null; erreurSuiviSuppression.value = null; alerteSuppression.value = null
-  messagePseudo.value = `Suppression effectuée : ${bilan.annotations} décision(s) retirée(s), dont ${bilan.exceptions} exception(s), dans ${bilan.entretiens} entretien(s). ${bilan.inclusesRevelees} décision(s) indépendante(s) révélée(s). Mémoires et locuteurs conservés.`
+  messagePseudo.value = ['Règle supprimée.', bilan.entretiens && `${entretiens(bilan.entretiens)} mis à jour.`, reveles(bilan.inclusesRevelees)].filter(Boolean).join(' ')
   perimerScanAnon()
   await nextTick()
   try { await charger(true) }
-  catch { messagePseudo.value += ' Relisez le corpus, sans rejouer la suppression.' }
+  catch { actualisationImpossible() }
 }
 const dissociation = ref<RegleAnon | null>(null)
 const dissociationEnCours = ref(false)
@@ -508,16 +514,18 @@ async function lireSuiviDissociation() {
   try {
     const suivi = await window.sonal.corpus.suiviDissociationAnon()
     if (g === generationSuiviDissociation && revision === revisionCorpus.value && props.actif) {
-      suiviDissociation.value = suivi; erreurSuiviDissociation.value = null
+      if (!suivi && suiviDissociation.value) erreurSuiviDissociation.value = suiviAbsent
+      else { suiviDissociation.value = suivi; erreurSuiviDissociation.value = null }
     }
   } catch {
-    if (g === generationSuiviDissociation && revision === revisionCorpus.value && props.actif) erreurSuiviDissociation.value = 'Suivi indisponible. Relisez-le avant de préparer ou reprendre une dissociation.'
+    if (g === generationSuiviDissociation && revision === revisionCorpus.value && props.actif) erreurSuiviDissociation.value = lectureImpossible
   }
 }
 async function relireSuiviDissociation() {
   if (dissociationEnCours.value || dissociation.value) return
   if (!suiviDissociation.value) { await lireSuiviDissociation(); return }
   const g = ++generationSuiviDissociation, revision = revisionCorpus.value
+  const reprendreTirage = suspendreTirageAutomatique()
   dissociationEnCours.value = true
   try {
     const bilan = await window.sonal.corpus.relireSuiviDissociationAnon(suiviDissociation.value.operationId)
@@ -526,11 +534,11 @@ async function relireSuiviDissociation() {
     if (bilan.statut === 'termine') await apresDissociation(bilan)
     else suiviDissociation.value = { ...bilan, demande: suiviDissociation.value!.demande }
   } catch {
-    if (g === generationSuiviDissociation && revision === revisionCorpus.value && props.actif) erreurSuiviDissociation.value = 'Suivi indisponible. Aucun envoi autorisé avant relecture.'
-  } finally { dissociationEnCours.value = false }
+    if (g === generationSuiviDissociation && revision === revisionCorpus.value && props.actif) erreurSuiviDissociation.value = lectureImpossible
+  } finally { dissociationEnCours.value = false; reprendreTirage() }
 }
 async function ouvrirRepriseDissociation() {
-  if (!suiviDissociation.value || erreurSuiviDissociation.value || suiviDissociation.value.statut === 'indetermine' || suiviDissociation.value.regleRetiree) return
+  if (!suiviDissociation.value || erreurSuiviDissociation.value || suiviDissociation.value.statut === 'indetermine' || suiviDissociation.value.regleRetiree || suiviDissociation.value.miroirIncomplet) return
   await ouvrirDissociation(suiviDissociation.value.demande.regleId)
 }
 async function ouvrirDissociation(id: string) {
@@ -541,12 +549,12 @@ async function ouvrirDissociation(id: string) {
 }
 async function apresDissociation(bilan: BilanDissociationAnon) {
   dissociation.value = null; dissociationEnCours.value = false
-  suiviDissociation.value = null; erreurSuiviDissociation.value = null
-  messagePseudo.value = `Dissociation effectuée : ${bilan.annotations} décision(s), dont ${bilan.exceptions} exception(s), dans ${bilan.entretiens} entretien(s). Définitions locales complètes conservées ; aucun locuteur modifié.`
+  generationSuiviDissociation++; suiviDissociation.value = null; erreurSuiviDissociation.value = null
+  messagePseudo.value = bilan.entretiens ? `Règle dissociée. ${nombre(bilan.entretiens, 'entretien garde ses pseudonymes.', 'entretiens gardent leurs pseudonymes.')}` : 'Règle retirée du corpus.'
   perimerScanAnon()
   await nextTick()
   try { await charger(true) }
-  catch { messagePseudo.value += ' Relisez le corpus, sans rejouer la dissociation.' }
+  catch { actualisationImpossible() }
 }
 const creationOuverte = ref(false)
 const creationEnCours = ref(false)
@@ -566,17 +574,16 @@ async function creerDefinition(definition: DefinitionAnon) {
     const resultat = await window.sonal.corpus.regleAnonCreer(definition.entite.join(' / '), definition.pseudos, definition.categorie)
     if (contexte !== generationDetails) return
     creationOuverte.value = false
-    messagePseudo.value = resultat.existait
-      ? 'Cette entité possède déjà une règle. La définition et les entretiens sont restés inchangés.'
-      : 'Définition créée. Aucun entretien n’a été modifié.'
+    filtreRegle.value = ''; filtreCategorie.value = ''; filtreEtat.value = 'toutes'
     perimerScanAnon()
     await rafraichirScanAnon(true)
     if (scanAnonPerime.value) await rafraichirScanAnon(true)
     if (contexte !== generationDetails) return
     creationEnCours.value = false
     if (selectedRegleId.value !== resultat.regle.id) await selectionnerRegle(resultat.regle.id)
+    if (resultat.existait) messagePseudo.value = 'Cette règle existe déjà.'
   } catch (erreur) {
-    if (contexte === generationDetails) erreurCreation.value = erreur instanceof Error ? erreur.message : 'La création a échoué.'
+    if (contexte === generationDetails) erreurCreation.value = 'Création non confirmée. Vérifiez les règles du corpus.'
   } finally {
     creationEnCours.value = false
   }
@@ -586,13 +593,16 @@ async function creerDefinition(definition: DefinitionAnon) {
 const filtreRegle = ref('')
 const filtreEtat = ref<FiltreEtatAnon>('toutes')
 const filtreCategorie = ref('')
+watch(thematiquesListe, (liste) => {
+  if (!liste.includes(filtreCategorie.value)) filtreCategorie.value = ''
+})
 const tri = ref<TriAnon>('entite')
 const descendant = ref(false)
 const scanFrais = computed(() => scanAnonCharge.value && !scanAnonPerime.value && !scanAnonErreur.value)
 const collisions = computed(() => collisionsPseudos(reglesAnon.value))
 const scanFiltre = computed(() => presenterReglesAnon(reglesAnon.value, scanAnon.value, {
   recherche: filtreRegle.value, filtre: filtreEtat.value, tri: tri.value,
-  descendant: descendant.value, frais: scanFrais.value, categorie: filtreCategorie.value,
+  descendant: descendant.value, frais: scanFrais.value, categorie: filtreCategorie.value, categories: thematiquesListe.value,
 }))
 function trier(colonne: TriAnon) {
   descendant.value = tri.value === colonne ? !descendant.value : false
@@ -651,16 +661,15 @@ const validationEnCours = ref(false)
 async function valider(): Promise<boolean> {
   if (validationEnCours.value) return false
   if (!occurrenceEditable('')) {
-    messagePseudo.value = 'La modification des entretiens n’est pas disponible sur ce corpus.'
+    erreurPseudo.value = 'La modification des entretiens n’est pas disponible sur ce corpus.'
     return false
   }
   const s = scanPourRegle.value
   if (!s) return true
   const diff = construireDiff(s.regle.id, details.value, cochees.value, exceptions.value, variantesChoisies.value)
-  if (diff.cibles.length === 0) {
-    messagePseudo.value = 'Aucun changement à valider.'
-    return true
-  }
+  if (diff.cibles.length === 0) return true
+  const generation = generationDetails
+  effacerBilan(); erreurPseudo.value = ''
   const etatAvant = {
     cochees: JSON.parse(JSON.stringify(cochees.value)),
     exceptions: JSON.parse(JSON.stringify(exceptions.value)),
@@ -669,28 +678,19 @@ async function valider(): Promise<boolean> {
   validationEnCours.value = true
   try {
     const res = await window.sonal.corpus.appliquerRegleAnonLot(diff.cibles)
-    const touches = res.succes.filter((x) => x.nb > 0)
-    const parties: string[] = []
-    if (touches.length > 0) {
-      const nb = touches.reduce((total, entretien) => total + entretien.nb, 0)
-      const bilan = touches.reduce((total, entretien) => {
-        for (const action of ['poses', 'retraits', 'variantes', 'exceptionsAjoutees', 'exceptionsRetirees'] as const) total[action] += entretien.actions[action] ?? 0
-        return total
-      }, { poses: 0, retraits: 0, variantes: 0, exceptionsAjoutees: 0, exceptionsRetirees: 0 })
-      const detail = [
-        bilan.poses && `${bilan.poses} anonymisée(s)`,
-        bilan.variantes && `${bilan.variantes} variante(s) changée(s)`,
-        bilan.retraits && `${bilan.retraits} retrait(s)`,
-        bilan.exceptionsAjoutees && `${bilan.exceptionsAjoutees} exception(s) ajoutée(s)`,
-        bilan.exceptionsRetirees && `${bilan.exceptionsRetirees} exception(s) retirée(s)`,
-      ].filter(Boolean).join(', ')
-      parties.push(`✓ ${nb} changement(s) enregistré(s) (${detail}) dans ${touches.length} entretien(s) : ` +
-        touches.map((x) => membership.value[x.id]?.titre ?? x.id).join(', ') + '.')
-    }
-    for (const e of res.echecs) parties.push(`✗ ${membership.value[e.id]?.titre ?? e.id} : ${e.raison}`)
-    messagePseudo.value = parties.join(' ') || 'Aucun changement effectué.'
+    if (generation !== generationDetails) return false
+    const touches = res.succes.filter(x => x.nb > 0)
+    const titre = (id: string) => membership.value[id]?.titre || 'Entretien sans titre'
+    const resume = bilanLot(touches.length, res.echecs.length)
+    if (res.echecs.length) erreurPseudo.value = resume
+    else messagePseudo.value = resume
+    detailLot.value = [
+      ...res.echecs.map(e => titre(e.id) + ' : à vérifier dans l’entretien.'),
+      ...touches.map(e => titre(e.id) + ' : ' + nombre(e.nb, 'changement enregistré', 'changements enregistrés') + '.'),
+    ]
     perimerScanAnon()
     await rafraichirScanAnon()
+    if (generation !== generationDetails) return false
     const idsEnEchec = new Set(res.echecs.map((e) => e.id))
     for (const id of Object.keys(details.value)) {
       if (idsEnEchec.has(id)) {
@@ -708,7 +708,8 @@ async function valider(): Promise<boolean> {
     }
     return !aDesChangements.value
   } catch {
-    messagePseudo.value = 'Validation interrompue. Actualisez pour vérifier les changements avant de recommencer.'
+    if (generation !== generationDetails) return false
+    erreurPseudo.value = 'Enregistrement interrompu. Actualisez le corpus pour vérifier les changements.'
     perimerScanAnon()
     return false
   } finally {
@@ -808,7 +809,7 @@ watch(() => [props.actif, demandeSuiviOperation?.value], async () => {
     if (!regle) throw new Error('Règle absente')
     renommage.value = { regle: JSON.parse(JSON.stringify(regle)) as RegleAnon, pseudo: suivi.demande.ancienPseudo }
   } catch {
-    if (props.actif && revision === revisionCorpus.value) messagePseudo.value = 'Impossible d’ouvrir le changement de pseudonyme. Actualisez le corpus, puis réessayez.'
+    if (props.actif && revision === revisionCorpus.value) erreurPseudo.value = 'Impossible d’ouvrir le changement de pseudonyme. Actualisez le corpus, puis réessayez.'
   }
 }, { immediate: true })
 // Modification demandée depuis un entretien : le bilan correspondant s'ouvre déjà rempli.
@@ -821,7 +822,7 @@ watch(() => [props.actif, demandeEditionRegleAnon?.value], async () => {
   const disponible = demande.type === 'renommage' ? renommageDisponible.value
     : demande.type === 'retrait-variante' ? retraitVarianteDisponible.value : retraitAliasDisponible.value
   if (!props.actif || revisionCorpus.value !== demande.revision || !regle || !disponible) {
-    messagePseudo.value = 'La règle a changé ou cette modification n’est pas disponible. Rien n’a été modifié.'
+    erreurPseudo.value = 'La règle a changé ou cette modification n’est pas disponible. Rien n’a été modifié.'
     return
   }
   const copie = JSON.parse(JSON.stringify(regle)) as RegleAnon
@@ -836,7 +837,12 @@ watch(() => [props.actif, demandeDissociationAnon?.value], async () => {
   await charger(true)
   if (props.actif && revisionCorpus.value === demande.revision) await ouvrirDissociation(demande.regleId)
 }, { immediate: true })
+watch(revisionCorpus, () => {
+  generationDetails++; erreurPseudo.value = ''; effacerBilan()
+  renommage.value = null; dissociation.value = null; retraitAlias.value = null; echangesMode.value = null; creationOuverte.value = false
+})
 watch(() => [props.actif, revisionCorpus.value, fournisseurCourant?.value], () => {
+  if (!erreurPseudo.value) effacerBilan()
   generationSuiviRetrait++; suiviRetraitVariante.value = null; erreurSuiviRetraitVariante.value = null
   retraitVariante.value = null; retraitVarianteEnCours.value = false
   void lireSuiviRetraitVariante()
@@ -880,12 +886,13 @@ watch(scanAnonCharge, (charge) => {
   suppression.value = null
   suppressionEnCours.value = false
 }, { flush: 'sync' })
-async function actualiserPanneau() {
-  await charger(true)
+async function actualiserPanneau(force = true) {
+  // Un tirage sans changement ne périme pas les compteurs.
+  if (force || !scanFrais.value) await charger(true)
   if (props.actif && !retraitVariante.value && !retraitVarianteEnCours.value && !ajoutVarianteEnCours.value) await lireSuiviRetraitVariante()
 }
 watch(dernierTirage, () => {
-  if (props.actif && vue.value === 'corpus') void actualiserPanneau()
+  if (props.actif && vue.value === 'corpus') void actualiserPanneau(false)
 })
 function surResize() { bornerLargeur() }
 onMounted(() => {
@@ -907,7 +914,7 @@ onUnmounted(() => {
         titre="Pseudonymisation"
         aide="Les règles partagées par tous les entretiens du corpus."
       >
-          <button class="actualiser-pseudo" :disabled="scanAnonEnCours" @click="actualiserPanneau">{{ scanAnonEnCours ? 'Actualisation…' : '⟳ Actualiser' }}</button>
+          <button class="actualiser-pseudo" :disabled="scanAnonEnCours" @click="actualiserPanneau()">{{ scanAnonEnCours ? 'Actualisation…' : '⟳ Actualiser' }}</button>
           <div class="pseudo-outils-regles">
             <button aria-label="Import règles" title="Importer des règles ou des pseudonymes depuis un fichier" @click="ouvrirEchanges('import')">Import règles <span aria-hidden="true">📥</span></button>
             <button aria-label="Export règles" title="Exporter une table de règles et de pseudonymes" @click="ouvrirEchanges('export')">Export règles <span aria-hidden="true">📤</span></button>
@@ -918,96 +925,102 @@ onUnmounted(() => {
       <LegendeAnon v-if="legendeOuverte" />
       <section ref="panneau" v-hauteur-disponible class="pseudo-panneau pseudo-deux-col" :class="{ vertical: dispositionVerticale }" :style="{ '--pseudo-gauche-w': largeurGauche + 'px' }" :aria-busy="scanAnonEnCours">
         <div class="pseudo-haut">
-          <p v-if="messagePseudo && !scanPourRegle" class="pseudo-message" role="status">{{ messagePseudo }}</p>
+          <p v-if="lectureSeule" role="status">Vous pouvez consulter les règles, mais pas les modifier.</p>
+          <div v-if="erreurPseudo" class="pseudo-erreur" role="alert">{{ erreurPseudo }}</div>
+          <div v-if="messagePseudo" class="pseudo-message" role="status">
+            {{ messagePseudo }} <button aria-label="Fermer le bilan" @click="effacerBilan">×</button>
+          </div>
+          <details v-if="detailLot.length"><summary>Voir le détail</summary><ul><li v-for="(ligne, i) in detailLot" :key="i">{{ ligne }}</li></ul></details>
 
           <!-- Paramètres partagés par la pseudonymisation des entretiens. -->
-          <div v-if="parametresOuverts" id="parametres-pseudonymisation" class="pseudo-params">
-            <b>Priorité de validation</b>
+          <fieldset v-if="parametresOuverts" id="parametres-pseudonymisation" class="pseudo-params"
+            :disabled="lectureSeule || enregistrementParametres" @change="enregistrerParametres">
+            <p v-if="erreurParametres" class="pseudo-erreur" role="alert">{{ erreurParametres }}</p>
+            <b>Portée de la touche Entrée</b>
             <div class="pseudo-params-bloc">
-              <label><input v-model="prioriteLocale" type="radio" value="corpus" /> Corpus — Entrée crée la règle partagée, Maj+Entrée reste sur l'entretien</label>
-              <label><input v-model="prioriteLocale" type="radio" value="entretien" /> Entretien — Entrée pose dans l'entretien courant, Maj+Entrée pousse au corpus</label>
+              <label><input v-model="prioriteLocale" type="radio" value="corpus" /> Partager la règle avec le corpus</label>
+              <label><input v-model="prioriteLocale" type="radio" value="entretien" /> Pseudonymiser dans cet entretien uniquement</label>
               <p class="pseudo-params-hint">
-                Décide quelle portée la touche Entrée applique sur une ligne du tableau anon d'un entretien.
+                Maj+Entrée applique l’autre choix.
               </p>
             </div>
             <b class="pseudo-params-titre">Mots de liaison et articles</b>
             <div class="pseudo-params-bloc">
-              <label><input v-model="motsLiaisonActif" type="checkbox" @change="committerMotsLiaison" /> Activer la détection (« à Lyon » → proposer « Lyon »)</label>
+              <label><input v-model="motsLiaisonActif" type="checkbox" /> Activer la détection (« à Lyon » → proposer « Lyon »)</label>
               <template v-if="motsLiaisonActif">
                 <input
                   v-model="motsLiaisonListe"
                   type="text"
                   class="pseudo-params-liste"
                   placeholder="à, de, du, au, chez…"
-                  @change="committerMotsLiaison"
+                  aria-label="Mots de liaison et articles"
                 />
-                <p class="pseudo-params-hint">Mots séparés par des espaces ou des virgules. La proposition à la validation arrive avec le livrable dédié.</p>
+                <p class="pseudo-params-hint">Mots séparés par des espaces ou des virgules.</p>
               </template>
             </div>
-            <b class="pseudo-params-titre">Thématiques d'entités</b>
+            <b class="pseudo-params-titre">Catégories</b>
             <div class="pseudo-params-bloc">
-              <label><input v-model="thematiquesActif" type="checkbox" @change="committerThematiques" /> Activer les catégories (PER, LOC…)</label>
+              <label><input v-model="thematiquesActif" type="checkbox" /> Activer les catégories (PER, LOC…)</label>
               <template v-if="thematiquesActif">
                 <input
                   v-model="thematiquesListeTexte"
                   type="text"
                   class="pseudo-params-liste"
                   placeholder="PER, LOC, ORG, DAT"
-                  @change="committerThematiques"
+                  aria-label="Catégories d’entités"
                 />
-                <p class="pseudo-params-hint">
-                  Catégories séparées par des espaces ou des virgules. Dans la recherche,
-                  saisir exactement un nom de catégorie filtre le tableau dessus.
+                <p v-if="!thematiquesListeTexte.trim()" class="pseudo-params-hint">Ajoutez au moins une catégorie pour afficher le sélecteur.</p>
+                <p v-else class="pseudo-params-hint">
+                  Séparez les catégories par des espaces ou des virgules. Dans l’entretien ou le corpus,
+                  choisissez une catégorie sur chaque ligne. Tapez son nom dans la recherche pour filtrer les lignes.
                 </p>
               </template>
             </div>
-          </div>
+          </fieldset>
           <div v-if="!reglesAnon.length" class="pseudo-filtres">
             <select aria-label="Filtre d’état" disabled><option>Toutes les règles</option></select>
             <button class="ajouter-regle" :disabled="!creationDisponible || creationEnCours" @click="ouvrirCreation">Ajouter une règle</button>
           </div>
-          <p v-if="scanAnonPerime && scanAnonCharge" class="pseudo-hint" role="status">Résultat périmé : actualisez avant de vous fier aux compteurs.</p>
-          <p v-if="scanAnonErreur && scanAnonCharge" class="pseudo-erreur" role="alert">{{ scanAnonErreur }} Le dernier résultat lisible reste affiché et peut ne plus être à jour.</p>
-          <section v-if="suiviRetraitVariante || erreurSuiviRetraitVariante" class="pseudo-suivi" role="status">
+          <p v-if="scanAnonPerime && scanAnonCharge && !scanAnonErreur" class="pseudo-hint" role="status">Les compteurs ne sont plus à jour.</p>
+          <p v-if="scanAnonErreur && scanAnonCharge" class="pseudo-erreur" role="alert">{{ scanAnonErreur }} Les derniers compteurs connus restent affichés.</p>
+          <section v-if="!retraitVariante && (suiviRetraitVariante || erreurSuiviRetraitVariante)" class="pseudo-suivi" role="status">
             <h3>Retrait de variante à terminer</h3>
-            <p v-if="suiviRetraitVariante">{{ suiviRetraitVariante.annotations }} choix remplacé(s) dans {{ suiviRetraitVariante.entretiens }} entretien(s). {{ suiviRetraitVariante.varianteRetiree || suiviRetraitVariante.miroirIncomplet ? 'Les remplacements sont enregistrés ; il reste à actualiser votre copie du corpus.' : 'Le retrait de la variante n’est pas encore terminé.' }}</p>
-            <p v-if="suiviRetraitVariante?.statut === 'indetermine'">Le serveur n’a pas confirmé le résultat. Vérifiez l’état avant de continuer.</p>
+            <p v-if="suiviRetraitVariante">{{ avancement(suiviRetraitVariante, !!erreurSuiviRetraitVariante) }}</p>
             <p v-if="erreurSuiviRetraitVariante" role="alert">{{ erreurSuiviRetraitVariante }}</p>
             <div class="pseudo-suivi-actions">
               <button :disabled="retraitVarianteEnCours || !!retraitVariante || ajoutVarianteEnCours" @click="relireSuiviRetraitVariante">Vérifier l’état</button>
-              <button v-if="suiviRetraitVariante" :disabled="retraitVarianteEnCours || !!retraitVariante || ajoutVarianteEnCours" @click="ouvrirSuiviRetraitVariante">Voir le retrait</button>
+              <button v-if="suiviRetraitVariante && !erreurSuiviRetraitVariante && suiviRetraitVariante.statut !== 'indetermine' && !suiviRetraitVariante.miroirIncomplet && !suiviRetraitVariante.varianteRetiree" :disabled="retraitVarianteEnCours || !!retraitVariante || ajoutVarianteEnCours" @click="ouvrirSuiviRetraitVariante">Voir le retrait</button>
             </div>
           </section>
-          <section v-if="suiviSuppression || erreurSuiviSuppression" class="pseudo-suivi" role="status">
+          <section v-if="!suppression && (suiviSuppression || erreurSuiviSuppression)" class="pseudo-suivi" role="status">
             <h3>Suppression de règle à terminer</h3>
-            <p v-if="suiviSuppression">{{ suiviSuppression.annotations }} choix retiré(s) dans {{ suiviSuppression.entretiens }} entretien(s). {{ suiviSuppression.regleRetiree || suiviSuppression.miroirIncomplet ? 'Les suppressions sont enregistrées ; il reste à actualiser votre copie du corpus.' : 'La règle n’est pas encore supprimée.' }}</p>
-            <p v-if="suiviSuppression?.statut === 'indetermine'">Le serveur n’a pas confirmé le résultat. Vérifiez l’état avant de continuer.</p>
+            <p v-if="suiviSuppression">{{ avancement(suiviSuppression, !!erreurSuiviSuppression) }}</p>
             <p v-if="erreurSuiviSuppression" role="alert">{{ erreurSuiviSuppression }}</p>
             <p v-if="alerteSuppression" role="alert">{{ alerteSuppression }}</p>
             <div v-if="confirmationAbandonSuppression && suiviSuppression" class="pseudo-suivi-confirmation" role="alert">
               <p>
-                La règle sera conservée et le corpus redeviendra disponible pour les autres modifications.
-                <template v-if="suiviSuppression.entretiens">Les choix déjà retirés dans {{ suiviSuppression.entretiens }} entretien(s) ne seront pas rétablis.</template>
+                La règle sera conservée.
+                <template v-if="suiviSuppression.entretiens">Les choix déjà retirés dans {{ entretiens(suiviSuppression.entretiens) }} ne seront pas rétablis.</template>
               </p>
               <div class="pseudo-suivi-actions">
                 <button class="danger" :disabled="suppressionEnCours" @click="abandonnerSuppression">Abandonner la suppression</button>
-                <button :disabled="suppressionEnCours" @click="confirmationAbandonSuppression = false">Annuler</button>
+                <button :disabled="suppressionEnCours" @click="confirmationAbandonSuppression = false">Retour</button>
               </div>
             </div>
             <div v-else class="pseudo-suivi-actions">
               <button :disabled="suppressionEnCours || !!suppression" @click="relireSuiviSuppression">Vérifier l’état</button>
-              <button v-if="suiviSuppression" :disabled="!suppressionDisponible || suppressionEnCours || !!suppression || !!erreurSuiviSuppression || suiviSuppression.statut === 'indetermine' || suiviSuppression.regleRetiree || suiviSuppression.miroirIncomplet" @click="ouvrirRepriseSuppression">Reprendre la suppression</button>
+              <button v-if="suiviSuppression && !erreurSuiviSuppression && suiviSuppression.statut !== 'indetermine' && !suiviSuppression.regleRetiree && !suiviSuppression.miroirIncomplet" :disabled="!suppressionDisponible || suppressionEnCours || !!suppression" @click="ouvrirRepriseSuppression">Reprendre la suppression</button>
               <button v-if="abandonSuppressionPossible" :disabled="suppressionEnCours || !!suppression" @click="confirmationAbandonSuppression = true">Abandonner…</button>
             </div>
           </section>
-          <section v-if="suiviDissociation || erreurSuiviDissociation" class="pseudo-suivi" role="status">
-            <h3>Séparation des pseudonymes à terminer</h3>
-            <p v-if="suiviDissociation">{{ suiviDissociation.entretiens }} entretien(s) mis à jour. {{ suiviDissociation.regleRetiree ? 'Les changements sont enregistrés ; il reste à actualiser votre copie du corpus.' : 'La modification n’est pas encore terminée.' }}</p>
-            <p v-if="suiviDissociation?.statut === 'indetermine'">Le résultat du dernier enregistrement reste à vérifier avant de continuer.</p>
+          <section v-if="!dissociation && (suiviDissociation || erreurSuiviDissociation)" class="pseudo-suivi" role="status">
+            <h3>Dissociation à terminer</h3>
+            <p v-if="suiviDissociation">{{ avancement(suiviDissociation, !!erreurSuiviDissociation) }}</p>
             <p v-if="erreurSuiviDissociation" role="alert">{{ erreurSuiviDissociation }}</p>
             <div class="pseudo-suivi-actions">
-              <button :disabled="dissociationEnCours || !!dissociation" @click="relireSuiviDissociation">Vérifier l’état</button>
-              <button v-if="suiviDissociation" :disabled="!dissociationDisponible || dissociationEnCours || !!dissociation || !!erreurSuiviDissociation || suiviDissociation.statut === 'indetermine' || suiviDissociation.regleRetiree" @click="ouvrirRepriseDissociation">Reprendre la séparation</button>
+              <p v-if="suiviDissociation?.miroirIncomplet && fournisseurCourant === 'gitlab'">Rouvrez le corpus sans refaire la dissociation.</p>
+              <button v-else :disabled="dissociationEnCours || !!dissociation" @click="relireSuiviDissociation">Vérifier l’état</button>
+              <button v-if="suiviDissociation && !erreurSuiviDissociation && suiviDissociation.statut !== 'indetermine' && !suiviDissociation.regleRetiree && !suiviDissociation.miroirIncomplet" :disabled="!dissociationDisponible || dissociationEnCours || !!dissociation" @click="ouvrirRepriseDissociation">Reprendre la dissociation</button>
             </div>
           </section>
         </div>
@@ -1034,7 +1047,7 @@ onUnmounted(() => {
                   <option value="exceptions">Avec exceptions</option>
                   <option value="traitees">Entièrement traitées</option>
                   <option value="inutilisees">Inutilisées</option>
-                  <option value="collisions">Collisions de pseudo</option>
+                  <option value="collisions">Même pseudonyme</option>
                 </select>
                 <button class="ajouter-regle" :disabled="!creationDisponible || creationEnCours" :title="creationDisponible ? 'Ajouter une règle sans modifier les textes' : 'Ajout indisponible pour ce corpus'" @click="ouvrirCreation">Ajouter une règle</button>
                 <select v-if="thematiquesListe.length" v-model="filtreCategorie" aria-label="Filtre de catégorie">
@@ -1051,8 +1064,7 @@ onUnmounted(() => {
               />
               <!-- Compteur de règles affichées / total (barre de filtrage). -->
               <div class="pseudo-compteur">
-                {{ scanFiltre.length }} / {{ reglesAnon.length }}
-                règle(s)
+                {{ scanFiltre.length }} / {{ nombre(reglesAnon.length, 'règle') }}
               </div>
               <!-- La table défile SEULE : recherche et compteur restent visibles,
                    l'en-tête des colonnes est épinglé en haut du défilement. -->
@@ -1065,23 +1077,19 @@ onUnmounted(() => {
             <!-- Contenu principal : entretiens et occurrences de la règle choisie. -->
             <section ref="detailWrap" class="pseudo-droite" aria-label="Détail de la règle">
               <div v-if="!scanPourRegle" class="pseudo-droite-vide">
-                Clique sur la loupe 🔍 d'une règle pour voir les entretiens concernés et valider les occurrences.
+                Cliquez sur la loupe 🔍 pour voir les passages concernés.
               </div>
               <template v-else>
                 <div class="pseudo-detail-tete">
                   <b>« {{ scanPourRegle.regle.entite.join(' / ') }} »</b>
                   <span class="pseudo-detail-pseudos">{{ scanPourRegle.regle.pseudos.join(' / ') }}</span>
                 </div>
-                <p v-if="messagePseudo" class="pseudo-message">{{ messagePseudo }}</p>
+
                 <BadgesAnon :compteurs="scanPourRegle.total" :variantes="scanPourRegle.variantes" :frais="scanFrais" />
-                <p v-if="scanPourRegle.regle.pseudos.length > 1" class="pseudo-aide">
-                  Plusieurs variantes : choisissez la variante de chaque passage dans son menu.
-                  Cochée = anonymisée, décochée = à traiter ; le 🚫 de droite met en exception. Ajuste puis Valide.
+                <p class="pseudo-aide">Cochez pour pseudonymiser. Utilisez 🚫 pour laisser en clair.
+                  <template v-if="scanPourRegle.regle.pseudos.length > 1">Choisir une variante coche le passage.</template>
                 </p>
-                <p v-else class="pseudo-aide">
-                  Déplie un entretien : cochée = anonymisée, décochée = à traiter ;
-                  le 🚫 de droite met en exception. Ajuste puis Valide.
-                </p>
+
                 <ul class="pseudo-ent-list">
                   <li
                     v-for="e in entretiensRegle()"
@@ -1100,7 +1108,7 @@ onUnmounted(() => {
                         @change="toutCocherEnt(e.id)"
                       />
                       <button class="acc-titre" :title="e.titre" :aria-expanded="deplie === e.id" :aria-controls="`occurrences-${e.id}`" @click.stop="basculerDepli(e.id)">{{ e.titre }}</button>
-                      <span v-if="badgeVerrou(e.id)" class="pseudo-cpt verrou" :title="`Verrou tenu par ${badgeVerrou(e.id)!.userId}`">🔒</span>
+                      <span v-if="badgeVerrou(e.id)" class="pseudo-cpt verrou" title="Entretien en cours de modification" aria-label="Entretien en cours de modification">🔒</span>
                       <BadgesAnon :compteurs="e" :frais="scanFrais" />
                       <span class="acc-fleche" :class="{ ouvert: deplie === e.id }">▼</span>
                     </div>
@@ -1121,7 +1129,7 @@ onUnmounted(() => {
                           type="checkbox"
                           checked
                           disabled
-                          title="Absorbée par une entité plus large — non modifiable ici"
+                          title="Déjà masqué par une expression plus longue"
                         />
                         <!-- Exception : icône 🚫 à GAUCHE, clic = la retirer. -->
                         <button
@@ -1138,9 +1146,9 @@ onUnmounted(() => {
                           v-else
                           type="checkbox"
                           :checked="estCochee(e.id, o)"
-                          :aria-label="`Anonymiser ${o.match}`"
+                          :aria-label="`Pseudonymiser ${o.match}`"
                           :disabled="!occurrenceEditable(e.id, o)"
-                          :title="o.motif ?? 'Cochée = anonymiser cette occurrence'"
+                          :title="o.motif ?? 'Cochez pour pseudonymiser. Décochez pour remettre à traiter.'"
                           @click.stop
                           @change="basculerCoche(e.id, o)"
                         />
@@ -1155,14 +1163,14 @@ onUnmounted(() => {
                             title="Variante de pseudonyme pour ce passage ; la choisir pseudonymise le passage"
                             @click.stop
                             @change="choisirVariante(e.id, o, ($event.target as HTMLSelectElement).value)"
-                          ><option v-for="v in scanPourRegle.regle.pseudos" :key="v" :value="v">{{ v }}</option></select><span v-else-if="etatOcc(e.id, o) === 'anon'" class="occ-pseudo">[{{ o.pseudo || scanPourRegle.regle.pseudos[0] }}]</span><span v-if="o.etat === 'incl'" class="occ-note" :title="o.inclusePar">(incluse)</span><span class="ctx">{{ o.apres }}</span>
+                          ><option v-for="v in scanPourRegle.regle.pseudos" :key="v" :value="v">{{ v }}</option></select><span v-else-if="etatOcc(e.id, o) === 'anon'" class="occ-pseudo">[{{ o.pseudo || scanPourRegle.regle.pseudos[0] }}]</span><span v-if="o.etat === 'incl'" class="occ-note"> (déjà masqué{{ o.inclusePar ? ` dans « ${o.inclusePar} »` : '' }})</span><span class="ctx">{{ o.apres }}</span>
                         </span>
                         <!-- 🚫 droit : disponible seulement si la case est cochée. -->
                         <button
                           v-if="o.etat !== 'incl' && estCochee(e.id, o)"
                           class="occ-exc-btn"
                           :disabled="!occurrenceEditable(e.id, o)"
-                          title="Marquer comme exception (ne pas anonymiser)"
+                          title="Laisser en clair (exception)"
                           @click.stop="demanderException(e.id, o)"
                         >🚫</button>
                         <button class="pseudo-ouvrir" :aria-label="`Ouvrir l’entretien à l’occurrence ${o.match}`" title="Ouvrir cet entretien à cette occurrence" @click.stop="ouvrirOccurrence(e.id, o.from)">↗</button>
@@ -1174,30 +1182,29 @@ onUnmounted(() => {
                   <button
                     class="pseudo-appliquer"
                     :disabled="!occurrenceEditable('') || !aDesChangements"
-                    :title="!pseudonymisationLigneEditable('') ? 'Modification des entretiens indisponible' : 'Enregistre les changements cochés : poses, retraits et exceptions'"
+                    :title="!pseudonymisationLigneEditable('') ? 'Modification des entretiens indisponible' : 'Enregistrer les changements des passages'"
                     @click="valider"
-                  >{{ validationEnCours ? 'Validation…' : 'Valider' }}</button>
+                  >{{ validationEnCours ? 'Enregistrement…' : 'Enregistrer' }}</button>
                   <button :disabled="validationEnCours || !aDesChangements" @click="abandonner">Abandonner</button>
                 </div>
               </template>
             </section>
           </template>
       </section>
-      <SuppressionRegleAnon v-if="suppression" :regle="suppression" :disponible="suppressionDisponible && !erreurSuiviSuppression" :contexte="revisionCorpus" :fournisseur="fournisseurCourant" :suivi="suiviSuppression" @fermer="suppression = null" @activite="suppressionEnCours = $event" @partiel="memoriserSuiviSuppression" @termine="apresSuppression" />
-      <DissociationRegleAnon v-if="dissociation" :regle="dissociation" :disponible="dissociationDisponible" :fournisseur="fournisseurCourant" :suivi="suiviDissociation" @fermer="dissociation = null" @activite="dissociationEnCours = $event" @partiel="suiviDissociation = $event" @termine="apresDissociation" />
+      <SuppressionRegleAnon :titres="membership" v-if="suppression" :regle="suppression" :disponible="suppressionDisponible && !erreurSuiviSuppression" :contexte="revisionCorpus" :fournisseur="fournisseurCourant" :suivi="suiviSuppression" @fermer="suppression = null" @activite="suppressionEnCours = $event" @partiel="memoriserSuiviSuppression" @termine="apresSuppression" />
+      <DissociationRegleAnon :titres="membership" v-if="dissociation" :regle="dissociation" :disponible="dissociationDisponible" :fournisseur="fournisseurCourant" :suivi="suiviDissociation" @fermer="dissociation = null" @activite="dissociationEnCours = $event" @partiel="suiviDissociation = $event" @termine="apresDissociation" />
       <EditionPseudosAnon v-if="ajoutVariante" :volet="voletEdition" :regle="ajoutVariante" :ajout-disponible="ajoutVarianteDisponible" :renommage-disponible="renommageDisponible" :retrait-disponible="retraitVarianteDisponible" :retrait-alias-disponible="retraitAliasDisponible" :contexte="revisionCorpus" @fermer="ajoutVariante = null" @activite="ajoutVarianteEnCours = $event" @termine="apresAjoutVariante" @renommer="renommerDepuisEdition" @retirer="retirerDepuisEdition" @retirer-alias="retirerAliasDepuisEdition" />
-      <RetraitAliasAnon v-if="retraitAlias" :regle="retraitAlias.regle" :alias="retraitAlias.alias" :disponible="retraitAliasDisponible" :contexte="revisionCorpus" @fermer="retraitAlias = null" @activite="retraitAliasEnCours = $event" @termine="apresRetraitAlias" />
-      <RetraitVarianteAnon v-if="retraitVariante" :demande="retraitVariante" :disponible="retraitVarianteDisponible" :contexte="revisionCorpus" :fournisseur="fournisseurCourant" :suivi="suiviRetraitVariante" @fermer="retraitVariante = null" @activite="retraitVarianteEnCours = $event" @partiel="memoriserSuiviRetraitVariante" @termine="apresRetraitVariante" />
-      <RenommageVarianteAnon v-if="renommage" :regle="renommage.regle" :ancien-pseudo="renommage.pseudo" :nouveau-pseudo="renommage.nouveau" :disponible="renommageDisponible" :fournisseur="fournisseurCourant ?? 'local'" @fermer="renommage = null" @activite="renommageEnCours = $event" @termine="apresRenommage" />
+      <RetraitAliasAnon v-if="retraitAlias" :distant="!!fournisseurCourant" :regle="retraitAlias.regle" :alias="retraitAlias.alias" :disponible="retraitAliasDisponible" :contexte="revisionCorpus" @fermer="retraitAlias = null" @activite="retraitAliasEnCours = $event" @termine="apresRetraitAlias" />
+      <RetraitVarianteAnon :titres="membership" v-if="retraitVariante" :demande="retraitVariante" :disponible="retraitVarianteDisponible" :contexte="revisionCorpus" :fournisseur="fournisseurCourant" :suivi="suiviRetraitVariante" @fermer="retraitVariante = null" @activite="retraitVarianteEnCours = $event" @partiel="memoriserSuiviRetraitVariante" @termine="apresRetraitVariante" />
+      <RenommageVarianteAnon :titres="membership" v-if="renommage" :regle="renommage.regle" :ancien-pseudo="renommage.pseudo" :nouveau-pseudo="renommage.nouveau" :disponible="renommageDisponible" :fournisseur="fournisseurCourant ?? 'local'" @fermer="renommage = null" @activite="renommageEnCours = $event" @termine="apresRenommage" />
       <EchangesCorrespondances v-if="echangesMode" :mode="echangesMode" :import-disponible="creationDisponible" :reprise-disponible="!!repriseImportPossible?.()" @fermer="echangesMode = null" @repris="signalerServeurJoignable?.()" @activite="echangesEnCours = $event" @importe="apresImport" />
       <FormulaireRegleAnon v-if="creationOuverte" :categories="thematiquesListe" :en-cours="creationEnCours" :erreur="erreurCreation" @creer="creerDefinition" @fermer="creationOuverte = false" />
-      <div v-if="gardeOuverte" class="garde-fond" role="dialog" aria-modal="true" aria-labelledby="garde-anon-titre">
+      <div v-if="gardeOuverte" v-dialogue-anon @keydown.esc.stop.prevent="choisirGarde('rester')" class="garde-fond" role="dialog" aria-modal="true" aria-labelledby="garde-anon-titre">
         <div class="garde-dialogue">
-          <h3 id="garde-anon-titre">Changements non validés</h3>
-          <p>Validez ou abandonnez les changements avant de quitter la pseudonymisation.</p>
+          <h3 id="garde-anon-titre">Des changements ne sont pas enregistrés.</h3>
           <div class="garde-actions">
-            <button class="pseudo-appliquer" @click="choisirGarde('valider')">Valider</button>
-            <button @click="choisirGarde('abandonner')">Abandonner</button>
+            <button class="pseudo-appliquer" :disabled="!occurrenceEditable('')" @click="choisirGarde('valider')">Enregistrer</button>
+            <button @click="choisirGarde('abandonner')">Abandonner les changements</button>
             <button @click="choisirGarde('rester')">Rester</button>
           </div>
         </div>
@@ -1225,6 +1232,7 @@ onUnmounted(() => {
   min-height: min-content;
 }
 .pseudo-haut { grid-column: 1 / -1; grid-row: 1; }
+.pseudo-haut, .pseudo-aide { font-size: .8rem; line-height: 1.4; }
 .pseudo-vide { grid-column: 1 / -1; grid-row: 2; }
 .pseudo-gauche {
   box-sizing: border-box;
@@ -1269,7 +1277,6 @@ onUnmounted(() => {
   font-size: 0.8rem;
 }
 .pseudo-message {
-  font-size: 0.82rem;
   color: #2e7d32;
   margin: 0.2rem 0 0;
 }
@@ -1554,7 +1561,7 @@ onUnmounted(() => {
 .pseudo-vide { color: #666; font-size: 0.9rem; }
 .pseudo-hint { color: #999; font-size: 0.78rem; margin-top: 0.4rem; }
 /* Opération restée à terminer : texte lisible et boutons à leur couleur normale. */
-.pseudo-suivi { margin: 0.6rem 0; padding: 0.6rem 0.8rem; border: 1px solid #c89735; border-radius: 6px; background: #fff8e8; color: #49320b; font-size: 0.85rem; }
+.pseudo-suivi { margin: 0.6rem 0; padding: 0.6rem 0.8rem; border: 1px solid #c89735; border-radius: 6px; background: #fff8e8; color: #49320b; }
 .pseudo-suivi h3 { margin: 0 0 0.3rem; font-size: 0.9rem; }
 .pseudo-suivi p { margin: 0.3rem 0; }
 .pseudo-suivi-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.4rem; }
@@ -1593,14 +1600,14 @@ onUnmounted(() => {
 .pseudo-tete { flex-wrap: wrap; gap: .5rem; }
 .ajouter-regle { border: 1px solid #1565c0; border-radius: 5px; background: white; padding: .3rem .55rem; cursor: pointer; }
 .ajouter-regle:disabled { border-color: #bbb; color: #888; cursor: not-allowed; }
-.pseudo-erreur { color: #b3261e; font-size: .82rem; }
+.pseudo-erreur { color: #b3261e; font-size: .8rem; }
 .pseudo-premiere-erreur { text-align: center; }
 .pseudo-premiere-erreur p { color: #b3261e; }
 .pseudo-filtres { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-bottom: .4rem; }
 .pseudo-filtres select { min-width: 0; max-width: 100%; padding: .3rem; }
 .garde-fond { position: fixed; inset: 0; z-index: 200; display: grid; place-items: center; background: rgba(0,0,0,.35); }
 .garde-dialogue { width: min(440px, 90vw); background: white; border-radius: 8px; padding: 1rem; box-shadow: 0 8px 30px rgba(0,0,0,.3); }
-.garde-dialogue h3 { margin-top: 0; }
+.garde-dialogue h3 { margin-top: 0; font-size: 1rem; }
 .garde-actions { display: flex; justify-content: flex-end; gap: .5rem; }
 .garde-actions button { border: 1px solid #bbb; border-radius: 5px; padding: .4rem .7rem; cursor: pointer; }
 

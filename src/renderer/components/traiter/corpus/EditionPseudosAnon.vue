@@ -9,11 +9,12 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { RegleAnon } from '../../../../shared/format'
 import type { DemandeAjoutVarianteAnon, ResultatAjoutVarianteAnon } from '../../../../shared/corpus/variantesAnon'
 import { preparerEditionRegle } from '../../../editionPseudosAnon'
-import { nettoyerMessage } from '../../../erreurs'
+import { diagnosticAnon } from '../../../messagesPseudonymisation'
 import { suspendreTirageAutomatique } from '../../../tirageAutomatique'
 
 const props = withDefaults(defineProps<{
   regle: RegleAnon
+  depuisEntretien?: boolean
   volet?: 'alias' | 'pseudo'
   ajoutDisponible: boolean
   renommageDisponible: boolean
@@ -38,11 +39,12 @@ const formulaire = ref<HTMLFormElement | null>(null)
 let generation = 0, vivant = true
 let focusAvant: HTMLElement | null = null
 const actif = computed(() => !perime.value && !tentee.value && !enCours.value)
-const autorise = computed(() => (props.ajoutDisponible || props.renommageDisponible || props.retraitDisponible) && actif.value)
+const modification = computed(() => !!nouvelAlias.value?.trim() || !!nouvelleVariante.value?.trim() || pseudos.value.some((p, i) => p.trim() !== regleAvant.pseudos[i]))
+const autorise = computed(() => modification.value && (props.ajoutDisponible || props.renommageDisponible || props.retraitDisponible) && actif.value)
 // Plusieurs alias avec un seul pseudonyme, ou une seule entité avec deux variantes.
 const ajoutAliasPossible = computed(() => props.ajoutDisponible && regleAvant.pseudos.length < 2 && nouvelleVariante.value === null)
 const ajoutVariantePossible = computed(() => props.ajoutDisponible && regleAvant.entite.length < 2 && regleAvant.pseudos.length < 2 && nouvelAlias.value === null)
-watch(() => [props.contexte, props.ajoutDisponible, props.renommageDisponible, props.retraitDisponible, JSON.stringify(props.regle)], () => {
+watch(() => [props.contexte, props.ajoutDisponible, props.renommageDisponible, props.retraitDisponible, props.retraitAliasDisponible, JSON.stringify(props.regle)], () => {
   generation++; perime.value = true
 }, { flush: 'sync' })
 onMounted(() => {
@@ -81,7 +83,11 @@ function retirerVariante(index: number) {
   emit('retirer', regleAvant.pseudos[index], regleAvant.pseudos[1 - index])
 }
 async function enregistrer() {
-  if (!autorise.value) return
+  if (!actif.value) return
+  if (!autorise.value) {
+    if (nouvelAlias.value !== null || nouvelleVariante.value !== null) erreur.value = nouvelAlias.value !== null ? 'Saisissez un alias.' : 'Saisissez un pseudonyme.'
+    return
+  }
   erreur.value = null
   let demande: DemandeAjoutVarianteAnon
   let nature: 'alias' | 'variante'
@@ -108,7 +114,7 @@ async function enregistrer() {
     const resultat = await window.sonal.corpus.regleAnonAjouterVariante(demande)
     if (vivant && g === generation && props.ajoutDisponible) emit('termine', resultat, nature)
   } catch (e) {
-    if (vivant && g === generation) erreur.value = nettoyerMessage(e instanceof Error ? e.message : String(e))
+    if (vivant && g === generation) erreur.value = diagnosticAnon('Ajout à la règle du corpus')
   } finally { enCours.value = false; reprendreTirage(); if (vivant) emit('activite', false) }
 }
 </script>
@@ -181,34 +187,33 @@ async function enregistrer() {
         >+ Ajouter une variante</button>
       </fieldset>
 
-      <p class="aide">
-        Une modification à la fois.
-        Ajouter un alias ou une variante ne change aucun entretien : les nouvelles occurrences apparaîtront à traiter.
-        Modifier ou retirer une valeur affiche d’abord le bilan des passages concernés.
-      </p>
+      <p v-if="nouvelAlias !== null" class="aide">Les nouveaux passages seront proposés, sans être modifiés.</p>
+      <p v-else-if="nouvelleVariante !== null" class="aide">Les passages existants gardent leur pseudonyme.</p>
+      <p v-else class="aide">Une modification à la fois. <template v-if="depuisEntretien">Pour renommer ou retirer une valeur, cet entretien sera enregistré et fermé. </template>Vous verrez le bilan avant de confirmer.</p>
       <p v-if="perime" role="alert">La règle ou le corpus a changé. Fermez cette fenêtre, actualisez puis rouvrez-la.</p>
       <template v-if="erreur">
-        <p v-if="tentee" role="alert">La modification n’a pas pu être confirmée. Fermez cette fenêtre puis actualisez le corpus pour vérifier sa définition avant de recommencer.</p>
+        <p v-if="tentee" role="alert">Ajout non confirmé. Fermez cette fenêtre puis actualisez le corpus pour vérifier la règle.</p>
         <p v-else class="erreur" role="alert">{{ erreur }}</p>
         <details v-if="tentee"><summary>Informations pour l’assistance</summary><p>{{ erreur }}</p></details>
       </template>
-      <div class="actions"><button type="submit" :disabled="!autorise">{{ enCours ? 'Enregistrement…' : 'Enregistrer' }}</button></div>
+      <div class="actions"><button type="submit" :disabled="!autorise">{{ enCours ? 'Enregistrement…' : nouvelAlias !== null ? 'Ajouter l’alias' : nouvelleVariante !== null ? 'Ajouter la variante' : 'Voir les changements' }}</button></div>
     </form>
   </div>
 </template>
 
 <style scoped>
 .pseudos-fond { position: fixed; inset: 0; z-index: 210; background: #0006; display: grid; place-items: center; }
-.pseudos-formulaire { box-sizing: border-box; width: min(560px, 92vw); max-height: 90dvh; overflow: auto; background: white; border-radius: 8px; padding: 1.2rem; }
+.pseudos-formulaire { box-sizing: border-box; width: min(560px, 92vw); max-height: 90dvh; overflow: auto; background: white; border-radius: 8px; padding: 1.2rem; font-size: .8rem; overflow-wrap: anywhere; }
 header { display: flex; align-items: center; justify-content: space-between; gap: .8rem; }
-h3 { margin: 0; }
+header button { flex: none; }
+h3 { margin: 0; font-size: 1rem; }
 fieldset { display: flex; flex-direction: column; align-items: flex-start; gap: .35rem; margin: .9rem 0; padding: 0; border: 0; }
 legend { margin-bottom: .3rem; padding: 0; font-weight: 600; }
 .champ-ligne { display: flex; align-items: center; gap: .35rem; align-self: stretch; }
 .champ-ligne input, .valeur-fixe { flex: 1; }
 .valeur-fixe { box-sizing: border-box; padding: .4rem; border: 1px solid #e1e5eb; border-radius: 4px; background: #f6f8fa; color: #444; }
 input { font: inherit; padding: .4rem; min-width: 0; }
-p, details { font-size: .88rem; }
+p, details { line-height: 1.4; }
 .aide { color: #555; }
 .erreur { color: #a12020; }
 .actions { display: flex; justify-content: flex-end; }

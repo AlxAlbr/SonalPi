@@ -63,8 +63,8 @@ export function scannerRegleDetaille(regle: RegleAnon, entretien: EntretienScan,
       pseudo: annotation?.pseudo,
       annotationId: annotation?.id,
       inclusePar: etat === 'incl' && annotation ? textePlage(plat, annotation.from, annotation.to) : undefined,
-      motif: exceptionInterne ? 'Exception interne protégée : ouvrir l’entretien pour examiner cette occurrence.' :
-        !actionnable ? 'Décision indépendante ou incluse : modifier dans l’entretien.' : undefined,
+      motif: exceptionInterne ? 'Ouvrez l’entretien pour vérifier le texte laissé en clair.' :
+        !actionnable ? 'Ouvrez l’entretien pour modifier ce passage.' : undefined,
       avant: plat.texte.slice(Math.max(0, match.from - contexte), match.from),
       match: plat.texte.slice(match.from, match.to),
       apres: plat.texte.slice(match.to, match.to + contexte),
