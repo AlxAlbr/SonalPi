@@ -386,6 +386,7 @@ export class ContexteCorpusDistant {
     if (this.suppressionCibles.has(id)) throw new Error('La cible participe à la suppression en cours. Attendez avant d’enregistrer.')
     if (this.dissociationCibles.has(id)) throw new Error('La cible participe à la dissociation en cours. Attendez avant d’enregistrer.')
     if (this.renommageCibles.has(id)) throw new Error('La cible participe au renommage en cours. Attendez avant d’enregistrer.')
+    if (this.sessions.suppressionEnEnvoi) throw new Error('Une suppression est en cours de publication. Réessayez dans un instant.')
     if (this.sessions.etat(id).etat !== 'a-nous') throw new Error('La session WebDAV ne permet pas cette écriture.')
   }
 
@@ -437,14 +438,15 @@ export class ContexteCorpusDistant {
   }
 
   /** Ouvre un entretien après acquisition de son droit d'édition. */
-  async ouvrirEntretienPourEdition(id: string): Promise<OuvertureEntretienEdition> {
+  async ouvrirEntretienPourEdition(id: string, reprise?: string): Promise<OuvertureEntretienEdition> {
     this.transactions.exigerOuvertureRenommage(id)
-    return this.avecSession(() => this.acquerirEtOuvrirEntretien(id), id)
+    if (reprise !== undefined) this.transactions.exigerPublicationDisponible()
+    return this.avecSession(() => this.acquerirEtOuvrirEntretien(id, reprise), id)
   }
 
-  private async acquerirEtOuvrirEntretien(id: string): Promise<OuvertureEntretienEdition> {
+  private async acquerirEtOuvrirEntretien(id: string, reprise?: string): Promise<OuvertureEntretienEdition> {
     if (this.termine) throw new Error('Le contexte distant est fermé.')
-    const etat = await this.sessions.ouvrir(id)
+    const etat = await this.sessions.ouvrir(id, reprise)
     if (etat.etat !== 'a-nous') {
       const lecture = this.store.lireEntretien(id)
       if (!lecture.ok) return lecture
@@ -453,12 +455,7 @@ export class ContexteCorpusDistant {
         acces: 'lecture-seule',
         verrouTenuParAutrui:
           etat.etat === 'tenu-par-autrui' && etat.tenuPar
-            ? {
-                userId: etat.tenuPar.userId,
-                machineId: etat.tenuPar.machineId,
-                acquiredAt: etat.tenuPar.acquiredAt,
-              }
-            : null,
+            ? { ...this.sessions.reservationPublique(etat.tenuPar), ...(etat.reprise && { reprise: etat.reprise }) } : null,
       }
     }
     try {
@@ -729,6 +726,7 @@ export interface OptionsPreparationContexteNextcloud {
   client: ClientWebDAV
   identite: () => IdentiteSession
   verrouNatif: boolean
+  identifierCompte?: () => Promise<string>
   exclusionsSupplementaires?: string[]
   surProgression?: (progression: ProgressionTransfert) => void
   surRetrogradation?: (id: string) => void
@@ -771,7 +769,7 @@ export async function preparerContexteNextcloud(
       options.surRetrogradation?.(id)
     },
     options.surPublication,
-    { verrouNatif: options.verrouNatif, gardePseudos },
+    { verrouNatif: options.verrouNatif, gardePseudos, identifierCompte: options.identifierCompte },
   )
 
   const ajoutVariante = new JournalAjoutVarianteAnonWebDAV(options.dirLocal,
@@ -835,9 +833,15 @@ export async function preparerContexteNextcloud(
     sessions,
     options.verrouNatif,
   )
+  // Ne pas confondre une réponse perdue avec une nouvelle modification à publier.
+  const garde = envoiEntretien?.gardeEdition
+  const publicationConfirmee = !options.verrouNatif && garde && envoiEntretien && await gardePseudos.reconnaitreEditionInterrompue(envoiEntretien)
+    ? { chemin: envoiEntretien.chemin, sessionEdition: garde.sessionEdition } : undefined
   // Une reprise n’autorise ni migration ni archivage automatique des sources.
   if (!retraitEnAttente && !ajoutVariante && !transactions.lireSuiviSuppressionAnon() && !transactions.lireSuiviImportCorrespondances() && !transactions.lireSuiviRenommageAnon() && !transactions.lireSuiviDissociationAnon()
     && !transactions.lirePublicationEntretien() && !transactions.lireSuiviCorrectionLocuteurs() && magasin.ouvrir().dissociationAnon === undefined && magasin.ouvrir().suppressionAnon === undefined && magasin.ouvrir().retraitVarianteAnon === undefined) {
+    // Le premier tirage a exclu toutes les éditions locales, y compris les sessions sans réservation.
+    await sessions.isolerCopiesSansReservation(options.exclusionsSupplementaires, publicationConfirmee)
     await transactions.ouvrirCorpusNatif()
     await transactions.reconcilierFichiersOrphelins()
   }

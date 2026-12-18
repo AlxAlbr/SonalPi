@@ -1970,12 +1970,24 @@ export class CorpusStore {
     return { ...resultat, titre }
   }
 
+  private basesSuppression: readonly EntretienFichier[] = []
+
+  /** Contrôle aussi les usages encore publiés, sans remplacer la copie en édition. */
+  avecBasesSuppression<T>(bases: EntretienFichier[], mutation: () => T): T {
+    for (const base of bases) validerEntretienNatif(base)
+    this.basesSuppression = bases
+    try { return mutation() } finally { this.basesSuppression = [] }
+  }
+
   /** Supprime une définition et ses usages locaux avec une reprise possible après interruption. */
   private appliquerSuppressionDefinition(
     corpusAvant: CorpusFichier,
     corpusApres: CorpusFichier,
     retirerUsages: (data: EntretienFichier) => number,
   ): void {
+    if (this.basesSuppression.some((base) => retirerUsages(structuredClone(base)) > 0)) {
+      throw new Error('Cette définition est encore utilisée dans la version en ligne. Publiez vos modifications avant de réessayer.')
+    }
     if (this.lectureSeule) {
       this.ecrireJsonAtomique(this.corpusFile, corpusApres)
       return

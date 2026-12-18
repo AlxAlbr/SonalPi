@@ -352,6 +352,7 @@ onMounted(() => {
 
   <!-- La confirmation explique les conséquences et les éventuels blocages. -->
   <DialogueSuppression
+    :erreur="demande?.erreur"
     :ouvert="!!demande"
     :titre="titreSuppression"
     :peut-supprimer="supprimables.length > 0"

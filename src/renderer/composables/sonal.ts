@@ -31,6 +31,7 @@ import { useSyntheseCorpus } from './corpus/useSyntheseCorpus'
 import { useSourcesAnalyseCorpus } from './corpus/useSourcesAnalyseCorpus'
 import { useAnalysesCroisees } from './corpus/useAnalysesCroisees'
 import type { ElementASupprimer } from './corpus/elementASupprimer'
+import { confirmerSuppression, type DemandeSuppression } from './corpus/confirmationSuppression'
 import { useEspacesTravail } from './useEspacesTravail'
 import { useOperationsAterminer } from './corpus/useOperationsAterminer'
 import type { OperationAterminer } from '../../shared/corpus/operationsAterminer'
@@ -339,10 +340,10 @@ export function creerSonal() {
   //  `n` : codages dans l'entretien ouvert ; `autres` : codages dans les autres entretiens ;
   //  `partage` : corpus distant, où l'on ne peut pas retirer des codages d'autres entretiens.
   //  Les éléments dont `possible` est faux sont conservés, les autres peuvent être supprimés.
-  const themesASupprimer = ref<{ elements: ElementASupprimer[]; partage: boolean } | null>(null)
+  const themesASupprimer = ref<DemandeSuppression | null>(null)
   // Même principe pour des variables ou une modalité (`idMod`) : `n` et `autres` comptent des valeurs saisies,
   //  `cas` les règles ou dérivations des cas qui s'en servent et empêchent la suppression.
-  const donneesASupprimer = ref<{ elements: ElementASupprimer[]; partage: boolean; idMod?: string } | null>(null)
+  const donneesASupprimer = ref<DemandeSuppression | null>(null)
 
   const mediasCorpus = useMediasCorpus({
     membership: corpus.membership,
@@ -540,6 +541,7 @@ export function creerSonal() {
     entretien: {
       ouvertId: ent.ouvertId,
       verrouAutrui: () => ent.verrouAutrui.value !== null,
+      repriseAutrePoste: () => !!ent.verrouAutrui.value?.reprise,
       ouvrir: ent.ouvrir,
       reinitialiser: ent.reinitialiser,
       viderSauvegarde: ent.viderSauvegarde,
@@ -617,6 +619,20 @@ export function creerSonal() {
     fermerEntretien,
     reprendre,
   } = cycleCorpus
+  async function reprendreEditionIci(cle: string) {
+    const id = ent.ouvertId.value
+    if (!id || ent.verrouAutrui.value?.reprise !== cle || !enLigne.value) return
+    await avecAttente('Vérification de la dernière version en ligne…', async () => {
+      if (!await ent.ouvrir(id, false, cle) || ent.verrouAutrui.value) {
+        throw new Error('Impossible de reprendre l’édition. Fermez puis rouvrez l’entretien.')
+      }
+      delete badgesVerrous.value[id]
+      appliquerStatutSession(await window.sonal.corpus.etatSession(id))
+      await proposerFusionDepuisCycle(id)
+      await majAudioEntretien(id)
+    })
+  }
+
   /** La copie part de la dernière version du serveur lorsque celui-ci répond. */
   async function convertirVersLocal(dossierParent: string, nomCorpus: string) {
     await actualiserDistant(true)
@@ -1191,28 +1207,25 @@ export function creerSonal() {
       )),
     }
   }
-  /** Supprime sans modifier ni publier un entretien encore ouvert. */
+  async function enregistrerAvantSuppression() {
+    if (ent.ouvertId.value && entretienEditable.value) await ent.viderSauvegarde()
+  }
+
   async function confirmerSuppressionThemes() {
     const demande = themesASupprimer.value
-    // L'entretien ouvert est relu sur ce poste pendant la vérification : il doit être enregistré.
-    if (demande && ent.ouvertId.value) await ent.viderSauvegarde()
     if (!demande) return
     const { ids, avecUsages, refus } = suppressionConfirmee(demande)
     if (!ids.length) return
-    await lancerOperationGlobale(async () => {
-      const revision = revisionCorpus.value
-      const r = await window.sonal.corpus.supprimerCategorie(ids, undefined, avecUsages)
-      if (revision !== revisionCorpus.value) return
-      if (r.ok) {
-        corpus.majCodebook(r.corpus.codebook)
+    const revision = revisionCorpus.value
+    await confirmerSuppression(demande, () => themesASupprimer.value === demande && revision === revisionCorpus.value,
+      enregistrerAvantSuppression, () => window.sonal.corpus.supprimerCategorie(ids, undefined, avecUsages), refus,
+      async (resultat) => {
+        themesASupprimer.value = null
+        corpus.majCodebook(resultat.codebook)
         ent.rafraichir()
         if (ids.includes(corpus.codeCourant.value)) corpus.codeCourant.value = corpus.codebook.value[0]?.id ?? ''
         await corpus.rafraichirUsages()
-      } else {
-        corpus.messageTheme.value = refus
-      }
-      themesASupprimer.value = null
-    })
+      })
   }
 
   // --- Suppression de variables ou d'une modalité (même logique que les thèmes) ---
@@ -1253,21 +1266,17 @@ export function creerSonal() {
     if (!demande) return
     const { ids, avecUsages, refus } = suppressionConfirmee(demande)
     if (!ids.length) return
-    await lancerOperationGlobale(async () => {
-      const revision = revisionCorpus.value
-      const r = demande.idMod === undefined
-        ? await window.sonal.corpus.supprimerVariable(ids, undefined, avecUsages)
-        : await window.sonal.corpus.supprimerModalite(ids[0], demande.idMod, undefined, avecUsages)
-      if (revision !== revisionCorpus.value) return
-      if (r.ok) {
-        corpus.majVariables(r.corpus.variables)
+    const revision = revisionCorpus.value
+    await confirmerSuppression(demande, () => donneesASupprimer.value === demande && revision === revisionCorpus.value,
+      enregistrerAvantSuppression, () => demande.idMod === undefined
+        ? window.sonal.corpus.supprimerVariable(ids, undefined, avecUsages)
+        : window.sonal.corpus.supprimerModalite(ids[0], demande.idMod, undefined, avecUsages), refus,
+      async (resultat) => {
+        donneesASupprimer.value = null
+        corpus.majVariables(resultat.variables)
         ent.rafraichir()
         await corpus.rafraichirMatrice()
-      } else {
-        corpus.messageVar.value = refus
-      }
-      donneesASupprimer.value = null
-    })
+      })
   }
 
   watch([dernierTirage, corpus.revisionLocuteursCorpus], () => {
@@ -1936,6 +1945,7 @@ export function creerSonal() {
     migrerDepuisV1,
     retourCorpus: async () => { await retourCorpus(); retours.terminerConsultation() },
     allerAccueil,
+    reprendreEditionIci,
     ouvrirEntretien: async (id: string) => { await ouvrirEntretien(id); if (ent.ouvertId.value === id) retours.terminerConsultation() },
     voirParcours,
     naviguerGuide,

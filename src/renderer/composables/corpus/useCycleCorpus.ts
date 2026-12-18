@@ -71,6 +71,7 @@ interface ModeleCycleCorpus {
 interface EntretienCycleCorpus {
   ouvertId: Ref<string | null>
   verrouAutrui: () => boolean
+  repriseAutrePoste?: () => boolean
   ouvrir: (id: string, sessionExistante?: boolean) => Promise<boolean>
   reinitialiser: () => void
   viderSauvegarde: () => Promise<void>
@@ -603,7 +604,9 @@ export function useCycleCorpus(deps: {
   async function ouvrirEntretienSansAttente(id: string): Promise<void> {
     if (!(await deps.entretien.ouvrir(id))) return
     // Un verrou laissé par une session interrompue de ce poste doit proposer la reprise, pas la lecture seule.
-    if (deps.distant.idCourant.value && deps.entretien.verrouAutrui()) await deps.distant.rafraichirOrphelins().catch(() => {})
+    if (deps.distant.idCourant.value && deps.entretien.verrouAutrui() && !deps.entretien.repriseAutrePoste?.()) {
+      await deps.distant.rafraichirOrphelins().catch(() => {})
+    }
     if (deps.distant.idCourant.value) {
       void window.sonal.distant.noterEntretienOuvert(id)
     }

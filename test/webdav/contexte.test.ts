@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ClientWebDAV } from '../../src/main/webdav/client'
 import { preparerContexteNextcloud } from '../../src/main/distant/contexte'
+import { JournalSessionsWebDAV } from '../../src/main/distant/journalSessionsWebDAV'
 import { FORMAT_VERSION, type CorpusFichier, type EntretienFichier } from '../../src/shared/format'
 import { ServeurWebDAVMemoire } from './serveurWebdavMemoire'
 
@@ -149,6 +150,40 @@ describe('contexte de corpus distant', () => {
     expect(distant.lexico?.motsOutils).toEqual(['le'])
 
     await preparation.contexte.fermer()
+  })
+
+  test('un redémarrage sans réservation préserve le brouillon avant de restaurer la version publiée', async () => {
+    const b = banc()
+    const chemin = `entretiens/${ID}.json`
+    const base = await b.client.getTexteAvecEtag(chemin)
+    mkdirSync(join(b.dirLocal, 'entretiens'), { recursive: true })
+    writeFileSync(join(b.dirLocal, chemin), JSON.stringify(entretien('brouillon du poste A')))
+    new JournalSessionsWebDAV(b.dirLocal, b.client.config.baseUrl).ajouter(ID, 'session-A', base.contenu, base.etag!)
+    b.serveur.poser(chemin, JSON.stringify(entretien('publication de B')))
+    const { contexte } = await preparerContexteNextcloud({ id: 'compte-1', dirLocal: b.dirLocal, client: b.client, identite, verrouNatif: false })
+    const copies = contexte.sessions.listerDivergences()
+    expect(copies).toHaveLength(1)
+    expect(contexte.sessions.lireDivergence(copies[0].chemin)).toEqual(entretien('brouillon du poste A'))
+    expect(readFileSync(join(b.dirLocal, chemin), 'utf8')).toBe(JSON.stringify(entretien('publication de B')))
+    expect(contexte.sessions.idsRecuperablesLocalement()).toEqual([])
+    await contexte.fermer()
+  })
+
+  test('une publication manuelle après perte de la réservation ne modifie pas les données en ligne', async () => {
+    const b = banc()
+    const { contexte } = await preparerContexteNextcloud({ id: 'compte-1', dirLocal: b.dirLocal, client: b.client, identite, verrouNatif: false })
+    const chemin = `entretiens/${ID}.json`
+    const reservation = `verrous/${ID}.lock.json`
+    await contexte.ouvrirEntretienPourEdition(ID)
+    writeFileSync(join(b.dirLocal, chemin), JSON.stringify(entretien('saisie non publiée')))
+    contexte.sessions.noterSale(ID)
+    const autre = JSON.stringify({ ...JSON.parse(b.serveur.contenuDe(reservation)!), sessionId: 'session-B', machineId: 'poste-B' })
+    b.serveur.poser(reservation, autre)
+    await expect(contexte.publierEntretien(ID)).resolves.toMatchObject({ ok: false })
+    expect(b.serveur.contenuDe(chemin)).toBe(JSON.stringify(entretien('serveur')))
+    expect(b.serveur.contenuDe(reservation)).toBe(autre)
+    expect(contexte.sessions.listerDivergences()).toHaveLength(1)
+    await contexte.fermer()
   })
 
   test('protège une copie journalisée avant le premier tirage complet', async () => {

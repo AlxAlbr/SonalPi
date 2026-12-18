@@ -351,6 +351,9 @@ export interface VerrouTenuParAutrui {
   userId: string
   machineId: string
   acquiredAt: string
+  perime?: boolean
+  /** Proposition à confirmer, valable uniquement pour cet entretien dans le corpus ouvert. */
+  reprise?: string
 }
 
 
@@ -401,9 +404,7 @@ export interface Variable {
 // ══════════════════════════════════════════════════════════════════════════
 
 /** Suppression de catégorie : refusée tant qu'elle est utilisée — politique explicite, pas de suppression en cascade. */
-export type ResultatSuppressionCategorie =
-  | { ok: true; corpus: CorpusFichier }
-  | { ok: false; usages: number }
+export type ResultatSuppressionCategorie = ResultatSuppression
 
 /** Champs modifiables d'une catégorie. `taille: undefined` revient à la
  *  taille par défaut et `description: undefined` retire la description. */
@@ -419,7 +420,13 @@ export interface ModeleEAV {
 /** Suppression d'une variable/modalité : refusée tant qu'elle est utilisée. */
 export type ResultatSuppression =
   | { ok: true; corpus: CorpusFichier }
-  | { ok: false; usages: number }
+  | { ok: false; usages: number; refus?: RefusReservation }
+
+export interface RefusReservation {
+  entretienId: string
+  motif: 'active' | 'perimee' | 'inconnue'
+  message: string
+}
 
 
 export type { CibleValeur, ItemLotValeur } from './corpus/valeursVariables'

@@ -13,6 +13,7 @@ const props = defineProps<{
   peutSupprimer: boolean
   libelleSupprimer?: string
   occupe?: boolean
+  erreur?: string
 }>()
 const emit = defineEmits<{ confirmer: []; annuler: [] }>()
 
@@ -30,15 +31,16 @@ onMounted(() => synchroniser(props.ouvert))
 </script>
 
 <template>
-  <dialog ref="dialogue" class="dialogue-suppression" :aria-labelledby="idTitre" @cancel.prevent="emit('annuler')">
+  <dialog ref="dialogue" class="dialogue-suppression" :aria-labelledby="idTitre" @cancel.prevent="!occupe && emit('annuler')">
     <div v-if="ouvert" class="confirm-suppr">
       <h4 :id="idTitre">{{ titre }}</h4>
       <slot />
+      <p v-if="erreur" role="alert">{{ erreur }}</p>
       <div class="confirm-actions">
         <button v-if="peutSupprimer" class="danger" :disabled="occupe" @click="emit('confirmer')">
-          {{ libelleSupprimer ?? 'Supprimer' }}
+          {{ occupe ? 'Vérification…' : erreur ? 'Réessayer' : libelleSupprimer ?? 'Supprimer' }}
         </button>
-        <button autofocus @click="emit('annuler')">Annuler</button>
+        <button autofocus :disabled="occupe" @click="emit('annuler')">Annuler</button>
       </div>
     </div>
   </dialog>
@@ -64,6 +66,7 @@ onMounted(() => synchroniser(props.ouvert))
   background: none;
   font-size: 0.85rem;
 }
+[role="alert"] { color: #a3211a; overflow-wrap: anywhere; }
 h4 {
   margin: 0;
   font-size: 1rem;

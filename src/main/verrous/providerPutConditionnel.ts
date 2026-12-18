@@ -10,6 +10,7 @@
 import { ClientWebDAV, ErreurHttp } from '../webdav/client'
 import type {
   ContenuVerrou,
+  ObservationReservation,
   ResultatAcquisition,
   ResultatBattement,
   VerrouProvider,
@@ -133,6 +134,13 @@ export function contenuVerrou(
   return { ...identite, acquiredAt: iso, refreshedAt: iso, ttl: ttlS }
 }
 
+/** Le poste d’origine a son propre parcours pour récupérer le travail local. */
+export function editionReprenable(v: ContenuVerrou, moi: Pick<ContenuVerrou, 'userId' | 'machineId' | 'sessionId'>, maintenant = Date.now()): boolean {
+  return v.nature === 'edition' && v.userId === moi.userId && !!v.machineId.trim() && v.machineId !== moi.machineId
+    && v.sessionId !== moi.sessionId && !operationDuVerrou(v.sessionId) && v.ttl === 300
+    && Date.parse(v.acquiredAt) <= Date.parse(v.refreshedAt) && estPerime(v, maintenant)
+}
+
 export class ProviderPutConditionnel implements VerrouProvider {
   /** cheminVerrou → ETag de LA version du verrou que nous détenons. */
   private readonly etags = new Map<string, string>()
@@ -145,7 +153,7 @@ export class ProviderPutConditionnel implements VerrouProvider {
     private readonly client: ClientWebDAV,
     /** Notre identité de session — posée à l'ouverture du corpus, JAMAIS
      *  réutilisée entre deux sessions (un verrou n'est pas héritable). */
-    private readonly identite: () => { userId: string; machineId: string; sessionId: string },
+    private readonly identite: () => { userId: string; machineId: string; sessionId: string; nature?: 'edition' },
     private readonly ttlS = 300,
   ) {}
 
@@ -191,7 +199,8 @@ export class ProviderPutConditionnel implements VerrouProvider {
     if (rendu) return rendu
     // Le refus est acquis ; un verrou que le serveur ne sait pas relire laisse seulement le détenteur inconnu.
     let lisible = true
-    const tenuPar = await this.etat(cheminVerrou).catch(() => { lisible = false; return null })
+    const lu = await this.lireBrut(cheminVerrou).catch(() => { lisible = false; return null })
+    const tenuPar = lu ? analyserContenu(lu.brut) : null
     // Réservation libre ou absente à la relecture : on redemande après une courte pause.
     if (lisible && !tenuPar && absences < DELAIS_REESSAI_VERROU_MS.length) {
       console.warn('[verrou] réservation libre mais refusée, nouvelle demande :', cheminVerrou)
@@ -210,7 +219,54 @@ export class ProviderPutConditionnel implements VerrouProvider {
         ?? await this.reprendrePerimeDeCePoste(cheminVerrou, contenu, tenuPar)
       if (repris) return repris
     }
+    if (contenu.nature === 'edition' && tenuPar?.nature === 'edition' && lu?.etag) {
+      return { ok: false, tenuPar, observation: { brut: lu.brut, etag: lu.etag } }
+    }
     return { ok: false, tenuPar }
+  }
+
+  /** Compare la signature, même si le serveur a réutilisé une version. */
+  async verifierDetention(chemin: string): Promise<boolean> {
+    const notre = this.contenus.get(chemin)
+    if (!notre) return false
+    const lu = await this.lireVersion(chemin)
+    const v = lu?.contenu
+    return !!lu?.etag && !!v && v.userId === notre.userId && v.machineId === notre.machineId
+      && v.sessionId === notre.sessionId && v.acquiredAt === notre.acquiredAt && v.nature === notre.nature
+  }
+
+  /** Remplace uniquement la réservation confirmée, sans réessayer sur une autre version. */
+  async reprendreEdition(chemin: string, observation: ObservationReservation, avantEnvoi: (date: string) => () => void): Promise<Extract<ResultatAcquisition, { ok: true }>> {
+    const lu = await this.client.getTexteAvecEtag(chemin)
+    const avant = analyserContenu(lu.contenu)
+    const moi = this.identite()
+    if (!lu.etag || /^W\//i.test(lu.etag) || /["\r\n]/.test(lu.etag) || lu.etag !== observation.etag
+      || lu.contenu !== observation.brut || !avant || !editionReprenable(avant, moi)
+      || moi.nature !== 'edition' || estVerrouLibre(lu.contenu)) {
+      throw new Error('La réservation a changé. Fermez puis rouvrez l’entretien pour vérifier son état.')
+    }
+    const contenu = contenuVerrou(moi, this.ttlS)
+    let texte = JSON.stringify(contenu, null, 2)
+    // Certains serveurs réutilisent la même version pour deux écritures de même taille.
+    if (Buffer.byteLength(texte) === Buffer.byteLength(lu.contenu)) texte += '\n'
+    const annuler = avantEnvoi(contenu.acquiredAt)
+    try {
+      await this.client.putTexte(chemin, texte, { ifMatch: observation.etag, memeVersionAcceptee: true })
+    } catch (e) {
+      if (e instanceof ErreurHttp && [400, 401, 403, 404, 409, 412, 413, 423].includes(e.statut)) {
+        annuler()
+        throw new Error('Le serveur a refusé la reprise. Fermez puis rouvrez l’entretien pour réessayer.')
+      }
+      // Une réponse perdue ne justifie pas un second envoi.
+    }
+    const apres = await this.client.getTexteAvecEtag(chemin).catch(() => null)
+    if (apres?.contenu !== texte || !apres.etag || apres.etag === observation.etag || /^W\//i.test(apres.etag) || /["\r\n]/.test(apres.etag)) {
+      throw new Error('Impossible de confirmer la reprise. Rouvrez le corpus pour vérifier son état.')
+    }
+    this.etags.set(chemin, apres.etag)
+    this.poses.set(chemin, { sessionId: contenu.sessionId, acquiredAt: contenu.acquiredAt })
+    this.contenus.set(chemin, contenu)
+    return { ok: true, etag: apres.etag, dureeGarantieMs: (this.ttlS + MARGE_DERIVE_S) * 1000 }
   }
 
   /** Prolonge notre verrou.
@@ -507,16 +563,18 @@ export function analyserContenu(brut: string): ContenuVerrou | null {
   try {
     const v = JSON.parse(brut) as Partial<ContenuVerrou>
     if (
-      typeof v.userId === 'string' &&
-      typeof v.sessionId === 'string' &&
-      typeof v.refreshedAt === 'string' &&
-      typeof v.ttl === 'number'
+      typeof v.userId === 'string' && !!v.userId.trim() &&
+      typeof v.sessionId === 'string' && !!v.sessionId.trim() &&
+      typeof v.refreshedAt === 'string' && Number.isFinite(Date.parse(v.refreshedAt)) &&
+      typeof v.acquiredAt === 'string' && Number.isFinite(Date.parse(v.acquiredAt)) &&
+      typeof v.ttl === 'number' && Number.isSafeInteger(v.ttl) && v.ttl > 0
     ) {
       return {
+        ...(v.nature === 'edition' && { nature: 'edition' as const }),
         userId: v.userId,
         machineId: typeof v.machineId === 'string' ? v.machineId : '',
         sessionId: v.sessionId,
-        acquiredAt: typeof v.acquiredAt === 'string' ? v.acquiredAt : v.refreshedAt,
+        acquiredAt: v.acquiredAt,
         refreshedAt: v.refreshedAt,
         ttl: v.ttl,
       }

@@ -25,7 +25,7 @@ import { VUES_ENTRETIENS, type VueEntretiens } from '../../../composables/corpus
 import { useZoomEntretiens } from '../../../composables/useZoomEntretiens'
 import { rechercherDansCorpsTexte, transcriptAvecOccurrences } from '../../../editor/rechercheCorpus'
 import { visiblesThemes } from '../../../../shared/corpus/categories'
-import type { EtatVerrouPublic } from '../../../../shared/distant'
+import { descriptionReservation, type EtatVerrouPublic } from '../../../../shared/distant'
 import type { OccurenceRecherche, ResultatRecherche, SegmentTranscript } from '../../../editor/rechercheCorpus'
 // Icônes des onglets, partagées avec la vue Entretien.
 import icoThemes from '../../../assets/icones/themes.png'
@@ -126,13 +126,13 @@ const heureDe = (iso: string | null | undefined) =>
 /** Rappel du détenteur d'un entretien. Les baux GitLab ne disent pas l'heure
  *  d'acquisition : le « depuis » est alors omis plutôt qu'inventé. */
 const detentionDe = (v: EtatVerrouPublic) =>
-  `Verrou tenu par ${v.userId}${v.acquiredAt ? ` depuis ${heureDe(v.acquiredAt)}` : ''} — ouverture en lecture seule.`
+  `${descriptionReservation(v)} Ouverture en lecture seule.`
 /** Infobulle des champs du panneau méta : si l'entretien est tenu par autrui,
  *  on explique pourquoi tout est grisé (même vocabulaire que les badges 🔒). */
 function titreChampMeta(id: string): string {
   const v = badgeVerrou(id)
   return v
-    ? `Ouvert par ${v.userId} — lecture seule.`
+    ? detentionDe(v)
     : 'lecture seule (corpus distant)'
 }
 /** Infobulle du bouton crayon/verrou d'une carte ;
@@ -843,7 +843,7 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
                          Notre propre session n'est pas badgée (filtrée côté main). -->
                     <span v-if="badgeVerrou(e.id)" class="badge-verrou"
                           :title="detentionDe(badgeVerrou(e.id)!)">
-                      🔒 {{ badgeVerrou(e.id)!.userId }}
+                      🔒 {{ badgeVerrou(e.id)!.userId }}{{ badgeVerrou(e.id)!.perime ? ' · expirée' : '' }}
                     </span>
                     <!-- Présence : « consulté par X » — informatif, JAMAIS décisionnel,
                          la décision, c'est le verrou ci-dessus. -->

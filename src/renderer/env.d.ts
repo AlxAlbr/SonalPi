@@ -141,7 +141,7 @@ declare global {
         verifierNouveau: (dir: string) => Promise<{ dejaCorpus: boolean }>
         creerNouveau: (dir: string, nom: string, exemple?: InstallationExemple) => Promise<OuvertureCorpus>
         lireEntretien: (id: string) => Promise<LectureEntretien>
-        ouvrirEntretienPourEdition: (id: string) => Promise<OuvertureEntretienEdition>
+        ouvrirEntretienPourEdition: (id: string, reprise?: string) => Promise<OuvertureEntretienEdition>
         fermerEntretien: (id: string) => Promise<ResultatFermetureSession>
         surSessionDegradee: (cb: (id: string) => void) => () => void
         etatSession: (id: string) => Promise<EtatSessionPublic>

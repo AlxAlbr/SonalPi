@@ -1,10 +1,11 @@
 import { describe, expect, test, vi } from 'vitest'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CorpusStore } from '../../src/main/corpusStore'
 import { ClientWebDAV } from '../../src/main/webdav/client'
 import { MiroirWebDAV } from '../../src/main/distant/miroirWebDAV'
+import { SessionsDEntretien } from '../../src/main/distant/sessions'
 import { TransactionsCorpus } from '../../src/main/distant/transactions'
 import { ProviderPutConditionnel } from '../../src/main/verrous/providerPutConditionnel'
 import { ProviderFilesLock } from '../../src/main/verrous/providerFilesLock'
@@ -24,17 +25,19 @@ for (const natif of [false, true]) {
       await miroir.tirer()
       const store = new CorpusStore(miroir.dirLocal)
       store.lectureSeule = true
-      const publier = vi.fn()
+      const sessions = new SessionsDEntretien(client, miroir, () => identite, undefined, undefined, { verrouNatif: natif })
+      if (ouvert) expect((await sessions.ouvrir('e1')).etat).toBe('a-nous')
+      const publier = vi.spyOn(sessions, 'publier')
       const tx = new TransactionsCorpus(client, miroir, () => store, () => identite, {
         verrouNatif: natif,
-        getSessions: () => ({ idsTenus: () => ouvert ? ['e1'] : [], noterSale: vi.fn(), publier }),
+        getSessions: () => sessions,
       })
       const provider = (propre = false) => {
         const id = propre ? identite : { userId: 'olivier', machineId: 'autre', sessionId: 'autre' }
         return natif ? new ProviderFilesLock(propre ? client : tiers, () => id) : new ProviderPutConditionnel(propre ? client : tiers, () => id)
       }
       const chemin = natif ? 'entretiens/e1.json' : 'verrous/e1.lock.json'
-      return { serveur, client, tx, store, publier, provider, chemin, dir: miroir.dirLocal }
+      return { serveur, client, tx, store, sessions, publier, provider, chemin, dir: miroir.dirLocal }
     }
 
     for (const type of definitionsSupprimees) {
@@ -75,12 +78,42 @@ for (const natif of [false, true]) {
         expect(b.serveur.contenuDe('corpus.crp')).toBe(avant)
       })
 
+      test(`${type} : une valeur retirée seulement sur ce poste reste bloquante`, async () => {
+        const b = await banc()
+        const avant = b.serveur.contenuDe('corpus.crp')
+        b.serveur.poser('entretiens/e1.json', JSON.stringify(entretienSuppressionDefinitions(type)))
+        await b.sessions.ouvrir('e1')
+        writeFileSync(join(b.dir, 'entretiens/e1.json'), JSON.stringify(entretienSuppressionDefinitions()))
+        b.sessions.noterSale('e1')
+        await expect(b.tx.executerSuppressionDefinitions(() => supprimerDefinitionTest(b.store, type))).rejects.toThrow(/version en ligne/)
+        expect(b.serveur.contenuDe('corpus.crp')).toBe(avant)
+        expect(b.sessions.etat('e1')).toMatchObject({ etat: 'a-nous', sale: true })
+      })
+
       test(`${type} : un usage publié dans un entretien fermé reste bloquant`, async () => {
         const b = await banc()
         b.serveur.poser('entretiens/e1.json', JSON.stringify(entretienSuppressionDefinitions(type)))
         expect(await b.tx.executerSuppressionDefinitions(() => supprimerDefinitionTest(b.store, type))).toEqual({ ok: false, usages: 1 })
       })
     }
+
+    test('une sauvegarde pendant le contrôle annule la suppression sans restaurer la copie précédente', async () => {
+      const b = await banc(true)
+      const avant = b.serveur.contenuDe('corpus.crp')
+      const fichier = join(b.dir, 'entretiens/e1.json')
+      const saisie = JSON.stringify(entretienSuppressionDefinitions('thème'))
+      const lire = b.client.getTexteAvecEtag.bind(b.client)
+      vi.spyOn(b.client, 'getTexteAvecEtag').mockImplementation(async chemin => {
+        if (chemin === 'entretiens/e1.json') {
+          writeFileSync(fichier, saisie)
+          b.sessions.noterSale('e1')
+        }
+        return lire(chemin)
+      })
+      await expect(b.tx.executerSuppressionDefinitions(() => b.store.supprimerCategorie('theme'))).rejects.toThrow(/changé/)
+      expect(b.serveur.contenuDe('corpus.crp')).toBe(avant)
+      expect(readFileSync(fichier, 'utf8')).toBe(saisie)
+    })
 
     test('la perte d’un droit juste avant l’envoi refuse la suppression', async () => {
       const b = await banc()
@@ -130,9 +163,9 @@ for (const natif of [false, true]) {
     test('aucune ouverture concurrente ne passe pendant la suppression', async () => {
       const b = await banc()
       const concurrent = b.provider()
-      const original = b.client.getTexte.bind(b.client)
+      const original = b.client.getTexteAvecEtag.bind(b.client)
       let tente = false
-      vi.spyOn(b.client, 'getTexte').mockImplementation(async (chemin) => {
+      vi.spyOn(b.client, 'getTexteAvecEtag').mockImplementation(async (chemin) => {
         if (chemin === 'entretiens/e1.json' && !tente) {
           tente = true
           expect((await concurrent.acquerir(b.chemin)).ok).toBe(false)

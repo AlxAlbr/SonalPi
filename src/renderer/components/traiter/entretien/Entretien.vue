@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { descriptionReservation } from '../../../../shared/distant'
+import { nettoyerMessage } from '../../../erreurs'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { usePanneauxEntretien, type OngletEntretien } from '../../../composables/entretien/usePanneauxEntretien'
 import {
@@ -64,6 +66,8 @@ const {
   suiviLecture,
   enteteEditeur,
   verrouAutrui,
+  reprendreEditionIci,
+  enLigne,
   statutSession,
   editionNomsSuspendue,
   renommageEnCours,
@@ -103,6 +107,22 @@ async function rouvrirEntretienSuspendu() {
     return // l'échec de fermeture est déjà affiché
   }
   await reprendre()
+}
+
+const dialogueReprise = ref<HTMLDialogElement>()
+const erreurReprise = ref('')
+const repriseEnCours = ref(false)
+watch(verrouAutrui, () => { erreurReprise.value = ''; dialogueReprise.value?.close() })
+async function confirmerReprise() {
+  const cle = verrouAutrui.value?.reprise
+  if (!cle || repriseEnCours.value) return
+  dialogueReprise.value?.close()
+  repriseEnCours.value = true
+  try { await reprendreEditionIci(cle) }
+  catch (e) {
+    if (verrouAutrui.value?.reprise !== cle) throw e
+    erreurReprise.value = nettoyerMessage(e)
+  } finally { repriseEnCours.value = false }
 }
 
 /** Le bouton indique l'envoi en cours, sans bloquer l'édition. */
@@ -532,11 +552,22 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
 
 <template>
     <section class="ecran entretien-ecran">
-      <!-- Corpus distant : bandeau quand le verrou de CET entretien est tenu par autrui ;
-           le bandeau dit qui, et l'heure seulement quand le serveur la connaît. -->
       <div v-if="verrouAutrui" class="banniere-ro">
-        🔒 Ouvert en lecture seule — verrou tenu par <b>{{ verrouAutrui.userId }}</b><template v-if="verrouAutrui.acquiredAt">
-        depuis {{ new Date(verrouAutrui.acquiredAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }}</template>.
+        🔒 Lecture seule — {{ descriptionReservation(verrouAutrui) }}
+        <template v-if="verrouAutrui.perime === false">Terminez l’édition sur l’autre poste, puis rouvrez cet entretien.</template>
+        <template v-if="verrouAutrui.reprise">
+          <span v-if="erreurReprise" role="alert">{{ erreurReprise }}</span>
+          <button v-else class="publier-maintenant" :disabled="!enLigne || repriseEnCours" @click="dialogueReprise?.showModal()">Reprendre l’édition ici</button>
+          <dialog ref="dialogueReprise" class="confirmation-reprise" aria-label="Reprendre l’édition ici">
+            <strong>Vous avez terminé sur l’autre ordinateur ?</strong>
+            <p>Vous repartirez de la dernière version en ligne. Les modifications non envoyées restent sur l’autre ordinateur.</p>
+            <p>Si vous y travaillez encore, annulez et terminez l’édition sur l’autre ordinateur avant de continuer ici.</p>
+            <div class="confirm-actions">
+              <button autofocus @click="dialogueReprise?.close()">Annuler</button>
+              <button :disabled="!enLigne || repriseEnCours" @click="confirmerReprise">Reprendre l’édition ici</button>
+            </div>
+          </dialog>
+        </template>
       </div>
       <!-- Entretien modifié en ligne pendant son ouverture : l'utilisateur choisit la version à garder. -->
       <ConflitDistant />
@@ -1600,6 +1631,16 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
   color: #999;
   align-self: center;
 }
+
+.confirmation-reprise {
+  max-width: 28rem;
+  padding: 1.3rem;
+  border: none;
+  border-radius: 10px;
+  font-size: 0.95rem;
+  line-height: 1.45;
+}
+.confirmation-reprise::backdrop { background: rgb(0 0 0 / 35%); }
 
 /* Corpus distant — bandeau de lecture seule au-dessus de la grille. */
 .banniere-ro {

@@ -45,6 +45,18 @@ for (const natif of [false, true]) describe(`garde des nouveaux choix WebDAV —
     const ecrire = (data = structuredClone(f.sources[0].data)) => { writeFileSync(fichier, JSON.stringify(data)); sessions.noterSale('e1'); return data }
     return { f, serveur, client, garde, sessions, ecrire, identite, dir, pieges }
   }
+  if (!natif) test('l’envoi périodique réutilise le battement sans relire ni réécrire la réservation', async () => {
+    let maintenant = Date.now()
+    const b = await banc(() => maintenant)
+    const data = b.ecrire(); data.meta.titre = 'Publication périodique'; b.ecrire(data)
+    const lecture = vi.spyOn(b.client, 'getTexteAvecEtag')
+    const ecriture = vi.spyOn(b.client, 'putTexte')
+    maintenant = Date.parse((b.sessions.etat('e1') as { dernierPubli: string }).dernierPubli) + 299_000
+    await b.sessions.tic()
+    expect(b.serveur.contenuDe('entretiens/e1.json')).toContain('Publication périodique')
+    expect(lecture.mock.calls.filter(([chemin]) => chemin === 'verrous/e1.lock.json')).toHaveLength(0)
+    expect(ecriture.mock.calls.filter(([chemin]) => chemin === 'verrous/e1.lock.json')).toHaveLength(1)
+  })
   test.each(['expire', 'marge'])('échéance entretien %s atteinte pendant la lecture des définitions : aucun PUT', async (cas) => {
     const depart = Date.now(); let horloge = depart
     const b = await banc(() => horloge)

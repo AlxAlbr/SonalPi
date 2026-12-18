@@ -2,11 +2,13 @@ import { closeSync, existsSync, fsyncSync, openSync, readFileSync, renameSync, s
 import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { validerEntretienNatif } from '../../shared/natif/validation'
-import { idImportWebDAVSain } from './journalCorrespondancesWebDAV'
+import { etagImportWebDAVFort, idImportWebDAVSain } from './journalCorrespondancesWebDAV'
 import { synchroniserDossier } from '../synchronisationDossier'
 
 export interface EnvoiGardePseudosWebDAV {
   version: 1; destination: string; chemin: string; contenu: string
+  /** Seule une publication d’édition ordinaire peut retrouver sa propre réservation après un arrêt. */
+  gardeEdition?: { sessionEdition: string; sessionGarde: string; etag: string }
 }
 /** L’intention d’un PUT ordinaire incertain empêche de libérer prématurément sa garde corpus. */
 export class JournalGardePseudosWebDAV {
@@ -39,6 +41,9 @@ export class JournalGardePseudosWebDAV {
   private valider(j: EnvoiGardePseudosWebDAV) {
     const id = /^entretiens\/([^/]+)\.json$/.exec(j?.chemin)?.[1]
     if (!j || j.version !== 1 || j.destination !== this.destination || !id || !idImportWebDAVSain(id) || typeof j.contenu !== 'string') throw new Error()
+    const g = j.gardeEdition
+    if (g !== undefined && (!g || typeof g.sessionEdition !== 'string' || !g.sessionEdition
+      || typeof g.sessionGarde !== 'string' || !/^garde-[0-9a-f-]{36}$/.test(g.sessionGarde) || !etagImportWebDAVFort(g.etag))) throw new Error()
     const data = JSON.parse(j.contenu)
     validerEntretienNatif(data)
   }

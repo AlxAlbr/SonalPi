@@ -89,12 +89,15 @@ export interface OuvertureDistante extends OuvertureCorpus {
   inaccessibles?: { chemin: string; raison: string }[]
 }
 
-/** État PUBLIC d'un fichier verrou — ce que l'UI affiche (« tenu par X depuis HH:MM »).
- *  Aucun champ de protocole (sessionId, ttl) ne traverse le pont. */
-export interface EtatVerrouPublic {
-  userId: string
-  machineId: string
-  acquiredAt: string // ISO
+/** Dernière observation destinée à l’affichage, sans droit d’écriture. */
+export type EtatVerrouPublic = import('./format').VerrouTenuParAutrui
+
+export function descriptionReservation(v: EtatVerrouPublic): string {
+  const date = new Date(v.acquiredAt)
+  const depuis = Number.isFinite(date.getTime())
+    ? ` depuis le ${date.toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })}` : ''
+  if (v.perime) return `Réservation de ${v.userId}${depuis}. Cette réservation a expiré.`
+  return `Entretien ouvert par ${v.userId}${depuis}.`
 }
 
 /** Une entrée `verrous/` vue au pull, avec son contenu décodé (null = fichier illisible/corrompu —

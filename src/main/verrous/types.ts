@@ -15,6 +15,8 @@
  *  machineId généré,
  *  sessionId ALÉATOIRE PAR OUVERTURE (un verrou n'est jamais hérité d'une session précédente). */
 export interface ContenuVerrou {
+  /** Seules les sessions ordinaires marquent leur réservation comme récupérable. */
+  nature?: 'edition'
   userId: string
   machineId: string
   sessionId: string
@@ -44,7 +46,13 @@ export function estVerrouLibre(brut: string): boolean {
 export type ResultatAcquisition =
   | { ok: true; etag: string; dureeGarantieMs: number }
   /** Refus atomique (le serveur a tranché) : le détenteur est lu pour l'UI. */
-  | { ok: false; tenuPar: ContenuVerrou | null }
+  | { ok: false; tenuPar: ContenuVerrou | null; observation?: ObservationReservation }
+
+/** Version présentée avant une éventuelle reprise, conservée dans le main. */
+export interface ObservationReservation {
+  brut: string
+  etag: string
+}
 
 export type ResultatBattement =
   | {

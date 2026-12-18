@@ -23,13 +23,75 @@ après une erreur d’observation ne prouve pas qu’une source est libre.
 `SessionsDEntretien` sérialise ouverture, battements, publications et fermeture
 par entretien. Si un envoi a une réponse incertaine, la relecture compare le
 contenu avant de conclure ; un conflit ou une perte de droit conserve une copie
-locale et suspend l’édition. Le journal des verrous natifs et les copies de
-divergence restent locaux sous `sessions/`, pas dans les données partagées.
+locale et suspend l’édition. `JournalSessionsWebDAV` et les copies de divergence
+restent locaux sous `sessions/`, pas dans les données partagées. Le journal
+`.verrous-natifs.json` conserve une date en mode natif. En mode coopératif
+il associe aussi la destination, la session, l’ETag et l’empreinte de la base
+à l’entretien. Un journal illisible suspend le tirage. Au démarrage, le tirage
+exclut les copies journalisées ; hors opération en attente, une copie privée
+de sa réservation est comparée et, si nécessaire, isolée durablement avant de
+réinstaller l’image en ligne. L’échec de la copie conserve la protection locale.
+En cas d’arrêt entre ces deux écritures, la relance reconnaît une sauvegarde
+identique octet par octet. « Garder ma version » et « Combiner les deux »
+attendent l’écriture effective du résultat local avant d’effacer cette sauvegarde.
+
+### Réservations d’édition coopératives
+
+Les sessions d’édition posent `nature: "edition"`. Les opérations techniques
+ne sont pas des éditions récupérables. Le compte désigne la personne, la session
+identifie la détention et le poste aide à retrouver les interruptions locales.
+Un renouvellement change `refreshedAt`, pas `acquiredAt`. La réservation est
+signalée périmée strictement après 300 + 120 secondes sans renouvellement.
+La fenêtre locale de publication est de 300 secondes à partir du début de
+l’échange, pas de la réception. Après une veille qui dépasse cette fenêtre,
+la session est suspendue sans renouvellement automatique. Revenir avant le
+début du dernier échange invalide également le droit local. La publication
+périodique réutilise le battement qui la précède ; pour un envoi à la demande,
+la vérification de signature se fait en parallèle de la coordination avec les
+définitions. Les badges réutilisent les lectures de même ETag et recalculent
+l’expiration localement. Ce cache n’autorise jamais une écriture.
+
+**Reprise inter-postes limitée au même compte et à un seul poste actif.**
+Pour le mode coopératif, le main utilise l’identifiant du chemin DAV et garde
+le contenu brut et l’ETag du refus derrière une clé à usage unique. Après
+confirmation seulement, il compare ce compte à l’identité OCS authentifiée,
+vérifie les permissions de l’entretien et l’heure du serveur dans le même
+PROPFIND. L’expiration doit être acquise pour les deux horloges. Une heure
+serveur absente ou un écart supérieur à deux minutes bloque la reprise. Le
+main prend la réservation du corpus sans forcer une opération en cours, puis
+contrôle l’appartenance au corpus et la base.
+`reprendreEdition()` relit l’observation exacte, consigne la tentative localement,
+envoie un seul remplacement conditionnel et relit sa propre signature avec
+un ETag distinct. La base est relue après la prise, avant de rendre l’éditeur
+modifiable. Une tentative interrompue ne rend jamais l’ancien miroir publiable.
+Une suppression bloquée reste à redemander séparément.
+
+**Arrêt pendant une publication.** Pour une édition coopérative ordinaire,
+le journal existant de `GardePseudosWebDAV` mémorise aussi les identifiants
+de session d’édition et de réservation du corpus, ainsi que l’ETag de cette
+dernière. Après relance sur le poste d’origine, une réponse perdue peut être
+confirmée si les octets publiés et la réservation de ce poste correspondent
+exactement. Aucun nouvel envoi de l’entretien. Une saisie locale postérieure
+reste à récupérer. Si le serveur montre encore la version précédente, ce
+n’est pas une preuve de refus : l’envoi peut être retardé. Le journal est
+conservé et une reprise sur un autre poste ne force pas cette réservation.
+
+**Limite de la coordination coopérative.** Un PUT conditionnel de réservation
+ne révoque pas un PUT de données déjà parti. De plus, sur le banc Nextcloud B,
+un battement immédiat de même longueur peut conserver l’ETag de l’acquisition.
+Pour le reproduire dans un dossier jetable, créer une réservation, la renouveler
+sous son ETag puis essayer de remplacer la version initiale sous ce même ETag.
+Un succès du dernier PUT malgré le renouvellement interdit de s’appuyer sur
+ce seul arbitrage. Une réécriture à la seconde suivante ne ferme pas la course.
 
 ## Transactions corpus et lots
 
 Les définitions passent par `TransactionsCorpus` : verrou corpus conditionnel,
 base serveur relue, mutation préparée, `PUT If-Match`, puis libération.
+Une suppression de définition vérifie à la fois les usages du miroir local
+et ceux des bases publiées des entretiens ouverts. Elle renouvelle leurs
+réservations existantes, compare les révisions et suspend les changements de
+session pendant l’envoi. Elle ne publie ni ne ferme ces entretiens.
 Un refus certain et une réponse perdue n’ont pas le même traitement : après une
 réponse inconnue, il faut reconnaître le contenu accepté avant de reprendre.
 

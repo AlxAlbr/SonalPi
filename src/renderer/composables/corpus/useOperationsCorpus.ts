@@ -82,7 +82,7 @@ interface EntretienOperations {
     meta: MetaEntretien & { valeursGen: Record<string, string> }
   }
   fusionPossible: (copie: EntretienFichier) => boolean
-  absorberFusion: (copie: EntretienFichier) => Promise<unknown>
+  absorberFusion: (copie: EntretienFichier, recuperationLocale: boolean) => Promise<unknown>
   remplacerParCopie: (copie: EntretienFichier, enregistrer?: boolean) => Promise<void>
   allerAuTexte: (pos: number) => void
 }
@@ -128,6 +128,7 @@ export function useOperationsCorpus(deps: {
   }
 }) {
   const divergenceProposee = ref<{
+    id: string
     chemin: string
     date: string
     contenu: unknown
@@ -204,6 +205,7 @@ export function useOperationsCorpus(deps: {
       | null
     if (!contenu) return
     divergenceProposee.value = {
+      id,
       chemin: copie.chemin,
       date: copie.date,
       contenu,
@@ -213,10 +215,9 @@ export function useOperationsCorpus(deps: {
 
   async function confirmerFusion(): Promise<void> {
     const divergence = divergenceProposee.value
-    if (!divergence?.fusionnable) return
-    await deps.entretien.absorberFusion(divergence.contenu as EntretienFichier)
-    await window.sonal.distant.supprimerDivergence(divergence.chemin)
-    divergenceProposee.value = null
+    if (!divergence?.fusionnable || deps.entretien.ouvertId.value !== divergence.id) return
+    await deps.entretien.absorberFusion(divergence.contenu as EntretienFichier, true)
+    if (divergenceProposee.value === divergence) await jeterDivergence()
   }
 
   async function jeterDivergence(): Promise<void> {
@@ -230,10 +231,9 @@ export function useOperationsCorpus(deps: {
    *  puis sera envoyée comme une modification ordinaire. */
   async function garderMaVersion(): Promise<void> {
     const divergence = divergenceProposee.value
-    if (!divergence) return
+    if (!divergence || deps.entretien.ouvertId.value !== divergence.id) return
     await deps.entretien.remplacerParCopie(divergence.contenu as EntretienFichier)
-    await window.sonal.distant.supprimerDivergence(divergence.chemin)
-    divergenceProposee.value = null
+    if (divergenceProposee.value === divergence) await jeterDivergence()
   }
 
   /** Ferme le dialogue sans choisir, quand l'entretien est en lecture seule ; la copie reste sur ce poste. */

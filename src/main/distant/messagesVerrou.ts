@@ -1,6 +1,13 @@
-import { MARGE_DERIVE_S, type ContenuVerrou } from '../verrous/types'
+import { estPerime, MARGE_DERIVE_S, type ContenuVerrou } from '../verrous/types'
+import type { EtatVerrouPublic } from '../../shared/distant'
 import { abandonneParCePoste, operationDuVerrou, operationReprenable } from '../verrous/providerPutConditionnel'
 import { operationsAterminer, type TypeOperationAterminer } from '../../shared/corpus/operationsAterminer'
+
+/** Le verrou natif ne fournit pas de délai de reprise coopérative. */
+export function reservationPublique(v: ContenuVerrou, natif = false, maintenant = Date.now()): EtatVerrouPublic {
+  const { userId, machineId, acquiredAt } = v
+  return { userId, machineId, acquiredAt, ...(!natif && { perime: estPerime(v, maintenant) }) }
+}
 
 /** Opérations longues qui marquent leurs verrous, avec leur nom dans le bandeau des modifications à terminer. */
 const OPERATIONS: Record<string, TypeOperationAterminer> = {

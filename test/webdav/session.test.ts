@@ -4,7 +4,8 @@
  * ordre publier-puis-déverrouiller, battement raté → rétrogradation.
  */
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import * as disque from '../../src/main/synchronisationDossier'
 import { randomUUID } from 'node:crypto'
 import { mkdtempSync, readFileSync, existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -169,10 +170,9 @@ describe('Ouverture de session', () => {  it('verrou libre : acquis, le contenu 
 
   it('verrou tenu par autrui : refus avec détenteur, aucun verrou créé par nous', async () => {
     const b = banc()
-    const autres = new SessionsDEntretien(b.client, b.miroir, () => ({
-      userId: 'olivier',
-      machineId: 'poste-2',
-      sessionId: 's-AUTRE',
+    const autreMiroir = new MiroirWebDAV(b.client, mkdtempSync(join(tmpdir(), 'session-autre-')))
+    const autres = new SessionsDEntretien(b.client, autreMiroir, () => ({
+      userId: 'olivier', machineId: 'poste-2', sessionId: 's-AUTRE',
     }))
     await autres.ouvrir(ID)
     const r = await b.sessions.ouvrir(ID)
@@ -245,7 +245,8 @@ describe('Désignation audio distante — micro-session', () => {
   it('verrou tenu par autrui : refus sans toucher ni serveur ni miroir', async () => {
     const b = banc()
     await b.miroir.tirer()
-    const autres = new SessionsDEntretien(b.client, b.miroir, () => ({
+    const autreMiroir = new MiroirWebDAV(b.client, mkdtempSync(join(tmpdir(), 'session-autre-')))
+    const autres = new SessionsDEntretien(b.client, autreMiroir, () => ({
       userId: 'olivier',
       machineId: 'poste-2',
       sessionId: 's-AUTRE',
@@ -637,7 +638,7 @@ describe('Rétrogradation', () => {
     b.sessions.noterSale(ID)
     b.panne.battement = true
 
-    maintenant += 419_000
+    maintenant += 299_000
     await b.sessions.tic()
     expect(b.sessions.etat(ID)).toMatchObject({ etat: 'a-nous', sale: true })
     expect(b.retrogrades).toEqual([])
@@ -668,16 +669,53 @@ describe('Rétrogradation', () => {
     expect(b.sessions.etat(ID)).toEqual({ etat: 'degrade' })
   })
 
+  it('une réponse de battement tardive ne prolonge pas le droit local', async () => {
+    let maintenant = Date.now()
+    const b = banc({ maintenant: () => maintenant })
+    await b.sessions.ouvrir(ID)
+    const put = b.client.putTexte.bind(b.client)
+    vi.spyOn(b.client, 'putTexte').mockImplementation(async (...args) => {
+      const resultat = await put(...args)
+      maintenant += 301_000
+      return resultat
+    })
+    await b.sessions.tic()
+    expect(b.sessions.etat(ID).etat).toBe('degrade')
+  })
+
+  it('une erreur disque conserve la copie de travail et sa protection jusqu’à une nouvelle tentative', async () => {
+    const b = banc()
+    await b.sessions.ouvrir(ID)
+    writeFileSync(b.fichierLocal, JSON.stringify({ texte: 'travail à garder' }))
+    b.sessions.noterSale(ID)
+    b.serveur.poser(`verrous/${ID}.lock.json`, JSON.stringify({ libre: true }))
+    const ecrire = disque.ecrireFichierDurable
+    const panne = vi.spyOn(disque, 'ecrireFichierDurable').mockImplementation((chemin, texte) => {
+      if (chemin.includes('.divergence-')) throw new Error('Disque plein')
+      ecrire(chemin, texte)
+    })
+    try {
+      await b.sessions.tic()
+      expect(b.sessions.etat(ID).etat).toBe('degrade')
+      expect((await b.sessions.fermer(ID)).fermee).toBe(false)
+      expect(b.sessions.idsRecuperablesLocalement()).toEqual([ID])
+      expect(readFileSync(b.fichierLocal, 'utf8')).toContain('travail à garder')
+    } finally { panne.mockRestore() }
+    expect((await b.sessions.fermer(ID)).fermee).toBe(true)
+    expect(b.sessions.listerDivergences()).toHaveLength(1)
+    expect(b.sessions.idsRecuperablesLocalement()).toEqual([])
+  })
+
   it('un renouvellement réussi repousse l’expiration locale', async () => {
     let maintenant = Date.now()
     const b = banc({ maintenant: () => maintenant })
     await b.miroir.tirer()
     await b.sessions.ouvrir(ID)
 
-    maintenant += 300_000
+    maintenant += 240_000
     await b.sessions.tic()
     b.panne.battement = true
-    maintenant += 300_000
+    maintenant += 240_000
     await b.sessions.tic()
 
     expect(b.sessions.etat(ID).etat).toBe('a-nous')
@@ -927,6 +965,63 @@ describe('Reprise après crash', () => {
     b.identite.value = { userId: 'max', machineId: 'poste-1', sessionId: 's-NOUVELLE' }
   }
 
+  it.each([true, false])('au retour, isole le brouillon même si B a déjà rendu sa réservation : %s', async rendue => {
+    const b = banc()
+    await crash(b)
+    const autre = { ...JSON.parse(b.verrou()!), sessionId: 's-B', machineId: 'poste-B' }
+    b.serveur.poser(`verrous/${ID}.lock.json`, JSON.stringify(rendue ? { libre: true } : autre))
+    if (!rendue) b.serveur.poser(`entretiens/${ID}.json`, JSON.stringify({ texte: 'Version de B' }))
+    const relance = new SessionsDEntretien(b.client, b.miroir, () => b.identite.value)
+    await expect(relance.ouvrir(ID)).rejects.toThrow('copie locale')
+    await relance.isolerCopiesSansReservation()
+    await relance.isolerCopiesSansReservation()
+    expect(relance.listerDivergences()).toHaveLength(1)
+    expect(relance.lireDivergence(relance.listerDivergences()[0].chemin)).toMatchObject({ texte: 'travail perdu ?' })
+    expect(readFileSync(b.fichierLocal, 'utf8')).toBe(b.serveur.contenuDe(`entretiens/${ID}.json`))
+    expect(relance.idsRecuperablesLocalement()).toEqual([])
+  })
+
+  it('une copie identique ne crée pas de divergence et un journal corrompu ne devient pas vide', async () => {
+    const b = banc()
+    await crash(b)
+    writeFileSync(b.fichierLocal, b.serveur.contenuDe(`entretiens/${ID}.json`)!)
+    b.serveur.poser(`verrous/${ID}.lock.json`, JSON.stringify({ libre: true }))
+    const relance = new SessionsDEntretien(b.client, b.miroir, () => b.identite.value)
+    await relance.isolerCopiesSansReservation()
+    expect(relance.listerDivergences()).toEqual([])
+    writeFileSync(join(b.dirMiroir, 'sessions', '.verrous-natifs.json'), '{')
+    expect(() => relance.idsRecuperablesLocalement()).toThrow('illisible')
+  })
+
+  it('une reprise locale ne publie pas après remplacement de la réservation à données inchangées', async () => {
+    const b = banc()
+    await crash(b)
+    const chemin = `verrous/${ID}.lock.json`
+    const avant = b.serveur.contenuDe(`entretiens/${ID}.json`)
+    const autre = JSON.stringify({ ...JSON.parse(b.verrou()!), sessionId: 's-B', machineId: 'poste-B' })
+    b.serveur.poser(chemin, autre)
+    await expect(b.sessions.reprendreOrphelin(chemin)).rejects.toThrow(/réservation/)
+    expect(b.verrou()).toBe(autre)
+    expect(b.serveur.contenuDe(`entretiens/${ID}.json`)).toBe(avant)
+    expect(b.sessions.idsRecuperablesLocalement()).toEqual([ID])
+  })
+
+  it('un renouvellement sans changement de version n’autorise pas l’envoi de la copie interrompue', async () => {
+    const b = banc()
+    await crash(b)
+    const chemin = `verrous/${ID}.lock.json`
+    const avant = b.serveur.contenuDe(`entretiens/${ID}.json`)
+    const put = b.client.putTexte.bind(b.client)
+    vi.spyOn(b.client, 'putTexte').mockImplementation(async (cible, texte, options) => {
+      if (cible !== chemin) return put(cible, texte, options)
+      await put(cible, texte, options)
+      return options?.ifMatch ?? null
+    })
+    await expect(b.sessions.reprendreOrphelin(chemin)).rejects.toThrow(/réservation/)
+    expect(b.serveur.contenuDe(`entretiens/${ID}.json`)).toBe(avant)
+    expect(b.sessions.idsRecuperablesLocalement()).toEqual([ID])
+  })
+
   it('le journal protège la copie locale avant le premier tirage du redémarrage', async () => {
     const b = banc()
     await crash(b)
@@ -1008,8 +1103,8 @@ describe('Reprise après crash', () => {
     expect(b.verrou()).toBeUndefined()
     // Rien n'a été publié : le serveur garde la dernière version publiée.
     expect(b.serveur.contenuDe(`entretiens/${ID}.json`)).not.toContain('jamais-publié')
-    // La copie locale reste au miroir (matière à divergence future).
     expect(readFileSync(b.fichierLocal, 'utf8')).toContain('jamais-publié')
+    expect(b.sessions.listerDivergences()).toHaveLength(1)
   })
 
   it('un abandon refusé conserve le journal et peut être retenté sans publication', async () => {

@@ -67,7 +67,7 @@ import {
   coffreReel,
   type ConfigCorpusDistant,
 } from './distant/coffre'
-import { poserValeurLotLocal, appliquerRegleLotLocal } from './distant/transactions'
+import { poserValeurLotLocal, appliquerRegleLotLocal, RefusReservationEntretien } from './distant/transactions'
 import { preparerContexteNextcloud, ContexteCorpusDistant } from './distant/contexte'
 import { ContexteGitLab } from './gitlab/contexte'
 import { DepotCommitsGitLabClient } from './gitlab/bailGitLab'
@@ -1008,6 +1008,16 @@ function enregistrerIpcCorpus(): () => Promise<void> {
     })
   }
 
+  /** Une exception IPC perdrait la cible de la réservation. */
+  async function supprimerDefinition(geste: GesteCorpus, mutation: (cible: CorpusStore) => import('../shared/format').ResultatSuppression) {
+    try {
+      return await executerDefinitions(geste, mutation)
+    } catch (e) {
+      if (e instanceof RefusReservationEntretien) return { ok: false, usages: 0, refus: e.refus }
+      throw e
+    }
+  }
+
   /** Fournisseur du corpus courant, pour un refus nommé. */
   function fournisseurCourant(): FournisseurCorpus {
     const contexte = contextesDistants.actuel
@@ -1120,7 +1130,10 @@ function enregistrerIpcCorpus(): () => Promise<void> {
   /** Ouverture réservée à l'éditeur, avec statut d'accès obligatoire. */
   ipcMain.handle(
     'corpus:ouvrirEntretienPourEdition',
-    async (_e, id: string): Promise<OuvertureEntretienEdition> => {
+    async (_e, id: string, reprise?: string): Promise<OuvertureEntretienEdition> => {
+      if (reprise !== undefined && (!contextesDistants.actuel || !estContexteNextcloud(contextesDistants.actuel))) {
+        throw new Error('Rouvrez l’entretien dans son corpus Nextcloud pour vérifier la réservation.')
+      }
       if (contextesDistants.actuel instanceof ContexteGitLab) {
         const execution = executerContexteCommun((contexte) =>
           contexte.ouvrirEntretienPourEdition(id))
@@ -1132,7 +1145,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
         return resultat.valeur
       }
       const execution = executerContexteDistant((contexte) =>
-        contexte.ouvrirEntretienPourEdition(id))
+        contexte.ouvrirEntretienPourEdition(id, reprise))
       if (!execution) {
         const lecture = store.ouvrirEntretienPourEdition(id)
         return lecture.ok ? { ...lecture, acces: 'edition' } : lecture
@@ -1373,7 +1386,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
           (cible) => cible.supprimerCategorie(ids),
         )).then((resultat) => resultat.valeur)
     }
-    return executerDefinitions(
+    return supprimerDefinition(
       'theme.supprimer',
       (cible) => cible.supprimerCategorie(ids, exceptId, avecCodages),
     )
@@ -2009,7 +2022,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
     if (avecValeurs && contextesDistants.actuel) {
       throw new Error('Une variable qui a des valeurs dans d’autres entretiens ne peut pas être supprimée depuis un corpus partagé.')
     }
-    return executerDefinitions('variable.supprimer', (cible) => cible.supprimerVariable(ids, exceptId, avecValeurs))
+    return supprimerDefinition('variable.supprimer', (cible) => cible.supprimerVariable(ids, exceptId, avecValeurs))
   })
   ipcMain.handle('corpus:ajouterModalite', (_e, idVar: string, libs: string | string[]) =>
     executerDefinitions('modalite.creer', (cible) => cible.ajouterModalite(idVar, libs)),
@@ -2022,7 +2035,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
     if (avecValeurs && contextesDistants.actuel) {
       throw new Error('Une modalité choisie dans d’autres entretiens ne peut pas être supprimée depuis un corpus partagé.')
     }
-    return executerDefinitions('modalite.supprimer', (cible) => cible.supprimerModalite(idVar, idMod, exceptId, avecValeurs))
+    return supprimerDefinition('modalite.supprimer', (cible) => cible.supprimerModalite(idVar, idMod, exceptId, avecValeurs))
   })
   ipcMain.handle('corpus:matrice', () => store.matriceCorpus())
 
@@ -2902,11 +2915,16 @@ function enregistrerIpcCorpus(): () => Promise<void> {
         contextePrecedent?.id === id && estContexteNextcloud(contextePrecedent)
           ? contextePrecedent.sessions.idsTenus()
           : []
+      const site = siteDepuisAdresseDav(config.urlServeur)
+      const compteDav = nouveauVerrouNatif ? null : identifiantFichiersDepuisAdresseDav(config.urlServeur)
       const preparation = await preparerContexteNextcloud({
         id,
         dirLocal: dirMiroir,
         client,
-        identite: () => ({ userId: config.utilisateur, machineId, sessionId: SESSION_ID }),
+        identite: () => ({ userId: compteDav ?? config.utilisateur, machineId, sessionId: SESSION_ID }),
+        identifierCompte: site && compteDav ? () => lireIdentifiantFichiers({
+          urlServeur: site, identifiantConnexion: config.utilisateur, motDePasseApplication: motDePasse,
+        }) : undefined,
         verrouNatif: nouveauVerrouNatif,
         exclusionsSupplementaires,
         surProgression,

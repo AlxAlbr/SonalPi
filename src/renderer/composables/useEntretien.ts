@@ -37,7 +37,7 @@ import { avecAttente } from '../attente'
 import { payloadApresRapprochement, verifierPayloadRelecture, verifierRelectureIdentification } from '../../shared/entretien/identificationLocuteurs'
 import type { DemandeRapprochementNommage } from '../../shared/corpus/contratsLocuteurs'
 import type { InventaireIdentitesLocuteurs } from '../../shared/corpus/inventaireLocuteurs'
-import type { PayloadEntretien, ReferenceParticipation } from '../../shared/format'
+import type { PayloadEntretien, ReferenceParticipation, VerrouTenuParAutrui } from '../../shared/format'
 import { useAnonymisationEntretien } from './entretien/useAnonymisationEntretien'
 import { useAnnotationsEntretien } from './entretien/useAnnotationsEntretien'
 import { resumeThematique } from '../../shared/corpus'
@@ -523,7 +523,7 @@ export function useEntretien(deps: {
   }
   /** Verrou tenu par autrui sur l'entretien OUVERT (null sinon) — alimente le
    *  bandeau « tenu par X depuis HH:MM ». */
-  const verrouAutrui = ref<{ userId: string; machineId: string; acquiredAt: string } | null>(null)
+  const verrouAutrui = ref<VerrouTenuParAutrui | null>(null)
 
   const editor = useEditor({
     content: '<p></p>',
@@ -1201,12 +1201,13 @@ export function useEntretien(deps: {
   // --- Cycle de vie de l'entretien ouvert (charger / réinitialiser) ---
   /** Ouvre un entretien : lit le disque, peuple le modèle + l'éditeur. Renvoie
    *  false (+ pose `refusFormat`) si version inconnue / absent (aucune écriture). */
-  async function ouvrir(id: string, sessionExistante = false): Promise<boolean> {
+  async function ouvrir(id: string, sessionExistante = false, reprise?: string): Promise<boolean> {
     const ed = editor.value
     if (!ed) return false
     const ouverture = sessionExistante
       ? null
-      : await window.sonal.corpus.ouvrirEntretienPourEdition(id)
+      : await window.sonal.corpus.ouvrirEntretienPourEdition(id, reprise)
+    if (reprise && (ouvertId.value !== id || verrouAutrui.value?.reprise !== reprise)) return false
     const res = ouverture ?? (await window.sonal.corpus.lireEntretien(id))
     if (!res.ok) {
       refusFormat.value =
@@ -1275,7 +1276,10 @@ export function useEntretien(deps: {
    *  Sert à reprendre sa propre version mise de côté, ou à afficher celle du serveur choisie par l'utilisateur. */
   async function remplacerParCopie(copie: EntretienFichier, enregistrer = true): Promise<void> {
     const ed = editor.value
-    if (!ed || !ouvertId.value) return
+    if (!ed || !ouvertId.value) {
+      if (enregistrer) throw new Error('Rouvrez l’entretien pour retrouver votre copie.')
+      return
+    }
     annulerSaisiesValeurs()
     chargement = true
     try { chargerContenu(ed, copie) } finally { chargement = false }
@@ -1285,7 +1289,7 @@ export function useEntretien(deps: {
     rafraichirGouttiere()
     annotationsEntretien.reinitialiser()
     selectionPassage.value = selectionPassageCourante()
-    if (enregistrer) planifierSauvegarde()
+    if (enregistrer) await sauverCopieRecuperee()
     else etatSauvegarde.value = 'à jour'
   }
 
@@ -1322,13 +1326,21 @@ export function useEntretien(deps: {
    * contenu courant = version serveur). Union par id — le courant gagne ;
    * garde préalable : corpsTexte identiques (sinon pas de merge, choix only).
    * ───────────────────────────────────────────────────────────────────────*/
+  /** La copie de secours ne sera supprimée qu’après confirmation de l’écriture sur ce poste. */
+  async function sauverCopieRecuperee() {
+    if (!ouvertId.value || !editor.value || editionNomsSuspendue.value || deps.entretienEditable?.() === false) {
+      throw new Error('L’entretien n’est plus modifiable. Votre copie reste sur ce poste.')
+    }
+    await sauver()
+  }
+
   /** La fusion automatique est-elle proposable pour cette copie ? */
   function fusionPossible(copie: EntretienFichier): boolean {
     return corpsIdentiques(editor.value ? editor.value.getJSON() : null, copie.corpsTexte)
   }
   /** Applique les apports de la copie dans le modèle ouvert puis sauvegarde.
    *  Renvoie le bilan (nombre d'éléments apportés par la copie). */
-  async function absorberFusion(copie: EntretienFichier): Promise<{
+  async function absorberFusion(copie: EntretienFichier, recuperationLocale = false): Promise<{
     annotations: number
     ancres: number
     reperesPassages: number
@@ -1363,7 +1375,8 @@ export function useEntretien(deps: {
     definitionsAnonLocales.value = fusion.definitionsAnonLocales ?? []
     rafraichir()
     rafraichirDecorations()
-    planifierSauvegarde()
+    if (recuperationLocale) await sauverCopieRecuperee()
+    else planifierSauvegarde()
     return ajouts
   }
 

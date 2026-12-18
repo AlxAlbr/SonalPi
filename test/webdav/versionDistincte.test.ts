@@ -55,6 +55,20 @@ test('une panne pendant la réécriture ne transforme pas un enregistrement réu
   expect(b.serveur.contenuDe(chemin)).toBe('v2')
 })
 
+test('un battement de même version rend insuffisante la seule condition sur la version observée', async () => {
+  const b = banc(), verrou = 'verrous/e1.lock.json'
+  const initial = { nature: 'edition', userId: 'max', machineId: 'A', sessionId: 'A', ttl: 300,
+    acquiredAt: '2025-01-15T10:00:00.000Z', refreshedAt: '2025-01-15T10:00:00.000Z' }
+  const version = await b.client.putTexte(verrou, JSON.stringify(initial), { ifNoneMatch: '*' })
+  const observe = await b.autre.getTexteAvecEtag(verrou)
+  const battement = { ...initial, refreshedAt: new Date().toISOString() }
+  expect(await b.client.putTexte(verrou, JSON.stringify(battement), { ifMatch: version!, memeVersionAcceptee: true })).toBe(observe.etag)
+  // Cette écriture simule le serveur seul, pas une commande autorisée de l’application.
+  const remplacement = JSON.stringify({ ...battement, machineId: 'B', sessionId: 'B' })
+  await b.autre.putTexte(verrou, remplacement, { ifMatch: observe.etag!, memeVersionAcceptee: true })
+  expect(b.serveur.contenuDe(verrou)).toBe(remplacement)
+})
+
 test('verrou rendu puis demandé par deux postes dans la même seconde : un seul l’obtient', async () => {
   const b = banc(), verrou = 'verrous/e1.lock.json'
   const poste = (client: ClientWebDAV, userId: string) => new ProviderPutConditionnel(client, () => ({ userId, machineId: userId, sessionId: `s-${userId}` }))

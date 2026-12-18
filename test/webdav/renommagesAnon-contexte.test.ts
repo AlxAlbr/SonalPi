@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test } from 'vitest'
 import { ClientWebDAV, type ImplementationFetch } from '../../src/main/webdav/client'
 import { preparerContexteNextcloud, type ContexteCorpusDistant } from '../../src/main/distant/contexte'
 import { RenommagesAnon } from '../../src/main/renommagesAnon'
+import { JournalSessionsWebDAV } from '../../src/main/distant/journalSessionsWebDAV'
 import { ProviderPutConditionnel } from '../../src/main/verrous/providerPutConditionnel'
 import { ProviderFilesLock } from '../../src/main/verrous/providerFilesLock'
 import { ServeurWebDAVMemoire } from './serveurWebdavMemoire'
@@ -255,13 +256,16 @@ for (const natif of [false, true]) describe(`raccordement renommage WebDAV — $
   })
   test('reprise d’une session orpheline : ancien nouveau choix refusé, verrou conservé puis correction publiable', async () => {
     const b = await banc(natif); await b.appliquer((await b.preparer()).token)
-    const identite = () => ({ userId: 'max', machineId: 'poste-renommage', sessionId: 'session-arretee' })
+    const identite = () => ({ userId: 'max', machineId: 'poste-renommage', sessionId: 'session-arretee', nature: 'edition' as const })
     const provider = natif ? new ProviderFilesLock(b.client, identite) : new ProviderPutConditionnel(b.client, identite)
     const chemin = natif ? 'entretiens/e3.json' : 'verrous/e3.lock.json'
     expect((await provider.acquerir(chemin)).ok).toBe(true)
     if (natif) {
       mkdirSync(join(b.dirLocal, 'sessions'), { recursive: true })
       writeFileSync(join(b.dirLocal, 'sessions/.verrous-natifs.json'), JSON.stringify({ e3: new Date().toISOString() }))
+    } else {
+      const base = await b.client.getTexteAvecEtag('entretiens/e3.json')
+      new JournalSessionsWebDAV(b.dirLocal, b.client.config.baseUrl).ajouter('e3', identite().sessionId, base.contenu, base.etag!)
     }
     const candidat = structuredClone(b.f.sources[2].data)
     candidat.annotations = [{ ...b.f.sources[0].data.annotations[0], id: 'nouvelle' }]

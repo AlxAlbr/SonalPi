@@ -265,8 +265,8 @@ contextBridge.exposeInMainWorld('sonal', {
       invoquer('corpus:creerNouveau', dir, nom, exemple),
     lireEntretien: (id: string): Promise<LectureEntretien> =>
       invoquer('corpus:lireEntretien', id),
-    ouvrirEntretienPourEdition: (id: string): Promise<OuvertureEntretienEdition> =>
-      invoquer('corpus:ouvrirEntretienPourEdition', id),
+    ouvrirEntretienPourEdition: (id: string, reprise?: string): Promise<OuvertureEntretienEdition> =>
+      invoquer('corpus:ouvrirEntretienPourEdition', id, reprise),
     /** Corpus distant : fermer la session (publication finale + libération du verrou).
      *  Sans effet en corpus local. */
     fermerEntretien: (id: string): Promise<ResultatFermetureSession> =>

@@ -30,7 +30,8 @@ import { ClientWebDAV, ErreurDelaiWebDAV, ErreurHttp } from '../webdav/client'
 import type { MiroirWebDAV } from './miroirWebDAV'
 import type { CorpusStore } from '../corpusStore'
 import * as corpusModel from '../../shared/corpus'
-import type { IdentiteSession } from './sessions'
+import type { IdentiteSession, ControleSuppression } from './sessions'
+import { descriptionReservation } from '../../shared/distant'
 import { autoriserRepriseVerrousPerimes, operationDuVerrou, ProviderPutConditionnel, supprimerVerrouLibre } from '../verrous/providerPutConditionnel'
 import { ProviderFilesLock } from '../verrous/providerFilesLock'
 import type { ContenuVerrou, VerrouProvider } from '../verrous/types'
@@ -47,6 +48,7 @@ import type {
   ResultatMutationAnon,
   RegleAnon,
   PayloadImportEntretien,
+  RefusReservation,
   Categorie,
   Variable,
 } from '../../shared/format'
@@ -67,7 +69,7 @@ import { CorrespondancesWebDAV } from './correspondancesWebDAV'
 import type { TablesCorrespondance } from '../tablesCorrespondance'
 import { RenommagesAnonWebDAV } from './renommagesAnonWebDAV'
 import { GardePseudosWebDAV } from './gardePseudosWebDAV'
-import { messageRefusDefinitions } from './messagesVerrou'
+import { messageRefusDefinitions, reservationPublique } from './messagesVerrou'
 import { AjoutsVarianteAnonWebDAV } from './ajoutsVarianteAnonWebDAV'
 import type { DemandeAjoutVarianteAnon } from '../../shared/corpus/variantesAnon'
 import { exigerAbsenceDissociationWebDAV } from '../../shared/corpus/barriereDissociationWebDAV'
@@ -97,6 +99,18 @@ export class ErreurTransaction extends Error {
   }
 }
 
+export class RefusReservationEntretien extends ErreurTransaction {
+  readonly refus: RefusReservation
+
+  constructor(entretienId: string, titre: string, verrou: ContenuVerrou | null, natif: boolean) {
+    const v = verrou && reservationPublique(verrou, natif)
+    const detail = v ? descriptionReservation(v) : 'Impossible de vérifier qui a ouvert cet entretien.'
+    const suite = v && !v.perime ? 'Terminez l’édition sur l’autre poste, puis réessayez.' : 'Actualisez le corpus, puis réessayez.'
+    super(`« ${titre} » : ${detail} ${suite}`)
+    this.refus = { entretienId, motif: !v ? 'inconnue' : v.perime ? 'perimee' : 'active', message: this.message }
+  }
+}
+
 export interface OptionsTransactions {
   /** true = le verrou ENTRETIEN de `supprimerEntretien` passe par files_lock natif (chemin = le fichier de données lui-même)
    *  ; false/absent = PUT conditionnel sur `verrous/<id>.lock.json`. Le verrou corpus, lui,
@@ -112,6 +126,8 @@ export interface OptionsTransactions {
   getSessions?: () => {
     idsTenus(): string[]
     idsRecuperablesLocalement?(): string[]
+    controleSuppression?(id: string): ControleSuppression
+    reserverEnvoiSuppression?(): () => void
     noterSale(id: string): void
     publier?(id: string): Promise<{ ok: boolean; raison?: string }>
     publierSousVerrouCorpus?(id: string, provider: ProviderPutConditionnel): Promise<{ ok: boolean; raison?: string }>
@@ -662,7 +678,7 @@ export class TransactionsCorpus {
   /** Relit tous les entretiens fermés avant de retirer une définition partagée. */
   executerSuppressionDefinitions<T>(mutation: () => T): Promise<T> {
     return this.executerCorrectionEntretiens(
-      { corpus: true, entretiens: [], sessionsFermees: true },
+      { corpus: true, entretiens: [], suppressionDefinition: true },
       () => Object.keys(this.getStore().ouvrir().membership),
       mutation,
     )
@@ -985,7 +1001,7 @@ export class TransactionsCorpus {
       corpus: boolean
       entretiens: string[] | (() => string[])
       ordreCorpus?: 'avant' | 'apres'
-      sessionsFermees?: boolean
+      suppressionDefinition?: boolean
     },
     idsDemandes: string[] | (() => string[]),
     mutation: () => T,
@@ -994,7 +1010,7 @@ export class TransactionsCorpus {
   }
 
   private async corrigerEntretiensSousVerrous<T>(
-    cibles: { corpus: boolean; entretiens: string[] | (() => string[]); ordreCorpus?: 'avant' | 'apres'; sessionsFermees?: boolean },
+    cibles: { corpus: boolean; entretiens: string[] | (() => string[]); ordreCorpus?: 'avant' | 'apres'; suppressionDefinition?: boolean },
     idsDemandes: string[] | (() => string[]), mutation: () => T,
   ): Promise<T> {
     const providerCorpus = new ProviderPutConditionnel(this.client, this.identite)
@@ -1002,6 +1018,8 @@ export class TransactionsCorpus {
     const verrousEntretiens: { provider: VerrouProvider; chemin: string }[] = []
     const contenusAvant = new Map<string, string>()
     const etags = new Map<string, string>()
+    const controles = new Map<string, ControleSuppression>()
+    let terminerEnvoi: (() => void) | undefined
     try {
       const acquisitionCorpus = await providerCorpus.acquerir(CHEMIN_VERROU_CORPUS)
       if (!acquisitionCorpus.ok) throw new ErreurTransaction(messageRefusDefinitions(acquisitionCorpus.tenuPar, this.identite().machineId))
@@ -1020,10 +1038,17 @@ export class TransactionsCorpus {
 
       const sessions = this.options.getSessions?.() ?? null
       const idsTenus = new Set(sessions?.idsTenus() ?? [])
-      // Les entretiens ouverts sur ce poste restent protégés par leur propre réservation et sont relus sur ce poste ;
-      // seules une session interrompue ou une opération en cours empêchent la suppression.
-      if (cibles.sessionsFermees && (sessions?.idsRecuperablesLocalement?.().length || this.options.sessionsEnCours?.().length)) {
-        throw new ErreurTransaction('Enregistrez et fermez les entretiens en édition avant de supprimer une définition du corpus partagé.')
+      if (cibles.suppressionDefinition) {
+        if (!etagCorpus) throw new ErreurTransaction('La version des définitions en ligne ne peut pas être vérifiée.')
+        if (sessions?.idsRecuperablesLocalement?.().some(id => !idsTenus.has(id)) || this.options.sessionsEnCours?.().length) {
+          throw new ErreurTransaction('Terminez les opérations et récupérez les éditions interrompues avant de supprimer cette définition.')
+        }
+        for (const id of idsTenus) {
+          if (!ids.includes(id) || !sessions?.controleSuppression) throw new ErreurTransaction('Fermez les entretiens dont la version en ligne ne peut pas être vérifiée.')
+          const controle = sessions.controleSuppression(id)
+          controles.set(id, controle)
+          etags.set(id, controle.etag)
+        }
       }
       for (const id of ids) {
         if (idsTenus.has(id)) continue
@@ -1031,9 +1056,8 @@ export class TransactionsCorpus {
         const chemin = this.cheminVerrouEntretien(id)
         const acquisition = await provider.acquerir(chemin)
         if (!acquisition.ok) {
-          throw new ErreurTransaction(
-            `« ${id} » est ouvert par ${acquisition.tenuPar?.userId ?? 'un autre utilisateur'} — impossible de le modifier tant que cette session tient.`,
-          )
+          const titre = this.getStore().ouvrir().membership[id]?.titre || id
+          throw new RefusReservationEntretien(id, titre, acquisition.tenuPar, !!this.options.verrouNatif)
         }
         verrousEntretiens.push({ provider, chemin })
       }
@@ -1041,9 +1065,8 @@ export class TransactionsCorpus {
       for (const id of ids) {
         const chemin = CHEMIN_ENTRETIEN(id)
         if (!idsTenus.has(id)) {
-          const etag = await this.etagServeurDe(chemin)
-          if (!etag) throw new ErreurTransaction(`L’entretien « ${id} » est absent du serveur.`)
-          const contenu = await this.client.getTexte(chemin)
+          const { etag, contenu } = await this.client.getTexteAvecEtag(chemin)
+          if (!etag) throw new ErreurTransaction(`La version en ligne de l’entretien « ${id} » est indisponible.`)
           this.ecrireEntretienLocal(chemin, contenu)
           this.miroir.noterEtagPublie(chemin, etag)
           etags.set(id, etag)
@@ -1056,7 +1079,7 @@ export class TransactionsCorpus {
       let resultat: T
       try {
         store.lectureSeule = false
-        resultat = mutation()
+        resultat = controles.size ? store.avecBasesSuppression([...controles.values()].map(c => c.base), mutation) : mutation()
         if (!cibles.corpus && readFileSync(cheminCorpus, 'utf8') !== contenuCorpusAvant) {
           throw new Error('Cette correction modifie aussi les définitions du corpus et doit utiliser une transaction composite.')
         }
@@ -1071,7 +1094,7 @@ export class TransactionsCorpus {
       } catch (e) {
         this.ecrireCorpusLocal(contenuCorpusAvant)
         for (const [id, contenu] of contenusAvant) {
-          this.ecrireEntretienLocal(CHEMIN_ENTRETIEN(id), contenu)
+          if (!controles.has(id)) this.ecrireEntretienLocal(CHEMIN_ENTRETIEN(id), contenu)
         }
         throw e
       } finally {
@@ -1087,7 +1110,7 @@ export class TransactionsCorpus {
         if (!corpusModifie) return
         try {
           let garantir: (() => void) | undefined
-          if (cibles.sessionsFermees) {
+          if (cibles.suppressionDefinition) {
             let valideJusqua = Infinity
             for (const verrou of [{ provider: providerCorpus, chemin: CHEMIN_VERROU_CORPUS }, ...verrousEntretiens]) {
               const debut = Date.now()
@@ -1095,14 +1118,21 @@ export class TransactionsCorpus {
               if (!preuve.ok) throw new ErreurTransaction('Un entretien n’est plus protégé. Aucune suppression envoyée ; réessayez après sa fermeture.')
               valideJusqua = Math.min(valideJusqua, debut + preuve.dureeGarantieMs)
             }
+            for (const controle of controles.values()) await controle.renouveler()
             for (const id of ids) {
-              if (idsTenus.has(id)) continue
               if (await this.etagServeurDe(CHEMIN_ENTRETIEN(id)) !== etags.get(id)) {
                 throw new ErreurTransaction('Un entretien a changé pendant la vérification. Aucune suppression envoyée ; actualisez le corpus.')
               }
             }
             garantir = () => {
               if (Date.now() + 60_000 >= valideJusqua) throw new ErreurTransaction('La protection des entretiens va expirer. Aucune suppression envoyée ; réessayez.')
+              for (const [id, controle] of controles) {
+                controle.verifier()
+                if (readFileSync(join(this.miroir.dirLocal, CHEMIN_ENTRETIEN(id)), 'utf8') !== contenusAvant.get(id)) {
+                  throw new ErreurTransaction('Un entretien vient de changer sur ce poste. Réessayez la suppression.')
+                }
+              }
+              terminerEnvoi = sessions?.reserverEnvoiSuppression?.()
             }
           }
           await this.publierCorpus(etagCorpus, undefined, true, garantir)
@@ -1120,7 +1150,7 @@ export class TransactionsCorpus {
             )
           }
           for (const [id, contenu] of contenusAvant) {
-            this.ecrireEntretienLocal(CHEMIN_ENTRETIEN(id), contenu)
+            if (!cibles.suppressionDefinition) this.ecrireEntretienLocal(CHEMIN_ENTRETIEN(id), contenu)
           }
           throw e
         }
@@ -1186,6 +1216,7 @@ export class TransactionsCorpus {
     } catch (e) {
       throw classifier(e)
     } finally {
+      terminerEnvoi?.()
       for (const verrou of [...verrousEntretiens].reverse()) {
         await verrou.provider.liberer(verrou.chemin).catch(() => {})
       }
@@ -1494,6 +1525,11 @@ export class TransactionsCorpus {
   }
 
   private ecrireEntretienLocal(chemin: string, contenu: string): void {
+    const id = /^entretiens\/([^/]+)\.json$/.exec(chemin)?.[1]
+    const sessions = this.options.getSessions?.()
+    if (id && sessions?.idsRecuperablesLocalement?.().includes(id) && !sessions.idsTenus().includes(id)) {
+      throw new ErreurTransaction('Une édition interrompue doit être récupérée avant de remplacer cet entretien.')
+    }
     const abs = join(this.miroir.dirLocal, chemin)
     mkdirSync(dirname(abs), { recursive: true })
     const tmp = `${abs}.tmp`

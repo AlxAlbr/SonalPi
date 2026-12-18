@@ -318,6 +318,22 @@ export class ClientWebDAV {
       .sort((a, b) => (a.chemin < b.chemin ? -1 : 1))
   }
 
+  /** Vérifie le droit de modifier ce fichier précis avant de reprendre une édition. */
+  async verifierEdition(chemin: string): Promise<{ etag: string; heureServeur: number }> {
+    const { xml, heureServeur } = await this.requete<{ xml: string; heureServeur: number }>('PROPFIND', chemin, {
+      entetes: { Depth: '0', 'Content-Type': 'application/xml', 'Cache-Control': 'no-cache' },
+      corps: '<d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop><d:getetag/><oc:permissions/></d:prop></d:propfind>',
+      statutsOk: [207],
+      traiter: async reponse => ({ xml: await reponse.text(), heureServeur: Date.parse(reponse.headers.get('date') ?? '') }),
+    })
+    const [entree, autre] = analyserMultistatus(xml, true)
+    const cible = decodeURIComponent(new URL(this.url(chemin)).pathname).replace(/^\//, '')
+    if (!entree?.lectureAutorisee || autre || entree.chemin !== cible || !entree.etag || !droitsConfirmes(xml, valeurBalise(xml, 'getetag'), 'W')) {
+      throw new Error('Nextcloud n’a pas confirmé votre droit de modifier cet entretien.')
+    }
+    return { etag: entree.etag, heureServeur }
+  }
+
   /** GET d'un fichier (texte). 404 → exception typée (l'appelant décide :
    *  corpus absent à l'amorce, fichier disparu entre deux pulls…). */
   async getTexte(chemin: string): Promise<string> {
@@ -823,13 +839,13 @@ function valeurBalise(bloc: string, nomLocal: string): string | null {
   return texte.length ? decoderXml(texte) : ''
 }
 
-/** Nextcloud doit confirmer ensemble la version et le droit de lecture. */
-function lectureConfirmee(bloc: string, etag: string | null): boolean {
+/** Nextcloud doit confirmer ensemble la version et le droit demandé. */
+function droitsConfirmes(bloc: string, etag: string | null, droit: 'R' | 'W'): boolean {
   const proprietes = bloc.match(/<(?:[\w.-]+:)?propstat\b[\s\S]*?<\/(?:[\w.-]+:)?propstat>/gi) ?? []
   if (!etag || !/^"[^"\r\n]+"$/.test(etag)) return false
   const versions = proprietes.filter(p => valeurBalise(p, 'getetag') !== null)
   return versions.length === 1 && /^HTTP\/\S+ 200\b/.test(valeurBalise(versions[0], 'status') ?? '')
-    && valeurBalise(versions[0], 'getetag') === etag && (valeurBalise(versions[0], 'permissions') ?? '').includes('R')
+    && valeurBalise(versions[0], 'getetag') === etag && (valeurBalise(versions[0], 'permissions') ?? '').includes(droit)
 }
 
 export function analyserMultistatus(xml: string, verifierLecture = false): EntreePropfind[] {
@@ -855,7 +871,7 @@ export function analyserMultistatus(xml: string, verifierLecture = false): Entre
     sorties.push({
       chemin,
       etag: etagBrut ? retirerGuillemets(etagBrut) : null,
-      ...(verifierLecture ? { lectureAutorisee: lectureConfirmee(bloc, etagBrut) } : {}),
+      ...(verifierLecture ? { lectureAutorisee: droitsConfirmes(bloc, etagBrut, 'R') } : {}),
       dossier,
       ...(taille !== undefined ? { taille } : {}),
       ...(typeMime ? { typeMime } : {}),

@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { CorpusStore } from '../../src/main/corpusStore'
 import { ClientWebDAV } from '../../src/main/webdav/client'
 import { MiroirWebDAV } from '../../src/main/distant/miroirWebDAV'
+import { SessionsDEntretien } from '../../src/main/distant/sessions'
 import { TransactionsCorpus } from '../../src/main/distant/transactions'
 import { ProviderPutConditionnel } from '../../src/main/verrous/providerPutConditionnel'
 import { ProviderFilesLock } from '../../src/main/verrous/providerFilesLock'
@@ -16,7 +17,7 @@ for (const port of [8080, 8081]) {
   const pret = await fetch(`${base}/status.php`, { signal: AbortSignal.timeout(800) }).then((r) => r.ok).catch(() => false)
   describe.skipIf(!pret)(`Suppressions de définitions Nextcloud réel :${port}`, () => {
     for (const type of definitionsSupprimees) {
-      test(`${type} : refuse les éditions des deux comptes puis supprime seulement après fermeture`, { timeout: 120_000 }, async () => {
+      test(`${type} : refuse les éditions tierces puis vérifie la session de ce poste sans la fermer`, { timeout: 120_000 }, async () => {
         const parent = new ClientWebDAV({ baseUrl: `${base}/remote.php/dav/files/max/MonCorpus`, identifiants: { utilisateur: 'max', motDePasse: 'max-max-1234' } })
         const dossier = `sonde/suppression-definition-${randomUUID()}`
         await parent.creerDossier('sonde')
@@ -41,7 +42,8 @@ for (const port of [8080, 8081]) {
           await miroir.tirer()
           const store = new CorpusStore(dir)
           store.lectureSeule = true
-          const tx = new TransactionsCorpus(client, miroir, () => store, () => idTransaction, { verrouNatif: natif })
+          const sessions = new SessionsDEntretien(client, miroir, () => idTransaction, undefined, undefined, { verrouNatif: natif })
+          const tx = new TransactionsCorpus(client, miroir, () => store, () => idTransaction, { verrouNatif: natif, getSessions: () => sessions })
           const supprimer = () => tx.executerSuppressionDefinitions(() => supprimerDefinitionTest(store, type))
           expect((await verrouTiers.acquerir(chemin)).ok).toBe(true)
           await expect(supprimer()).rejects.toThrow(/ouvert/)
@@ -51,8 +53,12 @@ for (const port of [8080, 8081]) {
           await expect(supprimer()).rejects.toThrow(/ouvert/)
           await verrouPropre.liberer(chemin)
           await tiers.getTexte('entretiens/e1.json')
-          expect((await supprimer()).ok).toBe(true)
-          for (const id of ['e1', 'e2']) expect(await client.getTexte(`entretiens/${id}.json`)).toBe(source)
+          expect((await sessions.ouvrir('e1')).etat).toBe('a-nous')
+          try {
+            expect((await supprimer()).ok).toBe(true)
+            expect(sessions.etat('e1').etat).toBe('a-nous')
+            for (const id of ['e1', 'e2']) expect(await client.getTexte(`entretiens/${id}.json`)).toBe(source)
+          } finally { await sessions.fermerToutes() }
         } finally {
           await verrouTiers.liberer(chemin).catch(() => {})
           await verrouPropre.liberer(chemin).catch(() => {})

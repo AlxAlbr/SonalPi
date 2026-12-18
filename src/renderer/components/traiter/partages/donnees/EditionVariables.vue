@@ -308,8 +308,8 @@ onMounted(() => {
     <p v-else class="fe-invite">Aucune variable pour le moment. Utilisez « + Ajouter » dans la liste pour en créer une.</p>
   </FenetreEdition>
 
-  <!-- La suppression attend la fermeture des entretiens concernés. -->
   <DialogueSuppression
+    :erreur="demande?.erreur"
     :ouvert="!!demande"
     :titre="titreSuppression"
     :peut-supprimer="supprimables.length > 0"

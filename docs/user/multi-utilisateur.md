@@ -89,6 +89,7 @@ suppression s'arrête également sans rien modifier.
 | Badge | Signification | Ce que vous pouvez faire |
 |---|---|---|
 | 🔒 Max (carte ou ligne de tableau) | Max tient le verrou de l'entretien | l'ouvrir en lecture seule ; le verrou se libère quand il ferme |
+| 🔒 Max · expirée (Nextcloud) | La réservation n’a pas été renouvelée ; des modifications peuvent rester sur l’autre ordinateur | Si c’est votre compte, ouvrez l’entretien pour voir si vous pouvez reprendre l’édition. Sinon, demandez à Max de la terminer. |
 | 👁 Olivier | Olivier **consulte** cet entretien sans forcément l'éditer | rien à faire — purement informatif |
 | « publié à HH:MM » / « ● non publiées » | état de VOS modifications dans l'entretien ouvert | « Publier maintenant » pour forcer l'envoi |
 
@@ -104,6 +105,30 @@ affiche « 🔒 détenteurs : indisponible » : cette fois, l'absence de 🔒 ne
 rien dire. Vous pouvez toujours ouvrir un entretien — c'est le serveur, à ce
 moment-là, qui vérifiera si vous êtes le second. Le message disparaît dès
 qu'une actualisation réussit.
+
+### Changer d’ordinateur avec le même compte Nextcloud
+
+Si vous le pouvez, fermez d’abord l’entretien sur le premier ordinateur pour
+envoyer vos modifications. **Ne travaillez pas sur les deux postes à la fois.**
+
+Après plus de sept minutes sans nouvelle activité, ouvrez de nouveau l’entretien
+sur le second ordinateur. Si **Reprendre l’édition ici** apparaît dans le bandeau
+de lecture seule, confirmez uniquement si vous avez cessé de travailler sur
+l’autre poste. Vous repartez de la **dernière version en ligne**. Les modifications
+non envoyées restent sur le premier ordinateur. À votre retour sur ce poste,
+rouvrez le corpus puis l’entretien. Choisissez **Comparer** pour vérifier votre
+copie avant de décider. Si vous souhaitez conserver les deux textes, utilisez
+**Copier mon texte** et collez-le dans un document séparé avant de choisir.
+
+Cette action n’est pas proposée pour le compte d’une autre personne ni lorsque
+Nextcloud gère lui-même les réservations. Si vous restez bloqué, contactez
+l’assistance. Ne supprimez pas de fichier sur le serveur.
+
+Si un entretien empêche de supprimer un thème, une variable ou une modalité,
+la confirmation explique pourquoi. Vous pouvez annuler pour ouvrir l’entretien
+concerné. Reprendre son édition ne relance pas la suppression : redemandez-la
+quand vous êtes prêt, ou choisissez **Réessayer** si la confirmation est encore ouverte. Un usage encore en ligne empêche la suppression même si vous
+l’avez déjà effacé sur ce poste : publiez d’abord vos changements.
 
 ## Si l'entretien est modifié en ligne pendant que vous travaillez
 
@@ -143,6 +168,11 @@ modifications n'ont pas été envoyées, et propose : **Envoyer ma version** (c'
 ou **Garder la version en ligne** (une copie de votre version reste sur ce poste).
 Une fois le choix appliqué, l'entretien redevient disponible pour tous.
 
+Si Nextcloud avait déjà reçu vos modifications au moment de la coupure,
+SonalPi peut reconnaître la version envoyée sans la publier une deuxième fois.
+Si l’envoi reste à vérifier, rouvrez le corpus sur l’ordinateur d’origine
+et actualisez-le. Ne supprimez aucun fichier pour débloquer la situation.
+
 Si la fermeture brutale a eu lieu pendant une modification des définitions du corpus (règles,
 thèmes…), la réservation correspondante est libérée automatiquement à la réouverture,
 une fois expirée, pourvu qu'aucune opération ne reste à reprendre sur ce poste.
@@ -163,9 +193,9 @@ l'installation locale, elle se termine toute seule.
 
 ## Être hors ligne
 
-Sans connexion, l'édition des entretiens déjà sous votre verrou continue normalement ; les
-définitions (thèmes, variables…) attendent le retour du réseau — l'application l'indique
-clairement plutôt que de différer en silence.
+Sans connexion, l’édition peut continuer tant que l’accès reste valide.
+Si SonalPi ne peut plus le renouveler, il suspend l’édition et garde le travail
+enregistré sur ce poste. Les définitions (thèmes, variables…) attendent le retour du réseau.
 
 ## L'audio en corpus distant
 
