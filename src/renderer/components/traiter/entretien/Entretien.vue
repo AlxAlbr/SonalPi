@@ -7,7 +7,7 @@ import {
   CATALOGUE_ONGLETS, CATALOGUE_OUTILS_VOLET, ONGLETS_PAR_ZONE, barreTourAffichee, choixOngletsDemande, ongletsAffiches,
   outilsVoletAffiches,
 } from '../../../composables/entretien/ongletsEntretien'
-import { styleTexte } from '../../../composables/entretien/affichageTexte'
+import { styleTexte, useAncrageTexte } from '../../../composables/entretien/affichageTexte'
 import { EditorContent } from '@tiptap/vue-3'
 import LecteurAudio from './LecteurAudio.vue'
 import FenetreHorodatageTour from './FenetreHorodatageTour.vue'
@@ -140,6 +140,8 @@ async function publierAMaDemande() {
     publicationEnCours.value = false
   }
 }
+
+useAncrageTexte(editor, enteteEditeur)
 
 let animationNavigationTexte: number | null = null
 let defilementTranscript = 0

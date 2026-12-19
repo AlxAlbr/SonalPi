@@ -254,6 +254,7 @@ test('l’écran occupe toute la fenêtre, avec le texte au centre et sa taille 
     await reglages.getByRole('button', { name: 'Agrandir le texte' }).click()
     await reglages.getByRole('button', { name: 'Agrandir le texte' }).click()
     expect(await taille()).toBeCloseTo(normale * 1.2, 1)
+    expect(await page.evaluate(() => window.scrollY)).toBe(0)
     await reglages.getByRole('button', { name: 'Aéré' }).click()
     expect(await page.locator('.editeur').evaluate((e) =>
       parseFloat(getComputedStyle(e).lineHeight) / parseFloat(getComputedStyle(e).fontSize))).toBeCloseTo(2.4, 1)
@@ -295,6 +296,62 @@ test('l’écran occupe toute la fenêtre, avec le texte au centre et sa taille 
     await page.locator('.editeur p').first().click({ position: { x: 8, y: 8 } })
     await expect(reglages).toBeHidden()
     await expect(page.locator('.editeur')).toBeFocused()
+  } finally {
+    await app.close()
+  }
+})
+
+test('le zoom garde la ligne du curseur ou, après défilement, le passage au centre', async () => {
+  const { app, page } = await ouvrirHorodate('sonal-zoom-passage-')
+  try {
+    await page.setViewportSize({ width: 1280, height: 720 })
+    const aa = page.getByRole('button', { name: 'Affichage du texte', exact: true })
+    const reglages = page.getByRole('dialog', { name: 'Affichage du texte' })
+    const agrandir = reglages.getByRole('button', { name: 'Agrandir le texte' })
+    const normal = reglages.getByRole('button', { name: 'Revenir à l’affichage normal' })
+    await selectionner(page, 'repère ici')
+    const passage = await page.evaluateHandle(() => {
+      const selection = window.getSelection()!
+      selection.collapseToStart()
+      const lettre = selection.getRangeAt(0).cloneRange()
+      lettre.setEnd(lettre.startContainer, lettre.startOffset + 1)
+      return lettre
+    })
+    const hauteur = () => passage.evaluate((lettre) => {
+      const r = lettre.getBoundingClientRect()
+      return r.top + r.height / 2
+    })
+    const placer = async (part: number) => {
+      const cible = await page.evaluate((fraction) => {
+        const haut = document.querySelector('.entete-editeur')!.getBoundingClientRect().bottom
+        return haut + (window.innerHeight - haut) * fraction
+      }, part)
+      await page.evaluate((delta) => window.scrollBy(0, delta), await hauteur() - cible)
+      return hauteur()
+    }
+
+    // Le curseur est dans un long paragraphe, bien au-dessus du milieu de l’écran.
+    const curseur = await placer(0.25)
+    await aa.click()
+    for (let i = 0; i < 5; i++) await agrandir.click()
+    expect(Math.abs(await hauteur() - curseur)).toBeLessThan(3)
+    await reglages.getByRole('button', { name: 'Aéré' }).click()
+    expect(Math.abs(await hauteur() - curseur)).toBeLessThan(3)
+    await normal.click()
+    expect(Math.abs(await hauteur() - curseur)).toBeLessThan(3)
+    await page.keyboard.press('Escape')
+
+    // On lit maintenant le même passage sans y avoir déplacé le curseur.
+    await selectionner(page, 'Première phrase')
+    const milieu = await placer(0.5)
+    await expect(page.locator('.editeur p').first()).not.toBeInViewport()
+    await aa.click()
+    for (let i = 0; i < 5; i++) await agrandir.click()
+    expect(Math.abs(await hauteur() - milieu)).toBeLessThan(55)
+    await reglages.getByRole('button', { name: 'Réduire le texte' }).click()
+    expect(Math.abs(await hauteur() - milieu)).toBeLessThan(55)
+    await normal.click()
+    expect(Math.abs(await hauteur() - milieu)).toBeLessThan(32)
   } finally {
     await app.close()
   }
