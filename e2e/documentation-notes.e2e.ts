@@ -272,7 +272,7 @@ test('manuel : une session annoncée en lecture seule laisse consulter et copier
     }, JSON.parse(avant))
     await entrerEntretien(page)
     const boutonNotes = page.locator('[data-onglet="notes"]')
-    if (await boutonNotes.getAttribute('aria-expanded') !== 'true') await boutonNotes.click()
+    if (await boutonNotes.getAttribute('aria-pressed') !== 'true') await boutonNotes.click()
     await expect(page.locator('.editeur')).toHaveAttribute('contenteditable', 'false')
     await expect(page.getByRole('button', { name: '+ Note', exact: true })).toHaveCount(0)
     await expect(page.locator('.carte-note-actions')).toHaveCount(0)

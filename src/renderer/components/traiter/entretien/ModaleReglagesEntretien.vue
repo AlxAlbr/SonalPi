@@ -2,9 +2,9 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import {
   CATALOGUE_ONGLETS, CATALOGUE_OUTILS_VOLET, ONGLETS_PAR_DEFAUT, ORDRE_ONGLETS, ORDRE_OUTILS_VOLET,
-  afficherBarreTour, afficherOutilVolet, barreTourAffichee, basculerOnglet, deplacerOngletAffiche, ongletsAffiches,
-  outilsVoletAffiches, outilsVoletComplets, reinitialiserOnglets,
-  type OngletEntretien,
+  afficherBarreTour, barreTourAffichee, basculerOnglet, deplacerOngletAffiche, ongletsAffiches,
+  outilsVoletAffiches, basculerOutilVolet, deplacerOutilVolet, reinitialiserOnglets, reinitialiserOutilsVolet,
+  OUTILS_VOLET_PAR_DEFAUT, type DescriptionOnglet,
 } from '../../../composables/entretien/ongletsEntretien'
 
 const props = defineProps<{ ouverte: boolean }>()
@@ -26,17 +26,33 @@ async function garderFocus() {
   if (fenetre.value && !fenetre.value.contains(document.activeElement)) fenetre.value.focus()
 }
 
-const masques = computed(() => ORDRE_ONGLETS.filter((id) => !ongletsAffiches.value.includes(id)))
-const parDefaut = computed(() =>
-  ongletsAffiches.value.length === ONGLETS_PAR_DEFAUT.length
-  && ongletsAffiches.value.every((id, rang) => id === ONGLETS_PAR_DEFAUT[rang]))
-const indication = computed(() => {
-  if (ongletsAffiches.value.length > 0) return ''
-  return barreTourAffichee.value
-    ? 'Masquez aussi le tour de parole en cours pour rendre toute la place au texte.'
-    : 'Sans onglet ni tour de parole, le texte prend toute la place à gauche.'
-})
-const titre = (id: OngletEntretien) => CATALOGUE_ONGLETS[id].libelleLong
+function liste<T extends string>(
+  catalogue: Record<T, DescriptionOnglet>, ordre: T[], affiches: T[], defaut: readonly T[],
+  basculer: (id: T) => void, deplacer: (id: T, sens: -1 | 1) => void,
+) {
+  const ligne = (id: T) => ({
+    id, ...catalogue[id], basculer: () => basculer(id), deplacer: (sens: -1 | 1) => deplacer(id, sens),
+  })
+  return {
+    visibles: affiches.map(ligne), masques: ordre.filter(id => !affiches.includes(id)).map(ligne),
+    parDefaut: affiches.length === defaut.length && affiches.every((id, rang) => id === defaut[rang]),
+  }
+}
+
+const colonnes = computed(() => [
+  {
+    cote: 'gauche', attribut: 'data-onglet', reinitialiser: reinitialiserOnglets,
+    ...liste(CATALOGUE_ONGLETS, ORDRE_ONGLETS, ongletsAffiches.value, ONGLETS_PAR_DEFAUT, basculerOnglet, deplacerOngletAffiche),
+    indication: barreTourAffichee.value
+      ? 'Masquez aussi le tour de parole en cours pour rendre toute la place au texte.'
+      : 'Pour retrouver la colonne de gauche, cochez un onglet ou le tour de parole.',
+  },
+  {
+    cote: 'droite', attribut: 'data-outil', reinitialiser: reinitialiserOutilsVolet,
+    ...liste(CATALOGUE_OUTILS_VOLET, ORDRE_OUTILS_VOLET, outilsVoletAffiches.value, OUTILS_VOLET_PAR_DEFAUT, basculerOutilVolet, deplacerOutilVolet),
+    indication: 'Pour retrouver la colonne de droite, cochez un onglet ici.',
+  },
+])
 </script>
 
 <template>
@@ -62,75 +78,48 @@ const titre = (id: OngletEntretien) => CATALOGUE_ONGLETS[id].libelleLong
           Choisissez ce qui s’affiche autour du texte. Masquer un élément ne supprime rien : le travail déjà fait est conservé.
         </p>
         <div class="colonnes">
-          <div class="colonne">
-            <h3>Onglets à gauche du texte</h3>
+          <div v-for="col in colonnes" :key="col.cote" class="colonne" :data-cote="col.cote">
+            <h3>Onglets à {{ col.cote }} du texte</h3>
             <p class="aide-thm">Les onglets cochés s’affichent dans l’ordre de votre choix.</p>
             <ol class="liste-onglets" aria-label="Onglets affichés">
-              <li v-for="(id, rang) in ongletsAffiches" :key="id">
+              <li v-for="(outil, rang) in col.visibles" :key="outil.id">
                 <label>
-                  <input
-                    type="checkbox"
-                    checked
-                    :data-onglet="id"
-                    @change="basculerOnglet(id)"
-                  />
-                  <img :src="CATALOGUE_ONGLETS[id].icone" alt="" />
-                  <span><b>{{ titre(id) }}</b><small>{{ CATALOGUE_ONGLETS[id].description }}</small></span>
+                  <input type="checkbox" checked :[col.attribut]="outil.id" @change="outil.basculer" />
+                  <img :src="outil.icone" alt="" />
+                  <span><b>{{ outil.libelleLong }}</b><small>{{ outil.description }}</small></span>
                 </label>
                 <span class="ordre">
                   <button
                     type="button"
                     :disabled="rang === 0"
-                    :aria-label="`Monter ${titre(id)}`"
-                    :title="`Monter ${titre(id)}`"
-                    @click="deplacerOngletAffiche(id, -1)"
+                    :aria-label="`Monter ${outil.libelleLong}`"
+                    :title="`Monter ${outil.libelleLong}`"
+                    @click="outil.deplacer(-1)"
                   >↑</button>
                   <button
                     type="button"
-                    :disabled="rang === ongletsAffiches.length - 1"
-                    :aria-label="`Descendre ${titre(id)}`"
-                    :title="`Descendre ${titre(id)}`"
-                    @click="deplacerOngletAffiche(id, 1)"
+                    :disabled="rang === col.visibles.length - 1"
+                    :aria-label="`Descendre ${outil.libelleLong}`"
+                    :title="`Descendre ${outil.libelleLong}`"
+                    @click="outil.deplacer(1)"
                   >↓</button>
                 </span>
               </li>
             </ol>
-            <template v-if="masques.length">
+            <template v-if="col.masques.length">
               <h4>Masqués</h4>
               <ul class="liste-onglets masques" aria-label="Onglets masqués">
-                <li v-for="id in masques" :key="id">
+                <li v-for="outil in col.masques" :key="outil.id">
                   <label>
-                    <input type="checkbox" :data-onglet="id" @change="basculerOnglet(id)" />
-                    <img :src="CATALOGUE_ONGLETS[id].icone" alt="" />
-                    <span><b>{{ titre(id) }}</b><small>{{ CATALOGUE_ONGLETS[id].description }}</small></span>
+                    <input type="checkbox" :[col.attribut]="outil.id" @change="outil.basculer" />
+                    <img :src="outil.icone" alt="" />
+                    <span><b>{{ outil.libelleLong }}</b><small>{{ outil.description }}</small></span>
                   </label>
                 </li>
               </ul>
             </template>
-            <p class="indication" aria-live="polite">{{ indication }}</p>
-            <button type="button" class="defaut" :disabled="parDefaut" @click="reinitialiserOnglets">Onglets par défaut</button>
-          </div>
-
-          <div class="colonne">
-            <h3>Boutons au-dessus du texte</h3>
-            <p class="aide-thm">Trois boutons au plus. La recherche reste toujours disponible (Ctrl+F).</p>
-            <label
-              v-for="id in ORDRE_OUTILS_VOLET"
-              :key="id"
-              class="option"
-              :class="{ indisponible: outilsVoletComplets && !outilsVoletAffiches.includes(id) }"
-            >
-              <input
-                type="checkbox"
-                :data-outil="id"
-                :checked="outilsVoletAffiches.includes(id)"
-                :disabled="outilsVoletComplets && !outilsVoletAffiches.includes(id)"
-                @change="afficherOutilVolet(id, ($event.target as HTMLInputElement).checked)"
-              />
-              <img :src="CATALOGUE_OUTILS_VOLET[id].icone" alt="" />
-              <span><b>{{ CATALOGUE_OUTILS_VOLET[id].libelle }}</b><small>{{ CATALOGUE_OUTILS_VOLET[id].description }}</small></span>
-            </label>
-            <p class="indication" aria-live="polite">{{ outilsVoletComplets ? 'Décochez un bouton pour en ajouter un autre.' : '' }}</p>
+            <p class="indication" aria-live="polite">{{ col.visibles.length ? '' : col.indication }}</p>
+            <button type="button" class="defaut" :disabled="col.parDefaut" @click="col.reinitialiser">Onglets par défaut</button>
           </div>
 
           <div class="colonne">
@@ -176,6 +165,4 @@ h4 { margin: 0.5rem 0 0; font-size: 0.8rem; color: #555; }
 .defaut { align-self: flex-start; }
 .option { display: flex; align-items: center; gap: 0.5rem; padding: 0.3rem 0.45rem; border: 1px solid #e5e5ef; border-radius: 6px; background: #fff; font-size: 0.8rem; cursor: pointer; }
 .option span { display: grid; min-width: 0; }
-.option.indisponible { background: #f7f7fa; cursor: default; }
-.option.indisponible > :not(input) { opacity: .55; }
 </style>

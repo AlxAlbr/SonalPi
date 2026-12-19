@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { attendreCorpus, entrerEntretien, fermerAiguillage, ouvrirSurCorpus, selectionner } from './util'
 
-const boutons = (page: Page) => page.locator('.outils-editeur .bouton-volet')
+const boutons = (page: Page) => page.locator('.volet-notes .onglets button')
 
 async function reglages(page: Page, action: (fenetre: ReturnType<Page['locator']>) => Promise<void>) {
   await page.locator('.outils-editeur [data-tour="reglage-onglets"]').click()
@@ -14,21 +14,17 @@ async function reglages(page: Page, action: (fenetre: ReturnType<Page['locator']
   await expect(fenetre).toHaveCount(0)
 }
 
-test('Cas et Recueils s’ajoutent au-dessus du texte et montrent ce qui reprend l’entretien', async () => {
+test('Cas et Recueils apparaissent à droite du texte et montrent ce qui reprend l’entretien', async () => {
   const { app, page } = await ouvrirSurCorpus('sonal-volet-associations-')
   try {
     await entrerEntretien(page)
-    await expect(boutons(page)).toHaveText(['Journal', 'Notes', 'Données'])
-
-    // Trois boutons au plus : il faut en retirer un pour en ajouter un autre.
+    await expect(boutons(page)).toHaveText(['Notes', 'Données', 'Recueils', 'Journal'])
     await reglages(page, async (fenetre) => {
-      await expect(fenetre.locator('[data-outil="cas"]')).toBeDisabled()
-      await expect(fenetre.getByText('Décochez un bouton pour en ajouter un autre.')).toBeVisible()
+      await fenetre.locator('[data-outil="cas"]').check()
+      await expect(boutons(page)).toHaveCount(5)
       await fenetre.locator('[data-outil="journal"]').uncheck()
       await fenetre.locator('[data-outil="notes"]').uncheck()
-      await fenetre.locator('[data-outil="cas"]').check()
-      await fenetre.locator('[data-outil="recueils"]').check()
-      await expect(fenetre.locator('[data-outil="notes"]')).toBeDisabled()
+      await fenetre.getByRole('button', { name: 'Monter Cas' }).click()
       if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/entretien-reglages.png` })
     })
     await expect(boutons(page)).toHaveText(['Données', 'Cas', 'Recueils'])
@@ -52,7 +48,7 @@ test('Cas et Recueils s’ajoutent au-dessus du texte et montrent ce qui reprend
 
     // Le recueil s'ouvre à la place des cas.
     await boutons(page).filter({ hasText: 'Recueils' }).click()
-    await expect(cas).toHaveCount(0)
+    await expect(cas).toBeHidden()
     const recueils = page.locator('#panneau-recueils-entretien')
     await selectionner(page, 'Karine habite Lyon')
     await recueils.getByRole('button', { name: '+ Passage' }).click()
@@ -107,9 +103,10 @@ test('Cas et Recueils s’ajoutent au-dessus du texte et montrent ce qui reprend
     await page.getByRole('button', { name: /Revenir au passage/ }).click()
     await expect(recueils.locator('.association .nom')).toHaveText(['Citations terrain'])
 
-    // Masquer le bouton ouvert referme le volet ; le choix est retrouvé ensuite.
+    // Masquer l’onglet actif laisse la place au premier onglet.
     await reglages(page, async (fenetre) => { await fenetre.locator('[data-outil="recueils"]').uncheck() })
-    await expect(recueils).toHaveCount(0)
+    await expect(recueils).toBeHidden()
+    await expect(page.locator('#panneau-donnees-entretien')).toBeVisible()
     await expect(boutons(page)).toHaveText(['Données', 'Cas'])
     await boutons(page).filter({ hasText: 'Cas' }).click()
     if (process.env.CAPTURES) await page.screenshot({ path: `${process.env.CAPTURES}/entretien-cas.png` })

@@ -20,7 +20,7 @@ export function useCommentairesCorpus(actif: Ref<boolean>) {
     dossierCourantDir,
     dossierCourantNom,
     listeEntretiens,
-    ongletDroite,
+    ongletGauche,
     ouvertId,
     ouvrirAuSegment,
     vue,
@@ -106,7 +106,7 @@ export function useCommentairesCorpus(actif: Ref<boolean>) {
     try {
       await ouvrirAuSegment(c.entretienId, c.pos)
       if (ouvertId.value !== c.entretienId) return
-      ongletDroite.value = 'commentaires'
+      ongletGauche.value = 'commentaires'
       await nextTick()
       allerAuCommentaire(c.id)
     } catch (cause) {

@@ -51,28 +51,19 @@ test('le volet Notes coexiste avec les onglets et conserve le brouillon', async 
   await entrerEntretien(page)
 
   const transcription = page.locator('.colonne-droite')
-  const boutonNotes = page.locator('.outils-editeur button[data-onglet="notes"]')
-  const boutonDonnees = page.locator('.outils-editeur button[data-onglet="donnees"]')
+  const boutonNotes = page.locator('.volet-notes button[data-onglet="notes"]')
+  const boutonDonnees = page.locator('.volet-notes button[data-onglet="donnees"]')
   const panneauNotes = page.locator('.panneau.notes')
   const voletNotes = page.locator('.volet-notes')
 
-  // Sans outil ouvert, le volet garde sa place et propose l'affichage du texte.
-  await expect(voletNotes).not.toHaveClass(/ouvert/)
-  await expect(panneauNotes).toBeHidden()
-  await expect(voletNotes.getByRole('region', { name: 'Affichage du texte' })).toBeVisible()
-  const largeurFermee = (await transcription.boundingBox())!.width
-
-  // Ouverture depuis la barre au-dessus du texte : les onglets de gauche restent en place.
-  await boutonNotes.click()
-  await expect(boutonNotes).toHaveAttribute('aria-expanded', 'true')
+  await expect(voletNotes).toBeVisible()
+  await expect(boutonNotes).toHaveAttribute('aria-pressed', 'true')
+  const largeurInitiale = (await transcription.boundingBox())!.width
   await expect(panneauNotes.locator('.notes-outils')).toBeVisible()
   await expect(page.locator('.onglets button[data-onglet="locuteurs"]')).toHaveClass(/actif/)
-  // Ouvrir un outil ne déplace pas le texte.
-  await expect(voletNotes.getByRole('region', { name: 'Affichage du texte' })).toBeHidden()
-  await expect.poll(async () => Math.abs((await transcription.boundingBox())!.width - largeurFermee)).toBeLessThan(2)
-  const largeurAttendue = await page.evaluate(() => Math.round(Math.min(360, window.innerWidth * 0.34)))
+  const largeurAttendue = await page.evaluate(() => window.innerWidth < 1200 ? 320 : 360)
   await expect.poll(async () => Math.round((await panneauNotes.boundingBox())!.width)).toBe(largeurAttendue)
-  // Une fois l'ouverture animée terminée, le texte est séparé du volet comme des onglets.
+  // Le texte est séparé du volet comme des onglets.
   await expect.poll(() => page.evaluate(() => {
     const panneau = document.querySelector('.panneau.notes')!.getBoundingClientRect()
     const editeur = document.querySelector('.colonne-droite')!.getBoundingClientRect()
@@ -87,6 +78,7 @@ test('le volet Notes coexiste avec les onglets et conserve le brouillon', async 
   await page.locator('.zone-corps-note').fill('Corps en cours')
   await boutonDonnees.click()
   await expect(panneauNotes).toBeHidden()
+  expect(Math.abs((await transcription.boundingBox())!.width - largeurInitiale)).toBeLessThan(2)
   await boutonNotes.click()
   await expect(page.locator('.champ-titre-note input')).toHaveValue('Titre en cours')
   await expect(page.locator('.zone-corps-note')).toHaveText('Corps en cours')
@@ -107,11 +99,9 @@ test('le volet Notes coexiste avec les onglets et conserve le brouillon', async 
   const apres = (await panneauNotes.boundingBox())!
   expect(Math.abs(apres.x + apres.width - bordDroitAvant)).toBeLessThan(2)
 
-  // Second clic sur le bouton actif : le volet se referme.
   await boutonNotes.click()
-  await expect(voletNotes).not.toHaveClass(/ouvert/)
-  await expect(boutonNotes).toHaveAttribute('aria-expanded', 'false')
-  await expect(panneauNotes).toBeHidden()
+  await expect(boutonNotes).toHaveAttribute('aria-pressed', 'true')
+  await expect(panneauNotes).toBeVisible()
   await app.close()
 })
 
@@ -132,7 +122,6 @@ test('feuille — lier un passage de note à un commentaire', async () => {
   await expect(page.locator('.carte-commentaire').first()).toBeVisible()
 
   // 2. Onglet Notes → créer une note avec du texte.
-  await page.locator('.outils-editeur button[data-onglet="notes"]').click()
   await ouvrirFormulaireNoteDansPanneau(page)
   const formulaire = page.locator('.nouvelle-note-inline')
   await page.locator('.zone-corps-note').click()
@@ -160,10 +149,9 @@ test('feuille — lier un passage de note à un commentaire', async () => {
   await page.locator('.notes-outils button[title*="Vue cartes"]').click()
   await expect(page.locator('.carte-note .corps-note em')).toBeVisible()
 
-  const languette = page.locator('.outils-editeur button[data-onglet="notes"]')
-  await languette.click()
+  await page.locator('.volet-notes [data-onglet="journal"]').click()
   await expect(page.locator('.panneau.notes .notes-outils')).toBeHidden()
-  await languette.click()
+  await page.locator('.volet-notes [data-onglet="notes"]').click()
   await expect(page.locator('.panneau.notes .notes-outils')).toBeVisible()
 
   await app.close()
@@ -175,7 +163,6 @@ test('⤢ agrandit la saisie en cours dans la fenêtre d’édition (Annuler res
   const page = await app.firstWindow()
   await entrerCorpus(page)
   await entrerEntretien(page)
-  await page.locator('.outils-editeur button[data-onglet="notes"]').click()
   await ouvrirFormulaireNoteDansPanneau(page)
 
   // Une saisie EN COURS dans le formulaire en ligne.

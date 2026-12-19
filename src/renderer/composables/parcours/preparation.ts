@@ -1,4 +1,4 @@
-import { cibleOutilVolet, consigneOutilVolet, type OngletDroite } from '../entretien/ongletsEntretien'
+import { cibleOutilVolet, consigneOutilVolet, type OutilVolet } from '../entretien/ongletsEntretien'
 import type { Ref } from 'vue'
 import type { EntretienRef, Note } from '../../../shared/format'
 import type { TableauBord } from '../../../shared/corpus/tableaubord'
@@ -14,7 +14,7 @@ import type { VueApplication } from '../espaces'
 
 export interface DepsParcoursPreparation {
   vue: Ref<VueApplication>
-  ongletDroite: Ref<OngletDroite>
+  outilDroitVisible: Readonly<Ref<OutilVolet | null>>
   ouvertId: Ref<string | null>
   membership: Ref<Record<string, EntretienRef>>
   notes: Ref<Note[]>
@@ -109,8 +109,8 @@ export function creerParcoursPreparation(deps: DepsParcoursPreparation): Definit
         const id = deps.idEntretien()
         if (deps.vue.value !== 'entretien') return id ? `[data-entretien-id="${id}"] .crayon` : null
         const modale = document.querySelector('.modale-note')
-        if (!modale) return deps.ongletDroite.value === 'notes'
-          ? '[data-tour="creer-note"]'
+        if (!modale) return deps.outilDroitVisible.value === 'notes'
+          ? '.ouvrir-nouvelle-note'
           : cibleOutilVolet('notes')
         const titre = (modale.querySelector('.champ-titre-note input') as HTMLInputElement | null)?.value.trim()
         if (titre !== 'Avant l’entretien') return '.modale-note .champ-titre-note input'
@@ -123,8 +123,8 @@ export function creerParcoursPreparation(deps: DepsParcoursPreparation): Definit
       fait: () => deps.ouvertId.value === deps.idEntretien() && notePreparationPresente(deps.notes.value),
       texte: () => {
         if (deps.vue.value !== 'entretien') return 'Ouvrez l’entretien préparatoire avec le crayon de sa carte.'
-        if (deps.ongletDroite.value !== 'notes') return `${consigneOutilVolet('notes')}.`
-        if (!document.querySelector('.modale-note')) return 'Créez une note avec « + Note ».'
+        if (deps.outilDroitVisible.value !== 'notes') return `${consigneOutilVolet('notes')}.`
+        if (!document.querySelector('.modale-note')) return 'Cliquez sur « + Créer une note ».'
         return 'Intitulez-la « Avant l’entretien », ajoutez une question ou une hypothèse, puis validez.'
       },
       vueFin: 'entretien',

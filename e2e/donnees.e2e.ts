@@ -40,12 +40,11 @@ async function creerVariable(
 
 /** Ouvre l'onglet Données (saisie des valeurs) à l'écran Entretien. */
 async function ongletDonnees(page: Page) {
-  const bouton = page.locator('.outils-editeur [data-onglet="donnees"]')
-  if (await bouton.getAttribute('aria-expanded') !== 'true') await bouton.click()
+  await page.locator('.volet-notes [data-onglet="donnees"]').click()
   await expect(page.locator('.volet-notes .panneau.donnees')).toBeVisible()
 }
 
-test('Notes et Données partagent le volet droit et se replient au second clic', async () => {
+test('Notes et Données partagent le volet droit et restent visibles au second clic', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'sonal-volet-donnees-'))
   const app = await lancer(dir)
   try {
@@ -55,8 +54,8 @@ test('Notes et Données partagent le volet droit et se replient au second clic',
     await entrerEntretien(page)
 
     const volet = page.locator('.volet-notes')
-    const notes = page.locator('.outils-editeur [data-onglet="notes"]')
-    const donnees = page.locator('.outils-editeur [data-onglet="donnees"]')
+    const notes = volet.locator('[data-onglet="notes"]')
+    const donnees = volet.locator('[data-onglet="donnees"]')
     const panneauNotes = volet.locator('.panneau.notes')
     const panneauDonnees = volet.locator('.panneau.donnees')
     const titreNote = panneauNotes.locator('.champ-titre-note input')
@@ -66,8 +65,8 @@ test('Notes et Données partagent le volet droit et se replient au second clic',
     await ouvrirFormulaireNoteDansPanneau(page)
     await titreNote.fill('Brouillon conservé')
     await donnees.click()
-    await expect(donnees).toHaveAttribute('aria-expanded', 'true')
-    await expect(notes).toHaveAttribute('aria-expanded', 'false')
+    await expect(donnees).toHaveAttribute('aria-pressed', 'true')
+    await expect(notes).toHaveAttribute('aria-pressed', 'false')
     await expect(panneauNotes).toBeHidden()
     await panneauDonnees.locator('.saisie-eav-sel').first().selectOption({ label: 'Lyon' })
     await expect(page.locator('.colonne-gauche .panneau.locuteurs-coder')).toBeVisible()
@@ -76,17 +75,16 @@ test('Notes et Données partagent le volet droit et se replient au second clic',
     await expect(panneauDonnees).toBeHidden()
     await expect(titreNote).toHaveValue('Brouillon conservé')
     await notes.click()
-    await expect(volet).not.toHaveClass(/ouvert/)
-    await expect(notes).toHaveAttribute('aria-expanded', 'false')
+    await expect(panneauNotes).toBeVisible()
+    await expect(notes).toHaveAttribute('aria-pressed', 'true')
 
     await donnees.click()
     await expect(panneauDonnees.locator('.saisie-eav-sel option:checked').first()).toHaveText('Lyon')
     await donnees.click()
-    await expect(volet).not.toHaveClass(/ouvert/)
-    await expect(donnees).toHaveAttribute('aria-expanded', 'false')
+    await expect(panneauDonnees).toBeVisible()
     await donnees.focus()
     await page.keyboard.press('Enter')
-    await expect(donnees).toHaveAttribute('aria-expanded', 'true')
+    await expect(donnees).toHaveAttribute('aria-pressed', 'true')
   } finally {
     await app.close()
   }
@@ -254,7 +252,9 @@ test('une suppression refusée conserve les valeurs dans l’entretien affiché 
     await ouvrirEditionVariables(page)
     await page.locator('.modale-vars .supprimer-var').click()
     await page.locator('dialog.dialogue-suppression').getByRole('button', { name: 'Supprimer quand même' }).click()
-    await expect(page.locator('.modale-vars .msg-thm')).toContainText("la suppression n'a pas été faite")
+    const refus = page.locator('dialog.dialogue-suppression')
+    await expect(refus.getByRole('alert')).toContainText("la suppression n'a pas été faite")
+    await refus.getByRole('button', { name: 'Annuler' }).click()
     await fermerEditionVariables(page)
     await retourCorpus(page)
     await entrerEntretien(page)

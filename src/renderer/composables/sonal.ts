@@ -38,7 +38,8 @@ import type { OperationAterminer } from '../../shared/corpus/operationsAterminer
 import { avecAttente } from '../attente'
 import type { SousEspaceAnalyse, SousEspaceOrganisation, SousEspacePreparation, VueApplication } from './espaces'
 import { useEntretien } from './useEntretien'
-import { CATALOGUE_ONGLETS, ongletsAffiches, ouvrirChoixOnglets, type OngletEntretien } from './entretien/ongletsEntretien'
+import { CATALOGUE_ONGLETS, ouvrirChoixOnglets, type OngletEntretien, type OutilVolet } from './entretien/ongletsEntretien'
+import { useOngletDroit } from './entretien/useOngletDroit'
 import { useAudio } from './useAudio'
 import {
   changerTailleTexte, choisirInterligne, interligne, reinitialiserAffichageTexte, tailleTexte,
@@ -429,15 +430,6 @@ export function creerSonal() {
   // Le corpus met à jour `codebook` (recolorer / (dés)activer / supprimer un thème)
   // → l'entretien redessine le marquage (couplage inter-scope par OBSERVATION).
   watch(corpus.codebook, () => ent.rafraichirDecorations())
-  // Ouvrir l'onglet Données (écran entretien) rafraîchit la matrice corpus (requête).
-  watch(ent.ongletDroite, (v) => {
-    if (v === 'donnees') corpus.rafraichirMatrice()
-  })
-  // Un outil masqué depuis le menu n'est plus celui qu'on retrouve à l'ouverture d'un entretien.
-  watch(ongletsAffiches, (onglets) => {
-    const onglet = ent.ongletDroite.value
-    if (onglets.length && onglet in CATALOGUE_ONGLETS && !onglets.includes(onglet as OngletEntretien)) ent.ongletDroite.value = onglets[0]
-  })
 
   let rafraichirCorpusDepuisDistant: () => Promise<void> = async () => {}
   let nettoyerMiroirDepuisDistant: () => void = () => {}
@@ -619,6 +611,11 @@ export function creerSonal() {
     fermerEntretien,
     reprendre,
   } = cycleCorpus
+  const voletDroit = useOngletDroit(cycleCorpus.identifiantPreferences, ent.ouvertId, ent.rechercheOuverte, ent.fermerRecherche)
+  watch([ent.ouvertId, voletDroit.outilDroitVisible], ([id, outil]) => {
+    if (id && outil === 'donnees') void corpus.rafraichirMatrice()
+  })
+
   async function reprendreEditionIci(cle: string) {
     const id = ent.ouvertId.value
     if (!id || ent.verrouAutrui.value?.reprise !== cle || !enLigne.value) return
@@ -736,7 +733,7 @@ export function creerSonal() {
     },
     entretien: {
       ouvertId: ent.ouvertId,
-      ongletDroite: ent.ongletDroite,
+      choisirOngletDroit: voletDroit.choisirOngletDroit,
       editeurDisponible: () => ent.editor.value !== null,
       sauver: ent.sauver,
       donneesExport: ent.donneesExport,
@@ -1009,7 +1006,7 @@ export function creerSonal() {
       ongletCorpus: ongletCorpus.value, casId: casCorpus.casOuvertId.value, modeCas: casCorpus.modeMateriauxCas.value,
       modeTexteCas: casCorpus.modeTexteCas.value,
       recueilId: recueilsCorpus.recueilOuvertId.value,
-      entretienId: ent.ouvertId.value, ongletEntretien: ent.ongletDroite.value,
+      entretienId: ent.ouvertId.value, ongletGauche: ent.ongletGauche.value, ongletDroit: voletDroit.ongletDroit.value,
       ...selection,
       positionAudio: audio.position.value, restaurerAffichage: capturerAffichage(selecteur),
       restaurerPanneau: contextesPanneaux.capturerContextePanneau(panneau),
@@ -1060,7 +1057,9 @@ export function creerSonal() {
       }
       if (!valide() || contexte.revision !== revisionCorpus.value || ent.ouvertId.value !== contexte.entretienId) return false
       vue.value = 'entretien'
-      ent.ongletDroite.value = contexte.ongletEntretien
+      ent.ongletGauche.value = contexte.ongletGauche
+      if (contexte.ongletDroit) voletDroit.choisirOngletDroit(contexte.ongletDroit)
+      else voletDroit.quitterOutilTemporaire()
       restaurerSelection(contexte)
       ent.editor.value?.commands.focus(undefined, { scrollIntoView: false })
       audio.pause()
@@ -1495,7 +1494,8 @@ export function creerSonal() {
     locuteurs: ent.locuteurs,
     meta: ent.meta,
     ouvertId: ent.ouvertId,
-    ongletDroite: ent.ongletDroite,
+    outilDroitVisible: voletDroit.outilDroitVisible,
+    outilGaucheVisible: ent.panneauxGauche.visible,
     variables: corpus.variables,
     notes: ent.notes,
     audiosCorpus,
@@ -1523,7 +1523,11 @@ export function creerSonal() {
     }
     if (destination.surface === 'entretien') {
       await ouvrirEntretien(destination.entretienId)
-      if (destination.onglet) ent.ongletDroite.value = destination.onglet
+      const onglet = destination.onglet
+      if (onglet && ent.ouvertId.value === destination.entretienId) {
+        if (onglet in CATALOGUE_ONGLETS) ent.ongletGauche.value = onglet as OngletEntretien
+        else voletDroit.choisirOngletDroit(onglet as OutilVolet)
+      }
       return true
     }
     if (destination.surface === 'corpus-accueil') {
@@ -1795,6 +1799,7 @@ export function creerSonal() {
     ...profil,
     ...corpus,
     ...ent,
+    ...voletDroit,
     ...recueilsCorpus,
     ...casCorpus,
     ...tableauBordCorpus,

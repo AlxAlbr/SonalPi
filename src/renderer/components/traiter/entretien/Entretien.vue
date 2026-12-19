@@ -2,10 +2,10 @@
 import { descriptionReservation } from '../../../../shared/distant'
 import { nettoyerMessage } from '../../../erreurs'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
-import { usePanneauxEntretien, type OngletEntretien } from '../../../composables/entretien/usePanneauxEntretien'
+import type { OngletEntretien } from '../../../composables/entretien/usePanneauxEntretien'
 import {
-  CATALOGUE_ONGLETS, CATALOGUE_OUTILS_VOLET, ONGLETS_PAR_ZONE, ORDRE_ONGLETS, barreTourAffichee, choixOngletsDemande, ongletsAffiches,
-  outilsVoletAffiches, type OutilVolet,
+  CATALOGUE_ONGLETS, CATALOGUE_OUTILS_VOLET, ONGLETS_PAR_ZONE, barreTourAffichee, choixOngletsDemande, ongletsAffiches,
+  outilsVoletAffiches,
 } from '../../../composables/entretien/ongletsEntretien'
 import { styleTexte } from '../../../composables/entretien/affichageTexte'
 import { EditorContent } from '@tiptap/vue-3'
@@ -15,7 +15,7 @@ import BarreTourEntretien from './BarreTourEntretien.vue'
 import VideoPanel from './VideoPanel.vue'
 import MenuContexte from './MenuContexte.vue'
 import EditionCommentaire from './EditionCommentaire.vue'
-import PanneauAffichageTexte from './PanneauAffichageTexte.vue'
+import ReglageAffichageTexte from './ReglageAffichageTexte.vue'
 import PanneauAnonymisationEntretien from './PanneauAnonymisationEntretien.vue'
 import PanneauAssociationsEntretien from './PanneauAssociationsEntretien.vue'
 import PanneauDonneesEntretien from './PanneauDonneesEntretien.vue'
@@ -36,7 +36,11 @@ import icoReglages from '../../../assets/icones/reglages.svg'
 import icoRecherche from '../../../assets/icones/recherche.png'
 
 const {
-  ongletDroite,
+  panneauxGauche,
+  ongletDroit,
+  outilDroitVisible,
+  choisirOngletDroit,
+  quitterOutilTemporaire,
   rechercheOuverte,
   rechercheTexte,
   remplacementTexte,
@@ -137,7 +141,6 @@ async function publierAMaDemande() {
   }
 }
 
-type OngletLateral = OutilVolet | 'recherche'
 let animationNavigationTexte: number | null = null
 let defilementTranscript = 0
 let dernierDefilementTranscript = 0
@@ -182,10 +185,13 @@ function garderCurseurVisible(event: KeyboardEvent) {
   })
 }
 const outilsVolet = CATALOGUE_OUTILS_VOLET
-const fenetreJournal = ref<HTMLElement | null>(null)
+const colonneDroiteVisible = computed(() => rechercheOuverte.value || ongletDroit.value !== null)
+const ongletsDroits = computed(() => {
+  const ids = outilsVoletAffiches.value
+  const actif = ongletDroit.value
+  return actif && !ids.includes(actif) ? [...ids, actif] : ids
+})
 
-// Les onglets affichés se choisissent depuis le menu Entretiens.
-const ongletGauche = ref<OngletEntretien>(ongletsAffiches.value[0] ?? ORDRE_ONGLETS[0])
 const {
   ongletsHaut, ongletsBas, actifHaut, actifBas, partage, peutRegrouper, proportionHaut,
   colonne, cibleHaut, cibleBas, ongletGlisse, destination, position,
@@ -193,7 +199,7 @@ const {
   commencerGlissement, glisser, terminerGlissement,
   commencerRedimensionnement, redimensionner, terminerRedimensionnement, redimensionnerAuClavier,
   revenirAuReglageAutomatique,
-} = usePanneauxEntretien(ongletGauche, ongletsAffiches)
+} = panneauxGauche
 const idPanneaux = `panneaux-${useId()}`
 const outilsGauche = CATALOGUE_ONGLETS
 // Sans onglet ni tour de parole, la colonne de gauche disparaît et le texte prend sa place.
@@ -220,52 +226,7 @@ watch(ongletGlisse, (id) => {
 function cibleOutil(id: OngletEntretien) {
   return `#${idPanneaux}-${ongletsBas.value.includes(id) ? 'bas' : 'haut'}`
 }
-// Volet de droite : un seul contenu à la fois, choisi dans la barre au-dessus du texte.
-// Sans outil ouvert, il garde sa place et propose les réglages d'affichage du texte.
-const ongletLateral = ref<OngletLateral>('notes')
-const voletNotesOuvert = ref(false)
-const libellesFermeture: Record<OngletLateral, string> = {
-  notes: 'Fermer les notes',
-  donnees: 'Fermer les données',
-  cas: 'Fermer les cas',
-  recueils: 'Fermer les recueils',
-  recherche: 'Fermer la recherche',
-  journal: 'Fermer le journal',
-}
-const journalOuvert = computed(() => voletNotesOuvert.value && ongletLateral.value === 'journal')
 
-async function ouvrirJournal() {
-  ouvrirVolet('journal')
-  await nextTick()
-  fenetreJournal.value?.focus()
-}
-
-function fermerJournal() {
-  fermerVolet()
-  document.querySelector<HTMLElement>('.outils-editeur [data-onglet="journal"]')?.focus()
-}
-
-// Masquer le bouton de l'outil affiché referme le volet.
-watch(outilsVoletAffiches, (affiches) => {
-  const outil = ongletLateral.value
-  if (voletNotesOuvert.value && outil !== 'recherche' && !affiches.includes(outil)) fermerVolet()
-  // Les boutons n'ont pas tous la même largeur.
-  void nextTick(mesurerMinimumTranscript)
-})
-
-// La recherche (bouton ou Ctrl+F) s'affiche dans le volet ;
-// changer de contenu ou fermer le volet la referme, avec ses surlignages.
-watch(rechercheOuverte, (ouverte) => {
-  if (ouverte) {
-    ongletLateral.value = 'recherche'
-    voletNotesOuvert.value = true
-  } else if (ongletLateral.value === 'recherche') {
-    voletNotesOuvert.value = false
-  }
-})
-watch([voletNotesOuvert, ongletLateral], ([ouvert, onglet]) => {
-  if (rechercheOuverte.value && !(ouvert && onglet === 'recherche')) fermerRecherche()
-})
 const statistiquesOuvertes = ref(false)
 const interventionStatistique = ref<{ loc: number | null; pos: number } | null>(null)
 // Le panneau peut rester visible quand on passe à un autre entretien.
@@ -289,40 +250,33 @@ watch(choixOngletsDemande, (demande) => {
   reglagesOuverts.value = true
 }, { immediate: true })
 
-// Les raccourcis du corpus peuvent aussi ouvrir les outils de droite.
-watch(ongletDroite, (onglet) => {
-  if (onglet === 'journal') {
-    void ouvrirJournal()
-  } else if (onglet === 'notes' || onglet === 'donnees' || onglet === 'cas' || onglet === 'recueils') {
-    ongletLateral.value = onglet
-    voletNotesOuvert.value = true
-  } else if (ongletsAffiches.value.includes(onglet)) {
-    ongletGauche.value = onglet
-  } else {
-    // Onglet masqué : la demande est ignorée.
-    ongletDroite.value = ongletGauche.value
+// Seul un geste sur la poignée change la préférence, pas un rétrécissement de la fenêtre.
+function largeurMemorisee(cle: string) {
+  const largeur = ref<number | null>(null)
+  try {
+    const valeur = Number(localStorage.getItem(cle))
+    if (Number.isFinite(valeur) && valeur > 0) largeur.value = valeur
+  } catch { /* Stockage facultatif. */ }
+  function memoriser() {
+    try {
+      if (largeur.value === null) localStorage.removeItem(cle)
+      else localStorage.setItem(cle, String(largeur.value))
+    } catch { /* Stockage facultatif. */ }
   }
-}, { immediate: true })
-watch(ongletGauche, (onglet) => { ongletDroite.value = onglet })
-const largeurNotesPersonnalisee = ref<number | null>(null)
-// Largeur du panneau d'outils de gauche : réglable via la poignée à son bord droit,
-// mémorisée localement comme la largeur du volet de notes.
-const RACCOURCI_LARGEUR_OUTILS = 'sonalpi.entretien.largeurOutils'
+  return { largeur, memoriser }
+}
+const { largeur: largeurOutilsPersonnalisee, memoriser: memoriserLargeurOutils } = largeurMemorisee('sonalpi.entretien.largeurOutils')
+const { largeur: largeurNotesPersonnalisee, memoriser: memoriserLargeurNotes } = largeurMemorisee('sonalpi.entretien.largeurVoletDroit')
 const largeurMinimaleOutils = 280
-const largeurOutilsPersonnalisee = ref<number | null>(null)
-try {
-  const memorisee = Number(localStorage.getItem(RACCOURCI_LARGEUR_OUTILS))
-  if (Number.isFinite(memorisee) && memorisee > 0) largeurOutilsPersonnalisee.value = memorisee
-} catch { /* Stockage facultatif. */ }
 const redimensionnementOutils = ref(false)
 
-// Largeur minimale du transcript : celle de sa barre de boutons.
-// La grille et les poignées de redimensionnement s'appuient sur cette même mesure.
-const largeurMinTranscript = ref(0)
+// Le texte doit rester lisible même si les boutons prennent peu de place.
+const minimumLecture = 400
+const largeurMinTranscript = ref(minimumLecture)
 
 function mesurerMinimumTranscript(): number {
   const outils = document.querySelector<HTMLElement>('.grille-ent .colonne-droite .outils-editeur')
-  if (!outils) return 0
+  if (!outils) return largeurMinTranscript.value
   const style = getComputedStyle(outils)
   const boutons = Array.from(outils.children) as HTMLElement[]
   let minimum = Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.paddingRight)
@@ -334,7 +288,7 @@ function mesurerMinimumTranscript(): number {
   }
   // Boutons pas encore affichés : on garde la dernière mesure valable.
   if (boutons.every((bouton) => bouton.offsetWidth === 0)) return largeurMinTranscript.value
-  largeurMinTranscript.value = Math.ceil(minimum)
+  largeurMinTranscript.value = Math.max(minimumLecture, Math.ceil(minimum))
   return largeurMinTranscript.value
 }
 
@@ -359,17 +313,11 @@ function margeTranscript(): number {
   return colonne.getBoundingClientRect().width - minimum
 }
 
-/** Largeur bornée : au moins le minimum, au plus la moitié de la fenêtre,
- *  sans écraser le transcript sous la largeur de sa barre de boutons. */
+/** Les outils de gauche prennent au plus la moitié de la fenêtre, sans écraser le texte. */
 function bornerLargeurOutils(valeur: number): number {
   const actuelle = document.querySelector<HTMLElement>('.grille-ent .colonne-gauche')?.getBoundingClientRect().width ?? 0
   const max = Math.min(Math.max(largeurMinimaleOutils, window.innerWidth * 0.5), actuelle + margeTranscript())
   return Math.max(largeurMinimaleOutils, Math.min(valeur, max))
-}
-
-function memoriserLargeurOutils(): void {
-  if (largeurOutilsPersonnalisee.value === null) return
-  try { localStorage.setItem(RACCOURCI_LARGEUR_OUTILS, String(largeurOutilsPersonnalisee.value)) } catch { /* Stockage facultatif. */ }
 }
 
 function commencerRedimensionnementOutils(event: PointerEvent): void {
@@ -399,7 +347,7 @@ function ajusterLargeurOutilsAuClavier(event: KeyboardEvent): void {
     ? largeurMinimaleOutils
     : event.key === 'End'
       ? Infinity
-      : (largeurOutilsPersonnalisee.value ?? largeurMinimaleOutils) + (event.key === 'ArrowLeft' ? -20 : 20))
+      : (colonne.value?.getBoundingClientRect().width ?? largeurMinimaleOutils) + (event.key === 'ArrowLeft' ? -20 : 20))
   memoriserLargeurOutils()
 }
 
@@ -481,33 +429,12 @@ function ouvrirRecueilsDepuisSelection() {
   void afficherRecueilsPourAssociation()
 }
 
-function ouvrirVolet(onglet: OngletLateral) {
-  ongletLateral.value = onglet
-  voletNotesOuvert.value = true
-  if (onglet !== 'recherche') ongletDroite.value = onglet
+function reinitialiserLargeurNotes() {
+  largeurNotesPersonnalisee.value = null
+  memoriserLargeurNotes()
 }
 
-function fermerVolet() {
-  voletNotesOuvert.value = false
-  ongletDroite.value = ongletGauche.value
-}
-
-/** Bouton de la barre : ouvre ce contenu dans le volet, ou referme le volet s'il l'affiche déjà. */
-function cliquerVolet(onglet: OngletLateral) {
-  if (voletNotesOuvert.value && ongletLateral.value === onglet) {
-    if (onglet === 'journal') fermerJournal()
-    else fermerVolet()
-  } else if (onglet === 'recherche') {
-    void ouvrirRecherche()
-  } else if (onglet === 'journal') {
-    void ouvrirJournal()
-  } else {
-    ouvrirVolet(onglet)
-  }
-}
-
-/** Largeur du volet bornée : au moins le minimum, au plus 85 % de la fenêtre,
- *  sans écraser le transcript sous la largeur de sa barre de boutons. */
+/** Le volet de droite prend au plus 85 % de la fenêtre, sans écraser le texte. */
 function bornerLargeurNotes(valeur: number): number {
   const actuelle = document.querySelector<HTMLElement>('.grille-ent .volet-notes')?.getBoundingClientRect().width ?? 0
   const max = Math.min(Math.max(largeurMinimaleNotes, window.innerWidth * 0.85), actuelle + margeTranscript())
@@ -533,19 +460,19 @@ function finirRedimensionnementNotes(event: PointerEvent): void {
   redimensionnementNotesActif.value = false
   const element = event.currentTarget as HTMLElement
   if (element.hasPointerCapture(event.pointerId)) element.releasePointerCapture(event.pointerId)
+  memoriserLargeurNotes()
 }
 
 function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
   if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
   event.preventDefault()
-  const actuelle = largeurNotesPersonnalisee.value
-    ?? document.querySelector<HTMLElement>('.grille-ent .volet-notes')?.getBoundingClientRect().width
-    ?? largeurMinimaleNotes
+  const actuelle = document.querySelector<HTMLElement>('.grille-ent .volet-notes')?.getBoundingClientRect().width ?? largeurMinimaleNotes
   largeurNotesPersonnalisee.value = bornerLargeurNotes(event.key === 'Home'
     ? largeurMinimaleNotes
     : event.key === 'End'
       ? Infinity
       : actuelle + (event.key === 'ArrowLeft' ? 20 : -20))
+  memoriserLargeurNotes()
 }
 
 </script>
@@ -574,7 +501,7 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
       <div
         class="grille-ent"
         :class="{
-          'notes-ouvert': voletNotesOuvert,
+          'sans-volet': !colonneDroiteVisible,
           'mode-audio': !estVideo,
           'redimensionnement-notes': redimensionnementNotesActif,
           'redimensionnement-outils': redimensionnementOutils,
@@ -645,8 +572,7 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
                 ? { flex: `${zone.id === 'haut' ? proportionHaut : 100 - proportionHaut} 1 0`, maxHeight: 'none' }
                 : undefined"
             >
-              <!-- Un outil seul dans sa zone s'affiche en panneau plein, avec son titre, comme le volet de droite ;
-                   le titre se déplace comme un onglet. -->
+              <!-- Un outil seul dans sa zone se déplace par son titre. -->
               <h3 v-if="zone.onglets.length === 1" class="titre-zone">
                 <button
                   type="button"
@@ -682,7 +608,7 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
                   :aria-pressed="zone.actif === id"
                   :title="`${outilsGauche[id].titre} — glisser vers le ${zone.id === 'haut' ? 'bas' : 'haut'} (Alt + ${zone.id === 'haut' ? '↓' : '↑'})`"
                   @mousedown.prevent
-                  @click="cliquerOnglet(id); ongletDroite = ongletGauche"
+                  @click="cliquerOnglet(id)"
                   @pointerdown="commencerGlissement($event, id)"
                   @pointermove="glisser"
                   @pointerup="terminerGlissement"
@@ -780,9 +706,7 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
           ></div>
         </div>
 
-        <!-- Colonne DROITE : éditeur en audio ; en vidéo, zone média épinglée
-             (lecteur + waveform EMPILÉS à gauche ‖ panneau vidéo à droite)
-             puis éditeur pleine largeur dessous. -->
+        <!-- En mode vidéo, le lecteur et la vidéo restent épinglés au-dessus du texte. -->
         <div class="colonne-droite" :class="classesColonneDroite" :style="styleTexte">
           <div ref="enteteEditeur" class="entete-editeur">
             <div v-if="estVideo" class="zone-media">
@@ -795,38 +719,21 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
               </div>
               <VideoPanel v-show="videoVisible" />
             </div>
-            <!-- Chaque bouton ouvre son contenu dans le volet de droite ;
-                 un second clic sur le bouton actif referme le volet. -->
             <div class="outils-editeur" role="group" aria-label="Outils de l’entretien">
               <button
                 class="ouvrir-recherche"
                 data-onglet="recherche"
-                :class="{ actif: voletNotesOuvert && ongletLateral === 'recherche' }"
-                :aria-expanded="voletNotesOuvert && ongletLateral === 'recherche'"
+                :class="{ actif: rechercheOuverte }"
+                :aria-expanded="rechercheOuverte"
                 aria-controls="panneau-recherche-entretien"
                 :title="roContenu ? 'Rechercher dans le texte (Ctrl+F)' : 'Rechercher et remplacer dans le texte (Ctrl+F)'"
                 :aria-label="roContenu ? 'Rechercher dans le texte' : 'Rechercher et remplacer dans le texte'"
                 @mousedown.prevent
-                @click="cliquerVolet('recherche')"
+                @click="rechercheOuverte ? fermerRecherche() : ouvrirRecherche()"
               >
                 <img :src="icoRecherche" alt="" draggable="false" />
               </button>
-              <button
-                v-for="id in outilsVoletAffiches"
-                :key="id"
-                class="bouton-volet"
-                :data-onglet="id"
-                :data-tour="outilsVolet[id].tour"
-                :class="{ actif: voletNotesOuvert && ongletLateral === id }"
-                :aria-expanded="voletNotesOuvert && ongletLateral === id"
-                :aria-controls="outilsVolet[id].panneau"
-                :title="outilsVolet[id].titre"
-                @click="cliquerVolet(id)"
-              >
-                <img :src="outilsVolet[id].icone" alt="" draggable="false" />
-                <span>{{ outilsVolet[id].libelle }}</span>
-              </button>
-              <!-- Réglages de l'écran : onglets de gauche et boutons de cette barre. -->
+              <ReglageAffichageTexte />
               <button
                 class="bouton-reglages"
                 data-onglet="onglets"
@@ -865,35 +772,54 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
           />
         </div>
 
-        <aside class="volet-notes" :class="{ ouvert: voletNotesOuvert }">
+        <aside v-show="colonneDroiteVisible" class="volet-notes">
           <div
             class="poignee-volet"
             role="separator"
             aria-orientation="vertical"
             aria-label="Largeur du volet de droite"
             tabindex="0"
-            title="Faites glisser pour régler la largeur"
+            title="Faites glisser pour régler la largeur, double-cliquez pour la rétablir"
+            @dblclick="reinitialiserLargeurNotes"
             @pointerdown="commencerRedimensionnementNotes"
             @pointermove="redimensionnerNotes"
             @pointerup="finirRedimensionnementNotes"
             @pointercancel="finirRedimensionnementNotes"
+            @lostpointercapture="finirRedimensionnementNotes"
             @keydown="ajusterLargeurNotesAuClavier"
           ></div>
+          <div v-if="ongletsDroits.length" class="onglets" role="group" aria-label="Onglets à droite du texte">
+            <button
+              v-for="id in ongletsDroits"
+              :key="id"
+              type="button"
+              :data-onglet="id"
+              :data-tour="outilsVolet[id].tour"
+              :class="{ actif: outilDroitVisible === id }"
+              :aria-pressed="outilDroitVisible === id"
+              :aria-controls="outilsVolet[id].panneau"
+              :title="outilsVolet[id].titre"
+              @click="choisirOngletDroit(id)"
+            >
+              <img class="ico-onglet" :src="outilsVolet[id].icone" alt="" draggable="false" />
+              <span>{{ outilsVolet[id].libelleCourt }}</span>
+            </button>
+            <button v-if="!outilsVoletAffiches.length && !rechercheOuverte" type="button" @click="quitterOutilTemporaire">Retour</button>
+          </div>
           <div class="cadre-notes">
-            <PanneauAffichageTexte v-if="!voletNotesOuvert" />
             <PanneauDonneesEntretien
               id="panneau-donnees-entretien"
-              v-show="voletNotesOuvert && ongletLateral === 'donnees'"
+              v-show="outilDroitVisible === 'donnees'"
               :lecture-seule="roEntretien"
             />
             <PanneauNotesEntretien
               id="panneau-notes-entretien"
-              v-show="voletNotesOuvert && ongletLateral === 'notes'"
+              v-show="outilDroitVisible === 'notes'"
               :lecture-seule="roEntretien"
             />
             <template v-for="type in (['cas', 'recueils'] as const)" :key="type">
               <PanneauAssociationsEntretien
-                v-if="voletNotesOuvert && ongletLateral === type"
+                v-show="outilDroitVisible === type"
                 :id="outilsVolet[type].panneau"
                 :type="type"
                 :lecture-seule="roContenu"
@@ -906,6 +832,7 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
               id="panneau-recherche-entretien"
               class="panneau barre-recherche"
               aria-label="Recherche dans le texte"
+              @keydown.escape.stop.prevent="fermerRecherche"
             >
               <div class="corpus-tete">
                 <h3>{{ roContenu ? 'Rechercher' : 'Rechercher et remplacer' }}</h3>
@@ -916,7 +843,6 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
                   v-model="rechercheTexte"
                   placeholder="Rechercher…"
                   @keydown.enter.prevent="naviguerRecherche(1)"
-                  @keydown.escape="fermerRecherche"
                 />
                 <span class="compte">{{ compteRecherche }}</span>
                 <button title="Occurrence précédente" :disabled="!occurrencesRecherche.length" @click="naviguerRecherche(-1)">‹</button>
@@ -927,32 +853,18 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
                   v-model="remplacementTexte"
                   placeholder="Remplacer par…"
                   @keydown.enter.prevent="remplacerOccurrenceCourante"
-                  @keydown.escape="fermerRecherche"
                 />
                 <button :disabled="!occurrencesRecherche.length || indexRecherche < 0" title="Remplacer l'occurrence courante" @click="remplacerOccurrenceCourante">Remplacer</button>
                 <button :disabled="!occurrencesRecherche.length" title="Remplacer toutes les occurrences (une seule annulation Ctrl+Z)" @click="remplacerTout">Tout</button>
               </div>
+              <button type="button" class="fermer-volet" aria-label="Fermer la recherche" title="Fermer (Échap)" @click="fermerRecherche">✕</button>
             </section>
-            <section
-              v-if="journalOuvert"
+            <PanneauJournalEntretien
+              v-show="outilDroitVisible === 'journal'"
               id="panneau-journal-entretien"
-              ref="fenetreJournal"
-              class="fenetre-journal"
               aria-label="Journal des actions de l’entretien"
-              tabindex="-1"
-              @keydown.escape.stop.prevent="fermerJournal"
-            >
-              <PanneauJournalEntretien :lecture-seule="roContenu" />
-            </section>
-            <!-- Croix commune : referme le volet, quel que soit son contenu. -->
-            <button
-              v-if="voletNotesOuvert"
-              type="button"
-              class="fermer-volet"
-              :aria-label="libellesFermeture[ongletLateral]"
-              :title="ongletLateral === 'recherche' || ongletLateral === 'journal' ? 'Fermer (Échap)' : 'Fermer'"
-              @click="cliquerVolet(ongletLateral)"
-            >✕</button>
+              :lecture-seule="roContenu"
+            />
           </div>
         </aside>
       </div>
@@ -1008,25 +920,26 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
 </template>
 
 <style scoped>
+.entretien-ecran { container: entretien / inline-size; }
 .grille-ent {
   display: grid;
-  /* Largeur du volet de droite : il garde sa place sans outil ouvert, et le texte reste au centre. */
+  /* Les deux demi-gouttières du texte occupent ensemble un rem. */
+  --disponible: calc(100cqw - var(--largeur-min-transcript, 400px) - 1rem);
+  --minimum-volet: 240px;
   --volet-notes-largeur: min(360px, 34vw);
-  --volet-notes-largeur-ajustee: min(var(--volet-notes-largeur-personnalisee, var(--volet-notes-largeur)), 85vw);
+  --volet-notes-largeur-ajustee: clamp(240px, var(--volet-notes-largeur-personnalisee, var(--volet-notes-largeur)), min(85vw, var(--disponible) - var(--largeur-outils)));
   --panneaux-decalage: 1rem;
   /* Écart entre le lecteur et le haut des trois panneaux : les boutons posés sur le bord du transcript y respirent. */
   --ecart-haut-panneaux: 1.75rem;
-  /* Largeur commune aux onglets et aux commandes du lecteur, qui restent ainsi alignés.
-     Réglable via la poignée à droite du panneau (valeur personnalisée en pixels).
-     Elle ne suit pas la largeur de la fenêtre et ne descend jamais sous 280px. */
-  --largeur-outils: max(280px, var(--largeur-outils-personnalisee, 23.25rem));
+  /* Les commandes du lecteur restent alignées sur les outils de gauche. */
+  --largeur-outils-defaut: clamp(330px, 26.5vw, 23.25rem);
+  --largeur-outils: clamp(280px, var(--largeur-outils-personnalisee, var(--largeur-outils-defaut)), min(50vw, var(--disponible) - var(--minimum-volet)));
   grid-template-columns: var(--largeur-outils) minmax(auto, 1fr) var(--volet-notes-largeur-ajustee);
   gap: var(--ecart-haut-panneaux) 1rem;
   align-items: start;
   grid-template-areas:
     'barre barre barre'
     'gauche droite volet';
-  transition: grid-template-columns 220ms ease;
   /* Hauteur de la barre d'actions (ci-dessous), pour caler les colonnes. */
   --barre-h: 2.4rem;
 }
@@ -1036,15 +949,12 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
 .grille-ent.sans-outils {
   --largeur-outils: 0px;
 }
-.grille-ent.redimensionnement-notes {
-  transition: none;
+.grille-ent.sans-volet {
+  --minimum-volet: 0px;
+  --volet-notes-largeur-ajustee: 0px;
 }
-.grille-ent.redimensionnement-outils {
-  transition: none;
-}
-.grille-ent.redimensionnement-notes .colonne-droite {
-  transition: none;
-}
+.grille-ent.sans-volet .colonne-droite { margin-right: calc(-1 * var(--panneaux-decalage)); }
+.grille-ent.sans-outils .colonne-droite { margin-left: calc(-1 * var(--panneaux-decalage)); }
 /* Sans lecteur ni statut, aucune barre supplémentaire n'est nécessaire. */
 .grille-ent:not(:has(.barre .lecteur-audio, .barre .statut-session)) {
   --barre-h: 0px;
@@ -1115,8 +1025,7 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
   background: #e8f0fb;
 }
 .outils-editeur .ouvrir-recherche,
-.outils-editeur .bouton-reglages,
-.outils-editeur .bouton-volet {
+.outils-editeur .bouton-reglages {
   box-sizing: border-box;
   height: var(--hauteur-bouton-outils);
   margin-top: calc(var(--hauteur-bouton-outils) / -2);
@@ -1396,7 +1305,6 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
 [data-tour="ancre-guide-pp"]:empty {
   display: none;
 }
-/* Colonne de droite : l'éditeur de transcription et, en vidéo, la zone média. */
 /* Poignée de réglage de la largeur du panneau de gauche, posée dans la gouttière
    entre les colonnes ; invisible au repos, visible au survol et au clavier. */
 .poignee-largeur {
@@ -1422,20 +1330,20 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
   grid-area: droite;
   display: flex;
   flex-direction: column;
-  /* Jamais plus étroit que sa barre de boutons (mesurée au montage). */
-  min-width: var(--largeur-min-transcript, 0px);
+  min-width: var(--largeur-min-transcript, 400px);
   /* Le transcript s'étend dans les gouttières de la grille,
      pour ne laisser que cet écart avec les panneaux voisins. */
   --ecart-panneaux: 0.5rem;
   margin-left: calc(var(--ecart-panneaux) - var(--panneaux-decalage));
   margin-right: calc(var(--ecart-panneaux) - var(--panneaux-decalage));
-  transition: margin-right 220ms ease;
   /* En fin de défilement, le bas du transcript laisse la même marge que les panneaux voisins. */
   margin-bottom: 1rem;
 }
 .volet-notes {
   grid-area: volet;
   display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
   align-items: stretch;
   align-self: start;
   min-width: 0;
@@ -1446,31 +1354,23 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
   max-height: calc(100vh - var(--entete-h) - var(--barre-h) - var(--ecart-haut-panneaux) - 1rem);
   box-sizing: border-box;
 }
-/* Fenêtre étroite : le volet ne prend sa place que pour afficher un outil. */
-@media (max-width: 1100px) {
-  .grille-ent:not(.notes-ouvert) {
-    grid-template-columns: var(--largeur-outils) minmax(auto, 1fr) 0px;
-  }
-  .grille-ent:not(.notes-ouvert) .colonne-droite {
-    margin-right: calc(-1 * var(--panneaux-decalage));
-  }
-  .volet-notes:not(.ouvert) {
-    visibility: hidden;
-  }
+.volet-notes .onglets { flex-wrap: wrap; }
+.volet-notes .onglets button {
+  flex: 1 0 4.35rem;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.5rem 0.1rem;
+  border-bottom: 1px solid #ddd;
 }
-/* Le contenu garde sa largeur pendant l'ouverture : le volet le dévoile sans le recomposer. */
 .cadre-notes {
-  position: absolute;
-  inset: 0;
-  overflow: clip;
+  container-type: inline-size;
+  position: relative;
+  min-height: 0;
+  flex: 1;
 }
-.cadre-notes > .panneau,
-.cadre-notes > .fenetre-journal {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: max(240px, var(--volet-notes-largeur-ajustee));
+.cadre-notes > .panneau {
+  height: 100%;
+  width: 100%;
   box-sizing: border-box;
   border-radius: 8px;
   overflow-y: auto;
@@ -1653,21 +1553,13 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
   margin-bottom: 0.5rem;
 }
 
-/* --- Recherche/remplacement (Ctrl+F) et journal, affichés dans le volet de droite. */
+/* Recherche et remplacement (Ctrl+F). */
 .barre-recherche {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
 }
-.fenetre-journal {
-  border: 1px solid #ddd;
-  background: #fafafe;
-}
-.fenetre-journal > .panneau {
-  border: none;
-}
-/* Les titres laissent la place à la croix de fermeture du volet. */
-.cadre-notes :deep(.corpus-tete) {
+.barre-recherche .corpus-tete {
   padding-right: 2rem;
 }
 .fermer-volet {
@@ -1717,17 +1609,30 @@ function ajusterLargeurNotesAuClavier(event: KeyboardEvent): void {
   opacity: 0.4;
   cursor: default;
 }
-@media (max-width: 1000px) {
+@media (width < 1200px) {
   .grille-ent {
-    --volet-notes-largeur: min(320px, 34vw);
+    --largeur-outils-defaut: min(320px, 29vw);
+    --volet-notes-largeur: min(320px, 30vw);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .grille-ent {
-    transition: none;
+/* Si les trois colonnes ne tiennent plus, les deux groupes restent accessibles à côté du texte. */
+@container entretien (width < 936px) {
+  .grille-ent:not(.sans-outils, .sans-volet) {
+    --largeur-outils: clamp(280px, var(--volet-notes-largeur-personnalisee, 300px), var(--disponible));
+    --demi-hauteur: calc((100vh - var(--entete-h) - var(--barre-h) - var(--ecart-haut-panneaux) - 1.5rem) / 2);
+    grid-template-columns: minmax(auto, 1fr) var(--largeur-outils);
+    grid-template-areas: 'barre barre' 'droite volet';
   }
-  .colonne-droite {
-    transition: none;
+  .grille-ent:not(.sans-outils, .sans-volet) .colonne-droite { margin-left: 0; }
+  .grille-ent:not(.sans-outils, .sans-volet) .colonne-gauche {
+    grid-area: volet;
+    max-height: var(--demi-hauteur);
+  }
+  .grille-ent:not(.sans-outils, .sans-volet) .poignee-largeur { display: none; }
+  .grille-ent:not(.sans-outils, .sans-volet) .volet-notes {
+    margin-top: calc(var(--demi-hauteur) + 0.5rem);
+    top: calc(var(--entete-h) + var(--barre-h) + var(--ecart-haut-panneaux) + var(--demi-hauteur) + 0.5rem);
+    height: var(--demi-hauteur);
   }
 }
 </style>

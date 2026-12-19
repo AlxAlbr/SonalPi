@@ -232,6 +232,8 @@ test('lecture : le texte ne défile qu’au changement de locuteur ou près du b
   const app = await lancer(dir)
   const page = await app.firstWindow()
   await entrerCorpus(page)
+  // La fréquence de défilement dépend du nombre de lignes visibles par passage.
+  await page.setViewportSize({ width: 1920, height: 1080 })
   await app.evaluate(({ dialog }, args) => {
     const fichiers = [args.srt, args.wav]
     let i = 0
@@ -491,7 +493,7 @@ test('entretien sans fichier : création immédiate pour prendre des notes', asy
 
   await expect(page.locator('.editeur')).toBeVisible()
   await expect(page.locator('.fil .lien-nav.courant')).toContainText('Notes avant collecte')
-  await page.locator('.outils-editeur button[data-onglet="notes"]').click()
+  await page.locator('.volet-notes button[data-onglet="notes"]').click()
   await ouvrirFormulaireNoteDansPanneau(page)
   await expect(page.locator('[data-tour="creer-note"]')).toBeVisible()
 

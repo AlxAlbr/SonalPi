@@ -217,6 +217,15 @@ export function useCycleCorpus(deps: {
     })
   })
   const dossierCourantDir = ref<string | null>(null)
+  const identifiantPreferences = ref<string | null>(null)
+
+  // Les corpus locaux n'ont pas d'identifiant propre. Ne pas enregistrer leur chemin dans les préférences.
+  async function identifierCorpus(dir?: string): Promise<string | null> {
+    if (deps.distant.idCourant.value) return `distant.${deps.distant.idCourant.value}`
+    if (!dir || !globalThis.crypto?.subtle) return null
+    const empreinte = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(dir))
+    return Array.from(new Uint8Array(empreinte), octet => octet.toString(16).padStart(2, '0')).join('')
+  }
   const revisionCorpus = ref(0)
   const reprise = ref<{
     id: string
@@ -242,6 +251,7 @@ export function useCycleCorpus(deps: {
     deps.entretien.reinitialiser()
     deps.audio.charger(null, null)
     if (dir) dossierCourantDir.value = dir
+    identifiantPreferences.value = await identifierCorpus(dir)
     deps.audio.largeurVideo.value = 0
     reprise.value = null
     deps.effets.reinitialiserSelection()
@@ -700,6 +710,7 @@ export function useCycleCorpus(deps: {
 
   return {
     dossierCourantDir,
+    identifiantPreferences,
     revisionCorpus,
     reprise,
     appliquerCorpus,

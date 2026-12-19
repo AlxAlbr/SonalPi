@@ -1,4 +1,4 @@
-/** Choix d'affichage du texte d'un entretien, proposés dans le volet de droite et dans le menu. */
+/** Choix d'affichage du texte d'un entretien, proposés par le bouton Aa et le menu. */
 
 /** Limites de la taille du texte, en pourcentage de la taille normale. */
 export const TAILLE_MIN = 80

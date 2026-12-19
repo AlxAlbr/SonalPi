@@ -174,7 +174,7 @@ test('l’avancement remplit la carte du corpus et la place du texte attendu', a
   await expect(dansEntretien).toContainText('remplacera entièrement')
   await page.screenshot({ path: join(captures, 'entretien-a-confirmer.png') })
   // Une note en cours de rédaction survit à l'arrivée de la transcription.
-  await page.locator('.outils-editeur [data-onglet="notes"]').click()
+  await page.locator('.volet-notes [data-onglet="notes"]').click()
   await page.locator('.volet-notes').getByRole('button', { name: /Créer une note/ }).click()
   const corpsNote = page.locator('[contenteditable="true"]:visible').last()
   await corpsNote.click()

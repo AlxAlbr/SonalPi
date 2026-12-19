@@ -425,8 +425,8 @@ export async function ouvrirSurCorpus(
 /** Ouvre une nouvelle note (« + Créer une note », fenêtre) puis la réduit dans le panneau Notes :
  *  le formulaire en ligne est alors visible, comme pour une saisie dans le panneau. */
 export async function ouvrirFormulaireNoteDansPanneau(page: Page): Promise<void> {
-  const notes = page.locator('.outils-editeur [data-onglet="notes"]')
-  if (await notes.getAttribute('aria-expanded') !== 'true') await notes.click()
+  const notes = page.locator('.volet-notes [data-onglet="notes"]')
+  if (await notes.getAttribute('aria-pressed') !== 'true') await notes.click()
   await page.locator('.ouvrir-nouvelle-note').click()
   await page.locator('.modale-note').getByRole('button', { name: 'Réduire', exact: true }).click()
   await expect(page.locator('.nouvelle-note-inline')).toBeVisible()

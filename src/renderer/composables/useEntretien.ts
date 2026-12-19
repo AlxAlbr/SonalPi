@@ -30,7 +30,8 @@ import { useRechercheEntretien } from './entretien/useRechercheEntretien'
 import { useJournalEntretien } from './entretien/useJournalEntretien'
 import { useValeursEntretien } from './entretien/useValeursEntretien'
 import { useNotesEntretien } from './entretien/useNotesEntretien'
-import { ORDRE_ONGLETS, ongletsAffiches, type OngletDroite } from './entretien/ongletsEntretien'
+import { ORDRE_ONGLETS, ongletsAffiches, type OngletEntretien } from './entretien/ongletsEntretien'
+import { usePanneauxEntretien } from './entretien/usePanneauxEntretien'
 import { useLocuteursEntretien } from './entretien/useLocuteursEntretien'
 import { verifierRelectureRenommageParticipation, signaturePayloadEntretien } from '../../shared/entretien/renommageGlobal'
 import { avecAttente } from '../attente'
@@ -258,7 +259,8 @@ export function useEntretien(deps: {
     audioRef: null,
   })
   // L'entretien s'ouvre sur le premier onglet de travail affiché.
-  const ongletDroite = ref<OngletDroite>(ongletsAffiches.value[0] ?? ORDRE_ONGLETS[0])
+  const ongletGauche = ref<OngletEntretien>(ongletsAffiches.value[0] ?? ORDRE_ONGLETS[0])
+  const panneauxGauche = usePanneauxEntretien(ongletGauche, ongletsAffiches)
   // Sélection courante pour l'onglet Anon (texte + plage snappée au mot) :
   // c'est elle qui peuple le « Nom » de la ligne de saisie. REQUÊTE, jamais
   // stockée — recalculée au moindre déplacement du curseur.
@@ -1498,7 +1500,8 @@ export function useEntretien(deps: {
     locuteurs,
     blocsParole,
     meta,
-    ongletDroite,
+    ongletGauche,
+    panneauxGauche,
     hintCodage,
     selectionAnon,
     hintAnon,

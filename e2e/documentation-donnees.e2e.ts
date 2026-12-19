@@ -124,7 +124,7 @@ test('manuel : saisir les deux portées, retrouver les mêmes valeurs et protég
     // L’écran entretien (et son volet Données) reste monté : ne pas recliquer la
     // languette si elle est déjà ouverte, cela la refermerait.
     const languetteDonnees = page.locator('[data-onglet="donnees"]')
-    if ((await languetteDonnees.getAttribute('aria-expanded')) !== 'true') await languetteDonnees.click()
+    if ((await languetteDonnees.getAttribute('aria-pressed')) !== 'true') await languetteDonnees.click()
     await sousOngletDonnees(page, 'entretien')
     await expect(page.locator('.panneau.donnees > .saisie-eav').filter({ hasText: 'Lieu' }).locator('select option:checked'))
       .toHaveText('Dans l’association')

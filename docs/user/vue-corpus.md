@@ -158,11 +158,10 @@ déjà créé reste disponible si vous abandonnez l’ajout du passage.
 
 ## Voir les cas et les recueils depuis un entretien
 
-Deux panneaux, **Cas** et **Recueils**, s’ouvrent à droite du texte comme les notes et
-les données. Leurs boutons ne sont pas affichés au départ : ouvrez les réglages de
-l’affichage (⚙, au-dessus du texte) et cochez-les sous **Boutons au-dessus du texte**.
-Trois boutons peuvent être affichés à la fois ; décochez-en un pour en ajouter un autre.
-Masquer un bouton ne supprime rien.
+**Recueils** se trouve à droite du texte, à côté de **Notes**, **Données** et **Journal**.
+Pour ajouter **Cas**, ouvrez les réglages de l’affichage (⚙, au-dessus du texte)
+et cochez-le sous **Onglets à droite du texte**. Les flèches permettent de changer
+l’ordre des onglets. Masquer un onglet ne supprime rien.
 
 Le panneau **Recueils** montre en entier les recueils qui citent l’entretien ouvert : titres,
 textes et passages, y compris ceux des autres entretiens. Le panneau **Cas** montre les

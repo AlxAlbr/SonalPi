@@ -31,10 +31,9 @@ test('les liens créés dans l’éditeur restent locaux après annulation, sauv
     const carte = panneau.locator('.carte-note', { hasText: 'Note de participation' })
     await expect(carte).toContainText('Karine')
     await carte.getByTitle('Supprimer', { exact: true }).click()
-    await page.locator('.outils-editeur [data-onglet="journal"]').click()
+    await page.locator('.volet-notes [data-onglet="journal"]').click()
     await page.locator('.liste-journal li', { hasText: 'Note supprimée : Note de participation' }).locator('.annuler-entree').click()
     await expect(carte).toContainText('Karine')
-    await page.getByRole('button', { name: 'Fermer le journal' }).click()
     await retourCorpus(page)
     const apres = await page.evaluate(async () => {
       const lecture = await window.sonal.corpus.lireEntretien('e1')
@@ -49,7 +48,7 @@ test('les liens créés dans l’éditeur restent locaux après annulation, sauv
     expect(apres.data.participations).toEqual(avant.participations)
     expect(apres.data.corpsTexte).toEqual(avant.corpsTexte)
     await entrerEntretien(page)
-    await page.locator('.outils-editeur button[data-onglet="notes"]').click()
+    await page.locator('.volet-notes button[data-onglet="notes"]').click()
     await expect(carte).toContainText('Karine')
   } finally { await app.close(); rmSync(dir, { recursive: true, force: true }) }
 })

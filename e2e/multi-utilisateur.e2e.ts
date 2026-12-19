@@ -58,6 +58,7 @@
  */
 
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -153,11 +154,12 @@ const pret = (): Promise<boolean> =>
 
 /* ── État serveur connu, auto-porteur ──────────────────────────────────────*/
 
+// Les deux postes utilisent leur propre corpus de test, sans toucher aux autres entretiens du banc.
+const parent = new ClientWebDAV({ baseUrl: `${BASE}/remote.php/dav/files/max/MonCorpus`, identifiants: MAX })
+let dossier: string | null = null
+
 function clientMax() {
-  return new ClientWebDAV({
-    baseUrl: `${BASE}/remote.php/dav/files/max/MonCorpus`,
-    identifiants: MAX,
-  })
+  return new ClientWebDAV({ baseUrl: `${parent.config.baseUrl}/${dossier}`, identifiants: MAX })
 }
 
 function corpusInitial(): string {
@@ -192,44 +194,21 @@ function entretienInitial(): string {
   })
 }
 
-async function amorcer(): Promise<{ original: string | null }> {
+async function amorcer(): Promise<void> {
+  await parent.creerDossier('sonde')
+  dossier = `sonde/multi-${randomUUID()}`
+  await parent.creerDossier(dossier)
   const c = clientMax()
-  let original: string | null = null
-  try {
-    original = await c.getTexte('corpus.crp')
-  } catch {
-    /* pas encore de corpus */
-  }
+  for (const nom of ['entretiens', 'verrous', 'presence', 'sessions']) await c.creerDossier(nom)
   await c.putTexte('corpus.crp', corpusInitial())
   await c.putTexte(`entretiens/${ID}.json`, entretienInitial())
   await c.putTexte(`entretiens/${ID2}.json`, entretienInitial())
-  await c.supprimer(`verrous/${ID}.lock.json`).catch(() => {})
-  await c.supprimer(`verrous/${ID2}.lock.json`).catch(() => {})
-  await c.deverrouiller(`entretiens/${ID}.json`).catch(() => {})
-  // Verrou CORPUS (définitions : `verrous/corpus.lock.json`) laissé par un passage
-  // interrompu : sans nettoyage il bloque toute mutation de définitions (< 24 h).
-  await c.supprimer('verrous/corpus.lock.json').catch(() => {})
-  // Présences résiduelles d'un passage antérieur : encore fraîches (< 10 min)
-  // elles produiraient des badges fantômes. Purge best effort.
-  for (const e of await c.propfind('presence').catch(() => [])) {
-    if (e.chemin !== '' ) await c.supprimer(`presence/${e.chemin}`).catch(() => {})
-  }
-  return { original }
 }
 
-async function nettoyer(original: string | null): Promise<void> {
-  const c = clientMax()
-  // Le banc contrat lit corpus.crp : restaurer l'état d'avant la démo.
-  if (original !== null) await c.putTexte('corpus.crp', original).catch(() => {})
-  else await c.supprimer('corpus.crp').catch(() => {})
-  await c.supprimer(`entretiens/${ID}.json`).catch(() => {})
-  await c.supprimer(`entretiens/${ID2}.json`).catch(() => {})
-  await c.supprimer(`verrous/${ID}.lock.json`).catch(() => {})
-  await c.supprimer(`verrous/${ID2}.lock.json`).catch(() => {})
-  await c.deverrouiller(`entretiens/${ID}.json`).catch(() => {})
-  await c.deverrouiller(`entretiens/${ID2}.json`).catch(() => {})
-  await c.supprimer('verrous/corpus.lock.json').catch(() => {})
-}
+test.afterEach(async () => {
+  if (dossier) await parent.supprimer(dossier)
+  dossier = null
+})
 
 /* ── Gestes UI ──────────────────────────────────────────────────────────────*/
 
@@ -248,7 +227,7 @@ async function connecterEtOuvrir(
   await pause(page, `${qui} saisit l'URL du corpus, son login et son mot de passe d'application…`)
   // La modale : URL, login, mot de passe d'application, « Se connecter ».
   await page.locator('.modale-distant .lien-saisie').click()
-  await page.locator('.modale-distant input.champ').nth(0).fill(urlDav)
+  await page.locator('.modale-distant input.champ').nth(0).fill(`${urlDav}/${dossier}`)
   await page.locator('.modale-distant input.champ').nth(1).fill(u)
   await page.locator('.modale-distant input[type=password]').fill(mdp)
   await narrer(page, `${qui} se connecte au serveur Nextcloud…`)
@@ -295,7 +274,7 @@ test('démo visible : deux postes, un verrou, zéro écrasement', async ({ }, te
     test.skip(true, 'pile Docker non disponible')
   }
 
-  const { original } = await amorcer()
+  await amorcer()
   const dirMax = mkdtempSync(join(tmpdir(), 'demo-mu-max-'))
   const dirOlivier = mkdtempSync(join(tmpdir(), 'demo-mu-oli-'))
   console.log('🚀 Lancement des deux postes (deux instances Electron réelles)…')
@@ -399,7 +378,6 @@ test('démo visible : deux postes, un verrou, zéro écrasement', async ({ }, te
   } finally {
     await appMax.close()
     await appOlivier.close()
-    await nettoyer(original)
   }
 })
 
@@ -433,7 +411,7 @@ test('démo visible : MÉTADONNÉES sous verrou — variable d’entretien, tabl
     test.skip(true, 'pile Docker non disponible')
   }
 
-  const { original } = await amorcer()
+  await amorcer()
   const dirMax = mkdtempSync(join(tmpdir(), 'demo-var-max-'))
   const dirOlivier = mkdtempSync(join(tmpdir(), 'demo-var-oli-'))
   console.log('🚀 Lancement des deux postes (deux instances Electron réelles)…')
@@ -471,7 +449,7 @@ test('démo visible : MÉTADONNÉES sous verrou — variable d’entretien, tabl
     await pause(pMax, "Max ouvre l'entretien : le VERROU lui est accordé…")
     await ouvrirEntretien(pMax)
     await pause(pMax, "Dans l'onglet Donnée, il ouvre l'édition des variables (« Modifier »)…")
-    await pMax.locator('.outils-editeur button[data-onglet="donnees"]').click()
+    await pMax.locator('.volet-notes button[data-onglet="donnees"]').click()
     // Le bouton « Modifier » suit le sous-onglet affiché : « Entretien » borne l’édition
     // aux variables d’entretien ; la création passe par « + Ajouter ».
     await pMax.locator('.panneau.donnees .sous-onglet-bouton', { hasText: 'Entretien' }).click()
@@ -534,7 +512,7 @@ await attendreDefinitionServeur('"Lyon"')
     await expect(pOli.locator('.badge-verrou')).toHaveCount(0, { timeout: 20_000 })
     await ouvrirEntretien(pOli)
     await pause(pOli, "Verrou à lui : il saisit « Lyon » dans l'onglet Donnée…")
-    await pOli.locator('.outils-editeur button[data-onglet="donnees"]').click()
+    await pOli.locator('.volet-notes button[data-onglet="donnees"]').click()
     await pOli.locator('.saisie-eav-sel').first().selectOption({ label: 'Lyon' })
     await narrer(pOli, 'Olivier referme : la valeur part avec la publication finale…')
     await retourAuCorpus(pOli)
@@ -553,7 +531,6 @@ await attendreDefinitionServeur('"Lyon"')
   } finally {
     await appMax.close()
     await appOlivier.close()
-    await nettoyer(original)
   }
 })
 
@@ -563,7 +540,7 @@ await attendreDefinitionServeur('"Lyon"')
  *  Donnée de l'entretien OUVERT (mêmes gestes et mêmes barrières serveur que le
  *  scénario 2 — les transactions de définitions se disputent sinon le verrou). */
 async function creerVariableVille(page: Page): Promise<void> {
-  await page.locator('.outils-editeur button[data-onglet="donnees"]').click()
+  await page.locator('.volet-notes button[data-onglet="donnees"]').click()
   // Le bouton « Modifier » suit le sous-onglet affiché : « Entretien » borne l’édition aux
   // variables d’entretien ; la création passe par « + Ajouter ».
   await page.locator('.panneau.donnees .sous-onglet-bouton', { hasText: 'Entretien' }).click()
@@ -589,7 +566,7 @@ test('démo visible : LOT par colonne (refus nominatif, jamais bloquant) puis sa
     test.skip(true, 'pile Docker non disponible')
   }
 
-  const { original } = await amorcer()
+  await amorcer()
   const dirMax = mkdtempSync(join(tmpdir(), 'demo-lot-max-'))
   const dirOlivier = mkdtempSync(join(tmpdir(), 'demo-lot-oli-'))
   console.log('🚀 Lancement des deux postes…')
@@ -680,7 +657,8 @@ test('démo visible : LOT par colonne (refus nominatif, jamais bloquant) puis sa
     await pOli.locator('.btn-table', { hasText: 'Actualiser' }).click()
     await expect(pOli.locator('.badge-verrou')).toHaveCount(0, { timeout: 20_000 })
     await ouvrirBaseDonnees(pOli)
-    await pOli.locator('.matrice tbody tr', { hasText: 'Entretien partagé' }).locator('.aller-saisie').click()
+    const saisir = pOli.locator('.matrice tbody tr', { hasText: 'Entretien partagé' }).locator('.aller-saisie')
+    await saisir.click()
     await expect(pOli.locator('.editeur')).toBeVisible({ timeout: 20_000 })
     await expect(pOli.locator('.panneau.donnees')).toBeVisible()
     await narrer(pOli, 'Atterri sur l\u2019ONGLET DONNÉE de cet entretien — il saisit « Lyon »…')
@@ -694,13 +672,28 @@ test('démo visible : LOT par colonne (refus nominatif, jamais bloquant) puis sa
     console.log('⑤ La table montre les deux valeurs après Actualiser…')
     await ouvrirBaseDonnees(pOli)
     await expect(pOli.locator('.matrice')).toContainText('Lyon', { timeout: 20_000 })
+
+    // La saisie reste accessible même si la colonne a été masquée sur ce poste.
+    await saisir.click()
+    await pOli.locator('.bouton-reglages').click()
+    for (const id of ['journal', 'notes', 'donnees', 'recueils']) {
+      await pOli.locator(`.modale-reglages [data-outil="${id}"]`).uncheck()
+    }
+    await pOli.keyboard.press('Escape')
+    await expect(pOli.locator('.volet-notes')).toBeHidden()
+    await retourAuCorpus(pOli)
+    await ouvrirBaseDonnees(pOli)
+    await saisir.click()
+    await expect(pOli.locator('.panneau.donnees')).toBeVisible()
+    await pOli.locator('.volet-notes').getByRole('button', { name: 'Retour', exact: true }).click()
+    await expect(pOli.locator('.volet-notes')).toBeHidden()
+    await retourAuCorpus(pOli)
     await narrer(pOli, '✅ Lot par colonne ET saisie par ligne — zéro écrasement, refus nominatif.')
     if (DEMO) await pOli.waitForTimeout(5000)
     await testInfo.attach('fin', { body: 'scénario lot/saisie OK', contentType: 'text/plain' })
   } finally {
     await appMax.close()
     await appOlivier.close()
-    await nettoyer(original)
   }
 })
 
@@ -713,7 +706,7 @@ test('démo visible : saisie par CELLULE — refus inline nominatif, garde par l
     test.skip(true, 'pile Docker non disponible')
   }
 
-  const { original } = await amorcer()
+  await amorcer()
   const dirMax = mkdtempSync(join(tmpdir(), 'demo-cell-max-'))
   const dirOlivier = mkdtempSync(join(tmpdir(), 'demo-cell-oli-'))
   console.log('🚀 Lancement des deux postes…')
@@ -820,7 +813,6 @@ await expect
   } finally {
     await appMax.close()
     await appOlivier.close()
-    await nettoyer(original)
   }
 })
 
@@ -835,7 +827,7 @@ test('démo visible : PANNEAU MÉTA sous verrou — nom/suppression grisés chez
     test.skip(true, 'pile Docker non disponible')
   }
 
-  const { original } = await amorcer()
+  await amorcer()
   const dirMax = mkdtempSync(join(tmpdir(), 'demo-meta-max-'))
   const dirOlivier = mkdtempSync(join(tmpdir(), 'demo-meta-oli-'))
   console.log('🚀 Lancement des deux postes…')
@@ -867,7 +859,7 @@ test('démo visible : PANNEAU MÉTA sous verrou — nom/suppression grisés chez
     const supprOli = pOli.locator('.meta-ent .suppr-meta')
     await expect(nomOli).toBeDisabled({ timeout: 20_000 })
     await expect(supprOli).toBeDisabled()
-    await expect(nomOli).toHaveAttribute('title', /Ouvert par max/)
+    await expect(nomOli).toHaveAttribute('title', /ouvert par max/i)
     await expect(pOli.locator('.meta-ent .assigner-audio').first()).toBeDisabled()
     await pause(pOli, "Panneau grisé : l'entretien est ouvert par max — rien n'est modifiable ici…")
 
@@ -893,6 +885,5 @@ test('démo visible : PANNEAU MÉTA sous verrou — nom/suppression grisés chez
   } finally {
     await appMax.close()
     await appOlivier.close()
-    await nettoyer(original)
   }
 })

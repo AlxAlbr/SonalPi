@@ -10,8 +10,7 @@ const REMPLISSAGE = ' Une phrase assez longue pour remplir plusieurs lignes du t
 
 async function ouvrirHorodate(prefixe: string): Promise<{ app: ElectronApplication; page: Page }> {
   const { app, page } = await ouvrirSurCorpus(prefixe)
-  const fenetre = await app.browserWindow(page)
-  await fenetre.evaluate((w) => w.setContentSize(1900, 950))
+  await page.setViewportSize({ width: 1900, height: 950 })
   await page.evaluate(async ({ phrases, remplissage }) => {
     const api = window.sonal.corpus
     const { id } = await api.creerEntretienVide('Entretien horodaté')
@@ -122,8 +121,7 @@ test('la carte d’un commentaire est à hauteur du passage et ne réduit que le
 test('en fin de tour, les cartes restent à droite du texte sans déborder sur le tour suivant', async () => {
   const { app, page } = await ouvrirSurCorpus('sonal-carte-fin-')
   try {
-    const fenetre = await app.browserWindow(page)
-    await fenetre.evaluate((w) => w.setContentSize(1366, 700))
+    await page.setViewportSize({ width: 1366, height: 700 })
     await page.evaluate(async () => {
       const api = window.sonal.corpus
       const { id } = await api.creerEntretienVide('Fins de tour')
@@ -193,7 +191,7 @@ test('en fin de tour, les cartes restent à droite du texte sans déborder sur l
 
     // La place est revue quand la fenêtre change de largeur ou quand le texte change.
     for (const largeur of [1100, 1800]) {
-      await fenetre.evaluate((w, l) => w.setContentSize(l, 700), largeur)
+      await page.setViewportSize({ width: largeur, height: 700 })
       await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(largeur)
       await expect(verifierFin).toPass({ timeout: 5000 })
     }
@@ -231,7 +229,7 @@ test('un commentaire sur plusieurs tours n’affiche qu’une carte', async () =
   }
 })
 
-test('l’écran occupe toute la fenêtre, avec le texte au centre et sa taille réglable à droite', async () => {
+test('l’écran occupe toute la fenêtre, avec le texte au centre et sa taille réglable depuis Aa', async () => {
   const { app, page } = await ouvrirHorodate('sonal-affichage-texte-')
   try {
     const { gauche, droite, bord, fenetre } = await page.evaluate(() => {
@@ -247,7 +245,10 @@ test('l’écran occupe toute la fenêtre, avec le texte au centre et sa taille 
     expect(bord).toBeLessThan(20)
     expect(Math.abs(gauche - droite)).toBeLessThan(40)
 
-    const reglages = page.getByRole('region', { name: 'Affichage du texte' })
+    const boutonAa = page.getByRole('button', { name: 'Affichage du texte', exact: true })
+    const reglages = page.getByRole('dialog', { name: 'Affichage du texte' })
+    await boutonAa.click()
+    await expect(boutonAa).toHaveAttribute('aria-expanded', 'true')
     const taille = () => page.locator('.editeur').evaluate((e) => parseFloat(getComputedStyle(e).fontSize))
     const normale = await taille()
     await reglages.getByRole('button', { name: 'Agrandir le texte' }).click()
@@ -265,7 +266,7 @@ test('l’écran occupe toute la fenêtre, avec le texte au centre et sa taille 
     for (const ecart of lettres.flat()) expect(Math.abs(ecart)).toBeLessThan(0.6)
     if (process.env.CAPTURES) await reglages.screenshot({ path: `${process.env.CAPTURES}/reglages.png` })
 
-    // Les mêmes réglages sont dans le menu Entretiens, qui suit le volet.
+    // Le menu Entretiens et le bouton Aa partagent les mêmes réglages.
     const menu = (action?: string) => app.evaluate(({ Menu }, choix) => {
       const entrees = Menu.getApplicationMenu()!.items.find((i) => i.label === 'Entretiens')!.submenu!.items
       const toutes = entrees.flatMap((i) => [i, ...(i.submenu?.items ?? [])])
@@ -284,6 +285,16 @@ test('l’écran occupe toute la fenêtre, avec le texte au centre et sa taille 
     await menu('Revenir à l’affichage normal du texte')
     await expect.poll(taille).toBeCloseTo(normale, 1)
     await expect(reglages.getByRole('button', { name: 'Revenir à l’affichage normal' })).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(reglages).toBeHidden()
+    await expect(boutonAa).toBeFocused()
+    await boutonAa.click()
+    await boutonAa.click()
+    await expect(reglages).toBeHidden()
+    await boutonAa.click()
+    await page.locator('.editeur p').first().click({ position: { x: 8, y: 8 } })
+    await expect(reglages).toBeHidden()
+    await expect(page.locator('.editeur')).toBeFocused()
   } finally {
     await app.close()
   }
@@ -292,8 +303,7 @@ test('l’écran occupe toute la fenêtre, avec le texte au centre et sa taille 
 test('sans audio, un clic sur la bande mène au texte correspondant', async () => {
   const { app, page } = await ouvrirHorodate('sonal-bande-sans-audio-')
   try {
-    const fenetre = await app.browserWindow(page)
-    await fenetre.evaluate((w) => w.setContentSize(1200, 520))
+    await page.setViewportSize({ width: 1200, height: 520 })
     const passage = page.locator('.editeur .reperage-hit')
     const bande = page.locator('.sans-audio .bande')
     const largeur = (await bande.boundingBox())!.width
@@ -388,8 +398,7 @@ test('un message du panneau Thèmes reste visible quand la liste a défilé', as
     await page.locator('.onglets button[data-onglet="themes"]').click()
     const panneau = page.locator('.panneau.themes-coder')
     // Une fenêtre basse suffit à faire défiler la liste des thèmes.
-    const fenetre = await app.browserWindow(page)
-    await fenetre.evaluate((w) => w.setContentSize(1200, 420))
+    await page.setViewportSize({ width: 1200, height: 420 })
     const defiler = () => panneau.evaluate((el) => {
       const zone = el.closest('.zone-defilement')!
       zone.scrollTop = zone.scrollHeight

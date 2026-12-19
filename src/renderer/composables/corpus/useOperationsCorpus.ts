@@ -1,4 +1,3 @@
-import type { OngletDroite } from '../entretien/ongletsEntretien'
 import { ref, type Ref } from 'vue'
 import { importerFichier } from '../../formatSonal/sas'
 import { avecAttente } from '../../attente'
@@ -73,7 +72,7 @@ interface CorpusOperations {
 
 interface EntretienOperations {
   ouvertId: Ref<string | null>
-  ongletDroite: Ref<OngletDroite>
+  choisirOngletDroit: (id: 'notes' | 'donnees') => void
   editeurDisponible: () => boolean
   sauver: () => Promise<void>
   donneesExport: () => Omit<EntreeExport, 'codebook' | 'variables' | 'reglesAnon'> & {
@@ -544,7 +543,7 @@ export function useOperationsCorpus(deps: {
     onglet: 'notes' | 'donnees',
   ): Promise<void> {
     await deps.cycle.ouvrirEntretien(id)
-    if (deps.entretien.ouvertId.value === id) deps.entretien.ongletDroite.value = onglet
+    if (deps.entretien.ouvertId.value === id) deps.entretien.choisirOngletDroit(onglet)
   }
 
   async function demanderSuppressionEntretien(id: string): Promise<void> {

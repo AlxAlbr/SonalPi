@@ -617,7 +617,15 @@ function onDropNote(cibleId: string) {
 }
 /* En-tête du panneau : les outils de vue à gauche, « + Créer une note » à droite. */
 .notes-entete {
+  flex-wrap: wrap;
   justify-content: space-between;
+}
+.notes-entete .ouvrir-nouvelle-note {
+  margin-left: auto;
+}
+@container (max-width: 350px) {
+  .notes-entete .mini { padding: 0 0.25rem; }
+  .notes-entete .ouvrir-nouvelle-note { padding: 0 0.35rem; }
 }
 
 .carre-couleur {

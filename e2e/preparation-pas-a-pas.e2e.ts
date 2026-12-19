@@ -79,7 +79,7 @@ test('Préparer et suivre utilise un corpus vierge distinct de celui du Traiteme
     await ouvrirCatalogueParcours(page)
     await page.locator('.liste-pp .ligne-pp').nth(3).click()
     await page.locator('.carte-ent', { hasText: 'Entretien préparatoire' }).locator('.crayon').click()
-    await page.locator('[data-tour="onglet-notes"]').click()
+    await expect(page.locator('[data-tour="onglet-notes"]')).toHaveAttribute('aria-pressed', 'true')
     await ouvrirFormulaireNoteDansPanneau(page)
     await page.locator('[data-tour="note-titre"]').fill('Avant l’entretien')
     await page.locator('.nouvelle-note-inline .zone-corps-note').click()

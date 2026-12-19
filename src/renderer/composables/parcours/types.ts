@@ -1,4 +1,4 @@
-import type { OngletDroite } from '../entretien/ongletsEntretien'
+import type { DestinationOnglet } from '../entretien/ongletsEntretien'
 import type { VueApplication } from '../espaces'
 import type { ParcoursId } from '../../../shared/format'
 import type { DossierFichiersExercice } from '../../../shared/exemples'
@@ -12,7 +12,7 @@ export type DestinationGuide =
   | {
       surface: 'entretien'
       entretienId: string
-      onglet?: OngletDroite
+      onglet?: DestinationOnglet
     }
   | { surface: 'tableau-bord' }
   | { surface: 'docs-cadre' }

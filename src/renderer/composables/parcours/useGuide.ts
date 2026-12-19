@@ -17,7 +17,7 @@ import { etatPresentationParcours, etatsCatalogue, recommanderParcoursSuivant } 
 import { creerCatalogue } from './catalogue'
 import { lireProgressionsDemo, serialiserProgressionsDemo } from './marqueur'
 import { creerParcoursPreparation } from './preparation'
-import { cibleOutilVolet, consigneOutilVolet, ongletsAffiches, type OngletDroite } from '../entretien/ongletsEntretien'
+import { cibleOutilVolet, consigneOutilVolet, ongletsAffiches, type OngletEntretien, type OutilVolet } from '../entretien/ongletsEntretien'
 import { creerParcoursAnalyse, type DepsParcoursAnalyse } from './analyse'
 import type { DefinitionParcours, EtapeActive, EtapePasAPas, SurfaceGuide } from './types'
 import { creerParcoursOrganisation, type DepsParcoursOrganisation } from './organisation'
@@ -35,10 +35,9 @@ export interface DepsGuide {
   locuteurs: Ref<ParticipationLocuteur[]>
   meta: { valeursGen: Record<string, string> } // reactive (useEntretien)
   ouvertId: Ref<string | null>
-  /** Onglet actif de l'entretien (useEntretien) :
-   *  les étapes qui vivent DANS un panneau guident d'abord vers l'onglet à ouvrir ;
-   *  puis vers l'action (le spotlight suit l'état). */
-  ongletDroite: Ref<OngletDroite>
+  /** Si le panneau est déjà visible, le guide montre directement l’action à effectuer. */
+  outilDroitVisible: Readonly<Ref<OutilVolet | null>>
+  outilGaucheVisible: (id: OngletEntretien) => boolean
   variables: Ref<Variable[]> // définitions EAV du corpus (useCorpus)
   /** Notes de l'entretien OUVERT (useEntretien) : l'étape « Prendre des notes à chaud »
    *  se coche dès qu'une note existe. */
@@ -182,10 +181,9 @@ export function useGuide(deps: DepsGuide) {
           if (!corps) return '.modale-note .zone-corps-note'
           return '.modale-note-pied .principal'
         }
-        const boutonNotes = document.querySelector('[data-tour="onglet-notes"]')
-        if (boutonNotes?.getAttribute('aria-expanded') !== 'true') return cibleOutilVolet('notes')
+        if (deps.outilDroitVisible.value !== 'notes') return cibleOutilVolet('notes')
         const formulaire = document.querySelector('.nouvelle-note-inline')
-        if (!formulaire) return cibleOutilVolet('notes')
+        if (!formulaire) return '.ouvrir-nouvelle-note'
         const titre = (formulaire.querySelector('[data-tour="note-titre"]') as HTMLInputElement | null)
           ?.value?.trim()
         const corps = formulaire.querySelector('.zone-corps-note')?.textContent?.trim()
@@ -220,10 +218,10 @@ export function useGuide(deps: DepsGuide) {
         // Dans l'entretien : la note à chaud, champ par champ.
         const modale = document.querySelector('.modale-note')
         if (!modale) {
-          if (deps.ongletDroite.value !== 'notes') {
+          if (deps.outilDroitVisible.value !== 'notes') {
             return `${consigneOutilVolet('notes')} pour consigner vos impressions à chaud.`
           }
-          return 'Cliquez sur « + Note » pour créer la note à chaud.'
+          return 'Cliquez sur « + Créer une note » pour consigner vos impressions à chaud.'
         }
         const titre = (modale.querySelector('.champ-titre-note input') as HTMLInputElement | null)
           ?.value?.trim()
@@ -366,7 +364,7 @@ export function useGuide(deps: DepsGuide) {
       cible: () => {
         if (deps.vue.value !== 'entretien') return '[data-tour="carte-1Coordinatrice"] .crayon'
         if (!ongletsAffiches.value.includes('themes')) return '[data-tour="reglage-onglets"]'
-        return deps.ongletDroite.value === 'themes'
+        return deps.outilGaucheVisible('themes')
           ? '.panneau.themes-coder'
           : '[data-tour="onglet-themes"]'
       },
@@ -376,8 +374,10 @@ export function useGuide(deps: DepsGuide) {
       },
       texte: () =>
         deps.vue.value === 'entretien'
-          ? (ongletsAffiches.value.includes('themes') ? "Ouvrez l'onglet Thématiques" : "Affichez l'onglet Thématiques avec le bouton « Onglets » (en haut à droite), puis ouvrez-le")
-            + ", sélectionnez un passage du texte, puis cliquez sur un thème pour le coder."
+          ? deps.outilGaucheVisible('themes')
+            ? 'Sélectionnez un passage du texte, puis cliquez sur un thème pour le coder.'
+            : (ongletsAffiches.value.includes('themes') ? 'Ouvrez l’onglet Thématiques' : 'Affichez l’onglet Thématiques dans « Réglages de l’affichage », puis ouvrez-le')
+              + ', sélectionnez un passage du texte, puis cliquez sur un thème pour le coder.'
           : "Ouvrez l'entretien 1Coordinatrice avec le crayon de sa carte.",
       retest: () => "ajouter ou retirer des annotations",
       fini: () =>
@@ -391,7 +391,7 @@ export function useGuide(deps: DepsGuide) {
       requiere: 'charger',
       cible: () => {
         if (deps.vue.value !== 'entretien') return '[data-tour="carte-1Coordinatrice"] .crayon'
-        return deps.ongletDroite.value === 'donnees'
+        return deps.outilDroitVisible.value === 'donnees'
           ? '.panneau.donnees'
           : cibleOutilVolet('donnees')
       },
@@ -404,7 +404,9 @@ export function useGuide(deps: DepsGuide) {
       },
       texte: () =>
         deps.vue.value === 'entretien'
-          ? `${consigneOutilVolet('donnees')}, puis renseignez une valeur, par exemple le lieu de l'entretien.`
+          ? deps.outilDroitVisible.value === 'donnees'
+            ? "Renseignez une valeur, par exemple le lieu de l'entretien."
+            : `${consigneOutilVolet('donnees')}, puis renseignez une valeur, par exemple le lieu de l'entretien.`
           : "Ouvrez l'entretien 1Coordinatrice avec le crayon de sa carte.",
       retest: () => "modifier ou compléter les valeurs saisies",
       fini: () =>
@@ -417,7 +419,7 @@ export function useGuide(deps: DepsGuide) {
   const idEntretienPreparation = () => contextesParcours.value.preparation?.entretienId ?? null
   const definitionPreparation = creerParcoursPreparation({
     vue: deps.vue,
-    ongletDroite: deps.ongletDroite,
+    outilDroitVisible: deps.outilDroitVisible,
     ouvertId: deps.ouvertId,
     membership: deps.membership,
     notes: deps.notes,

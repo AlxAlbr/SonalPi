@@ -60,7 +60,7 @@ test('le bouton ⚙ ouvre les réglages dans une fenêtre : masquer et réordonn
     await expect.poll(() => ordre(page)).toEqual(['locuteurs', 'themes', 'commentaires'])
     await volet.getByRole('button', { name: 'Monter Commentaires' }).click()
     await expect.poll(() => ordre(page)).toEqual(['locuteurs', 'commentaires', 'themes'])
-    await volet.getByRole('button', { name: 'Onglets par défaut' }).click()
+    await volet.locator('[data-cote="gauche"] .defaut').click()
     await expect.poll(() => ordre(page)).toEqual(['locuteurs', 'anon', 'themes', 'commentaires'])
     // Échap referme la fenêtre.
     await page.keyboard.press('Escape')
@@ -152,7 +152,7 @@ test('un onglet seul devient un panneau ; sans onglet ni tour de parole, la colo
     await expect(colonne).toBeVisible()
     await volet.locator('[data-option="barre-tour"]').uncheck()
     await expect(colonne).toBeHidden()
-    await volet.getByRole('button', { name: 'Onglets par défaut' }).click()
+    await volet.locator('[data-cote="gauche"] .defaut').click()
     await volet.locator('[data-option="barre-tour"]').check()
     await expect(colonne.locator('.onglets button')).toHaveCount(4)
   } finally {
