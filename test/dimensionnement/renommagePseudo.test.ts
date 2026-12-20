@@ -7,14 +7,17 @@ import { RenommagesAnon } from '../../src/main/renommagesAnon'
 import type { EntretienFichier } from '../../src/shared/format'
 import { corpusReference } from '../fixtures/corpusReference'
 import { bancMesurePseudo } from '../fixtures/mesurePseudoWebDAV'
+import { profilerJournalRenommage } from '../fixtures/profilJournalRenommage'
 import { serviceRenommageWebDAV } from '../fixtures/renommageAnonWebDAV'
 
-const journaux = vi.hoisted(() => new Map<string, number[]>())
+const journaux = vi.hoisted(() => new Map<string, { plans: number[]; etats: number[] }>())
 vi.mock('node:fs', async original => {
   const fs = await original<typeof import('node:fs')>()
   return { ...fs, renameSync: (...args: Parameters<typeof fs.renameSync>) => {
     fs.renameSync(...args)
-    journaux.get(String(args[1]))?.push(fs.statSync(args[1]).size)
+    const chemin = String(args[1]), principal = chemin.replace(/\.plan-[a-f0-9]{64}\.json$/, '.json')
+    const journal = journaux.get(principal)
+    if (journal) (principal === chemin ? journal.etats : journal.plans).push(fs.statSync(args[1]).size)
   } }
 })
 
@@ -30,8 +33,8 @@ async function mesurer(regleId: 'site' | 'ville', port?: number) {
   const ids = rare ? ref.manifeste.cibles.temoin : ref.manifeste.cibles.enqueteur
   const demande = { regleId, ancienPseudo: rare ? 'Site A' : 'Ville A', nouveauPseudo: 'Lieu corrigé' }
   const dir = mkdtempSync(join(tmpdir(), 'sonal-mesures-pseudo-')), journal = join(dir, '.renommage-anon-webdav.json')
-  const tailles: number[] = [], envois: string[] = [], miroir = new Map<string, string>()
-  journaux.set(journal, tailles)
+  const plans: number[] = [], etats: number[] = [], envois: string[] = [], miroir = new Map<string, string>()
+  journaux.set(journal, { plans, etats })
   const phases = ['aperçu', 'avant la définition', 'publication', 'contrôle final', 'aperçu suivant'].map(compteurs)
   let phase = phases[0], debut = 0
   const passer = (i: number) => {
@@ -60,7 +63,9 @@ async function mesurer(regleId: 'site' | 'ville', port?: number) {
     assert.deepEqual(apercu.obstacles, [])
     assert.deepEqual(apercu.entretiens.filter(e => e.renommages).map(e => e.id), ids)
     passer(1)
-    const bilan = await service.appliquer(apercus.consommerWebDAV(apercu.token, true, service))
+    const preparation = apercus.consommerWebDAV(apercu.token, true, service)
+    const profil = port ? undefined : profilerJournalRenommage()
+    const bilan = await service.appliquer(preparation).finally(() => profil?.restaurer())
     passer(4)
     assert.equal(bilan.statut, 'termine'); assert.equal(bilan.entretiens, ids.length)
     assert.deepEqual(envois, ids.map(id => `entretiens/${id}.json`))
@@ -88,7 +93,10 @@ async function mesurer(regleId: 'site' | 'ville', port?: number) {
       } else assert.ok(avant === distant, chemin)
     }
     assert.equal(bilan.annotations, annotations)
-    const rapport = { serveur: port ?? 'mémoire', membres: 200, cibles: ids.length, annotations, phases,
+    assert.equal(plans.length, 1); assert.equal(etats.length, 2 * ids.length + 4)
+    const tailles = [...plans, ...etats]
+    const rapport = { serveur: port ?? 'mémoire', membres: 200, cibles: ids.length, annotations, phases, tempsExclusifsJournal: profil?.mesures,
+      octetsPlan: plans[0], picProgression: Math.max(...etats),
       ecrituresJournal: tailles.length, picJournal: Math.max(...tailles), cumulJournal: tailles.reduce((a, b) => a + b, 0) }
     mkdirSync(sortie, { recursive: true })
     writeFileSync(join(sortie, `pseudo-${port ?? 'simule'}-${regleId}.json`), JSON.stringify(rapport, null, 2))
@@ -103,3 +111,5 @@ test.runIf(mode === 'dimensionnement-pseudo').each(['site', 'ville'] as const)(
   'renommage WebDAV simulé : %s', { timeout: 1_800_000 }, id => mesurer(id))
 test.runIf(mode === 'dimensionnement-pseudo-nextcloud').each([8080, 8081])(
   'renommage de pseudonyme sur Nextcloud réel :%i', { concurrent: true, timeout: 1_200_000 }, port => mesurer('site', port))
+test.runIf(mode === 'dimensionnement-pseudo-frequent-nextcloud').each([8080, 8081])(
+  'renommage fréquent sur Nextcloud réel :%i', { concurrent: true, timeout: 2_400_000 }, port => mesurer('ville', port))

@@ -163,6 +163,17 @@ ses variantes et la barrière : aucun retrait tant que l’absence d’usage n�
 Les lectures sous le droit de chaque cible, la confirmation après envoi et les inventaires
 de reprise restent indépendants de cette optimisation. Le cache ne prouve jamais le succès d’un envoi.
 
+**Retrait d’alias.** L’aperçu passe par `CorrespondancesWebDAV`. La publication
+passe par les corrections de locuteurs, pas par le protocole de retrait de variante.
+L’empreinte porte sur le corpus et toutes les données publiées. Toute divergence
+avant le premier envoi exige un nouvel aperçu. Le service vérifie les versions des
+non-cibles avant et après réservation et relit les cibles sous leur droit. Les
+entretiens sont publiés avant le catalogue. Juste avant de retirer l’alias,
+`lireInventaireRetraitWebDAV()` vérifie à nouveau tous les membres, y compris les
+non-cibles. À la reprise, aucun texte de ce contrôle ne vient du cache. Si un
+passage utilise encore l’alias ou qu’un entretien manque, le retrait reste suspendu.
+Un ajout de variante ou d’alias ne consulte que le corpus et sa réservation.
+
 Une réponse perdue est reconnue uniquement si une relecture retrouve exactement
 l’image envoyée. Retrouver l’image originale ne prouve pas que le PUT a été
 refusé : le résultat reste indéterminé et aucun rejeu n’est autorisé.
@@ -189,6 +200,27 @@ sont publiées. Un verrou sur un entretien déjà traité n’est pas levé pour
 
 Services principaux : `src/main/distant/*AnonWebDAV.ts` et leurs journaux
 spécialisés.
+
+### Journal du renommage WebDAV
+
+`JournalRenommageAnonWebDAV` lit toujours le suivi monofichier v1. Sa prochaine
+écriture le convertit au format privé v2, sans changer le format du corpus.
+
+- `.renommage-anon-webdav.plan-<empreinte>.json` contient la demande, le corpus,
+  la règle et les copies consenties de chaque cible. Le service reconstitue et
+  valide le résultat métier à la création du plan et à la relecture du suivi.
+- `.renommage-anon-webdav.json` référence ce plan et conserve la progression,
+  les acquis, les cibles nouvelles ou retirées et les octets exacts de l’envoi à
+  vérifier. Le contrôle de cet envoi tient compte de la date de publication et
+  de la mise en forme, sans réécrire les autres entretiens.
+
+Le plan est durable avant la progression et tous deux avant le premier envoi.
+Leur taille cumulée reste limitée à 128 Mio. Pendant l’application, le service
+vérifie que les copies et les fichiers privés n’ont pas changé. Avant de rendre
+les droits, il contrôle la version des fichiers du dernier état durable sans
+recharger le lot. Une confirmation non enregistrée laisse l’envoi à vérifier.
+Un nouvel accord peut remplacer le plan à la reprise. L’ancien plan n’est
+supprimé qu’après remplacement durable de la progression ou clôture du lot.
 
 ## Suivi, miroir et ouverture
 

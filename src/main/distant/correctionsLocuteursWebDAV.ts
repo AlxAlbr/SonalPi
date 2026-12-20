@@ -14,6 +14,8 @@ import { normaliserCategoriesNote } from '../../shared/entretien/notes'
 import { validerCorpusNatif, validerEntretienNatif } from '../../shared/natif/validation'
 import { exigerAbsenceDissociationWebDAV } from '../../shared/corpus/barriereDissociationWebDAV'
 import { planRetraitAliasDistant, type CommandeRetraitAliasDistant } from '../retraitAliasDistant'
+import { inventorierRetraitAliasAnon } from '../../shared/corpus/retraitAliasAnon'
+import { lireInventaireRetraitWebDAV } from './inventaireAnonWebDAV'
 import { preparerNommageLocuteurs, preparerCorrectionLocuteurs } from '../preparationCorrectionsLocuteurs'
 import { JournalCorrectionsLocuteursWebDAV, idSourceLocuteursValide, type JournalCorrectionLocuteursWebDAV, type FichierCorrectionLocuteurs } from './journalCorrectionsLocuteursWebDAV'
 
@@ -28,6 +30,7 @@ interface Dependances {
   miroir: (chemin: string, contenu: string, etag: string) => void
 }
 
+type CorrectionAvecBilan = CommandeRenommageLocuteur | CommandeRetraitAliasDistant
 const MAX_OCTETS_SOURCES = 64 * 1024 * 1024
 const margePublication = 60_000
 const CHEMIN_VERROU_CORPUS = 'verrous/corpus.lock.json'
@@ -141,8 +144,8 @@ export class CorrectionsLocuteursWebDAV {
   private async appliquerOperation(commande: JournalCorrectionLocuteursWebDAV['commande']): Promise<string> {
     this.exigerDisponible(); this.enCours = true
     try {
-      const renommage = commande.type === 'renommerGlobal' && !this.sessionCourante ? commande : undefined
-      return await this.avecProtections({ renommage }, async (courants, reservations, reserver) => {
+      const bilan = !this.sessionCourante && (commande.type === 'renommerGlobal' || commande.type === 'retirerAlias') ? commande : undefined
+      return await this.avecProtections({ bilan }, async (courants, reservations, reserver) => {
         const corpus = courants.get('corpus.crp')!
         const sources = sourcesEntretiens(courants)
         const plan = commande.type === 'retirerAlias'
@@ -182,7 +185,7 @@ export class CorrectionsLocuteursWebDAV {
         await reserver([...modifies.keys()])
         if (etapes.length) this.sessionCourante?.engager()
         this.journal.ecrire(j)
-        return this.continuer(j, courants, reservations)
+        return this.continuer(j, courants, reservations, false)
       })
     } finally { this.enCours = false; this.cibles = undefined }
   }
@@ -195,7 +198,7 @@ export class CorrectionsLocuteursWebDAV {
     this.enCours = true
     try {
       await this.libererProtectionReconnue(j)
-      return await this.avecProtections({ reprise: j }, (courants, reservations) => this.continuer(j, courants, reservations))
+      return await this.avecProtections({ reprise: j }, (courants, reservations) => this.continuer(j, courants, reservations, true))
     }
     finally { this.enCours = false; this.entretienUnique = undefined; this.cibles = undefined }
   }
@@ -232,10 +235,34 @@ export class CorrectionsLocuteursWebDAV {
     } finally { this.enCours = false; this.entretienUnique = undefined; this.cibles = undefined }
   }
 
-  private async continuer(j: JournalCorrectionLocuteursWebDAV, courants: Map<string, Lecture>, reservations: Reservation[]): Promise<string> {
+  /** Une autre personne a pu réutiliser l’alias pendant une interruption, même hors des cibles initiales. */
+  private async verifierRetraitAlias(commande: CommandeRetraitAliasDistant, courants: Map<string, Lecture>, reprise: boolean) {
+    const cibles = new Set(this.cibles)
+    const controle = await lireInventaireRetraitWebDAV(this.deps.client, 'retrait', reprise ? 'reprise' : { cibles })
+    const corpus = courants.get('corpus.crp')!
+    if (controle.sourceCorpus.etag !== corpus.etag || controle.sourceCorpus.contenu !== corpus.contenu) {
+      throw new Error('Le corpus a changé. L’alias reste en place.')
+    }
+    for (const e of controle.entretiens) {
+      if (!e.data) throw new Error('Impossible de vérifier tous les entretiens. L’alias reste en place.')
+      validerEntretienNatif(e.data)
+      if (cibles.has(e.id) && e.source?.contenu !== courants.get(`entretiens/${e.id}.json`)?.contenu) {
+        throw new Error('Un entretien déjà traité a changé. L’alias reste en place.')
+      }
+    }
+    const inventaire = inventorierRetraitAliasAnon(controle.corpus, controle.entretiens, commande.demande)
+    if (!inventaire.faisable || inventaire.bilan.decisions) {
+      throw new Error('Des passages utilisent encore cet alias. Il reste en place. Arrêtez la correction puis recalculez le bilan.')
+    }
+  }
+
+  private async continuer(j: JournalCorrectionLocuteursWebDAV, courants: Map<string, Lecture>, reservations: Reservation[], reprise: boolean): Promise<string> {
     this.verifierContenus(j, courants)
     while (j.position < j.etapes.length) {
       const etape = j.etapes[j.position]
+      if (etape.chemin === 'corpus.crp' && j.commande.type === 'retirerAlias') {
+        await this.verifierRetraitAlias(j.commande, courants, reprise)
+      }
       const cheminAnnexe = `verrous/${etape.chemin.slice(11, -5)}.lock.json`
       const droits = reservations.filter((r) => r.chemin === CHEMIN_VERROU_CORPUS
         || r.chemin === etape.chemin || r.chemin === cheminAnnexe)
@@ -396,8 +423,8 @@ export class CorrectionsLocuteursWebDAV {
     return { lecture, corpus, sources }
   }
 
-  /** Une nouvelle participation peut apparaître pendant la réservation des cibles. */
-  private async confirmerRenommage(commande: CommandeRenommageLocuteur, courants: Map<string, Lecture>, ids: string[]) {
+  /** Une participation ou un usage d’alias peut apparaître pendant la réservation des cibles. */
+  private async confirmerBilan(commande: CorrectionAvecBilan, courants: Map<string, Lecture>, ids: string[]) {
     const corpus = courants.get('corpus.crp')!, cibles = new Set(ids)
     const confirme = await verifierVersionsPublieesWebDAV(this.deps.client)
     let changement = false, octets = compterSource(0, corpus)
@@ -413,16 +440,18 @@ export class CorrectionsLocuteursWebDAV {
     }
     await this.verifierCorpusInchange(corpus)
     if (changement) {
-      // Une transcription modifiée ne remet pas forcément en cause le choix confirmé.
-      const plan = preparerCorrectionLocuteurs(corpus.contenu, sourcesEntretiens(courants), commande)
+      // Le retrait d’alias compare toutes les données, le renommage seulement l’inventaire des locuteurs.
+      const sources = sourcesEntretiens(courants)
+      const plan = commande.type === 'retirerAlias' ? planRetraitAliasDistant(corpus.contenu, sources, commande)
+        : preparerCorrectionLocuteurs(corpus.contenu, sources, commande)
       if (plan.entretiens.length !== cibles.size || plan.entretiens.some(e => !cibles.has(e.id))) throw new Error('Les entretiens concernés ont changé. Actualisez avant de confirmer.')
     }
   }
 
-  private async avecProtections<T>({ reprise: j, renommage }: { reprise?: JournalCorrectionLocuteursWebDAV; renommage?: CommandeRenommageLocuteur },
+  private async avecProtections<T>({ reprise: j, bilan }: { reprise?: JournalCorrectionLocuteursWebDAV; bilan?: CorrectionAvecBilan },
     action: (courants: Map<string, Lecture>, reservations: Reservation[], reserver: (ids: string[]) => Promise<void>) => Promise<T>): Promise<T> {
     const reservations: Reservation[] = []
-    const reutilises = renommage ? new Set<string>() : undefined
+    const reutilises = bilan ? new Set<string>() : undefined
     let courants: Map<string, Lecture> | undefined
     const prendre = async (r: Reservation) => {
       const debut = Date.now(), acquisition = await r.provider.acquerir(r.chemin)
@@ -442,14 +471,14 @@ export class CorrectionsLocuteursWebDAV {
           await prendre(droit)
           // Une cible issue du cache doit être relue sous son droit, même sans verrou natif.
           const chemin = `entretiens/${id}.json`
-          if (courants && (droit.chemin === chemin || reutilises?.has(id))) {
+          if (courants && (droit.chemin === chemin || reutilises?.has(id) || bilan?.type === 'retirerAlias')) {
             const frais = await this.lire(chemin)
-            if (frais.contenu !== courants.get(chemin)?.contenu) throw new Error('Cet entretien a changé. Actualisez avant de corriger ses locuteurs.')
+            if (frais.contenu !== courants.get(chemin)?.contenu) throw new Error('Cet entretien a changé. Actualisez avant de confirmer la correction.')
             courants.set(chemin, frais)
           }
         }
       }
-      if (renommage && courants && reutilises?.size) await this.confirmerRenommage(renommage, courants, ids)
+      if (bilan && courants && (reutilises?.size || bilan.type === 'retirerAlias')) await this.confirmerBilan(bilan, courants, ids)
     }
     try {
       this.verifierSession()

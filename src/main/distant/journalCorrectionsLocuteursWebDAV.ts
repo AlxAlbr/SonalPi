@@ -1,7 +1,6 @@
-import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { synchroniserDossier } from '../synchronisationDossier'
+import { existsSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { ecrirePrive, empreinte, lirePrive, MAX_OCTETS_JOURNAL, versionFichier } from './fichiersSuiviWebDAV'
 import { construirePlanLocuteurs, progressionLocuteurs, referencesLocuteurs, restaurerPlanLocuteurs,
   type PlanLocuteurs, type ProgressionLocuteurs, type TemoinLocuteurs } from './planCorrectionsLocuteursWebDAV'
 import { validerCorpusNatif, validerEntretienNatif } from '../../shared/natif/validation'
@@ -10,40 +9,11 @@ import { membresLocuteursRegle } from '../../shared/natif/lectureCas'
 import type { IdentiteCorrectionSession } from './sessionCorrectionLocuteurs'
 import { validerOperationNommageLocuteurs, type OperationNommageLocuteurs, validerCommandeCorrectionLocuteurs, type CommandeCorrectionLocuteurs } from '../../shared/corpus/contratsLocuteurs'
 
-const MAX_OCTETS_JOURNAL = 128 * 1024 * 1024
-
 interface EtatCorrection extends ProgressionLocuteurs {
   version: 2
   destination: string
   operationId: string
   plan?: string
-}
-
-function empreinte(contenu: string): string {
-  return createHash('sha256').update(contenu).digest('hex')
-}
-
-function lirePrive(fichier: string): string {
-  if (statSync(fichier).size > MAX_OCTETS_JOURNAL) throw new Error('Suivi trop volumineux')
-  return readFileSync(fichier, 'utf8')
-}
-
-function ecrirePrive(fichier: string, contenu: string): void {
-  if (Buffer.byteLength(contenu) > MAX_OCTETS_JOURNAL) throw new Error('Cette correction est trop volumineuse pour être conservée et reprise en sécurité.')
-  const temporaire = `${fichier}.${randomUUID()}.tmp`
-  try {
-    writeFileSync(temporaire, contenu, { encoding: 'utf8', mode: 0o600, flag: 'wx', flush: true })
-    renameSync(temporaire, fichier)
-    synchroniserDossier(dirname(fichier))
-  } catch (e) {
-    rmSync(temporaire, { force: true })
-    throw e
-  }
-}
-
-function versionFichier(fichier: string): string {
-  const s = statSync(fichier, { bigint: true })
-  return `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`
 }
 
 export interface FichierCorrectionLocuteurs {

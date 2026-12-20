@@ -1,7 +1,7 @@
 import { exigerAbsenceDissociationWebDAV } from '../../shared/corpus/barriereDissociationWebDAV'
 import { randomUUID } from 'node:crypto'
 import type { CorpusStore } from '../corpusStore'
-import { ouvrirBilanWebDAV } from './bilanAnonWebDAV'
+import { ouvrirBilanWebDAV, type SourceBilanWebDAV } from './bilanAnonWebDAV'
 import type { ClientWebDAV } from '../webdav/client'
 import { ErreurHttp } from '../webdav/client'
 import type { VerrouProvider } from '../verrous/types'
@@ -74,7 +74,7 @@ export class CorrespondancesWebDAV {
       const titre = typeof membre?.titre === 'string' ? membre.titre : id
       try {
         if (!idImportWebDAVSain(id)) throw new Error('Identifiant d’entretien invalide.')
-        const lecture = bilan.retrouver(id) ?? await this.lire(`entretiens/${id}.json`)
+        const lecture = bilan.retrouver(id) ?? await this.lire(`entretiens/${id}.json`, true)
         octets += Buffer.byteLength(lecture.contenu)
         if (octets > 32 * 1024 * 1024) throw new LimiteInventaire('L’inventaire des correspondances dépasse 32 Mio.')
         const brut = this.decoderEntretien(lecture.contenu)
@@ -253,10 +253,10 @@ export class CorrespondancesWebDAV {
       for (const v of verrous.reverse()) await v.provider.liberer(v.chemin).catch(() => {})
     }
   }
-  private async lire(chemin: string): Promise<{ contenu: string; etag: string }> {
-    const lecture = await this.deps.client.getTexteAvecEtag(chemin)
+  private async lire(chemin: string, dater = false): Promise<SourceBilanWebDAV> {
+    const lecture = await this.deps.client.getTexteAvecEtag(chemin, dater)
     if (!etagImportWebDAVFort(lecture.etag)) throw new Error('Le serveur ne fournit pas d’ETag fort : import refusé.')
-    return { contenu: lecture.contenu, etag: lecture.etag }
+    return { contenu: lecture.contenu, etag: lecture.etag, dateStable: lecture.dateStable }
   }
   private decoderCorpus(contenu: string): CorpusFichier {
     try {

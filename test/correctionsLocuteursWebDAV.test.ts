@@ -517,17 +517,91 @@ test('disque plein après un PUT : la dernière intention reste vérifiable sans
   expect(b.recreer().lireSuivi()).toBeNull()
 })
 
-test('retrait d’alias : toutes les sources restent disponibles pour recalculer la commande à la reprise', async () => {
-  const b = banc(), { corpus, entretiens } = b.fixture
+async function bancAlias(natif = false, mode: 'retirer' | 'conserver' = 'retirer', lectureImmediate = false) {
+  const b = bancAvecVersions(natif, lectureImmediate), { corpus, entretiens } = b.fixture
   corpus.reglesAnon.site = { id: 'site', entite: ['Paroles', 'Mots'], pseudos: ['Discours'] }
   entretiens[0].data.annotations.push({ id: 'lie', type: 'anon', from: 1, to: 8, auteur: 'Test', regle: 'site', pseudo: 'Discours', etat: 'anonymise' })
   b.serveur.poser('corpus.crp', JSON.stringify(corpus))
   b.serveur.poser('entretiens/A.json', JSON.stringify(entretiens[0].data))
+  await b.service.lireDetails(); b.lectures()
   const apercus = new ApercusRetraitAliasDistants<string>()
   const apercu = apercus.preparer('test', { corpus, entretiens: entretiens.map(e => ({ ...e, ok: true, avant: e.data })) },
-    { regleAvant: corpus.reglesAnon.site, alias: 'Paroles', mode: 'retirer' })
+    { regleAvant: corpus.reglesAnon.site, alias: 'Paroles', mode })
+  const appliquer = () => b.service.retirerAlias(apercus.consommer('test', apercu.token, true).commande)
+  const nouvelUsage = () => {
+    const tiers = structuredClone(entretiens[2].data)
+    tiers.annotations.push(structuredClone(entretiens[0].data.annotations[1]))
+    b.serveur.poser('entretiens/C.json', JSON.stringify(tiers))
+  }
+  return { ...b, appliquer, nouvelUsage }
+}
+
+for (const natif of [false, true]) {
+  test.each(['retirer', 'conserver'] as const)(`alias, natif=${natif} : %s sans télécharger les non-cibles stables`, async mode => {
+    const b = await bancAlias(natif, mode)
+    await b.appliquer()
+    expect(b.liste).toHaveBeenCalledTimes(4)
+    expect(b.lectures().filter(n => /^[ABC]\.json$/.test(n!))).toEqual(['A.json', 'A.json', 'A.json'])
+    expect(JSON.parse(b.serveur.contenuDe('corpus.crp')!).reglesAnon.site.entite).toEqual(['Mots'])
+    const data = JSON.parse(b.serveur.contenuDe('entretiens/A.json')!)
+    expect(data.annotations).toHaveLength(mode === 'retirer' ? 1 : 2)
+    if (mode === 'conserver') {
+      expect(data.annotations[1]).not.toHaveProperty('regle')
+      expect(data.definitionsAnonLocales[0].entite).toEqual(['Paroles'])
+    }
+    expect(b.service.lireSuivi()).toBeNull()
+  })
+
+  test.each(['usage', 'note', 'cible'] as const)(`alias, natif=${natif} : changement pendant les réservations (%s)`, async cas => {
+    const b = await bancAlias(natif)
+    b.intercepter(async r => {
+      if (r.method !== 'GET' || !b.cible(r, 'A')) return
+      if (cas === 'usage') b.nouvelUsage()
+      else {
+        const e = b.fixture.entretiens[cas === 'note' ? 2 : 0]
+        e.data.notes![0].corps = 'Autre poste'
+        b.serveur.poser(`entretiens/${e.id}.json`, JSON.stringify(e.data))
+      }
+    })
+    await expect(b.appliquer()).rejects.toThrow('changé')
+    expect(b.puts()).toHaveLength(0)
+    expect(b.service.lireSuivi()).toBeNull()
+  })
+
+  test.each(['usage', 'lecture refusée'] as const)(`alias, natif=${natif} : contrôle final incomplet (%s)`, async cas => {
+    const b = await bancAlias(natif)
+    b.intercepter(async r => {
+      if (r.method === 'GET' && b.cible(r, 'A') && b.liste.mock.calls.length === 3) b.nouvelUsage()
+      if (cas === 'lecture refusée' && r.method === 'GET' && b.cible(r, 'C')) return new Response(null, { status: 403 })
+    })
+    await expect(b.appliquer()).rejects.toThrow('reste en place')
+    expect(b.service.lireSuivi()?.termines).toBe(1)
+    expect(b.puts()).toHaveLength(1)
+    expect(JSON.parse(b.serveur.contenuDe('corpus.crp')!).reglesAnon.site.entite).toEqual(['Paroles', 'Mots'])
+    b.intercepter(async () => undefined)
+    b.liste.mockClear()
+    const reprise = b.recreer(), id = reprise.lireSuivi()!.operationId
+    await expect(reprise.reprendre(id)).rejects.toThrow('utilisent encore')
+    expect(b.liste).not.toHaveBeenCalled()
+    b.serveur.poser('entretiens/C.json', b.fixture.sources()[2].contenu)
+    await reprise.reprendre(id)
+    expect(b.puts().filter(r => b.cible(r, 'A'))).toHaveLength(1)
+    expect(reprise.lireSuivi()).toBeNull()
+  })
+}
+
+test('alias : même version dans la seconde de modification, relecture obligatoire', async () => {
+  const b = await bancAlias(false, 'retirer', true)
+  b.liste.mockResolvedValue(b.versions()); b.nouvelUsage()
+  await expect(b.appliquer()).rejects.toThrow('changé depuis le bilan')
+  expect(b.puts()).toHaveLength(0)
+  expect(b.lectures()).toContain('C.json')
+})
+
+test('retrait d’alias : toutes les sources restent disponibles pour recalculer la commande à la reprise', async () => {
+  const b = await bancAlias()
   b.intercepter(async r => r.method === 'PUT' && r.url.endsWith('/corpus.crp') ? new Response('refus', { status: 412 }) : undefined)
-  await expect(b.service.retirerAlias(apercus.consommer('test', apercu.token, true).commande)).rejects.toThrow()
+  await expect(b.appliquer()).rejects.toThrow()
   expect(b.suivi().sources).toHaveLength(3)
   b.intercepter(async () => undefined)
   await b.recreer().reprendre(b.journal().operationId)

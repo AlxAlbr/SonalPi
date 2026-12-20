@@ -140,8 +140,10 @@ Chaque cible issue du cache est relue après réservation, y compris sans verrou
 Le second inventaire contrôle les autres entretiens : en cas de doute, relecture
 et nouvelle comparaison métier si le texte a changé. Le service vérifie aussi
 que `corpus.crp` n’a pas changé. Aucun de ces inventaires ne constitue une
-transaction atomique sur le dossier. Les autres corrections et les sessions
-ne s’appuient pas sur cette optimisation.
+transaction atomique sur le dossier. Les autres corrections de locuteurs et les
+sessions ne s’appuient pas sur cette optimisation. Le [retrait d’alias](../pseudonymisation/fournisseurs.md#webdav)
+partage ces vérifications, mais compare toutes les données du bilan et ajoute un
+contrôle des usages avant de modifier le catalogue.
 
 Les GET initiaux fournissent ensemble les contenus et leurs ETags forts. Chaque PUT
 porte `If-Match` ; sa réponse fournit la version à utiliser pour une éventuelle étape

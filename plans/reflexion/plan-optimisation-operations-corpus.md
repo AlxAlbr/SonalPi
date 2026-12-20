@@ -1,8 +1,8 @@
 # Réduire les lectures inutiles, opération par opération
 
-**Statut : en cours.** Sur WebDAV, le renommage global d’un locuteur et quatre gestes de pseudonymisation partagent la vérification des versions publiées. Les contrôles propres à chaque geste restent distincts.
+**Statut : en cours.** Sur WebDAV, le renommage global d’un locuteur et cinq gestes de pseudonymisation partagent la vérification des versions publiées. Les contrôles propres à chaque geste restent distincts.
 
-**Ordre retenu : terminer les gestes Nextcloud avant de passer à GitLab.** Prochaine action : vérifier que l’ajout de variante reste limité au catalogue, puis examiner le retrait d’alias via les corrections de locuteurs. Poursuivre avec les autres corrections des locuteurs, les thématiques, les correspondances et les journaux coûteux. Reprendre ensuite GitLab, puis les lectures parallèles et les essais collectifs du [plan de dimensionnement](plan-dimensionnement-corpus.md).
+**Ordre retenu : terminer les gestes Nextcloud avant de passer à GitLab.** Prochaine action : comparer les journaux de dissociation, suppression et retrait de variante au journal allégé du renommage. Poursuivre avec les autres corrections de locuteurs, les thématiques et les correspondances. Reprendre ensuite GitLab, puis les lectures parallèles et les essais collectifs du [plan de dimensionnement](plan-dimensionnement-corpus.md).
 
 ## 1. Quel plan mettre à jour ?
 
@@ -25,8 +25,8 @@ Chaque ligne concerne **la préparation d’une écriture**, pas seulement son a
 | Pseudonymisation : renommer un pseudonyme | [Validé pour 3/200, 150/200 simulé](plan-dimensionnement-corpus.md#10-renommage-de-pseudonyme) | Mesuré en simulation pour 3/120 et 3/200 | À voir | Exceptions, décisions, nouvelles occurrences et règle finale. |
 | Dissocier ou supprimer une règle | [Validé pour 3/200](plan-dimensionnement-corpus.md#11-dissociation-suppression-et-retrait-de-variante-webdav) | À voir | À voir | Ne pas déduire une absence de référence d’un inventaire incomplet. |
 | Retirer une variante | [Validé pour 3/200](plan-dimensionnement-corpus.md#11-dissociation-suppression-et-retrait-de-variante-webdav) | À voir | À voir | Préserver les états et les choix indépendants. |
-| Ajouter une variante | À voir | À voir | À voir | Vérifier qu’aucun texte d’entretien n’est nécessaire. |
-| Retirer un alias | À voir | À voir | À voir | Suivre aussi le chemin des corrections de locuteurs ; conserver les sources nécessaires au recalcul. |
+| Ajouter une variante ou un alias | [Catalogue seul, conserver tel quel](plan-dimensionnement-corpus.md#12-catalogue-et-retrait-dalias-webdav) | À voir | À voir | Aucun texte d’entretien nécessaire. |
+| Retirer un alias | [Mesuré pour 3/120 et 3/200](plan-dimensionnement-corpus.md#12-catalogue-et-retrait-dalias-webdav) | À voir | À voir | Conserver les sources du recalcul et contrôler les usages avant le retrait, même en reprise. |
 | Thématiques : renommer ou recolorer | À voir | À voir | À voir | Vérifier que le catalogue suffit, sans réécriture des codages. |
 | Transférer ou diviser en conservant la source | À voir | À voir | À voir | Distinguer analyse, extraits, choix de division et publications par cible. |
 | Fusionner, transférer ou diviser avec retrait de la source | Sans objet | À voir | À voir | Contrôle final de tous les membres ; maintenir l’indisponibilité sur WebDAV. |
@@ -55,21 +55,24 @@ Chaque ligne concerne **la préparation d’une écriture**, pas seulement son a
 - [x] Comparer `lireInventaire()` et `appliquer()` du [renommage de pseudonyme WebDAV](../../src/main/distant/renommagesAnonWebDAV.ts) au cas précédent. [Mesures avant/après et point de départ GitLab](plan-dimensionnement-corpus.md#10-renommage-de-pseudonyme).
 - [x] Partager [la vérification des versions publiées](../../src/main/distant/bilanAnonWebDAV.ts) entre les deux renommages. Ne pas imposer deux inventaires à tous les gestes ni construire un moteur de publication universel.
 - [x] Nextcloud : comparer dissociation, suppression et retrait de variante. [Lecteur d’inventaire commun](../../src/main/distant/inventaireAnonWebDAV.ts), [tests de concurrence](../../test/webdav/inventairesAnon.test.ts) et [mesures ciblées](plan-dimensionnement-corpus.md#11-dissociation-suppression-et-retrait-de-variante-webdav).
-- [ ] Nextcloud : examiner l’ajout de variante et le retrait d’alias, puis les autres corrections de locuteurs, les thématiques et les correspondances. Distinguer systématiquement les retraits de définition des changements qui la conservent.
-- [ ] Mesurer et réduire les journaux WebDAV coûteux, notamment celui du [renommage fréquent](plan-dimensionnement-corpus.md#10-renommage-de-pseudonyme).
+- [x] Nextcloud : conserver l’ajout de variante et d’alias tel quel ; partager les contrôles du retrait d’alias. [Mesures](plan-dimensionnement-corpus.md#12-catalogue-et-retrait-dalias-webdav) et [tests](../../test/correctionsLocuteursWebDAV.test.ts).
+- [x] Séparer les copies consenties et la progression du [renommage fréquent](plan-dimensionnement-corpus.md#journal-du-renommage-webdav). Préserver les anciens suivis et les envois incertains.
+- [ ] Examiner les autres journaux coûteux selon les [mesures des grands retraits](plan-dimensionnement-corpus.md#11-dissociation-suppression-et-retrait-de-variante-webdav). Mutualiser la persistance des fichiers privés, pas les conditions de succès de chaque opération.
+- [ ] Nextcloud : autres corrections de locuteurs, thématiques et correspondances. Distinguer systématiquement les retraits de définition des changements qui la conservent.
 - [ ] Après Nextcloud, sur [GitLab](../../src/main/gitlab/renommagesAnon.ts), traiter les deux appels à `lireInstantane(false)` du [lecteur partagé](../../src/main/gitlab/correspondances.ts). Vérifier les contenus à chaque commit courant, sans reprendre les droits ou accords d’un aperçu. Garder les lectures directes des cibles, les gardes des commits et les reprises. Mesurer aussi le cas fréquent.
 - [ ] **Après publication :** mesurer le bilan suivant. Étudier l’actualisation du cache par les seuls contenus confirmés, sans retenir un candidat incertain. Vérifier les changements de version à la libération d’un verrou et les modifications ultérieures d’un autre poste.
 - [x] **Locuteurs → pseudonymisation :** sur les deux fournisseurs simulés, le second aperçu réutilise les textes publiés sans nouveau téléchargement d’entretien. Le [test à 120 et 200 membres](../../test/dimensionnement/mesures.test.ts) vérifie aussi le contenu après changement distant et saisie locale.
 - [ ] **Autres enchaînements :** poursuivre avec thématiques → correspondances sans rouvrir le corpus, puis après changement de compte. Les textes publiés peuvent être partagés dans un même contexte, jamais les accords, choix ou brouillons.
 - [ ] **Reprises :** auditer séparément les lectures de vérification et de reprise. Conserver les lectures fraîches tant qu’une garantie équivalente n’est pas démontrée. Aucune reprise ne doit dépendre de la présence du cache.
 
-### Ce qui est commun aux cinq gestes WebDAV étudiés
+### Ce qui est commun aux six gestes WebDAV étudiés
 
 - **Même contrôle technique :** `verifierVersionsPublieesWebDAV()` vérifie la version et le droit de lecture des textes publiés en mémoire. Aucun brouillon local, aucune autorisation d’écrire. Une consultation de dossier ne suffit pas à garantir que rien ne change pendant les lectures.
 - **Locuteurs :** comparer l’inventaire confirmé, réserver les cibles et les relire sous leur droit. Contrôler les non-cibles après la réservation. Une participation nouvelle interdit de poursuivre sur l’ancien accord.
 - **Pseudonyme :** la définition est publiée avant les entretiens. L’inventaire avant définition et le contrôle final réutilisent uniquement les non-cibles, en revérifiant leurs versions après les lectures des cibles. Renouveler la réservation avant chaque téléchargement et aux étapes de contrôle, pas pour chaque texte déjà en mémoire. Un nouvel usage bloque avant publication ou reste à confirmer dans un lot partiel après publication. La reprise relit toutes les sources. [Tests ciblés](../../test/webdav/renommagesAnon.test.ts).
 - **Dissociation, suppression et retrait de variante :** même lecteur d’inventaire que le renommage de pseudonyme, mais première publication d’une barrière, pas de retrait anticipé. Garder la définition et la barrière si le contrôle final reste incomplet ou révèle un usage. À la reprise, relire tous les membres et ne publier que le travail restant après nouvel accord. Ne pas harmoniser les réservations : le retrait de variante vérifie la provenance et l’échéance de chaque droit.
-- **À ne pas généraliser sans mesure :** le nombre de lectures par cible, la chronologie des réservations et le contenu du journal. Les grands lots de pseudonymes restent coûteux même avec un serveur en mémoire.
+- **Retrait d’alias :** aperçu par les correspondances, publication par les corrections de locuteurs. La commande compare l’empreinte de tous les membres, pas seulement les décisions liées. Après publication des entretiens, contrôle complet avant de retirer l’alias du catalogue. Un usage apparu pendant une interruption suspend le retrait et n’étend jamais le consentement.
+- **À ne pas généraliser sans mesure :** le nombre de lectures par cible, la chronologie des réservations et le contenu du journal. Le retrait d’alias nécessite encore les sources complètes pour reconstruire son plan.
 
 ## 5. Conditions pour valider un changement
 

@@ -126,6 +126,7 @@ export class RenommagesAnonWebDAV {
     if (j && JSON.stringify(j.demande) !== JSON.stringify(preparation.demande)) throw new Error('La demande ne correspond pas au lot à reprendre.')
     if (!j && this.lireSuivi()) throw new Error('Un lot de renommage reste à reprendre. Relisez son suivi.')
     this.enCours = true; this.corpusGarde = { actif: true }
+    let accordEnEcriture = false
     try {
       const mode = preparation.reprise ? 'reprise' : { cibles: new Set(preparation.cibles.map(c => c.id)) }
       await this.avecVerrous([], async (maintenir, garantir) => {
@@ -148,7 +149,8 @@ export class RenommagesAnonWebDAV {
         if (!j) j = { version: 1, destination: this.destination, operationId: `renommage-${randomUUID()}`, demande: structuredClone(preparation.demande),
           corpusAvant: structuredClone(virtuel), regleApres: definition.inventaire.apres, definitionConfirmee: false,
           cibles: [], nouvellesCibles: [], retirees: [], acquis: [], termine: false }
-        j.corpusAvant.reglesAnon[j.demande.regleId] = structuredClone(virtuel.reglesAnon[j.demande.regleId])
+        if (!j.definitionConfirmee) j.corpusAvant = structuredClone(virtuel)
+        else j.corpusAvant.reglesAnon[j.demande.regleId] = structuredClone(virtuel.reglesAnon[j.demande.regleId])
         j.regleApres = definition.inventaire.apres
         if (preparation.reprise) {
           const retirees = j.cibles.filter((c) => c.etat === 'a-faire' && (!Object.hasOwn(virtuel.membership, c.id)
@@ -163,13 +165,14 @@ export class RenommagesAnonWebDAV {
         }
         delete j.motif
         j.nouvellesCibles = []
-        this.journal.ecrire(j)
+        accordEnEcriture = true
+        this.journal.ecrire(j, true)
+        accordEnEcriture = false
         if (!j.definitionConfirmee) {
           await maintenir()
           const source = await this.lire('corpus.crp')
           const corpus = this.corpus(source.contenu)
           if (empreinteCorrespondance(corpus) !== preparation.empreinteCorpus) throw new Error('Le corpus a changé avant publication. Recalculez la reprise.')
-          j.corpusAvant = structuredClone(corpus)
           corpus.reglesAnon[j.demande.regleId] = structuredClone(j.regleApres)
           await this.publier(j, { chemin: 'corpus.crp', avant: source.contenu, apres: this.serialiser(corpus, source.contenu), etagAvant: source.etag }, garantir)
         }
@@ -187,11 +190,10 @@ export class RenommagesAnonWebDAV {
             if (empreinteCorrespondance(this.entretien(source.contenu)) !== empreinteCorrespondance(JSON.parse(c.avant))) throw new Error('La cible a changé. Recalculez la reprise, aucun écrasement autorisé.')
             const apres = JSON.parse(c.apres) as EntretienFichier
             apres.lastModified = new Date(this.maintenant()).toISOString()
-            c.avant = source.contenu
-            c.apres = this.serialiser(apres, source.contenu)
+            const contenu = this.serialiser(apres, source.contenu)
             const gardeCorpus = await this.lire('corpus.crp')
             if (gardeCorpus.contenu !== sourceCorpus.contenu || gardeCorpus.etag !== sourceCorpus.etag) throw new Error('Le corpus a changé avant le PUT de la cible.')
-            await this.publier(j!, { chemin: `entretiens/${c.id}.json`, avant: c.avant, apres: c.apres, etagAvant: source.etag }, garantir)
+            await this.publier(j!, { chemin: `entretiens/${c.id}.json`, avant: source.contenu, apres: contenu, etagAvant: source.etag }, garantir)
           })
         } catch (e) {
           if (j.envoi || this.miroirIncomplet) throw e
@@ -211,7 +213,8 @@ export class RenommagesAnonWebDAV {
       })
       return this.bilan(j)
     } catch (e) {
-      if (!j) throw e
+      // Si le nouvel accord n’est pas durable, ne pas remplacer l’ancien suivi par un bilan d’erreur.
+      if (!j || accordEnEcriture) throw e
       j.motif = this.miroirIncomplet ? 'Une publication est acquise mais le miroir reste incomplet. Rouvrez le corpus, sans rejouer.'
         : j.envoi ? 'Une publication reste indéterminée ; aucun rejeu ni libération automatique des verrous.'
           : 'Le lot reste incomplet. Relisez les versions, droits et cibles avant de reprendre.'
@@ -229,7 +232,8 @@ export class RenommagesAnonWebDAV {
     if (frais.contenu !== envoi.avant || frais.etag !== envoi.etagAvant) throw new Error('La source a changé avant publication ; aucun écrasement autorisé.')
     garantir()
     j.envoi = envoi
-    this.journal.ecrire(j)
+    try { this.journal.ecrire(j) }
+    catch (e) { delete j.envoi; throw e }
     try { garantir() } catch (e) {
       delete j.envoi
       this.journal.ecrire(j)
@@ -254,15 +258,21 @@ export class RenommagesAnonWebDAV {
   }
   private confirmer(j: LotRenommageWebDAV, etag: string) {
     const envoi = j.envoi!
-    if (envoi.chemin === 'corpus.crp') j.definitionConfirmee = true
-    else {
-      const c = j.cibles.find((c) => `entretiens/${c.id}.json` === envoi.chemin)!
-      c.etat = 'confirme'
-      delete c.motif
-      j.acquis.push({ id: c.id, annotations: c.annotations, incluses: c.incluses })
-    }
+    const cible = j.cibles.find(c => `entretiens/${c.id}.json` === envoi.chemin)
+    if (cible) {
+      cible.etat = 'confirme'
+      delete cible.motif
+      j.acquis.push({ id: cible.id, annotations: cible.annotations, incluses: cible.incluses })
+    } else j.definitionConfirmee = true
     delete j.envoi
-    this.journal.ecrire(j)
+    try { this.journal.ecrire(j) }
+    catch (e) {
+      // Sans confirmation durable, garder l’envoi à vérifier et ne pas passer à la cible suivante.
+      j.envoi = envoi
+      if (cible) { cible.etat = 'a-faire'; j.acquis.pop() }
+      else j.definitionConfirmee = false
+      throw e
+    }
     try { this.deps.miroir(envoi.chemin, envoi.apres, etag) } catch {
       this.miroirIncomplet = true
       throw new Error('Le miroir du renommage reste incomplet.')
@@ -271,7 +281,7 @@ export class RenommagesAnonWebDAV {
   /** Rend la réservation du corpus gardée pendant l'application, sauf si un envoi reste à vérifier. */
   private async rendreCorpusGarde() {
     const v = this.corpusGarde.verrou; this.corpusGarde = { actif: false }
-    if (!v || this.journal.lire()?.envoi) return
+    if (!v || this.journal.envoiEnCours()) return
     this.retenus.delete(v.chemin); await v.provider.liberer(v.chemin).catch(() => {})
   }
   private async avecVerrous<T>(ids: string[], action: (maintenir: () => Promise<void>, garantir: () => void) => Promise<T>): Promise<T> {
@@ -307,7 +317,7 @@ export class RenommagesAnonWebDAV {
       garantir()
       return await action(maintenir, garantir)
     } finally {
-      const incertain = !!this.journal.lire()?.envoi
+      const incertain = this.journal.envoiEnCours()
       const corpus = verrous[0]
       for (const v of verrous.reverse()) {
         if (incertain) this.retenus.set(v.chemin, v)

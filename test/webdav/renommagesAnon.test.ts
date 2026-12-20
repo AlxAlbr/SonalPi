@@ -1,4 +1,6 @@
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { JournalRenommageAnonWebDAV, type LotRenommageWebDAV } from '../../src/main/distant/journalRenommageAnonWebDAV'
+import * as fichiersSuivi from '../../src/main/distant/fichiersSuiviWebDAV'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, test, vi } from 'vitest'
@@ -301,7 +303,12 @@ for (const natif of [false, true]) describe(`renommage WebDAV ciblé — ${natif
     const b = banc(natif); const p = await b.preparer(); const liberer = await b.tiers('e2')
     await b.service.appliquer(p); await liberer()
     const chemin = join(b.dir, '.renommage-anon-webdav.json')
-    const original = readFileSync(chemin, 'utf8')
+    const etat = JSON.parse(readFileSync(chemin, 'utf8'))
+    const plan = join(b.dir, `.renommage-anon-webdav.plan-${etat.plan}.json`)
+    expect(etat.version).toBe(2)
+    expect(etat.cibles[0]).not.toHaveProperty('avant')
+    if (process.platform !== 'win32') expect(statSync(plan).mode & 0o777).toBe(0o600)
+    const original = readFileSync(plan, 'utf8')
     for (const alterer of [
       (j: any) => { j.destination = 'etrangere' },
       (j: any) => { j.cibles[0].id = '../faux' },
@@ -309,9 +316,115 @@ for (const natif of [false, true]) describe(`renommage WebDAV ciblé — ${natif
       (j: any) => { j.regleApres.pseudos = ['Autre choix'] },
       (j: any) => { j.cibles[0].annotations = 100 },
     ]) {
-      const j = JSON.parse(original); alterer(j); writeFileSync(chemin, JSON.stringify(j))
+      const j = JSON.parse(original); alterer(j); writeFileSync(plan, JSON.stringify(j))
       expect(() => b.creer().lireSuivi()).toThrow('invalide')
     }
+    rmSync(plan)
+    expect(() => b.creer().lireSuivi()).toThrow('invalide')
+    writeFileSync(plan, original)
+    etat.cibles[1].etat = 'confirme'
+    writeFileSync(chemin, JSON.stringify(etat))
+    expect(() => b.creer().lireSuivi()).toThrow('invalide')
     expect(b.puts).toEqual(['corpus.crp', 'entretiens/e1.json'])
+  })
+
+  test('un suivi ancien est validé, converti à la prochaine écriture puis repris sans rejouer les acquis', async () => {
+    const b = banc(natif), p = await b.preparer(), liberer = await b.tiers('e2')
+    await b.service.appliquer(p)
+    const chemin = join(b.dir, '.renommage-anon-webdav.json')
+    const etat = JSON.parse(readFileSync(chemin, 'utf8'))
+    const journal = new JournalRenommageAnonWebDAV(b.dir, etat.destination)
+    const ancien = journal.lire()!
+    writeFileSync(chemin, JSON.stringify(ancien))
+    rmSync(join(b.dir, `.renommage-anon-webdav.plan-${etat.plan}.json`))
+    expect(b.creer().lireSuivi()?.bilan.annotations).toBe(2)
+    expect(JSON.parse(readFileSync(chemin, 'utf8')).version).toBe(1)
+    expect(await b.reprendre(b.creer())).toMatchObject({ statut: 'partiel', annotations: 2 })
+    expect(JSON.parse(readFileSync(chemin, 'utf8')).version).toBe(2)
+    await liberer()
+    expect(await b.reprendre(b.creer())).toMatchObject({ statut: 'termine', annotations: 4 })
+    expect(readdirSync(b.dir).some(n => n.includes('.plan-'))).toBe(false)
+    expect(b.puts).toEqual(['corpus.crp', 'entretiens/e1.json', 'entretiens/e2.json'])
+  })
+
+  test('un autre accord, une copie modifiée ou une progression périmée ne peuvent pas écraser le suivi', async () => {
+    const b = banc(natif), p = await b.preparer(), liberer = await b.tiers('e2')
+    await b.service.appliquer(p); await liberer()
+    const chemin = join(b.dir, '.renommage-anon-webdav.json')
+    const etat = JSON.parse(readFileSync(chemin, 'utf8'))
+    const journal = new JournalRenommageAnonWebDAV(b.dir, etat.destination)
+    const j = journal.lire()!, perime = journal.lire()!, modifie = journal.lire()!
+    modifie.cibles[1].apres += ' '
+    expect(() => journal.ecrire(modifie)).toThrow('choix')
+    expect(() => journal.ecrire(structuredClone(j), true)).toThrow('autre renommage')
+    j.motif = 'État courant'; journal.ecrire(j)
+    expect(() => journal.ecrire(perime)).toThrow('a changé')
+    expect(journal.lire()?.motif).toBe('État courant')
+    const plan = join(b.dir, `.renommage-anon-webdav.plan-${etat.plan}.json`)
+    writeFileSync(plan, '{}')
+    expect(() => journal.ecrire(j)).toThrow('a changé')
+  })
+
+  test('échec du remplacement du plan à la reprise : l’ancien accord et les acquis restent lisibles', async () => {
+    const b = banc(natif), p = await b.preparer(), liberer = await b.tiers('e2')
+    await b.service.appliquer(p); await liberer()
+    const tiers = structuredClone(b.f.sources[1].data)
+    tiers.participations[0].nom = 'Modification par un autre poste'
+    b.serveur.poser('entretiens/e2.json', JSON.stringify(tiers))
+    const chemin = join(b.dir, '.renommage-anon-webdav.json'), avant = readFileSync(chemin, 'utf8')
+    const ecrire = fichiersSuivi.ecrirePrive
+    const panne = vi.spyOn(fichiersSuivi, 'ecrirePrive').mockImplementation((fichier, contenu) => {
+      if (fichier === chemin) throw new Error('Disque plein')
+      ecrire(fichier, contenu)
+    })
+    await expect(b.reprendre()).rejects.toThrow('Disque plein')
+    panne.mockRestore()
+    expect(readFileSync(chemin, 'utf8')).toBe(avant)
+    expect(readdirSync(b.dir).filter(n => n.includes('.plan-'))).toHaveLength(1)
+    expect(b.creer().lireSuivi()?.bilan.annotations).toBe(2)
+    expect(await b.reprendre(b.creer())).toMatchObject({ statut: 'termine', annotations: 4 })
+    expect(b.puts).toEqual(['corpus.crp', 'entretiens/e1.json', 'entretiens/e2.json'])
+    expect(JSON.parse(b.serveur.contenuDe('entretiens/e2.json')!).participations).toEqual(tiers.participations)
+    expect(readdirSync(b.dir).some(n => n.includes('.plan-'))).toBe(false)
+  })
+
+  test('disque plein avant le plan : aucune publication', async () => {
+    const b = banc(natif), p = await b.preparer(), ecrire = fichiersSuivi.ecrirePrive
+    vi.spyOn(fichiersSuivi, 'ecrirePrive').mockImplementation((chemin, contenu) => {
+      if (chemin.includes('.plan-')) throw new Error('Disque plein')
+      ecrire(chemin, contenu)
+    })
+    await expect(b.service.appliquer(p)).rejects.toThrow('Disque plein')
+    expect(b.puts).toEqual([])
+    expect(b.creer().lireSuivi()).toBeNull()
+  })
+
+  test('disque plein après un envoi accepté : seule la relecture permet de poursuivre', async () => {
+    const b = banc(natif), p = await b.preparer(), ecrire = fichiersSuivi.ecrirePrive
+    const panne = vi.spyOn(fichiersSuivi, 'ecrirePrive').mockImplementation((chemin, contenu) => {
+      if (b.puts.includes('entretiens/e1.json')) throw new Error('Disque plein')
+      ecrire(chemin, contenu)
+    })
+    await expect(b.service.appliquer(p)).rejects.toThrow('Disque plein')
+    panne.mockRestore()
+    expect(b.creer().lireSuivi()?.indeterminee).toBe(true)
+    expect(b.puts).toEqual(['corpus.crp', 'entretiens/e1.json'])
+    expect(await b.reprendre()).toMatchObject({ statut: 'termine', annotations: 4 })
+    expect(b.puts).toEqual(['corpus.crp', 'entretiens/e1.json', 'entretiens/e2.json'])
+  })
+
+  test('un ancien envoi incertain doit correspondre exactement à la copie de la cible', async () => {
+    const b = banc(natif), p = await b.preparer()
+    b.pieges.avant = async (chemin, init) => { if (chemin === 'entretiens/e1.json' && init?.method === 'PUT') throw new Error('hors ligne') }
+    await b.service.appliquer(p)
+    const chemin = join(b.dir, '.renommage-anon-webdav.json')
+    const etat = JSON.parse(readFileSync(chemin, 'utf8'))
+    const ancien: LotRenommageWebDAV = new JournalRenommageAnonWebDAV(b.dir, etat.destination).lire()!
+    ancien.cibles[0].avant = ancien.envoi!.avant; ancien.cibles[0].apres = ancien.envoi!.apres
+    writeFileSync(chemin, JSON.stringify(ancien))
+    expect(b.creer().lireSuivi()?.indeterminee).toBe(true)
+    ancien.envoi!.apres += ' '
+    writeFileSync(chemin, JSON.stringify(ancien))
+    expect(() => b.creer().lireSuivi()).toThrow('invalide')
   })
 })

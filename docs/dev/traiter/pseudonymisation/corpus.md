@@ -155,7 +155,11 @@ Une règle garde toujours au moins un alias. Le moteur pur est dans
 `src/main/retraitsAliasAnon.ts`. Sur GitLab et WebDAV,
 `src/main/retraitAliasDistant.ts` recalcule le retrait sur les fichiers
 publiés et refuse toute modification depuis le bilan ; tous les entretiens
-du corpus doivent être disponibles pour l’engager.
+du corpus doivent être disponibles pour l’engager. Sur [WebDAV](fournisseurs.md#webdav),
+les versions publiées vérifiées peuvent éviter des téléchargements, sans réduire
+ce contrôle. Avant le retrait dans le catalogue, un nouvel inventaire vérifie
+qu’aucun passage n’utilise encore cet alias. Après interruption, les entretiens
+déjà traités restent acquis ; un nouvel usage ne rejoint pas la sélection initiale.
 
 ## Renommer une variante
 

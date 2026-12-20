@@ -21,7 +21,7 @@ Pas de cible à 1 000 entretiens, pas de nouveau format de corpus, de moteur de 
 | Parcours | Ce qui est déjà ciblé | Ce qui reste coûteux ou bloquant |
 |---|---|---|
 | Locuteurs | Consultation sur la copie locale. Aperçus successifs : réutilisation des textes publiés après vérification des versions. Réservations et modifications des seuls entretiens changés. | Inventaire complet sous protection. Le renommage global WebDAV depuis le corpus peut réutiliser les versions vérifiées (section 9). Sur Nextcloud, la borne de 100 membres a été retirée après séparation du plan et de la progression. Sur GitLab, un seul commit, avec des gardes supplémentaires en cas de retrait d’identité. |
-| Pseudonymisation | Plusieurs bilans partagent déjà les textes vérifiés. Renommage, dissociation, suppression et retrait de variante publient par cible, avec leurs propres règles de reprise. | Ces quatre gestes WebDAV vérifient désormais les versions hors cible (sections 10 et 11). Le journal du renommage reste coûteux pour une grande sélection. Mesurer les grands retraits séparément. Le retrait d’alias distant emprunte la publication des locuteurs : le tester avec elle. |
+| Pseudonymisation | Plusieurs bilans partagent déjà les textes vérifiés. Renommage, dissociation, suppression et retrait de variante publient par cible, avec leurs propres règles de reprise. | Ces quatre gestes WebDAV vérifient désormais les versions hors cible (sections 10 et 11). Le journal du renommage sépare désormais les copies et la progression. Mesurer les grands retraits séparément. Le retrait d’alias emprunte la publication des locuteurs et ajoute son propre contrôle final (section 12). |
 | Thématiques | Une modification de nom ou de couleur relève du catalogue, pas d’une réécriture des codages. Transfert et division : publication par entretien, avec relecture de la cible et de `corpus.crp`. Journal de progression et candidat de la publication en cours. | Au départ, chaque nouvelle analyse distante relisait tous les entretiens. Les aperçus ordinaires réutilisent désormais les textes vérifiés, indépendamment du cache des extraits. Sur GitLab, un retrait de source exige en plus un contrôle final complet. WebDAV ne propose ni fusion ni retrait de source lors des réaffectations. |
 | Correspondances | Aperçu partagé avec les bilans ; publication sur sélection explicite. | Sur WebDAV, les 100 concernent **la sélection**, pas le nombre de membres. Journal avant/après des fichiers sélectionnés. Sur GitLab, un seul commit gardé. |
 | Local | Pas de réseau. Les transactions multi-fichiers enregistrent une intention durable et vérifient les états admis à la reprise. | Mesurer lectures disque, copies en mémoire, taille de `.transaction-fichiers.json` et ouverture après coupure. Ne pas lui appliquer les solutions distantes sans mesure. |
@@ -335,9 +335,9 @@ Sur chacun des deux serveurs : **857 → 75 requêtes** par correction. Les tél
 
 ### WebDAV simulé, y compris 150 sur 200
 
-`npm run test:dimensionnement:pseudo` est volontairement séparé de la suite ordinaire. Le journal est réellement validé et réécrit. **Attention au volume cumulé du grand lot.** Mesures sous Linux avec `TMPDIR=/dev/shm` (fichiers temporaires en mémoire, pas une mesure de débit disque). Rapports `pseudo-simule-site.json` et `pseudo-simule-ville.json` dans le même dossier.
+`npm run test:dimensionnement:pseudo` est volontairement séparé de la suite ordinaire. Le journal est réellement validé et écrit. Mesures sous Linux avec `TMPDIR=/dev/shm` (fichiers temporaires en mémoire, pas une mesure de débit disque). Rapports `pseudo-simule-site.json` et `pseudo-simule-ville.json` dans le même dossier.
 
-| Après optimisation, hors aperçus | 3 cibles | 150 cibles |
+| Après optimisation des lectures, avant allègement du journal, hors aperçus | 3 cibles | 150 cibles |
 |---|---:|---:|
 | Annotations renommées | 3 | 2 563 |
 | GET d’entretiens | 15 | 750 |
@@ -346,9 +346,27 @@ Sur chacun des deux serveurs : **857 → 75 requêtes** par correction. Les tél
 | Taille maximale du journal | 1,01 Mio | 42,39 Mio |
 | Volume cumulé du journal | 7,41 Mio | **10,74 Gio** |
 
-Le grand lot a abouti en 310,83 s, dont 305,16 s dans la phase de publication, même sans latence réseau réelle. Il reste 5 lectures par cible ; seulement 50 entretiens ne sont pas ciblés. Le [journal](../../src/main/distant/journalRenommageAnonWebDAV.ts) revalide et réécrit toutes les copies à chaque progression. Les octets cumulés ne représentent ni un besoin simultané d’espace disque ni un transfert réseau. Ne pas attribuer tout le temps au disque sans isoler le coût de la validation, de la sérialisation et des relectures.
+Le grand lot a abouti en 310,83 s, dont 305,16 s dans la phase de publication, même sans latence réseau réelle. Il reste 5 lectures par cible ; seulement 50 entretiens ne sont pas ciblés. L’ancien [journal](../../src/main/distant/journalRenommageAnonWebDAV.ts) revalidait et réécrivait toutes les copies à chaque progression. Les octets cumulés ne représentent ni un besoin simultané d’espace disque ni un transfert réseau.
 
-- [ ] Mesurer ces trois coûts et étudier la séparation des copies consenties et de la progression, en conservant la compatibilité des suivis, les nouvelles cibles consenties à la reprise et la reconnaissance d’un envoi incertain. Rejouer ensuite le grand lot sur Nextcloud réel.
+### Journal du renommage WebDAV
+
+[Mesure des temps exclusifs](../../test/fixtures/profilJournalRenommage.ts) sur le même scénario simulé, `TMPDIR=/dev/shm npm run test:dimensionnement:pseudo`. Un appel à `lire` ou `ecrire` exclut le temps des appels mesurés qu’il déclenche. `ecrire` comprend les contrôles de version, la préparation des objets, les empreintes, le remplacement et la synchronisation, pas seulement le disque. Les premiers 310,83 s ci-dessus sont un autre passage, non instrumenté.
+
+| 150 cibles sur 200, 2 563 annotations | Avant | Après |
+|---|---:|---:|
+| Total après confirmation, hors aperçus | 307,24 s | 4,74 s |
+| Validation | 191,26 s | 1,02 s |
+| Sérialisation du journal et contrôle du volume | 60,78 s | 0,55 s |
+| Lecture du journal, décodage compris | 31,96 s | < 0,01 s |
+| Reste de l’écriture | 20,17 s | 0,49 s |
+| Écritures durables | 304 | 1 plan + 304 progressions |
+| Volume cumulé | 10,74 Gio | 74,65 Mio |
+
+Le premier coût était la **validation répétée de toutes les copies**, pas la seule écriture. Avec le [plan v2](../../src/main/distant/planRenommageAnonWebDAV.ts), on vérifie le résultat métier complet à chaque nouvel accord et à la relecture du suivi. Entre deux accords, le service contrôle la progression, l’intégrité du plan et les octets de l’envoi courant. Il ne recharge plus l’intégralité du journal pour rendre les droits. Les 304 progressions restent durables ; le plan fait 30,12 Mio, la plus grosse progression 0,65 Mio. Le plafond de 128 Mio porte sur leur somme. Sur 3 cibles, le cumul passe de 7,41 à 1,42 Mio.
+
+Ces chiffres ne prédisent pas le temps réseau : les 750 GET d’entretiens et les 2 574 requêtes sont inchangés. [Tests du suivi](../../test/webdav/renommagesAnon.test.ts) : conversion v1, plan absent ou altéré, progression périmée, échec avant et après publication, nouvel accord, préservation des acquis et reconnaissance sans rejeu.
+
+- [ ] Rejouer 150/200 sur les deux serveurs avec `npm run test:dimensionnement:pseudo:frequent:nextcloud`.
 
 ### GitLab simulé, point de départ
 
@@ -377,3 +395,11 @@ Le grand lot a abouti en 310,83 s, dont 305,16 s dans la phase de publication, m
 Pour les six applications, 200 téléchargements à l’aperçu sans miroir, puis **15 après confirmation** : trois à chaque inventaire et neuf pendant la publication. Quatre consultations du dossier et aucun téléchargement des 197 non-cibles stables après confirmation. Les cinq publications restent ordonnées : barrière, trois entretiens, retrait final. Le retrait de variante vérifie les droits séparément et limitait déjà ses renouvellements à l’approche de l’échéance. Ne pas supprimer ces contrôles sur la seule base de son temps plus élevé.
 
 - [ ] Mesurer les grands retraits (150/200), notamment le coût des journaux et la durée de maintien des droits. Le résultat ciblé ne préjuge pas du gain quand il ne reste que 50 non-cibles.
+
+## 12. Catalogue et retrait d’alias WebDAV
+
+[Scénario](../../test/dimensionnement/mesures.test.ts) : ajouter `Belle-Cour` à la règle `site`, retirer les trois décisions liées à `Bellecour` puis ajouter `Site B` à la règle restante. Contrôle du catalogue, de toutes les annotations, des fichiers non ciblés et de la concordance entre miroir et serveur.
+
+`npm run test:dimensionnement` sur serveur simulé : à 120 et 200 membres, **aucun téléchargement d’entretien ni inventaire du dossier** pour les deux ajouts. Ils consultent seulement le catalogue et sa réservation. Ne pas leur ajouter de cache d’entretiens. L’aperçu à froid du retrait lit tous les membres. Après confirmation, les téléchargements passent de **203 à 9 pour 3/200** ; 9 aussi pour 3/120 après optimisation. Quatre consultations de dossier et 46 requêtes au total à chaque taille après confirmation.
+
+Les trois cibles sont relues sous leur droit, juste avant le retrait dans le catalogue et après la publication. La reprise contrôle tous les membres directement avant de retirer l’alias. Le journal des locuteurs conserve toutes les sources pour reconstituer les décisions : cumul de 18,27 Mio à 120 et 30,15 Mio à 200, sans réécriture du plan à chaque étape. Le lecteur de l’aperçu des correspondances conserve sa limite de 32 Mio, distincte du plafond des corrections de locuteurs.

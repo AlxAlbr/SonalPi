@@ -5,6 +5,7 @@ import { strict as assert } from 'node:assert'
 import { test, vi } from 'vitest'
 import { CorpusStore } from '../../src/main/corpusStore'
 import { RenommagesAnon } from '../../src/main/renommagesAnon'
+import { ApercusRetraitAliasDistants } from '../../src/main/retraitAliasDistant'
 import { MiroirWebDAV } from '../../src/main/distant/miroirWebDAV'
 import * as copies from '../../src/main/distant/copieBilan'
 import { empreinteBlobMigration } from '../../src/main/gitlab/suiviMigration'
@@ -20,6 +21,7 @@ import type { EntretienFichier } from '../../src/shared/format'
 import { DepotMemoire } from '../gitlab/depotMemoire'
 import { ServeurWebDAVMemoire } from '../webdav/serveurWebdavMemoire'
 import { corpusReference, type CorpusReference } from '../fixtures/corpusReference'
+import { bancMesurePseudo } from '../fixtures/mesurePseudoWebDAV'
 
 // Compter les remplacements réels, même si le journal est effacé à la fin de la transaction.
 const journaux = vi.hoisted(() => [] as number[])
@@ -268,6 +270,71 @@ async function mesurerPseudoGitLab(ref: CorpusReference) {
   })
 }
 
+async function mesurerCatalogueEtAlias(ref: CorpusReference, port?: number) {
+  return enDossier(ref, async (dir, store) => {
+    const compteur = (geste: string) => ({ fournisseur: 'webdav', geste, lecturesEntretiens: 0, listesVersions: 0, requetes: 0, ms: 0 })
+    const ajout = compteur('ajouter un alias'), bilan = compteur('aperçu du retrait'), retrait = compteur('retirer un alias'), variante = compteur('ajouter une variante')
+    let phase = ajout
+    const envois: string[] = []
+    const { client, sonde, installer, nettoyer } = bancMesurePseudo(ref, port, (methode, chemin) => {
+      phase.requetes++
+      if (methode === 'GET' && chemin.startsWith('entretiens/')) phase.lecturesEntretiens++
+      if (methode === 'PROPFIND' && chemin === 'entretiens') phase.listesVersions++
+      if (methode === 'PUT' && (chemin === 'corpus.crp' || chemin.startsWith('entretiens/'))) envois.push(chemin)
+    })
+    try {
+      await installer()
+      const poste = { ...identite(), userId: client.config.identifiants.utilisateur }
+      const tx = new TransactionsCorpus(client, new MiroirWebDAV(client, dir), () => store, () => poste, { verrouNatif: port === 8080 })
+      const apercus = new ApercusRetraitAliasDistants<TransactionsCorpus>(), ids = ref.manifeste.cibles.temoin
+      let debut = performance.now()
+      const passer = (suivante: typeof phase) => {
+        const fin = performance.now()
+        phase.ms = Math.round(fin - debut); debut = fin; phase = suivante
+      }
+      const { regle } = await tx.ajouterVarianteAnon({ regleAvant: ref.corpus.reglesAnon.site, alias: 'Belle-Cour' })
+      passer(bilan)
+      const apercu = apercus.preparer(tx, await tx.instantaneCorrespondances(), { regleAvant: regle, alias: 'Bellecour', mode: 'retirer' })
+      assert.deepEqual(apercu.obstacles, [])
+      assert.deepEqual(apercu.entretiens.map(e => e.id), ids)
+      if (!port) journaux.length = 0
+      passer(retrait)
+      await tx.retirerAlias(apercus.consommer(tx, apercu.token, true).commande)
+      passer(variante)
+      assert.equal(tx.lireSuiviCorrectionLocuteurs(), null)
+      const restante = JSON.parse(readFileSync(join(dir, 'corpus.crp'), 'utf8')).reglesAnon.site
+      assert.deepEqual(restante.entite, ['Belle-Cour'])
+      await tx.ajouterVarianteAnon({ regleAvant: restante, pseudo: 'Site B' })
+      variante.ms = Math.round(performance.now() - debut)
+      for (const geste of [ajout, variante]) assert.equal(geste.lecturesEntretiens + geste.listesVersions, 0)
+      assert.equal(retrait.lecturesEntretiens, 3 * ids.length); assert.equal(retrait.listesVersions, 4)
+      assert.deepEqual(envois, ['corpus.crp', ...ids.map(id => `entretiens/${id}.json`), 'corpus.crp', 'corpus.crp'])
+      const corpus = structuredClone(ref.corpus)
+      corpus.reglesAnon.site.entite = ['Belle-Cour']; corpus.reglesAnon.site.pseudos.push('Site B')
+      for (const { id } of ref.entretiens) {
+        const chemin = `entretiens/${id}.json`, original = ref.fichiers.get(chemin)!, recu = await sonde.getTexte(chemin)
+        assert.ok(readFileSync(join(dir, chemin), 'utf8') === recu, chemin)
+        if (!ids.includes(id)) { assert.ok(original === recu, chemin); continue }
+        const attendu: EntretienFichier = JSON.parse(original), apres = JSON.parse(recu)
+        attendu.annotations = attendu.annotations.filter(a => a.regle !== 'site')
+        attendu.lastModified = corpus.membership[id].lastModified = apres.lastModified
+        assert.deepEqual(apres, attendu)
+      }
+      const publie = await sonde.getTexte('corpus.crp')
+      assert.ok(readFileSync(join(dir, 'corpus.crp'), 'utf8') === publie)
+      assert.deepEqual(JSON.parse(publie), corpus)
+      return [ajout, bilan, { ...retrait, cibles: ids.length, cumulJournal: port ? undefined : journaux.reduce((a, b) => a + b, 0) }, variante]
+    } finally { await nettoyer() }
+  })
+}
+
+test.runIf(import.meta.env.MODE === 'dimensionnement-alias-nextcloud').each([8080, 8081])(
+  'catalogue et retrait d’alias sur Nextcloud réel :%i', { concurrent: true, timeout: 900_000 }, async port => {
+    const mesures = await mesurerCatalogueEtAlias(corpusReference(200), port)
+    mkdirSync(sortie, { recursive: true })
+    writeFileSync(join(sortie, `alias-${port}.json`), JSON.stringify(mesures, null, 2))
+  })
+
 async function mesurerThemes(ref: CorpusReference) {
   return enDossier(ref, async (dir, store) => {
     const b = bancWebDAV(dir, store, ref), mesures = []
@@ -298,6 +365,7 @@ test.runIf(import.meta.env.MODE === 'dimensionnement').each([100, 120, 150, 200,
   const ref = corpusReference(nombre)
   const mesures = []
   if (nombre === 120 || nombre === 200) {
+    mesures.push(...await mesurerCatalogueEtAlias(ref))
     mesures.push(...await mesurerThemes(ref))
     mesures.push(await mesurerPseudoGitLab(ref))
     for (const fournisseur of ['webdav', 'gitlab'] as const) mesures.push(...await mesurerMiroir(ref, fournisseur))
