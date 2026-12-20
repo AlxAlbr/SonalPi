@@ -9,17 +9,12 @@ import { normaliserRacineGitLab } from '../distant/coffre'
 import { cleRessourceBailGitLab, type DroitsEditionGitLab, type FichierGitLab } from './bailGitLab'
 import { MAX_ACTIONS_PUBLICATION, verifierBornesAnticipees, type ActionPlanGitLab } from './publication'
 import type { OptionsTransactionsGitLab } from './transactions'
+import { MAX_OCTETS_BILAN, ouvrirBilanGitLab } from './bilanGitLab'
 import { exigerAbsenceDissociationGitLab } from './referencesDefinitions'
 
 export type PreparationImportGitLab = ReturnType<TablesCorrespondance['consommerImport']>
 export const MAX_ENTRETIENS_IMPORT_GITLAB = Math.floor((MAX_ACTIONS_PUBLICATION - 2) / 2)
-const MAX_OCTETS_INSTANTANE = 64 * 1024 * 1024
 class LimiteInstantane extends Error {}
-
-// Les bilans du même contexte partagent les textes publiés, jamais les accords.
-const bilans = new WeakMap<OptionsTransactionsGitLab, {
-  sha: string; sourceCorpus: FichierGitLab; textes: Map<string, { contenu: string; blobId?: string }>
-}>()
 
 /** Prépare le ciblage publié et applique tout le choix dans un seul commit gardé. */
 export class CorrespondancesGitLab {
@@ -47,15 +42,8 @@ export class CorrespondancesGitLab {
   private async lireSources(bilan: boolean): Promise<InstantaneOperationTheme & { sha: string; sourceCorpus: FichierGitLab }> {
     const { depot, destination } = this.options
     const sha = await depot.resoudreTete(destination.branche)
-    const precedent = bilan ? bilans.get(this.options) : undefined
-    const identique = precedent?.sha === sha
-    const sourceCorpus = identique ? { ...precedent.sourceCorpus } : await this.lire('corpus.crp', sha)
-    const textes = new Map<string, { contenu: string; blobId?: string }>()
-    let versions: Map<string, string> | undefined
-    if (precedent && !identique && depot.inventorierBlobs) {
-      try { versions = await depot.inventorierBlobs(this.chemin('entretiens'), sha) }
-      catch { /* Sans inventaire fiable, relire chaque fichier sur ce commit. */ }
-    }
+    const cache = bilan ? await ouvrirBilanGitLab(this.options, sha, this.chemin('entretiens')) : undefined
+    const sourceCorpus = cache?.sourceCorpus ?? await this.lire('corpus.crp', sha)
     const corpus = this.decoderCorpus(sourceCorpus.contenu)
     let octets = Buffer.byteLength(sourceCorpus.contenu)
     const entretiens: InstantaneOperationTheme['entretiens'] = []
@@ -63,25 +51,19 @@ export class CorrespondancesGitLab {
       const titre = typeof membre?.titre === 'string' ? membre.titre : id
       try {
         this.verifierId(id)
-        const ancien = precedent?.textes.get(id)
-        const reutilisable = ancien && (identique || (ancien.blobId && ancien.blobId === versions?.get(`${id}.json`)))
-        const source = reutilisable ? ancien : await this.lire(`entretiens/${id}.json`, sha)
+        const source = cache?.retrouver(id) ?? await this.lire(`entretiens/${id}.json`, sha)
         octets += Buffer.byteLength(source.contenu)
-        if (octets > MAX_OCTETS_INSTANTANE) throw new LimiteInstantane('L’inventaire publié dépasse 64 Mio. Ce corpus est trop volumineux pour cet aperçu ciblé.')
+        if (octets > MAX_OCTETS_BILAN) throw new LimiteInstantane('L’inventaire publié dépasse 64 Mio. Ce corpus est trop volumineux pour cet aperçu ciblé.')
         const avant = this.decoderEntretien(source.contenu)
         const data = this.options.store.adapterEntretienOperationTheme(structuredClone(avant))
         entretiens.push({ id, titre, ok: true, avant, data })
-        if (bilan) textes.set(id, { contenu: source.contenu, blobId: source.blobId })
+        cache?.noter(id, source)
       } catch (e) {
         if (e instanceof LimiteInstantane) throw e
         entretiens.push({ id, titre, ok: false, motif: 'Entretien publié indisponible ou non pris en charge.' })
       }
     }
-    if (bilan) {
-      if (textes.size === entretiens.length && octets <= MAX_OCTETS_INSTANTANE) {
-        bilans.set(this.options, { sha, sourceCorpus: { ...sourceCorpus }, textes })
-      } else bilans.delete(this.options)
-    }
+    cache?.terminer(sourceCorpus, entretiens.length, octets)
     return { corpus, entretiens, sha, sourceCorpus }
   }
 

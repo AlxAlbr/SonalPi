@@ -143,6 +143,8 @@ export class ContexteGitLab {
         .flatMap((chemin) => /^entretiens\/([^/]+)\.json$/.exec(chemin)?.[1] ?? [])
       this.apercusThemes = new ApercusThemesGitLab({
         ...optionsApercus,
+        store,
+        ouvrirBilan: transactions?.ouvrirBilanEntretiens.bind(transactions),
         adapter: (avant) => store.adapterEntretienOperationTheme(avant),
         observer: (ids, lecteur) => observation instanceof ObservationBailsGitLab
           ? observation.observerCibles(ids, lecteur) : Promise.resolve({ entrees: [], indisponible: true }),

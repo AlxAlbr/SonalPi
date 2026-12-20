@@ -7,6 +7,7 @@ import { ProviderPutConditionnel } from '../../src/main/verrous/providerPutCondi
 import { ProviderFilesLock } from '../../src/main/verrous/providerFilesLock'
 import { ServeurWebDAVMemoire } from './serveurWebdavMemoire'
 import { fixtureRenommageAnon } from '../fixtures/renommageAnon'
+import { simulerVersionsWebDAV } from '../fixtures/versionsWebDAV'
 import { serviceRenommageWebDAV, preparationRenommageWebDAV } from '../fixtures/renommageAnonWebDAV'
 
 const dossiers: string[] = []
@@ -48,7 +49,82 @@ function banc(natif = false, nombre = 3) {
   }
   return { serveur, client, dir, puts, pistes, pieges, sessions, miroirs, preparer, reprendre, tiers, f, ...options }
 }
+function bancAvecVersions(natif: boolean, nombre = 3, lectureImmediate = false) {
+  const b = banc(natif, nombre)
+  return { ...b, ...simulerVersionsWebDAV(b.client, b.serveur, b.f.sources, lectureImmediate) }
+}
+
 for (const natif of [false, true]) describe(`renommage WebDAV ciblé — ${natif ? 'natif' : 'conditionnel'}`, () => {
+  test('les inventaires protégés relisent les cibles mais pas les 198 autres entretiens stables', async () => {
+    const b = bancAvecVersions(natif, 200), p = await b.preparer()
+    b.pistes.length = 0
+    const resultat = await b.service.appliquer(p)
+    expect(resultat).toMatchObject({ statut: 'termine', entretiens: 2, annotations: 4 })
+    expect(b.liste).toHaveBeenCalledTimes(4)
+    const lectures = b.pistes.filter(p => p.startsWith('GET entretiens/'))
+    expect(lectures).toHaveLength(10)
+    expect(new Set(lectures)).toEqual(new Set(['GET entretiens/e1.json', 'GET entretiens/e2.json']))
+    expect(b.pistes.filter(p => p === 'PUT verrous/corpus.lock.json').length).toBeLessThan(30)
+    expect(b.miroirs).toEqual(['corpus.crp', 'entretiens/e1.json', 'entretiens/e2.json'])
+  })
+  test.each(['préparation', 'contrôle final'] as const)('nouvel usage pendant la lecture des cibles : %s', async phase => {
+    const b = bancAvecVersions(natif), p = await b.preparer()
+    const controle = phase === 'contrôle final'
+    b.pieges.avant = async (chemin, init) => {
+      if (init?.method === 'GET' && chemin === 'entretiens/e2.json' && b.liste.mock.calls.length === (controle ? 3 : 1)) {
+        b.serveur.poser('entretiens/e3.json', JSON.stringify(b.f.sources[0].data))
+      }
+    }
+    if (!controle) {
+      await expect(b.service.appliquer(p)).rejects.toThrow('nouveaux usages')
+      expect(b.puts).toEqual([])
+      expect(b.service.lireSuivi()).toBeNull()
+    } else {
+      expect(await b.service.appliquer(p)).toMatchObject({ statut: 'partiel', nouvellesCibles: ['e3'] })
+      b.pieges.avant = async () => {}
+      b.liste.mockClear(); b.pistes.length = 0
+      expect(await b.reprendre()).toMatchObject({ statut: 'termine', annotations: 6 })
+      expect(b.liste).not.toHaveBeenCalled()
+      expect(b.pistes.filter(p => p === 'GET entretiens/e1.json')).toHaveLength(3)
+      expect(b.puts).toEqual(['corpus.crp', 'entretiens/e1.json', 'entretiens/e2.json', 'entretiens/e3.json'])
+    }
+  })
+  test('même version dans la seconde de modification : la non-cible est relue', async () => {
+    const b = bancAvecVersions(natif, 3, true), p = await b.preparer()
+    b.liste.mockResolvedValue(b.versions())
+    b.serveur.poser('entretiens/e3.json', JSON.stringify(b.f.sources[0].data))
+    await expect(b.service.appliquer(p)).rejects.toThrow('nouveaux usages')
+    expect(b.puts).toEqual([])
+  })
+  test('perte de la réservation pendant la vérification des versions : aucune publication', async () => {
+    const b = bancAvecVersions(natif), p = await b.preparer()
+    b.liste.mockResolvedValueOnce(b.versions()).mockImplementationOnce(async () => {
+      b.serveur.poser('verrous/corpus.lock.json', JSON.stringify({ userId: 'olivier', sessionId: 'autre' }))
+      return b.versions()
+    })
+    await expect(b.service.appliquer(p)).rejects.toThrow('verrou du renommage a été perdu')
+    expect(b.puts).toEqual([])
+    expect(b.service.lireSuivi()).toBeNull()
+    expect(JSON.parse(b.serveur.contenuDe('verrous/corpus.lock.json')!).userId).toBe('olivier')
+  })
+  test('perte de lecture en fin d’inventaire : pas de publication sur la foi du cache', async () => {
+    const b = bancAvecVersions(natif), p = await b.preparer()
+    const sansAcces = b.versions()
+    sansAcces[2].lectureAutorisee = false
+    b.liste.mockResolvedValueOnce(b.versions()).mockResolvedValueOnce(sansAcces)
+    b.pieges.reponse = (chemin, init) => chemin === 'entretiens/e3.json' && init?.method === 'GET' ? new Response(null, { status: 403 }) : null
+    await expect(b.service.appliquer(p)).rejects.toThrow('à résoudre')
+    expect(b.puts).toEqual([])
+    expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
+  })
+  test('échec de la liste de contrôle : repli sur le contenu distant sans écrasement', async () => {
+    const b = bancAvecVersions(natif), p = await b.preparer()
+    b.pistes.length = 0
+    b.liste.mockResolvedValueOnce(b.versions()).mockRejectedValueOnce(new Error('Dossier indisponible'))
+    expect(await b.service.appliquer(p)).toMatchObject({ statut: 'termine' })
+    expect(b.pistes.filter(p => p === 'GET entretiens/e3.json')).toHaveLength(1)
+    expect(b.miroirs).not.toContain('entretiens/e3.json')
+  })
   test('150 membres, deux cibles : définition puis seules cibles, aucun verrou ni miroir des autres', async () => {
     const b = banc(natif, 150); const p = await b.preparer()
     expect(b.pistes.every((p) => p.startsWith('GET'))).toBe(true)

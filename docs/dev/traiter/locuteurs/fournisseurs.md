@@ -51,11 +51,36 @@ variables et les catégories de notes. Les notes sont contextualisées par entre
 et id de participation ; des ids locaux identiques ne mélangent pas leurs notes.
 Cette lecture n’acquiert pas de droit d’édition et ne modifie pas les sources.
 
-Pour préparer une correction, `detailsLocuteursInventaire(true)` emprunte le
-lecteur du fournisseur : GitLab résout un SHA et lit tous les membres à cet
-instantané ; WebDAV lit les contenus avec leurs ETags forts et vérifie que le corpus
-est resté stable. Une source invalide ou manquante bloque l’aperçu ; aucun miroir de
-secours ne le rend artificiellement complet.
+Pour préparer une correction, `detailsLocuteursInventaire(true)` reconstruit
+l’inventaire complet à partir des sources publiées. Les aperçus successifs,
+y compris la relecture du dialogue avant validation, partagent avec la
+pseudonymisation les textes publiés en mémoire, jamais les saisies locales.
+
+- GitLab (`gitlab/bilanGitLab.ts`) résout la branche à chaque demande. Au même
+  commit, aucun fichier n’est retéléchargé. Sinon, le service relit `corpus.crp`
+  et compare les identifiants de contenu dans l’arbre de ce commit. Au-delà de
+  64 Mio, l’aperçu des locuteurs reste possible mais n’est pas gardé en mémoire.
+- WebDAV (`distant/bilanAnonWebDAV.ts`) encadre la lecture par deux lectures de
+  `corpus.crp`. Pour réutiliser un entretien, le dossier doit confirmer son droit
+  de lecture et son ETag fort, sans ambiguïté ni taille contradictoire.
+
+Lorsque le cache mémoire est vide, le premier aperçu peut utiliser les fichiers
+du miroir après vérification. GitLab compare les octets locaux à l’identifiant
+du fichier dans l’arbre du commit ; les gros documents restent lus sur le serveur.
+WebDAV lit le manifeste une fois et compare chaque copie éligible à l’empreinte
+du texte publié, liée à son chemin et à son ETag. Cette preuve provient du GET
+qui a fourni le texte et sa version. Si elle manque dans un ancien manifeste,
+le premier bilan complet la renseigne à partir des téléchargements vérifiés,
+en une seule mise à jour après relecture du manifeste courant.
+
+Les aperçus suivants utilisent la mémoire sans relire ni contrôler les fichiers
+locaux tant que le cache reste disponible. Sans preuve, le service télécharge
+le fichier sans écraser la copie de travail. Une source distante manquante
+ou invalide bloque l’aperçu, sans repli local. Parmi les corrections de locuteurs,
+seul le renommage global WebDAV depuis le corpus réutilise ces textes avant écriture.
+Les [renommages et retraits de pseudonymisation](../pseudonymisation/fournisseurs.md#webdav) partagent
+le contrôle des versions, mais pas la sélection des fichiers à relire.
+Les reprises conservent leurs contrôles propres.
 
 ## Corrections GitLab depuis le corpus
 
@@ -81,8 +106,10 @@ ajoute toutefois leurs gardes au même commit : ils ne peuvent pas publier une
 nouvelle référence vers l’identité retirée entre lecture et confirmation.
 Sans retrait, ils ne figurent pas dans le commit.
 La borne est de 124 entretiens modifiés, complétée par la limite totale d’actions
-si un retrait exige ces gardes supplémentaires. Un dépassement est refusé, pas
-transformé en lot partiel. Les limites d’octets du publieur restent applicables.
+si un retrait exige ces gardes supplémentaires. Avant de réserver les entretiens,
+le service vérifie le nombre d’actions et le volume prévu, droits et gardes compris.
+Le publieur contrôle encore le corps exact avant l’envoi. Un dépassement est refusé,
+pas transformé en lot partiel.
 
 Le miroir n’est installé qu’après confirmation. Le journal de publication général
 conserve les réponses inconnues. Les opérations préfixées `locuteurs-` sont
@@ -99,6 +126,23 @@ existants. Les sessions locales ouvertes ou récupérables ne bloquent la correc
 que si leur entretien doit être modifié ; les opérations incompatibles restent bloquantes.
 Une nouvelle session ne peut pas contourner une correction en cours ou à reprendre.
 
+Pour un renommage global depuis le corpus, deux inventaires du dossier encadrent
+la réservation des cibles. Le premier, sous protection du corpus, vérifie les droits,
+les ETags forts et les tailles annoncées. Un texte en mémoire n’est réutilisable
+que si sa date de modification est également confirmée et si le GET d’origine
+a eu lieu après la seconde de modification (en-têtes serveur `Date` et `Last-Modified`).
+Nextcloud peut en effet attribuer le même ETag à deux versions de même longueur
+dans la même seconde. La preuve du miroir lie aussi cette date au contenu quand
+elle est disponible. Sans cette garantie, le service retélécharge l’entretien.
+
+La comparaison de l’inventaire complet avec la confirmation reste obligatoire.
+Chaque cible issue du cache est relue après réservation, y compris sans verrou natif.
+Le second inventaire contrôle les autres entretiens : en cas de doute, relecture
+et nouvelle comparaison métier si le texte a changé. Le service vérifie aussi
+que `corpus.crp` n’a pas changé. Aucun de ces inventaires ne constitue une
+transaction atomique sur le dossier. Les autres corrections et les sessions
+ne s’appuient pas sur cette optimisation.
+
 Les GET initiaux fournissent ensemble les contenus et leurs ETags forts. Chaque PUT
 porte `If-Match` ; sa réponse fournit la version à utiliser pour une éventuelle étape
 suivante du même fichier. Seuls les droits du corpus et de la cible courante sont
@@ -110,13 +154,30 @@ Les fichiers sans modification ne sont jamais réinstallés dans le miroir : une
 saisie dans un autre onglet reste intacte. Les nouvelles définitions précèdent les
 associations ; les identités absorbées ne sont retirées qu’après traitement des références.
 
-Les bornes sont de **100 entretiens**, **32 Mio de sources** et **128 Mio de journal**.
+Le nombre de membres ne bloque plus la correction. L’inventaire est limité à
+**64 Mio de sources** (`corpus.crp` compris), le plan privé à **128 Mio**.
 Un dépassement est refusé avant publication ; aucune découpe cachée n’est pratiquée.
+Ces limites ne changent pas celles des imports.
 
-Le journal privé `.corrections-locuteurs-webdav.json` conserve les candidats et les
-ids générés avant l’envoi. Il est lié à la racine distante et au compte. Sa version
-d’enveloppe n’ajoute ni format natif ni modèle d’identité. Une autre destination,
-un journal invalide ou un contenu serveur inattendu interdit toute nouvelle écriture.
+Le suivi privé v2 sépare deux fichiers liés à la racine distante et au compte :
+
+- `.corrections-locuteurs-webdav.plan-<empreinte>.json` contient la commande,
+  les identifiants générés et chaque version à reproduire, une seule fois.
+  Les étapes désignent les fichiers dans l’ordre prévu. Pour un entretien inchangé,
+  seules restent les références aux locuteurs, y compris les rapprochements refusés.
+  Exceptions : l’entretien de la session locale et toutes les sources d’un retrait
+  d’alias, indispensables pour reconstituer la session ou recalculer la commande.
+- `.corrections-locuteurs-webdav.json` contient l’empreinte du plan, la position,
+  l’envoi éventuel, la preuve de protection et les informations de neutralisation.
+  Seul cet état est remplacé au fil des confirmations. Le plan est enregistré avant
+  l’état et tous deux avant le premier envoi. Un suivi monofichier v1 est lu et
+  validé, puis converti à la prochaine écriture, sans changer le format du corpus.
+
+La reprise contrôle les empreintes des deux fichiers et revalide les étapes.
+Le plan est supprimé après enregistrement de la fin ou de l’arrêt, sauf si une
+session terminée peut encore devoir être reconnue au redémarrage. Dans ce cas,
+il est remplacé à la correction suivante. Une autre destination, un journal
+invalide ou un contenu serveur inattendu interdit toute nouvelle écriture.
 Les contenus déjà confirmés ne sont jamais réinstallés par-dessus une modification
 d’un autre poste ; le miroir n’est alimenté qu’avec des contenus confirmés.
 

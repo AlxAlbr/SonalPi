@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ClientWebDAV } from '../../src/main/webdav/client'
@@ -22,6 +22,7 @@ for (const port of [8080, 8081]) {
       const dossier = `sonde/themes-apercus-${randomUUID()}`
       await parent.creerDossier('sonde')
       await parent.creerDossier(dossier)
+      const dir = mkdtempSync(join(tmpdir(), 'sonal-themes-nc-'))
       try {
         const requetes: string[] = []
         const client = new ClientWebDAV({ baseUrl: `${parent.config.baseUrl}/${dossier}`, identifiants: comptes.max }, async (input, init) => {
@@ -45,7 +46,6 @@ for (const port of [8080, 8081]) {
         expect(lecture).toEqual({ contenu: contenuEntretien, etag: expect.any(String) })
         expect(lecture.etag).toBeTruthy()
         expect(lecture.etag).not.toMatch(/^W\//)
-        const dir = mkdtempSync(join(tmpdir(), 'sonal-themes-nc-'))
         const store = new CorpusStore(dir)
         store.lectureSeule = true
         writeFileSync(join(dir, 'corpus.crp'), 'miroir périmé, jamais lu')
@@ -63,7 +63,20 @@ for (const port of [8080, 8081]) {
         expect((await client.getTexteAvecEtag('corpus.crp')).contenu).toBe(contenuCorpus)
         expect(await client.getTexteAvecEtag('entretiens/e1.json')).toEqual(lecture)
         expect(requetes.every((methode) => methode === 'GET')).toBe(true)
+
+        await client.putTexte('entretiens/absent.json', contenuEntretien, { ifNoneMatch: '*' })
+        const transfert = { type: 'transfert', conserverSource: true, source: 'source', cible: { type: 'existante', id: 'cible' } } as const
+        expect((await apercus.analyser(transfert)).totaux.passages).toBe(2)
+        requetes.length = 0
+        expect((await apercus.analyser(transfert)).totaux.passages).toBe(2)
+        expect(requetes).toEqual(['GET', 'PROPFIND', 'GET'])
+        await client.putTexte('entretiens/e1.json', contenuEntretien.replace('Texte partagé.', 'Nouveau texte partagé.'), { ifMatch: lecture.etag! })
+        requetes.length = 0
+        const change = await apercus.analyser(transfert)
+        expect(apercus.details(change.operationId, 'e1').codages[0].extrait).toBe('Nouve')
+        expect(requetes).toEqual(['GET', 'PROPFIND', 'GET', 'GET'])
       } finally {
+        rmSync(dir, { recursive: true, force: true })
         await parent.supprimer(dossier)
       }
     })

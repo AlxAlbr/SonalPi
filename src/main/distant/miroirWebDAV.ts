@@ -8,6 +8,8 @@ import {
 import type { LectureDistante } from './lecture'
 import type { TransfertFichiersDistants } from './transfert'
 import { TransfertWebDAV } from './transfertWebDAV'
+import { associerMiroirBilan } from './bilanAnonWebDAV'
+import { preuveWebDAV } from './copieBilan'
 
 /** Assemble le miroir commun avec les ports de lecture et de transfert WebDAV. */
 export class MiroirWebDAV extends MiroirDistant {
@@ -23,6 +25,26 @@ export class MiroirWebDAV extends MiroirDistant {
     transfert: TransfertFichiersDistants = new TransfertWebDAV(client),
   ) {
     super(dirLocal, async () => lecture, identite, transfert, surProgression)
+    associerMiroirBilan(client, this)
+  }
+
+  versionsPourBilan() {
+    return this.lireManifeste().empreintes
+  }
+
+  /** Complète les anciennes versions sans toucher aux fichiers de travail ni changer leurs ETags. */
+  completerPreuvesBilan(preuves: Map<string, { etag: string; contenu: string; dateStable?: string }>): void {
+    // Le manifeste a pu évoluer pendant les téléchargements du bilan.
+    const manifeste = this.lireManifeste()
+    let modifie = false
+    for (const [chemin, source] of preuves) {
+      const version = manifeste.empreintes[chemin]
+      if (version?.type !== 'webdav-etag' || version.valeur !== source.etag || version.preuve) continue
+      version.dateStable = source.dateStable
+      version.preuve = preuveWebDAV(chemin, source.etag, source.contenu, source.dateStable)
+      modifie = true
+    }
+    if (modifie) this.ecrireManifeste(manifeste)
   }
 
   /** Donne accès au client aux services Nextcloud qui ne passent pas encore par un port. */

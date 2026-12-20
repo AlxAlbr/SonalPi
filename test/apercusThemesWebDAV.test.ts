@@ -168,6 +168,32 @@ describe('aperçus de thèmes depuis WebDAV', () => {
     expect(b.serveur.contenuDe('entretiens/e1.json')).toBe(ancien)
   })
 
+  test('ne retélécharge que les versions modifiées ou non vérifiées et relit tout à la reprise', async () => {
+    const b = banc()
+    const lectures = () => b.requetes.splice(0).map(chemin).filter(p => p.includes('/entretiens/')).map(p => p.split('/').at(-1))
+    const versions = () => ['e1.json', 'e2.json'].map(nom => ({ chemin: nom, dossier: false,
+      etag: b.serveur.etagDe(`entretiens/${nom}`)!, lectureAutorisee: true }))
+    const liste = vi.spyOn(b.client, 'propfind').mockImplementation(async () => versions())
+    const initial = await b.apercus.analyser(transfert)
+    expect(lectures()).toEqual(['e1.json', 'e2.json'])
+    const suivant = await b.apercus.analyser(transfert)
+    expect(suivant.operationId).not.toBe(initial.operationId)
+    expect(liste).toHaveBeenCalledExactlyOnceWith('entretiens', true)
+    expect(lectures()).toEqual([])
+    b.serveur.poser('entretiens/e1.json', JSON.stringify(entretien()).replace('Un extrait', 'Autre extrait'))
+    const change = await b.apercus.analyser(transfert)
+    expect(b.apercus.details(change.operationId, 'e1').codages[0].extrait).toBe('Autre ')
+    expect(lectures()).toEqual(['e1.json'])
+    const droits = versions()
+    droits[1].lectureAutorisee = false
+    liste.mockResolvedValueOnce(droits)
+    await b.apercus.analyser(transfert)
+    expect(lectures()).toEqual(['e2.json'])
+    await b.apercus.analyser(transfert, undefined, {})
+    expect(lectures()).toEqual(['e1.json', 'e2.json'])
+    expect(liste).toHaveBeenCalledTimes(3)
+  })
+
   test('les choix recalculent les fichiers à modifier, avec identités distinctes par entretien', async () => {
     const b = banc()
     const d = division()

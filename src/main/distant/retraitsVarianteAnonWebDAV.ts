@@ -1,18 +1,18 @@
 import { randomUUID } from 'node:crypto'
-import { ouvrirBilanWebDAV } from './bilanAnonWebDAV'
+import { decoderCorpusAnon, decoderEntretienAnon, lireInventaireRetraitWebDAV, lireSourceAnonWebDAV,
+  type InstantaneAnonWebDAV as Instantane, type ModeInventaire } from './inventaireAnonWebDAV'
+import type { SourceBilanWebDAV as Lecture } from './bilanAnonWebDAV'
 import { ErreurHttp, type ClientWebDAV } from '../webdav/client'
 import { ProviderFilesLock } from '../verrous/providerFilesLock'
 import type { ContenuVerrou, VerrouProvider } from '../verrous/types'
-import { FORMAT_VERSION, type CorpusFichier, type EntretienFichier } from '../../shared/format'
+import type { CorpusFichier, EntretienFichier } from '../../shared/format'
 import { inventorierRetraitVarianteAnon, preparerRetraitVarianteAnon, type ApercuRetraitVarianteAnon, type BilanRetraitVarianteDistant, type DemandeRetraitVarianteAnon, type SuiviRetraitVarianteAnon } from '../../shared/corpus/retraitVarianteAnon'
 import { lireBarriereRetraitVarianteAnon } from '../../shared/corpus/barriereRetraitVarianteAnon'
 import { verifierBarriereDissociationWebDAV } from '../../shared/corpus/barriereDissociationWebDAV'
 import { JournalRetraitVarianteAnonWebDAV, barriereRetraitVarianteWebDAV, egauxRetraitVarianteWebDAV as egaux, type LotRetraitVarianteWebDAV, type EnvoiRetraitVarianteWebDAV } from './journalRetraitVarianteAnonWebDAV'
-import { etagImportWebDAVFort, idImportWebDAVSain } from './journalCorrespondancesWebDAV'
 import { empreinteCorrespondance } from '../tablesCorrespondance'
 import { messageRefusOperation } from './messagesVerrou'
 
-interface Lecture { contenu: string; etag: string }
 type Verrou = { provider: VerrouProvider; chemin: string; echeance?: number; preuve?: ContenuVerrou }
 export type EtapeRetraitVarianteWebDAV = 'preparation' | 'application' | 'suivi'
 interface Dependances {
@@ -23,14 +23,9 @@ interface Dependances {
   miroir: (chemin: string, contenu: string, etag: string) => void; maintenant?: () => number
   verifierContexte?: (etape: EtapeRetraitVarianteWebDAV) => void
 }
-interface Instantane {
-  corpus: CorpusFichier; sourceCorpus: Lecture
-  entretiens: Array<{ id: string; titre: string; data?: EntretienFichier; source?: Lecture }>
-}
 const sources = (s: Instantane) => s.entretiens.map((e) => ({ id: e.id, titre: e.titre, data: e.data }))
 const memeDroit = (a: ContenuVerrou | undefined, b: ContenuVerrou | null) => !!a && !!b
   && a.userId === b.userId && a.machineId === b.machineId && a.sessionId === b.sessionId && a.acquiredAt === b.acquiredAt
-class InventaireTropGrand extends Error {}
 
 /** Remplace les seuls choix liés consentis ; les non-cibles et les états restent intacts. */
 export class RetraitsVarianteAnonWebDAV {
@@ -87,7 +82,7 @@ export class RetraitsVarianteAnonWebDAV {
     if (this.lireSuivi()) throw new Error('Un retrait de variante reste à reprendre.')
     this.enCours = true
     try {
-      const s = await this.lireInventaire(undefined, true)
+      const s = await this.lireInventaire('apercu')
       if (s.corpus.retraitVarianteAnon !== undefined || s.corpus.suppressionAnon !== undefined || s.corpus.dissociationAnon !== undefined) throw new Error('Une opération publiée est déjà engagée.')
       return this.memoriser(s, demande)
     } finally { this.enCours = false }
@@ -127,15 +122,16 @@ export class RetraitsVarianteAnonWebDAV {
     if (!j && this.lireSuivi()) throw new Error('Un retrait de variante reste à reprendre.')
     this.enCours = true
     try {
+      const ids = new Set(p.plan.entretiens.map(e => e.id))
+      const mode = p.reprise ? 'reprise' : { cibles: ids }
       await this.avecVerrous([], async (maintenir, garantir) => {
-        const frais = await this.lireInventaire(maintenir)
+        const frais = await this.lireInventaire(mode, maintenir)
         this.verifierContexte('application')
         if (p.expire <= this.maintenant()) throw new Error('Le bilan de retrait a expiré. Recalculez-le.')
         if (!egaux(frais.corpus, p.instantane.corpus) || frais.sourceCorpus.etag !== p.instantane.sourceCorpus.etag) throw new Error('Le corpus a changé depuis le bilan. Recalculez le retrait.')
         if (j) { this.verifierCorpus(j, frais.corpus); this.verifierAcquis(j, frais) }
         const controle = inventorierRetraitVarianteAnon(this.corpusDePreparation(frais.corpus), sources(frais), p.plan.inventaire.demande)
         if (!controle.faisable) throw new Error('L’inventaire publié présente des obstacles. Aucun remplacement autorisé.')
-        const ids = new Set(p.plan.entretiens.map((e) => e.id))
         if (controle.entretiens.some((e) => e.annotations && !ids.has(e.id))) throw new Error('De nouveaux usages exigent un nouveau bilan et consentement.')
         if (!j) j = { version: 1, destination: this.destination, operationId: `retrait-variante-${randomUUID()}`, demande: structuredClone(p.plan.inventaire.demande),
           corpusAvant: this.corpusDePreparation(frais.corpus), barriereConfirmee: false, varianteRetiree: false, miroirComplet: true, cibles: [], nouvellesCibles: [] }
@@ -177,7 +173,7 @@ export class RetraitsVarianteAnonWebDAV {
         }
       }
       await this.avecVerrous([], async (maintenir, garantir) => {
-        const final = await this.lireInventaire(maintenir)
+        const final = await this.lireInventaire(mode, maintenir)
         this.verifierCorpus(j!, final.corpus); this.verifierAcquis(j!, final)
         const controle = inventorierRetraitVarianteAnon(this.corpusDePreparation(final.corpus), sources(final), j!.demande)
         j!.nouvellesCibles = controle.entretiens.filter((e) => e.annotations && !j!.cibles.some((c) => c.id === e.id && c.etat === 'a-faire')).map((e) => e.id)
@@ -378,52 +374,12 @@ export class RetraitsVarianteAnonWebDAV {
       }
     }
   }
-  private async lireInventaire(maintenir?: () => Promise<void>, premierBilan = false): Promise<Instantane> {
-    await maintenir?.()
-    const premier = await this.lire('corpus.crp'), corpus = this.corpus(premier.contenu)
-    const bilan = premierBilan ? await ouvrirBilanWebDAV(this.deps.client) : null
-    const entretiens: Instantane['entretiens'] = []
-    let octets = Buffer.byteLength(premier.contenu)
-    if (octets > 64 * 1024 * 1024) throw new InventaireTropGrand('L’inventaire de retrait dépasse 64 Mio.')
-    for (const [id, membre] of Object.entries(corpus.membership)) {
-      await maintenir?.()
-      try {
-        if (!idImportWebDAVSain(id)) throw new Error()
-        const source = bilan?.retrouver(id) ?? await this.lire(`entretiens/${id}.json`)
-        octets += Buffer.byteLength(source.contenu)
-        if (octets > 64 * 1024 * 1024) throw new InventaireTropGrand('L’inventaire de retrait dépasse 64 Mio.')
-        entretiens.push({ id, titre: membre.titre ?? id, data: this.entretien(source.contenu), source })
-        bilan?.noter(id, source)
-      } catch (e) {
-        if (e instanceof InventaireTropGrand) throw e
-        entretiens.push({ id, titre: membre.titre ?? id })
-      }
-    }
-    await maintenir?.()
-    const dernier = await this.lire('corpus.crp')
-    if (dernier.etag !== premier.etag || dernier.contenu !== premier.contenu) throw new Error('Le corpus a changé pendant l’inventaire. Recalculez le retrait.')
-    bilan?.terminer(entretiens.length)
-    return { corpus, sourceCorpus: dernier, entretiens }
+  private lireInventaire(mode: ModeInventaire = 'reprise', maintenir?: () => Promise<void>) {
+    return lireInventaireRetraitWebDAV(this.deps.client, 'retrait', mode, maintenir)
   }
-  private async lire(chemin: string): Promise<Lecture> {
-    const source = await this.deps.client.getTexteAvecEtag(chemin)
-    if (!etagImportWebDAVFort(source.etag)) throw new Error('Le serveur ne fournit pas d’ETag fort : retrait refusé.')
-    return { contenu: source.contenu, etag: source.etag }
-  }
-  private corpus(contenu: string): CorpusFichier {
-    try {
-      const data = JSON.parse(contenu) as CorpusFichier
-      if (data?.formatVersion !== FORMAT_VERSION || !data.membership || typeof data.membership !== 'object' || Array.isArray(data.membership) || !data.reglesAnon) throw new Error()
-      return data
-    } catch { throw new Error('Le corpus publié n’est pas pris en charge.') }
-  }
-  private entretien(contenu: string): EntretienFichier {
-    try {
-      const data = JSON.parse(contenu) as EntretienFichier
-      if (data?.formatVersion !== FORMAT_VERSION || !Array.isArray(data.annotations)) throw new Error()
-      return data
-    } catch { throw new Error('L’entretien publié n’est pas pris en charge.') }
-  }
+  private lire(chemin: string) { return lireSourceAnonWebDAV(this.deps.client, chemin, 'retrait') }
+  private readonly corpus = decoderCorpusAnon
+  private readonly entretien = decoderEntretienAnon
   private serialiser(data: unknown, avant: string) {
     const contenu = JSON.stringify(data, null, 2)
     // Nextcloud peut conserver un ETag à taille et date identiques.

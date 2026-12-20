@@ -50,7 +50,7 @@ function banc(options: { membres?: string[]; maxApercus?: number; maintenant?: (
     if (chemin === 'tree') {
       const path = url.searchParams.get('path')!
       return Response.json(Object.keys(snapshot).filter((p) => p.startsWith(`${path}/`)).map((p) => ({
-        id: SHA, path: p, name: p.split('/').at(-1), type: 'blob', mode: '100644',
+        id: createHash('sha1').update(snapshot[p]).digest('hex'), path: p, name: p.split('/').at(-1), type: 'blob', mode: '100644',
       })))
     }
     if (chemin.startsWith('files/')) {
@@ -59,7 +59,7 @@ function banc(options: { membres?: string[]; maxApercus?: number; maintenant?: (
       const contenu = snapshot[path]
       if (contenu === undefined) return new Response(null, { status: 404 })
       return brut ? new Response(contenu) : Response.json({ file_path: path, content: Buffer.from(contenu).toString('base64'),
-        encoding: 'base64', last_commit_id: SHA, execute_filemode: false })
+        encoding: 'base64', blob_id: createHash('sha1').update(contenu).digest('hex'), last_commit_id: SHA, execute_filemode: false })
     }
     return new Response(null, { status: 404 })
   })
@@ -103,6 +103,28 @@ describe('aperçus des opérations de thèmes GitLab', () => {
     expect(lireLocal).not.toHaveBeenCalled()
     expect(readFileSync(join(b.dir, 'corpus.crp'), 'utf8')).toBe('miroir périmé')
     expect(b.service.details(a.operationId, 'e1').codages[1]).toMatchObject({ orphelin: true, extrait: '' })
+  })
+
+  test('réutilise les textes vérifiés, mais pas les droits observés ni les lectures de reprise', async () => {
+    const b = banc()
+    const lectures = () => b.requetes.splice(0).flatMap(({ url }) => {
+      const nom = /\/files\/donnees\/entretiens\/(.+)$/.exec(decodeURIComponent(url.pathname))
+      return nom ? [nom[1]] : []
+    })
+    const initial = await b.service.analyser(transfert)
+    expect(lectures()).toEqual(['e1.json', 'e2.json'])
+    b.locaux.push('e2')
+    const suivant = await b.service.analyser(transfert)
+    expect(suivant.operationId).not.toBe(initial.operationId)
+    expect(suivant.disponibiliteGitLab?.entretiens[1].etat).toBe('session-locale')
+    expect(b.observer).toHaveBeenCalledTimes(2)
+    expect(lectures()).toEqual([])
+    b.nouvelleTete({ ...b.fichiers, 'donnees/entretiens/e1.json': entretien().replace('Passage', 'Nouveau') })
+    const change = await b.service.analyser(transfert)
+    expect(b.service.details(change.operationId, 'e1').codages[0].extrait).toBe('Nouv')
+    expect(lectures()).toEqual(['e1.json'])
+    await b.service.analyser(transfert, undefined, {})
+    expect(lectures()).toEqual(['e1.json', 'e2.json'])
   })
 
   test('la division observe les choix effectifs, sans demander la fermeture des autres entretiens', async () => {

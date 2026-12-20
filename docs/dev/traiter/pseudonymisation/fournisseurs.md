@@ -143,6 +143,26 @@ WebDAV ne fournit pas d’atomicité commune à plusieurs fichiers. Un lot peut 
 être partiellement publié. Les succès confirmés restent acquis et la reprise ne
 traite que les éléments restants.
 
+Le **renommage, la dissociation, la suppression et le retrait de variante**
+partagent `distant/inventaireAnonWebDAV.ts`. Lors d’une nouvelle opération,
+ils refont deux inventaires complets sous réservation du corpus : avant la première
+publication et après le traitement des cibles. Les cibles sont téléchargées à chaque fois.
+Les autres textes publiés en mémoire peuvent être réutilisés si le dossier confirme
+leur version et leur droit de lecture. `verifierVersionsPublieesWebDAV()` applique les
+[mêmes précautions que pour les locuteurs](../locuteurs/fournisseurs.md#corrections-webdav-depuis-le-corpus),
+notamment sur deux écritures de même taille dans la même seconde. Une seconde
+consultation du dossier vérifie les textes réutilisés après la lecture des cibles.
+Au moindre doute, le service relit le fichier. Chaque geste garde sa politique de
+maintien des droits, appelée aux étapes de contrôle et avant chaque téléchargement,
+pas pour chaque texte en mémoire.
+
+Un nouvel usage avant la première publication exige un nouvel accord. Si le contrôle
+final révèle un nouvel usage ou reste incomplet, le lot reste partiel. Le renommage
+a déjà publié sa définition. Les trois autres gestes conservent au contraire la règle,
+ses variantes et la barrière : aucun retrait tant que l’absence d’usage n’est pas établie.
+Les lectures sous le droit de chaque cible, la confirmation après envoi et les inventaires
+de reprise restent indépendants de cette optimisation. Le cache ne prouve jamais le succès d’un envoi.
+
 Une réponse perdue est reconnue uniquement si une relecture retrouve exactement
 l’image envoyée. Retrouver l’image originale ne prouve pas que le PUT a été
 refusé : le résultat reste indéterminé et aucun rejeu n’est autorisé.

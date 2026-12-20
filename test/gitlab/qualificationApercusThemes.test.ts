@@ -49,12 +49,15 @@ describe.skipIf(!configurationPresente)('aperçus de thèmes GitLab réels à de
       expect(requetes.filter((r) => r.url.searchParams.has('ref')).every((r) => r.url.searchParams.get('ref') === sha)).toBe(true)
       expect(contexte.detailsOperationTheme(a.operationId, 'e1').codages[0].extrait).toBeTruthy()
       expect(readFileSync(cheminLocal, 'utf8')).toBe('miroir non publié')
+      const entretiensLus = requetes.map(r => decodeURIComponent(r.url.pathname)).filter(p => p.includes(`/files/${racine}/entretiens/`))
+      expect(entretiensLus).toEqual([expect.stringMatching(/\/entretiens\/e1\.json$/)])
       const d: DemandeOperationTheme = { type: 'division', source: 'source', effacerSource: false,
         cibles: ['cible', 'destination-b'],
         choix: [{ codage: { entretienId: 'e1', annotationId: 'a' }, destination: 'cible' }],
       }
       requetes.length = 0
       const division = await contexte.analyserOperationTheme(d)
+      expect(requetes.some(r => decodeURIComponent(r.url.pathname).includes(`/files/${racine}/entretiens/`))).toBe(false)
       expect(division.disponibiliteGitLab?.entretiens).toEqual([{ id: 'e1', etat: 'libre-observe' }])
       const cheminBailTiers = cheminBailRessourceGitLab(ressource)
       expect(requetes.some((r) => decodeURIComponent(r.url.pathname).includes(cheminBailTiers))).toBe(false)

@@ -1,7 +1,7 @@
 import { exigerAbsenceDissociationWebDAV } from '../../shared/corpus/barriereDissociationWebDAV'
 import { randomUUID } from 'node:crypto'
 import type { CorpusStore } from '../corpusStore'
-import { ouvrirBilanWebDAV } from './bilanAnonWebDAV'
+import { decoderCorpusAnon, lireInventaireAnonWebDAV, lireSourceAnonWebDAV, type ModeInventaire } from './inventaireAnonWebDAV'
 import { ErreurHttp, type ClientWebDAV } from '../webdav/client'
 import type { VerrouProvider } from '../verrous/types'
 import { FORMAT_VERSION, type CorpusFichier, type EntretienFichier } from '../../shared/format'
@@ -10,7 +10,7 @@ import { empreinteCorrespondance } from '../tablesCorrespondance'
 import type { InstantaneOperationTheme } from '../operationsThemes'
 import type { PreparationRenommageDistant } from '../renommagesAnon'
 import { JournalRenommageAnonWebDAV, type LotRenommageWebDAV, type EnvoiRenommageWebDAV } from './journalRenommageAnonWebDAV'
-import { idImportWebDAVSain, etagImportWebDAVFort } from './journalCorrespondancesWebDAV'
+import { etagImportWebDAVFort } from './journalCorrespondancesWebDAV'
 import { messageRefusOperation } from './messagesVerrou'
 
 type Verrou = { provider: VerrouProvider; chemin: string; echeance?: number }
@@ -28,7 +28,6 @@ const signature = (r: unknown) => {
   return JSON.stringify([regle?.id, regle?.entite, regle?.pseudos])
 }
 const sources = (s: InstantaneOperationTheme) => s.entretiens.map((e) => ({ id: e.id, titre: e.titre, data: e.ok ? e.avant : undefined }))
-class InventaireTropGrand extends Error {}
 
 /** Publie la définition puis les seules copies consenties, sans compensation ni verrouillage intégral. */
 export class RenommagesAnonWebDAV {
@@ -77,38 +76,16 @@ export class RenommagesAnonWebDAV {
   async instantane(): Promise<InstantaneOperationTheme> {
     this.exigerLibre()
     if (this.lireSuivi()) throw new Error('Un lot de renommage reste à reprendre. Relisez son suivi avant un nouveau renommage.')
-    return this.lireInventaire(undefined, true)
+    return this.lireInventaire('apercu')
   }
-  private async lireInventaire(maintenir?: () => Promise<void>, premierBilan = false): Promise<InstantaneOperationTheme> {
-    await maintenir?.()
-    const premier = await this.lire('corpus.crp')
-    const corpus = this.corpus(premier.contenu)
-    exigerAbsenceDissociationWebDAV(corpus)
-    const bilan = premierBilan ? await ouvrirBilanWebDAV(this.deps.client) : null
-    const entretiens: InstantaneOperationTheme['entretiens'] = []
-    let octets = Buffer.byteLength(premier.contenu)
-    if (octets > 64 * 1024 * 1024) throw new InventaireTropGrand('L’inventaire du renommage dépasse 64 Mio.')
-    for (const [id, membre] of Object.entries(corpus.membership)) {
-      await maintenir?.()
-      const titre = membre.titre ?? id
-      try {
-        if (!idImportWebDAVSain(id)) throw new Error()
-        const source = bilan?.retrouver(id) ?? await this.lire(`entretiens/${id}.json`)
-        octets += Buffer.byteLength(source.contenu)
-        if (octets > 64 * 1024 * 1024) throw new InventaireTropGrand('L’inventaire du renommage dépasse 64 Mio.')
+  private async lireInventaire(mode: ModeInventaire, maintenir?: () => Promise<void>): Promise<InstantaneOperationTheme> {
+    const { corpus, entretiens } = await lireInventaireAnonWebDAV<InstantaneOperationTheme['entretiens'][number]>(
+      this.deps.client, 'renommage', mode, maintenir, (id, titre, source) => {
+        if (!source) return { id, titre, ok: false, motif: 'Entretien publié indisponible ou non pris en charge.' }
         const avant = this.entretien(source.contenu)
         const data = this.deps.store.adapterEntretienOperationTheme(structuredClone(avant))
-        entretiens.push({ id, titre, ok: true, avant, data })
-        bilan?.noter(id, source)
-      } catch (e) {
-        if (e instanceof InventaireTropGrand) throw e
-        entretiens.push({ id, titre, ok: false, motif: 'Entretien publié indisponible ou non pris en charge.' })
-      }
-    }
-    await maintenir?.()
-    const dernier = await this.lire('corpus.crp')
-    if (premier.etag !== dernier.etag || premier.contenu !== dernier.contenu) throw new Error('Le corpus a changé pendant l’inventaire. Recalculez le renommage.')
-    bilan?.terminer(entretiens.length)
+        return { id, titre, ok: true, avant, data }
+      })
     return { corpus, entretiens }
   }
   private verifierRegle(j: LotRenommageWebDAV, corpus: CorpusFichier) {
@@ -133,7 +110,7 @@ export class RenommagesAnonWebDAV {
           this.confirmer(j, lecture.etag)
         })
       }
-      const instantane = await this.lireInventaire()
+      const instantane = await this.lireInventaire('reprise')
       this.verifierRegle(j, instantane.corpus)
       const corpusPublie = structuredClone(instantane.corpus)
       instantane.corpus.reglesAnon[j.demande.regleId] = { ...structuredClone(j.corpusAvant.reglesAnon[j.demande.regleId]),
@@ -150,8 +127,9 @@ export class RenommagesAnonWebDAV {
     if (!j && this.lireSuivi()) throw new Error('Un lot de renommage reste à reprendre. Relisez son suivi.')
     this.enCours = true; this.corpusGarde = { actif: true }
     try {
+      const mode = preparation.reprise ? 'reprise' : { cibles: new Set(preparation.cibles.map(c => c.id)) }
       await this.avecVerrous([], async (maintenir, garantir) => {
-        const frais = await this.lireInventaire(maintenir)
+        const frais = await this.lireInventaire(mode, maintenir)
         if (empreinteCorrespondance(frais.corpus) !== preparation.empreinteCorpus) throw new Error('Le corpus a changé depuis l’aperçu. Recalculez le renommage.')
         if (j) this.verifierRegle(j, frais.corpus)
         const virtuel = structuredClone(frais.corpus)
@@ -222,7 +200,7 @@ export class RenommagesAnonWebDAV {
         }
       }
       await this.avecVerrous([], async (maintenir) => {
-        const final = await this.lireInventaire(maintenir)
+        const final = await this.lireInventaire(mode, maintenir)
         this.verifierRegle(j!, final.corpus)
         final.corpus.reglesAnon[j!.demande.regleId] = structuredClone(j!.corpusAvant.reglesAnon[j!.demande.regleId])
         const controle = inventorierRenommageAnon(final.corpus, sources(final), j!.demande, [j!.demande.nouveauPseudo])
@@ -341,18 +319,8 @@ export class RenommagesAnonWebDAV {
       }
     }
   }
-  private async lire(chemin: string): Promise<{ contenu: string; etag: string }> {
-    const source = await this.deps.client.getTexteAvecEtag(chemin)
-    if (!etagImportWebDAVFort(source.etag)) throw new Error('Le serveur ne fournit pas d’ETag fort : renommage refusé.')
-    return { contenu: source.contenu, etag: source.etag }
-  }
-  private corpus(contenu: string): CorpusFichier {
-    try {
-      const data = JSON.parse(contenu) as CorpusFichier
-      if (data?.formatVersion !== FORMAT_VERSION || !data.membership || typeof data.membership !== 'object' || Array.isArray(data.membership) || !data.reglesAnon) throw new Error()
-      return data
-    } catch { throw new Error('Le corpus publié n’est pas pris en charge.') }
-  }
+  private lire(chemin: string) { return lireSourceAnonWebDAV(this.deps.client, chemin, 'renommage') }
+  private readonly corpus = decoderCorpusAnon
   private entretien(contenu: string): EntretienFichier {
     try {
       const data = JSON.parse(contenu) as EntretienFichier

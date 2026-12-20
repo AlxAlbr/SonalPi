@@ -5,7 +5,8 @@ import {
   type DemandeOperationTheme,
   type ApercuOperationTheme,
 } from '../../shared/corpus/themes'
-import { decoderCorpusTheme, OperationsThemesCorpus, type InstantaneOperationTheme } from '../operationsThemes'
+import { decoderCorpusTheme, OperationsThemesCorpus, type InstantaneOperationTheme, type RepriseApercuTheme } from '../operationsThemes'
+import { ouvrirBilanGitLab } from './bilanGitLab'
 import type { ResultatObservationVerrous } from '../distant/coordination'
 import { normaliserRacineGitLab } from '../distant/coffre'
 import { DepotCommitsGitLabClient } from './bailGitLab'
@@ -16,6 +17,8 @@ type Limites = Pick<ConstructorParameters<typeof OperationsThemesCorpus>[0],
   'maintenant' | 'genIdOperation' | 'dureeCacheMs' | 'maxApercus' | 'maxOctetsCache'>
 interface Options extends Limites {
   client: ClientGitLab
+  store?: { readonly repertoire: string }
+  ouvrirBilan?: (sha: string) => ReturnType<typeof ouvrirBilanGitLab>
   branche: string
   racine?: string
   adapter: (avant: EntretienFichier) => EntretienFichier
@@ -28,11 +31,11 @@ export class ApercusThemesGitLab {
   private generation = 0
   private instantane: InstantaneOperationTheme | null = null
   private readonly cache: OperationsThemesCorpus
-  private readonly depot: DepotCommitsGitLabClient
+  private readonly contexteLecture: { depot: DepotCommitsGitLabClient; store?: Options['store'] }
   private readonly racine: string
 
   constructor(private readonly options: Options) {
-    this.depot = new DepotCommitsGitLabClient(options.client)
+    this.contexteLecture = { depot: new DepotCommitsGitLabClient(options.client), store: options.store }
     this.racine = normaliserRacineGitLab(options.racine ?? '')
     const refuser = (): never => { throw new RefusOperationTheme('La publication GitLab des opérations sur les thématiques n’est pas encore livrée.') }
     this.cache = new OperationsThemesCorpus({ ...options,
@@ -53,13 +56,12 @@ export class ApercusThemesGitLab {
 
   details(operationId: string, entretienId: string) { return this.cache.details(operationId, entretienId) }
 
-  async analyser(demande: DemandeOperationTheme, precedent?: string,
-    destinationsPersistantes?: Array<{ token: string; id: string }>): Promise<ApercuOperationTheme> {
+  async analyser(demande: DemandeOperationTheme, precedent?: string, reprise?: RepriseApercuTheme): Promise<ApercuOperationTheme> {
     const capture = this.generation
     const requete = structuredClone(demande)
     const lecteur = await LecteurGitLab.depuisBranche(this.options.client, this.options.branche, this.racine)
     this.verifierGeneration(capture)
-    const preparation = await this.preparer(requete, precedent, lecteur, capture, destinationsPersistantes)
+    const preparation = await this.preparer(requete, precedent, lecteur, capture, reprise)
     const apercu = preparation.apercu
     const obstacles = [...apercu.obstacles]
     const destructive = operationThemeRetireThemes(requete)
@@ -99,22 +101,29 @@ export class ApercusThemesGitLab {
   }
 
   private async preparer(demande: DemandeOperationTheme, precedent: string | undefined,
-    lecteur: LecteurGitLab, capture: number, destinationsPersistantes?: Array<{ token: string; id: string }>) {
-    const lecture = await this.depot.lireFichier(this.chemin('corpus.crp'), lecteur.commit)
+    lecteur: LecteurGitLab, capture: number, reprise?: RepriseApercuTheme) {
+    const { depot } = this.contexteLecture
+    const bilan = reprise ? undefined : await (this.options.ouvrirBilan?.(lecteur.commit)
+      ?? ouvrirBilanGitLab(this.contexteLecture, lecteur.commit, this.chemin('entretiens')))
+    this.verifierGeneration(capture)
+    const lecture = bilan?.sourceCorpus ?? await depot.lireFichier(this.chemin('corpus.crp'), lecteur.commit)
     this.verifierGeneration(capture)
     if (!lecture) throw new RefusOperationTheme('Le corpus publié est absent de GitLab.')
     const corpus = decoderCorpusTheme(lecture.contenu)
+    let octets = Buffer.byteLength(lecture.contenu)
     const entretiens: InstantaneOperationTheme['entretiens'] = []
     for (const [id, membre] of Object.entries(corpus.membership)) {
       this.verifierGeneration(capture)
       const titre = membre?.titre ?? id
       try {
         if (!id || id === '.' || id === '..' || /[/\\\0]/.test(id)) throw new RefusOperationTheme('Identifiant d’entretien invalide dans le membership.')
-        const fichier = await this.depot.lireFichier(this.chemin(`entretiens/${id}.json`), lecteur.commit)
+        const fichier = bilan?.retrouver(id) ?? await depot.lireFichier(this.chemin(`entretiens/${id}.json`), lecteur.commit)
         this.verifierGeneration(capture)
         if (!fichier) throw new RefusOperationTheme('L’entretien publié est absent de GitLab.')
         const avant = JSON.parse(fichier.contenu) as EntretienFichier
         entretiens.push({ id, titre, ok: true, avant, data: this.options.adapter(structuredClone(avant)) })
+        octets += Buffer.byteLength(fichier.contenu)
+        bilan?.noter(id, fichier)
       } catch (e) {
         this.verifierGeneration(capture)
         const motif = e instanceof ErreurReponseTropVolumineuseGitLab
@@ -123,15 +132,16 @@ export class ApercusThemesGitLab {
         entretiens.push({ id, titre, ok: false, motif })
       }
     }
+    bilan?.terminer(lecture, entretiens.length, octets)
     this.instantane = { corpus, entretiens }
     try {
       return {
-        apercu: this.cache.analyser(demande, precedent, destinationsPersistantes),
+        apercu: this.cache.analyser(demande, precedent, reprise?.destinations),
         membres: entretiens.length,
         incomplet: entretiens.some((e) => !e.ok),
       }
     } finally {
-      // Le cache ne conserve que les empreintes et les extraits courts.
+      // Les objets décodés ne sont pas conservés avec les extraits.
       this.instantane = null
     }
   }

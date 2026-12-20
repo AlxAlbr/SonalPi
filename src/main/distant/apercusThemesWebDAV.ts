@@ -1,8 +1,10 @@
 import type { ClientWebDAV } from '../webdav/client'
+import { ouvrirBilanWebDAV } from './bilanAnonWebDAV'
 import {
   decoderCorpusTheme,
   OperationsThemesCorpus,
   type InstantaneOperationTheme,
+  type RepriseApercuTheme,
 } from '../operationsThemes'
 import type { EntretienFichier } from '../../shared/format'
 import { RefusOperationTheme, type DemandeOperationTheme } from '../../shared/corpus/themes'
@@ -44,8 +46,7 @@ export class ApercusThemesWebDAV {
     this.instantane = null
   }
 
-  async analyser(demande: DemandeOperationTheme, operationPrecedente?: string,
-    destinationsPersistantes?: Array<{ token: string; id: string }>) {
+  async analyser(demande: DemandeOperationTheme, operationPrecedente?: string, reprise?: RepriseApercuTheme) {
     if (demande?.type !== 'transfert' && demande?.type !== 'division') {
       throw new RefusOperationTheme('L’aperçu WebDAV ne prend en charge que le transfert et la division.')
     }
@@ -55,13 +56,13 @@ export class ApercusThemesWebDAV {
     }
     const capture = this.generation
     const requete = structuredClone(demande)
-    const instantane = await this.lireInstantane(capture)
+    const instantane = await this.lireInstantane(capture, !reprise)
     this.verifierGeneration(capture)
     this.instantane = instantane
     try {
-      return this.cache.analyser(requete, operationPrecedente, destinationsPersistantes)
+      return this.cache.analyser(requete, operationPrecedente, reprise?.destinations)
     } finally {
-      // Les transcriptions ne restent pas en mémoire après préparation du cache d’extraits.
+      // Les objets décodés ne sont pas conservés avec les extraits.
       this.instantane = null
     }
   }
@@ -88,10 +89,12 @@ export class ApercusThemesWebDAV {
     return { contenu: lecture.contenu, etag: lecture.etag }
   }
 
-  private async lireInstantane(capture: number): Promise<InstantaneOperationTheme> {
+  private async lireInstantane(capture: number, reutiliser: boolean): Promise<InstantaneOperationTheme> {
     this.verifierGeneration(capture)
     const avant = await this.lireFichier('corpus.crp')
     const corpus = decoderCorpusTheme(avant.contenu)
+    const bilan = reutiliser ? await ouvrirBilanWebDAV(this.client) : undefined
+    let octets = Buffer.byteLength(avant.contenu)
     const entretiens: InstantaneOperationTheme['entretiens'] = []
     for (const [id, membre] of Object.entries(corpus.membership)) {
       this.verifierGeneration(capture)
@@ -100,11 +103,13 @@ export class ApercusThemesWebDAV {
         if (!id || id === '.' || id === '..' || /[/\\\0]/.test(id)) {
           throw new RefusOperationTheme('Identifiant d’entretien invalide dans le membership.')
         }
-        const lecture = await this.lireFichier(`entretiens/${id}.json`)
+        const lecture = bilan?.retrouver(id) ?? await this.lireFichier(`entretiens/${id}.json`)
         this.verifierGeneration(capture)
         const brut = JSON.parse(lecture.contenu) as EntretienFichier
         const data = this.adapter(structuredClone(brut))
         entretiens.push({ id, titre, ok: true, avant: brut, data })
+        octets += Buffer.byteLength(lecture.contenu)
+        bilan?.noter(id, lecture)
       } catch (erreur) {
         this.verifierGeneration(capture)
         entretiens.push({ id, titre, ok: false, motif: erreur instanceof Error ? erreur.message : String(erreur) })
@@ -116,6 +121,8 @@ export class ApercusThemesWebDAV {
     if (avant.etag !== apres.etag || avant.contenu !== apres.contenu) {
       throw new RefusOperationTheme('Le corpus distant a changé pendant l’inventaire : recalculez l’aperçu.')
     }
+    // Le budget des textes en mémoire ne limite pas la taille du corpus analysable.
+    if (octets <= 64 * 1024 * 1024) bilan?.terminer(entretiens.length)
     return { corpus, entretiens }
   }
 }

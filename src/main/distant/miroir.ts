@@ -76,7 +76,7 @@ export class MiroirDistant {
     return join(this.dirLocal, '.manifeste.json')
   }
 
-  private lireManifeste(): ManifesteMiroir {
+  protected lireManifeste(): ManifesteMiroir {
     let brut: unknown
     try {
       brut = JSON.parse(readFileSync(this.fichierManifeste, 'utf8'))
@@ -131,7 +131,7 @@ export class MiroirDistant {
     )
   }
 
-  private ecrireManifeste(m: ManifesteMiroir): void {
+  protected ecrireManifeste(m: ManifesteMiroir): void {
     this.installationLocale.enregistrerManifeste(m)
   }
 
@@ -195,7 +195,9 @@ export class MiroirDistant {
           this.memeEmpreinte(manifeste.empreintes[entree.chemin], entree.empreinte) &&
           existsSync(join(this.dirLocal, entree.chemin))
         ) continue
-        const contenu = await lecture.lireTexte(entree.chemin)
+        const versionnee = entree.chemin.startsWith('entretiens/') && lecture.lireTexteAvecEmpreinte
+          ? await lecture.lireTexteAvecEmpreinte(entree.chemin) : undefined
+        const contenu = versionnee?.contenu ?? await lecture.lireTexte(entree.chemin)
         if (endommagee) endommages.push(entree.chemin)
         const fichierPrepare = this.installationLocale.cheminFichierPrepare(
           preparation,
@@ -204,7 +206,7 @@ export class MiroirDistant {
         writeFileSync(fichierPrepare, contenu, 'utf8')
         contenusPrepares.set(entree.chemin, contenu)
         installations.push({ chemin: entree.chemin, fichierPrepare })
-        manifesteFinal.empreintes[entree.chemin] = entree.empreinte
+        manifesteFinal.empreintes[entree.chemin] = versionnee?.empreinte ?? entree.empreinte
         telecharges.push(entree.chemin)
       }
 

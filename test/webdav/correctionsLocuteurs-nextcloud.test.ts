@@ -1,6 +1,6 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ClientWebDAV } from '../../src/main/webdav/client'
@@ -10,10 +10,13 @@ import { TransactionsCorpus } from '../../src/main/distant/transactions'
 import { ProviderFilesLock } from '../../src/main/verrous/providerFilesLock'
 import { ProviderPutConditionnel } from '../../src/main/verrous/providerPutConditionnel'
 import { fixtureLocuteursDistants } from '../fixtures/locuteursDistants'
+import { parentNextcloudLocal } from '../fixtures/nextcloudLocal'
+import { destinationCorrectionLocuteurs } from '../../src/main/distant/correctionsLocuteursWebDAV'
+import { JournalCorrectionsLocuteursWebDAV } from '../../src/main/distant/journalCorrectionsLocuteursWebDAV'
 
 async function banc(port: number, avecTiers = false) {
   const base = `http://localhost:${port}`, natif = port === 8080
-  const parent = new ClientWebDAV({ baseUrl: `${base}/remote.php/dav/files/max/MonCorpus`, identifiants: { utilisateur: 'max', motDePasse: 'max-max-1234' } })
+  const parent = parentNextcloudLocal(port)
   const dossier = `sonde/locuteurs-${randomUUID()}`
   await parent.creerDossier('sonde'); await parent.creerDossier(dossier)
   let perte = false, perdu = false, putsA = 0, finalisationBloquee = false, finalisationRetardee = false, entretienRetarde = false
@@ -57,7 +60,7 @@ async function banc(port: number, avecTiers = false) {
     return natif ? new ProviderFilesLock(autreClient, () => id) : new ProviderPutConditionnel(autreClient, () => id)
   }
   const commande = () => ({ type: 'renommerGlobal' as const, locuteurId: 'a', nom: 'Alice publiée', attendu: f.attendu() })
-  return { client, tiers, f, store, tx: recreer(), recreer, reserve, chemin: natif ? 'entretiens/A.json' : 'verrous/A.lock.json', commande,
+  return { client, tiers, dir, f, store, tx: recreer(), recreer, reserve, chemin: natif ? 'entretiens/A.json' : 'verrous/A.lock.json', commande,
     retarderFinalisation: () => { finalisationRetardee = true },
     retarderEntretien: () => { entretienRetarde = true },
     envoyerRequeteRetardee: async () => { if (!requeteRetardee) throw new Error('Requête absente'); finalisationRetardee = false; return fetch(requeteRetardee) },
@@ -67,6 +70,25 @@ async function banc(port: number, avecTiers = false) {
 for (const port of [8080, 8081]) {
   const pret = await fetch(`http://localhost:${port}/status.php`, { signal: AbortSignal.timeout(800) }).then((r) => r.ok).catch(() => false)
   describe.skipIf(!pret)(`corrections locuteurs Nextcloud réel :${port}`, () => {
+    test('les aperçus successifs ne téléchargent que les entretiens modifiés', { timeout: 120_000 }, async () => {
+      const b = await banc(port)
+      const lire = vi.spyOn(b.client, 'getTexteAvecEtag')
+      try {
+        const premier = await b.tx.lireDetailsLocuteursCorrection()
+        expect(JSON.stringify(premier.inventaire)).toBe(b.f.attendu())
+        expect(lire.mock.calls.map(([p]) => p)).toEqual(['corpus.crp', 'corpus.crp'])
+        lire.mockClear()
+        expect(await b.tx.lireDetailsLocuteursCorrection()).toEqual(premier)
+        expect(lire.mock.calls.map(([p]) => p)).toEqual(['corpus.crp', 'corpus.crp'])
+        const chemin = 'entretiens/C.json', version = await b.client.getTexteAvecEtag(chemin)
+        b.f.entretiens[2].data.participations[0].nom = 'Nouveau nom'
+        await b.client.putTexte(chemin, b.f.sources()[2].contenu, { ifMatch: version.etag! })
+        lire.mockClear()
+        expect(JSON.stringify((await b.tx.lireDetailsLocuteursCorrection()).inventaire)).toBe(b.f.attendu())
+        expect(lire.mock.calls.map(([p]) => p)).toEqual(['corpus.crp', chemin, 'corpus.crp'])
+      } finally { lire.mockRestore(); await b.nettoyer() }
+    })
+
     test('refuse les deux comptes et un autre poste du même compte, puis conserve toutes les données au renommage', { timeout: 120_000 }, async () => {
       const b = await banc(port), tiers = b.reserve('olivier', b.tiers), autrePoste = b.reserve('max', b.client)
       try {
@@ -146,15 +168,26 @@ for (const port of [8080, 8081]) {
       } finally { await b.nettoyer() }
     })
 
-    test('réponse perdue : reprise du suivi après redémarrage, vérification sans PUT puis fin sans doublon', { timeout: 120_000 }, async () => {
+    test.each([1, 2])('réponse perdue : reprise du suivi v%i après redémarrage, vérification sans PUT puis fin sans doublon', { timeout: 120_000 }, async version => {
       const b = await banc(port)
       try {
         b.perdre(); const avant = b.putsA()
         await expect(b.tx.corrigerLocuteurs(b.commande())).rejects.toThrow('doit être vérifié')
         const suivi = b.tx.lireSuiviCorrectionLocuteurs()!; expect(suivi.etat).toBe('a-verifier')
+        const fichier = join(b.dir, '.corrections-locuteurs-webdav.json')
+        if (version === 1) {
+          const destination = destinationCorrectionLocuteurs(b.client.config.baseUrl, 'max')
+          const ancien = new JournalCorrectionsLocuteursWebDAV(b.dir, destination).lire()!
+          const c = b.f.sources().find(s => s.id === 'C')!
+          ancien.sources.push({ id: c.id, avant: c.contenu, apres: c.contenu })
+          const { plan } = JSON.parse(readFileSync(fichier, 'utf8'))
+          writeFileSync(fichier, JSON.stringify(ancien))
+          rmSync(join(b.dir, `.corrections-locuteurs-webdav.plan-${plan}.json`))
+        }
         await expect(b.tx.executer(() => b.store.ajouterCategorie('Interdite'))).rejects.toThrow('reste à terminer')
         const repris = b.recreer()
         await repris.reconcilierCorrectionLocuteurs(suivi.operationId)
+        expect(JSON.parse(readFileSync(fichier, 'utf8')).version).toBe(2)
         expect(b.putsA()).toBe(avant + 1)
         await repris.reprendreCorrectionLocuteurs(suivi.operationId)
         expect(b.putsA()).toBe(avant + 1)

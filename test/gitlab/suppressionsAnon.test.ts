@@ -9,6 +9,7 @@ import { verifierReferencesDefinitions, exigerAbsenceDissociationGitLab } from '
 import { PublieurGitLab } from '../../src/main/gitlab/publication'
 import { reprendreOperationsGitLab } from '../../src/main/gitlab/reprise'
 import { preparerContexteGitLabLectureSeule } from '../../src/main/gitlab/contexte'
+import { ClientGitLab } from '../../src/main/gitlab/client'
 import { lireBarriereSuppressionAnon } from '../../src/shared/corpus/barriereSuppressionAnon'
 import { exigerAbsenceDissociationWebDAV, verifierBarriereDissociationWebDAV } from '../../src/shared/corpus/barriereDissociationWebDAV'
 import { fixtureSuppressionAnonGitLab } from '../fixtures/suppressionAnonGitLab'
@@ -34,6 +35,8 @@ describe('suppression GitLab — moteur non activé dans l’application', () =>
     const tete = vi.spyOn(depot, 'resoudreTete')
     const premier = await b.preparer()
     expect(depot.lectures.size).toBe(4)
+    expect(inventorierBlobs).toHaveBeenCalledTimes(1)
+    inventorierBlobs.mockClear()
     depot.lectures.clear()
     premier.regle.pseudos = ['Faux']
     const suivant = await b.preparer()
@@ -141,7 +144,7 @@ describe('suppression GitLab — moteur non activé dans l’application', () =>
     await expect(application).rejects.toThrow('expiré'); expect(commits(b)).toHaveLength(0)
   })
   test('corpus changé avant application : aucun changement publié', async () => {
-    const b = banc(), p = await b.preparer(); b.changerCorpus((c) => { c.titre = 'Concurrent' })
+    const b = banc(), p = await b.preparer(); b.changerCorpus((c) => { c.nom = 'Concurrent' })
     await expect(b.service.appliquer(p.token, true)).rejects.toThrow('corpus a changé')
     expect(commits(b)).toHaveLength(0)
   })
@@ -184,7 +187,7 @@ describe('suppression GitLab — moteur non activé dans l’application', () =>
     const b = banc(); b.sessions.push('e2'); await appliquer(b); b.sessions.length = 0
     b.changerCorpus((c) => {
       Object.defineProperty(c.membership, '__proto__', { value: structuredClone(c.membership.e1), enumerable: true })
-      c.ordreEntretiens.push('__proto__')
+      c.ordreEntretiens = [...(c.ordreEntretiens ?? []), '__proto__']
     })
     b.depot.deposerHorsProtocole('racine/entretiens/__proto__.json', JSON.stringify(b.sources[0].data))
     const p = await b.service.preparerReprise(b.service.lireSuivi()!.operationId)
@@ -352,9 +355,10 @@ describe('suppression GitLab — moteur non activé dans l’application', () =>
   test('journal invalide à la réouverture : refus avant toute lecture réseau', async () => {
     const b = banc(); b.sessions.push('e2'); await appliquer(b)
     writeFileSync(fichierJournal(b), '{invalide')
-    b.depot.lectures.clear()
-    await expect(preparerContexteGitLabLectureSeule({ id: 'destination', client: b.depot, branche: 'main', racine: 'racine', dirLocal: b.dir })).rejects.toThrow('journal de suppression')
-    expect(b.depot.lectures.size).toBe(0)
+    const reseau = vi.fn<typeof fetch>()
+    const client = new ClientGitLab({ urlInstance: 'https://gitlab.test', projetId: 1, autorisation: { type: 'jeton-prive', jeton: 'test' } }, reseau)
+    await expect(preparerContexteGitLabLectureSeule({ id: 'destination', client, branche: 'main', racine: 'racine', dirLocal: b.dir })).rejects.toThrow('journal de suppression')
+    expect(reseau).not.toHaveBeenCalled()
     expect(readFileSync(join(b.dir, 'entretiens/e2.json'), 'utf8')).toContain('miroir-périmé')
   })
 })

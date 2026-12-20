@@ -1,4 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { configuration, configurationPresente, contenuDe, creerRacine, definirPrefixeBanc, lireFichier, nettoyer, ouvrirSession, pile } from './qualificationBanc'
 import { fixtureLocuteursDistants } from '../fixtures/locuteursDistants'
 import { inventorierLocuteurs } from '../../src/shared/corpus/inventaireLocuteurs'
@@ -19,6 +21,32 @@ definirPrefixeBanc('corrections-locuteurs')
 const decrire = configurationPresente ? describe : describe.skip
 
 decrire('corrections des locuteurs sur GitLab réel', () => {
+  it('les aperçus successifs ne téléchargent que les entretiens modifiés', { timeout: 120_000 }, async () => {
+    const f = fixtureLocuteursDistants(), racine = await creerRacine('apercu', { corpus: f.corpus })
+    const alice = pile({ racine, jeton: configuration.token1 as string, userId: 'user1', sessionId: 'alice' })
+    const lire = vi.spyOn(alice.depot, 'lireFichier')
+    try {
+      const { id } = await alice.depot.publierCommit('main', 'Qualification : locuteurs', f.sources().map(s => ({ action: 'create', file_path: `${racine}/entretiens/${s.id}.json`, content: s.contenu })))
+      for (const s of f.sources()) writeFileSync(join(alice.store.repertoire, `entretiens/${s.id}.json`), s.contenu)
+      const local = join(alice.store.repertoire, 'entretiens/A.json')
+      const saisie = readFileSync(local, 'utf8').replace('Alice', 'Aline')
+      writeFileSync(local, saisie)
+      const premier = await alice.transactions.lireDetailsLocuteurs()
+      expect(JSON.stringify(premier.inventaire)).toBe(f.attendu())
+      expect(lire.mock.calls.map(([p]) => p)).toEqual([`${racine}/corpus.crp`, `${racine}/entretiens/A.json`])
+      expect(readFileSync(local, 'utf8')).toBe(saisie)
+      lire.mockClear()
+      expect(await alice.transactions.lireDetailsLocuteurs()).toEqual(premier)
+      expect(lire.mock.calls.filter(([p]) => p.includes('/entretiens/'))).toEqual([])
+      const chemin = `${racine}/entretiens/C.json`
+      f.entretiens[2].data.participations[0].nom = 'Nouveau nom'
+      await alice.depot.publierCommit('main', 'Qualification : nom local', [{ action: 'update', file_path: chemin, last_commit_id: id, content: f.sources()[2].contenu }])
+      lire.mockClear()
+      expect(JSON.stringify((await alice.transactions.lireDetailsLocuteurs()).inventaire)).toBe(f.attendu())
+      expect(lire.mock.calls.map(([p]) => p)).toEqual([`${racine}/corpus.crp`, chemin])
+    } finally { lire.mockRestore(); nettoyer(alice) }
+  })
+
   it('refuse une édition tierce puis renomme dans les entretiens en conservant les données', { timeout: 120_000 }, async () => {
     const f = fixtureLocuteursDistants(), racine = await creerRacine('renommage', { corpus: f.corpus })
     const alice = pile({ racine, jeton: configuration.token1 as string, userId: 'user1', sessionId: 'alice' })

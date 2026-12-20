@@ -1,6 +1,6 @@
 /** Empreinte de contenu utilisée pour comparer deux lectures, jamais comme garde d'écriture. */
 export type EmpreinteLectureDistante =
-  | { type: 'webdav-etag'; valeur: string }
+  | { type: 'webdav-etag'; valeur: string; preuve?: string; dateStable?: string }
   | { type: 'gitlab-blob'; valeur: string }
 
 /** Entrée d'un inventaire limité aux enfants directs d'un dossier. */
@@ -15,4 +15,6 @@ export interface EntreeLectureDistante {
 export interface LectureDistante {
   inventorier(dossierRelatif: string): Promise<EntreeLectureDistante[]>
   lireTexte(cheminRelatif: string): Promise<string>
+  /** Sur un serveur mutable, la version de l’inventaire peut déjà être dépassée. */
+  lireTexteAvecEmpreinte?(chemin: string): Promise<{ contenu: string; empreinte: EmpreinteLectureDistante | null }>
 }

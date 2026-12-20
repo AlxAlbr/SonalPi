@@ -1,13 +1,50 @@
-import { chmodSync, existsSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { createHash, randomUUID } from 'node:crypto'
+import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { synchroniserDossier } from '../synchronisationDossier'
+import { construirePlanLocuteurs, progressionLocuteurs, referencesLocuteurs, restaurerPlanLocuteurs,
+  type PlanLocuteurs, type ProgressionLocuteurs, type TemoinLocuteurs } from './planCorrectionsLocuteursWebDAV'
 import { validerCorpusNatif, validerEntretienNatif } from '../../shared/natif/validation'
 import { planRetraitAliasDistant, type CommandeRetraitAliasDistant } from '../retraitAliasDistant'
 import { membresLocuteursRegle } from '../../shared/natif/lectureCas'
 import type { IdentiteCorrectionSession } from './sessionCorrectionLocuteurs'
 import { validerOperationNommageLocuteurs, type OperationNommageLocuteurs, validerCommandeCorrectionLocuteurs, type CommandeCorrectionLocuteurs } from '../../shared/corpus/contratsLocuteurs'
 
-export const MAX_ENTRETIENS_CORRECTION_WEBDAV = 100
 const MAX_OCTETS_JOURNAL = 128 * 1024 * 1024
+
+interface EtatCorrection extends ProgressionLocuteurs {
+  version: 2
+  destination: string
+  operationId: string
+  plan?: string
+}
+
+function empreinte(contenu: string): string {
+  return createHash('sha256').update(contenu).digest('hex')
+}
+
+function lirePrive(fichier: string): string {
+  if (statSync(fichier).size > MAX_OCTETS_JOURNAL) throw new Error('Suivi trop volumineux')
+  return readFileSync(fichier, 'utf8')
+}
+
+function ecrirePrive(fichier: string, contenu: string): void {
+  if (Buffer.byteLength(contenu) > MAX_OCTETS_JOURNAL) throw new Error('Cette correction est trop volumineuse pour être conservée et reprise en sécurité.')
+  const temporaire = `${fichier}.${randomUUID()}.tmp`
+  try {
+    writeFileSync(temporaire, contenu, { encoding: 'utf8', mode: 0o600, flag: 'wx', flush: true })
+    renameSync(temporaire, fichier)
+    synchroniserDossier(dirname(fichier))
+  } catch (e) {
+    rmSync(temporaire, { force: true })
+    throw e
+  }
+}
+
+function versionFichier(fichier: string): string {
+  const s = statSync(fichier, { bigint: true })
+  return `${s.dev}:${s.ino}:${s.size}:${s.mtimeNs}:${s.ctimeNs}`
+}
 
 export interface FichierCorrectionLocuteurs {
   chemin: string
@@ -17,6 +54,7 @@ export interface FichierCorrectionLocuteurs {
   retoursReprise?: number
 }
 
+/** Le service manipule les mêmes étapes que dans l’ancien suivi monofichier. */
 export interface JournalCorrectionLocuteursWebDAV {
   version: 1
   destination: string
@@ -40,33 +78,97 @@ export function idSourceLocuteursValide(id: unknown): id is string {
   return typeof id === 'string' && !!id && id !== '.' && id !== '..' && !/[/\\\0]/.test(id)
 }
 
-/** Conserve les candidats avant leur publication, dans un fichier privé de la destination. */
+/** Le plan est durable avant le premier envoi. Seule la progression change ensuite. */
 export class JournalCorrectionsLocuteursWebDAV {
   private readonly fichier: string
-  constructor(dir: string, private readonly destination: string) {
+  private readonly plans = new WeakMap<JournalCorrectionLocuteursWebDAV, { id: string; version: string; controle: string }>()
+  constructor(private readonly dir: string, private readonly destination: string) {
     this.fichier = join(dir, '.corrections-locuteurs-webdav.json')
   }
 
-  lire(): JournalCorrectionLocuteursWebDAV | null {
+  private cheminPlan(id: string): string {
+    if (typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id)) throw new Error('Référence de plan invalide.')
+    return join(this.dir, `.corrections-locuteurs-webdav.plan-${id}.json`)
+  }
+
+  private lireEtat(): (EtatCorrection & { controle: string }) | JournalCorrectionLocuteursWebDAV | null {
     if (!existsSync(this.fichier)) return null
+    const valeur = JSON.parse(lirePrive(this.fichier))
+    if (valeur?.version === 1) return this.valider(valeur)
+    const { controle, ...etat } = valeur
+    if (etat.version !== 2 || etat.destination !== this.destination || !idSourceLocuteursValide(etat.operationId)
+      || empreinte(JSON.stringify(etat)) !== controle) throw new Error('Progression invalide.')
+    return valeur
+  }
+
+  lire(): JournalCorrectionLocuteursWebDAV | null {
     try {
-      if (statSync(this.fichier).size > MAX_OCTETS_JOURNAL) throw new Error('Suivi trop volumineux')
-      return this.valider(JSON.parse(readFileSync(this.fichier, 'utf8')))
+      const etat = this.lireEtat()
+      if (!etat || etat.version === 1) return etat
+      if (etat.plan === undefined) {
+        if ((etat.termine === true || etat.abandonne === true) && etat.envoi === undefined && !etat.verrouCorpus) return null
+        throw new Error('Plan de correction absent.')
+      }
+      const fichier = this.cheminPlan(etat.plan)
+      const version = versionFichier(fichier), contenu = lirePrive(fichier)
+      if (empreinte(contenu) !== etat.plan || versionFichier(fichier) !== version) throw new Error('Plan de correction altéré.')
+      const plan: PlanLocuteurs = JSON.parse(contenu)
+      if (plan.operationId !== etat.operationId || plan.destination !== etat.destination) throw new Error('Plan étranger.')
+      const j = this.valider(restaurerPlanLocuteurs(plan, etat), plan.temoins)
+      this.plans.set(j, { id: etat.plan, version, controle: etat.controle })
+      return j
+    } catch { throw new Error('Le suivi des corrections des locuteurs est illisible ou incompatible. Aucune publication n’est autorisée ; conservez ce dossier pour l’assistance.') }
+  }
+
+  ecrire(j: JournalCorrectionLocuteursWebDAV): void {
+    const precedent = this.lireEtat()
+    const ancienPlan = precedent?.version === 2 ? precedent.plan : undefined
+    const actif = this.plans.get(j)
+    if (actif) {
+      if (precedent?.version !== 2 || precedent.controle !== actif.controle || ancienPlan !== actif.id
+        || versionFichier(this.cheminPlan(actif.id)) !== actif.version) {
+        throw new Error('Le suivi de la correction a changé. Aucun nouvel envoi autorisé.')
+      }
+      this.validerProgression(j)
+    } else {
+      this.valider(j)
+      if (precedent && !precedent.termine && !precedent.abandonne
+        && (precedent.version !== 1 || precedent.operationId !== j.operationId)) throw new Error('Une autre correction reste à terminer.')
     }
-    catch { throw new Error('Le suivi des corrections des locuteurs est illisible ou incompatible. Aucune publication n’est autorisée ; conservez ce dossier pour l’assistance.') }
+    // Une session peut encore avoir besoin des deux versions après redémarrage.
+    const conserver = !j.abandonne && (!j.termine || !!j.sessionLocale)
+    let plan: { id: string; version: string } | undefined = conserver ? actif : undefined
+    if (!plan && conserver) {
+      const contenu = JSON.stringify(construirePlanLocuteurs(j)), id = empreinte(contenu)
+      const fichier = this.cheminPlan(id)
+      ecrirePrive(fichier, contenu)
+      plan = { id, version: versionFichier(fichier) }
+    }
+    const etat: EtatCorrection = { version: 2, destination: j.destination, operationId: j.operationId,
+      plan: plan?.id, ...progressionLocuteurs(j) }
+    const controle = empreinte(JSON.stringify(etat))
+    try {
+      ecrirePrive(this.fichier, JSON.stringify({ ...etat, controle }))
+    } catch (e) {
+      // Après un remplacement incertain, ne retirer que les plans assurément sans référence.
+      if (plan && plan.id !== ancienPlan) {
+        try {
+          const relu = this.lireEtat()
+          if (relu?.version !== 2 || relu.plan !== plan.id) this.supprimerPlan(plan.id)
+        } catch { /* Conserver le plan si la progression ne peut plus être lue. */ }
+      }
+      throw e
+    }
+    if (plan) this.plans.set(j, { ...plan, controle })
+    if (ancienPlan && ancienPlan !== etat.plan) this.supprimerPlan(ancienPlan)
   }
 
-  ecrire(journal: JournalCorrectionLocuteursWebDAV): void {
-    this.valider(journal)
-    const temporaire = `${this.fichier}.tmp`, contenu = JSON.stringify(journal)
-    if (Buffer.byteLength(contenu) > MAX_OCTETS_JOURNAL) throw new Error('Cette correction est trop volumineuse pour être conservée et reprise en sécurité.')
-    writeFileSync(temporaire, contenu, { encoding: 'utf8', mode: 0o600, flush: true })
-    chmodSync(temporaire, 0o600); renameSync(temporaire, this.fichier)
+  private supprimerPlan(id: string): void {
+    try { rmSync(this.cheminPlan(id), { force: true }) }
+    catch { /* La progression durable ne référence plus ce fichier. */ }
   }
 
-  private valider(v: unknown): JournalCorrectionLocuteursWebDAV {
-    if (!v || typeof v !== 'object') throw new Error('Suivi invalide')
-    const j = v as JournalCorrectionLocuteursWebDAV
+  private validerProgression(j: JournalCorrectionLocuteursWebDAV): void {
     if (j.version !== 1 || j.destination !== this.destination || !idSourceLocuteursValide(j.operationId)
       || typeof j.locuteurId !== 'string' || typeof j.termine !== 'boolean'
       || (j.abandonne !== undefined && typeof j.abandonne !== 'boolean') || (j.abandonne && j.envoi !== undefined)
@@ -74,7 +176,7 @@ export class JournalCorrectionsLocuteursWebDAV {
       || (j.envoi !== undefined && (j.envoi !== j.position || j.envoi >= j.etapes.length))
       || (j.termine && (j.envoi !== undefined || j.position !== j.etapes.length))
       || typeof j.corpusAvant !== 'string' || typeof j.corpusApres !== 'string' || !Array.isArray(j.sources)
-      || j.sources.length > MAX_ENTRETIENS_CORRECTION_WEBDAV || j.etapes.length > j.sources.length + 2) throw new Error('Suivi invalide')
+      || j.etapes.length > j.sources.length + 2) throw new Error('Suivi invalide')
     if (j.neutralisation !== undefined) {
       const etape = j.etapes[j.envoi ?? -1]
       if (!etape || !Number.isSafeInteger(j.neutralisation) || j.neutralisation <= (etape.retoursReprise ?? 0)
@@ -88,11 +190,19 @@ export class JournalCorrectionsLocuteursWebDAV {
       if (!identite || typeof identite !== 'object' || !('sessionId' in identite) || typeof identite.sessionId !== 'string' || !identite.sessionId
         || !('userId' in identite) || typeof identite.userId !== 'string' || !identite.userId) throw new Error('Protection invalide')
     }
+    for (const e of j.etapes) {
+      if (e.retoursReprise !== undefined && (!Number.isSafeInteger(e.retoursReprise) || e.retoursReprise <= 0
+        || e.retoursReprise > MAX_OCTETS_JOURNAL - Buffer.byteLength(e.avant))) throw new Error('Base de reprise invalide')
+    }
+  }
+
+  private valider(j: JournalCorrectionLocuteursWebDAV, temoins: TemoinLocuteurs[] = []): JournalCorrectionLocuteursWebDAV {
+    this.validerProgression(j)
     if (j.commande?.type === 'identifierAuNommage' || j.commande?.type === 'rapprocherAuNommage' || j.commande?.type === 'renommerParticipation') {
       validerOperationNommageLocuteurs(j.commande)
       if (!j.sessionLocale || j.sessionLocale.entretienId !== j.commande.demande.entretienId) throw new Error('Session absente')
     } else if (j.commande?.type === 'retirerAlias') {
-      if (j.sessionLocale || !Number.isFinite(Date.parse(j.commande.date))) throw new Error('Retrait d’alias invalide')
+      if (temoins.length || j.sessionLocale || !Number.isFinite(Date.parse(j.commande.date))) throw new Error('Retrait d’alias invalide')
       const plan = planRetraitAliasDistant(j.corpusAvant, j.sources.map((s) => ({ id: s.id, contenu: s.avant })), j.commande)
       const attendus = new Map(plan.entretiens.map((e) => [e.id, e.apres]))
       if (JSON.stringify(JSON.parse(j.corpusApres)) !== JSON.stringify(plan.corpusApres)
@@ -102,29 +212,33 @@ export class JournalCorrectionsLocuteursWebDAV {
     } else validerCommandeCorrectionLocuteurs(j.commande)
     const avant: unknown = JSON.parse(j.corpusAvant), apres: unknown = JSON.parse(j.corpusApres)
     validerCorpusNatif(avant); validerCorpusNatif(apres)
-    const membres = Object.keys(avant.membership).sort(), recus = j.sources.map((s) => s.id).sort()
+    const membres = Object.keys(avant.membership).sort(), recus = [...j.sources, ...temoins].map(s => s.id).sort()
     const ids = j.commande.type === 'identifierAuNommage' || j.commande.type === 'renommerParticipation' ? [j.commande.demande.entretienId] : membres
-    if (JSON.stringify(membres) !== JSON.stringify(Object.keys(apres.membership).sort()) || JSON.stringify(ids) !== JSON.stringify(recus) || ids.some((id) => !membres.includes(id))
+    if (JSON.stringify(membres) !== JSON.stringify(Object.keys(apres.membership).sort()) || JSON.stringify(ids) !== JSON.stringify(recus) || ids.some(id => !Object.hasOwn(avant.membership, id))
       || new Set(recus).size !== recus.length || !recus.every(idSourceLocuteursValide)) throw new Error('Sources invalides')
-    if (j.sessionLocale && (!idSourceLocuteursValide(j.sessionLocale.entretienId) || !ids.includes(j.sessionLocale.entretienId)
-      || ![j.sessionLocale.userId, j.sessionLocale.machineId, j.sessionLocale.sessionId, j.sessionLocale.traceLocale].every((v) => typeof v === 'string' && !!v.trim()))) throw new Error('Session invalide')
+    const session = j.sessionLocale
+    if (session && (!idSourceLocuteursValide(session.entretienId) || !j.sources.some(s => s.id === session.entretienId)
+      || ![session.userId, session.machineId, session.sessionId, session.traceLocale].every((v) => typeof v === 'string' && !!v.trim()))) throw new Error('Session invalide')
     const retires = new Set(Object.keys(avant.locuteurs).filter((id) => !Object.hasOwn(apres.locuteurs, id)))
     if (Object.values(apres.cas ?? {}).some((cas) => cas.regles.flatMap(membresLocuteursRegle).some((m) => retires.has(m.locuteurId)))) throw new Error('Un cas référence une identité retirée')
-    const chemins = new Set(['corpus.crp', ...ids.map((id) => `entretiens/${id}.json`)])
+    for (const temoin of temoins) {
+      if (!Array.isArray(temoin.references) || temoin.references.some(id => typeof id !== 'string' || !id.trim() || retires.has(id))) {
+        throw new Error('Références invalides dans un entretien inchangé.')
+      }
+    }
+    const chemins = new Set(['corpus.crp', ...j.sources.map(s => `entretiens/${s.id}.json`)])
     const courants = new Map<string, string>([['corpus.crp', j.corpusAvant]])
     for (const source of j.sources) {
       if (typeof source.avant !== 'string' || typeof source.apres !== 'string') throw new Error('Source invalide')
       validerEntretienNatif(JSON.parse(source.avant))
       const final: unknown = JSON.parse(source.apres); validerEntretienNatif(final)
-      if (final.participations.some((p) => (p.locuteurRef && retires.has(p.locuteurRef)) || p.rapprochementsRefuses?.some((r) => r.type === 'locuteur' && retires.has(r.locuteurId)))) throw new Error('Une voix référence une identité retirée')
+      if (referencesLocuteurs(final).some(id => retires.has(id))) throw new Error('Une voix référence une identité retirée')
       courants.set(`entretiens/${source.id}.json`, source.avant)
     }
     let corpusCourant = avant
     for (const [index, etape] of j.etapes.entries()) {
       if (!etape || !chemins.has(etape.chemin) || typeof etape.avant !== 'string' || typeof etape.apres !== 'string'
         || courants.get(etape.chemin) !== etape.avant) throw new Error('Étape invalide')
-      if (etape.retoursReprise !== undefined && (!Number.isSafeInteger(etape.retoursReprise) || etape.retoursReprise <= 0
-        || etape.retoursReprise > MAX_OCTETS_JOURNAL - Buffer.byteLength(etape.avant))) throw new Error('Base de reprise invalide')
       if (etape.chemin === 'corpus.crp') {
         const corpus: unknown = JSON.parse(etape.apres); validerCorpusNatif(corpus)
         if (JSON.stringify(Object.keys(corpus.membership).sort()) !== JSON.stringify(membres)) throw new Error('Membership invalide')

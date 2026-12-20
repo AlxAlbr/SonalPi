@@ -71,7 +71,7 @@ export class OperationsThemesWebDAV {
       throw new RefusOperationTheme('Un lot thématique est incomplet : reprenez-le avant une autre opération.')
     }
     const apercu = await this.deps.apercus.analyser(demande, precedent,
-      j && !j.termine && !j.abandonne && j.definitionsConfirmees ? j.cibles : undefined)
+      j && !j.termine && !j.abandonne ? { destinations: j.definitionsConfirmees ? j.cibles : undefined } : undefined)
     return { ...apercu, execution: 'entretiens-sequentiels' as const }
   }
 

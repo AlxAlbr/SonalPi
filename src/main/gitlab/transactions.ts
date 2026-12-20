@@ -44,6 +44,7 @@ import type { JournalPublicationGitLab } from './journalPublication'
 import type { ApercusThemesGitLab } from './apercusThemes'
 import { OperationsThemesGitLab } from './operationsThemes'
 import { CorrespondancesGitLab } from './correspondances'
+import { ouvrirBilanGitLab } from './bilanGitLab'
 import { RenommagesAnonGitLab } from './renommagesAnon'
 import { DissociationsAnonGitLab } from './dissociationsAnon'
 import { SuppressionsAnonGitLab } from './suppressionsAnon'
@@ -158,6 +159,10 @@ export class TransactionsGitLab {
 
   creerCorrespondances(sessionsLocales: () => string[]): CorrespondancesGitLab {
     return new CorrespondancesGitLab(this.options, sessionsLocales)
+  }
+
+  ouvrirBilanEntretiens(sha: string) {
+    return ouvrirBilanGitLab(this.options, sha, this.cheminDistant('entretiens'))
   }
 
   creerOperationsThemes(
@@ -351,20 +356,26 @@ export class TransactionsGitLab {
     return this.options.file.executer(async () => {
       this.verifierTransactionReconciliee()
       const sha = await this.options.depot.resoudreTete(this.branche)
-      const frais = await this.lireBase(sha)
-      validerCorpusNatif(frais.corpus)
-      exigerAbsenceDissociationGitLab(frais.corpus)
-      const ids = Object.keys(frais.corpus.membership)
-      const sources = await this.lireSources(ids, sha, frais.corpus)
-      const entretiens = sources.map((s) => {
-        if (s.id === session?.entretienId && s.contenu !== session.avant) throw new Error('La version publiée de cet entretien a changé. Rouvrez-le avant de renommer ses locuteurs.')
-        const data: unknown = JSON.parse(s.id === session?.entretienId ? session.candidat : s.contenu)
+      const bilan = await this.ouvrirBilanEntretiens(sha)
+      const fichier = bilan.sourceCorpus ?? await this.lireBaseFraiche(sha)
+      const corpus: unknown = JSON.parse(fichier.contenu)
+      validerCorpusNatif(corpus)
+      exigerAbsenceDissociationGitLab(corpus)
+      if (session && !Object.hasOwn(corpus.membership, session.entretienId)) throw new Error('Cet entretien ne fait plus partie du corpus.')
+      const entretiens = []
+      let octets = Buffer.byteLength(fichier.contenu)
+      for (const [id, membre] of Object.entries(corpus.membership)) {
+        const source = bilan.retrouver(id) ?? await this.lireSource(id, sha, corpus)
+        if (id === session?.entretienId && source.contenu !== session.avant) throw new Error('La version publiée de cet entretien a changé. Rouvrez-le avant de renommer ses locuteurs.')
+        const data: unknown = JSON.parse(id === session?.entretienId ? session.candidat : source.contenu)
         validerEntretienNatif(data)
-        return { id: s.id, titre: frais.corpus.membership[s.id].titre, data }
-      })
-      if (session && !ids.includes(session.entretienId)) throw new Error('Cet entretien ne fait plus partie du corpus.')
-      return { inventaire: { ...inventorierLocuteurs(frais.corpus, entretiens), indisponibles: [] },
-        variables: Object.values(frais.corpus.variables), categories: normaliserCategoriesNote(frais.corpus.categoriesNote) }
+        entretiens.push({ id, titre: membre.titre, data })
+        octets += Buffer.byteLength(source.contenu)
+        bilan.noter(id, source)
+      }
+      bilan.terminer(fichier, entretiens.length, octets)
+      return { inventaire: { ...inventorierLocuteurs(corpus, entretiens), indisponibles: [] },
+        variables: Object.values(corpus.variables), categories: normaliserCategoriesNote(corpus.categoriesNote) }
     })
   }
 
@@ -409,11 +420,6 @@ export class TransactionsGitLab {
           throw new Error('Cette correction modifie trop d’entretiens pour un seul envoi. Aucun locuteur modifié.')
         }
         verifierSessionsFermees(cibles)
-        for (const id of cibles) {
-          if (id === session?.entretienId) droitsEntretiens.push(session.droit)
-          else { const acquis = await this.acquerirBailEntretien(id); droitsAcquis.push(acquis); droitsEntretiens.push(acquis) }
-        }
-        verifierSessionsFermees(cibles)
         const corpusModifie = JSON.stringify(plan.corpusAvant) !== JSON.stringify(plan.corpusApres)
         // Un retrait doit aussi empêcher l’ajout concurrent d’une référence dans un autre entretien.
         const retraitIdentite = Object.keys(plan.corpusAvant.locuteurs).some((id) => !Object.hasOwn(plan.corpusApres.locuteurs, id))
@@ -427,7 +433,12 @@ export class TransactionsGitLab {
           })), ...sources.filter((s) => (retraitIdentite || retraitAlias) && !modifies.has(s.id)).map((s): ActionPlanGitLab => ({
             action: 'garde', chemin: this.cheminDistant(`entretiens/${s.id}.json`), commitId: s.commitId, executable: s.executable,
           }))]
-          this.verifierBornes(operationId, actions, droitsEntretiens.length + 1)
+          // Compter aussi les gardes et les droits avant de réserver le premier entretien.
+          this.verifierBornes(operationId, actions, cibles.length + 1)
+          for (const id of cibles) {
+            if (id === session?.entretienId) droitsEntretiens.push(session.droit)
+            else { const acquis = await this.acquerirBailEntretien(id); droitsAcquis.push(acquis); droitsEntretiens.push(acquis) }
+          }
           verifierSessionsFermees(cibles)
           const attenduSession = session ? modifies.has(session.entretienId) ? JSON.stringify(modifies.get(session.entretienId), null, 2) : session.avant : null
           if (session && attenduSession !== null) session.preparer(operationId, attenduSession)

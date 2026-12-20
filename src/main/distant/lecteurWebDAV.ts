@@ -1,4 +1,6 @@
 import type { ClientWebDAV } from '../webdav/client'
+import { preuveWebDAV } from './copieBilan'
+import { etagImportWebDAVFort } from './journalCorrespondancesWebDAV'
 import type {
   EntreeLectureDistante,
   LectureDistante,
@@ -17,6 +19,14 @@ export class LecteurWebDAV implements LectureDistante {
         : null,
       taille: entree.taille,
     }))
+  }
+
+  async lireTexteAvecEmpreinte(chemin: string) {
+    const { contenu, etag, dateStable } = await this.client.getTexteAvecEtag(chemin, true)
+    const empreinte = etagImportWebDAVFort(etag)
+      ? { type: 'webdav-etag' as const, valeur: etag, preuve: preuveWebDAV(chemin, etag, contenu, dateStable), dateStable }
+      : null
+    return { contenu, empreinte }
   }
 
   lireTexte(cheminRelatif: string): Promise<string> {

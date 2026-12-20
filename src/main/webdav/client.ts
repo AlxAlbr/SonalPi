@@ -343,13 +343,17 @@ export class ClientWebDAV {
   }
 
   /** Retourne le texte et l’ETag de la même réponse, sans observation séparée. */
-  async getTexteAvecEtag(chemin: string): Promise<{ contenu: string; etag: string | null }> {
+  async getTexteAvecEtag(chemin: string, dater = false): Promise<{ contenu: string; etag: string | null; dateStable?: string }> {
     return this.requete('GET', chemin, {
       // L’ETag d’une représentation gzip ne convient pas au PUT du fichier original.
       entetes: { 'Cache-Control': 'no-cache', 'Accept-Encoding': 'identity' },
       traiter: async (reponse) => {
         const etag = reponse.headers.get('etag')
-        return { contenu: await reponse.text(), etag: etag ? retirerGuillemets(etag) : null }
+        // Deux écritures de même taille dans la même seconde peuvent partager un ETag Nextcloud.
+        const modification = dater && reponse.headers.get('last-modified')
+        const stable = modification && Date.parse(modification) < Date.parse(reponse.headers.get('date') ?? '')
+        return { contenu: await reponse.text(), etag: etag ? retirerGuillemets(etag) : null,
+          ...(stable ? { dateStable: modification } : {}) }
       },
     })
   }

@@ -62,12 +62,12 @@ La fenêtre prépare le bilan à l’ouverture quand la demande est complète et
 
 #### Lectures des bilans partagés
 
-La suppression, la dissociation, le renommage, les retraits de variante ou d’alias et l’aperçu d’import partagent en mémoire les textes d’un inventaire complet. La première lecture les récupère sur le serveur, pas dans le miroir modifiable. Chaque demande recalcule son bilan et son accord reste indépendant.
+La suppression, la dissociation, le renommage, les retraits de variante ou d’alias et l’aperçu d’import partagent en mémoire les textes d’un inventaire complet. À froid, une copie du miroir n’est utilisée qu’après [vérification de ses octets et de la version publiée](../locuteurs/fournisseurs.md). Dans le doute, le texte est téléchargé sans écraser la copie de travail. Chaque demande recalcule son bilan et son accord reste indépendant.
 
-- GitLab (`gitlab/correspondances.ts`) : résoudre la branche. Au même commit, reprendre les textes du contexte. Sinon, relire `corpus.crp` et comparer les identifiants de contenu des entretiens dans l’arbre de ce commit. Une version absente impose de relire le fichier.
+- GitLab (`gitlab/bilanGitLab.ts`) : résoudre la branche. Au même commit, reprendre les textes du contexte. Sinon, relire `corpus.crp` et comparer les identifiants de contenu des entretiens dans l’arbre de ce commit. Une version absente impose de relire le fichier.
 - Nextcloud (`distant/bilanAnonWebDAV.ts`) : conserver les deux lectures de `corpus.crp` encadrant le bilan. Entre les deux, interroger le dossier `entretiens` une fois. Réutiliser un texte de la connexion uniquement si le serveur confirme le droit de lecture et le même ETag fort, sans ambiguïté ni taille contradictoire.
 
-Sans inventaire exploitable, le bilan revient aux lectures individuelles. Un échec de lecture n’est pas compensé par un ancien texte. La liste des membres, les limites de volume et les contrôles de disponibilité restent applicables. Les reprises et les vérifications avant écriture n’utilisent pas cette optimisation.
+Sans inventaire exploitable, le bilan revient aux lectures individuelles. Un échec de lecture n’est pas compensé par un ancien texte. La liste des membres, les limites de volume et les contrôles de disponibilité restent applicables. Les reprises continuent à relire les sources. Sur WebDAV, le [renommage, la dissociation, la suppression et le retrait de variante](fournisseurs.md#webdav) peuvent réutiliser les seuls textes publiés hors cible après vérifications supplémentaires, à la préparation et au contrôle final. Un inventaire incomplet n’autorise jamais le retrait d’une règle ou d’une variante.
 
 **Vérifier l’état** ne répète pas l’écriture. **Voir la suite** demande un bilan des changements restants avant un nouvel accord. Une copie incomplète après enregistrement en ligne exige une actualisation ou une réouverture, jamais un deuxième envoi. Un suivi introuvable n’est pas un succès. Pour l’import WebDAV, la commande de reprise avec accord explicite contrôle les versions avant de terminer les fichiers restants.
 

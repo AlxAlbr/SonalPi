@@ -48,6 +48,25 @@ test('sans suivi durable ou au-delà de la borne du commit : aucune correction p
   expect(gros.donnees()).toEqual([])
 })
 
+test('une publication trop volumineuse ne réserve aucun entretien', async () => {
+  const b = banc(), demandes = vi.spyOn(b.coordination, 'acquireRessource')
+  const fichier = structuredClone(b.fixture.entretiens[0].data)
+  fichier.corpsTexte = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'a'.repeat(1_100_000) }] }] }
+  for (const id of ['A', 'B']) b.depot.modifierHorsProtocole(`entretiens/${id}.json`, JSON.stringify(fichier))
+  const attendu = JSON.stringify((await b.transactions.lireDetailsLocuteurs()).inventaire)
+  await expect(b.transactions.corrigerLocuteurs({ ...b.commande(), attendu }, () => {})).rejects.toThrow('Kio')
+  expect(demandes).toHaveBeenCalledExactlyOnceWith(cleRessourceBailGitLab('main', 'corpus.crp'))
+  expect(b.donnees()).toEqual([])
+})
+
+test('la borne inclut les gardes des non-cibles avant de réserver les entretiens', async () => {
+  const b = banc(248), demandes = vi.spyOn(b.coordination, 'acquireRessource')
+  await expect(b.transactions.corrigerLocuteurs({ type: 'regrouperSelection', locuteurIds: ['a', 'b'],
+    conserverId: 'a', nom: 'Réunis', uniformiserNoms: false, attendu: b.fixture.attendu() }, () => {})).rejects.toThrow('251 actions')
+  expect(demandes).toHaveBeenCalledExactlyOnceWith(cleRessourceBailGitLab('main', 'corpus.crp'))
+  expect(b.donnees()).toEqual([])
+})
+
 test('aperçu : toutes les sources publiées sans bail ni écriture du miroir', async () => {
   const b = banc(), avant = readFileSync(join(b.dir, 'corpus.crp'), 'utf8')
   const details = await b.transactions.lireDetailsLocuteurs()
@@ -55,9 +74,52 @@ test('aperçu : toutes les sources publiées sans bail ni écriture du miroir', 
   expect(details.inventaire.notes).toHaveLength(3)
   expect(b.depot.commits).toEqual([])
   expect(readFileSync(join(b.dir, 'corpus.crp'), 'utf8')).toBe(avant)
-  b.depot.modifierHorsProtocole('entretiens/C.json', '{}')
+  const chemin = 'entretiens/C.json'
+  await b.depot.publierCommit('main', 'Source invalide', [{ action: 'update', file_path: chemin,
+    last_commit_id: b.depot.fichiers.get(chemin)!.commitId, content: '{}' }])
   await expect(b.transactions.lireDetailsLocuteurs()).rejects.toThrow()
-  expect(b.depot.commits).toEqual([])
+  expect(b.depot.commits).toHaveLength(1)
+})
+
+test('aperçus : aucun téléchargement au même commit, puis seulement le nouvel entretien et le corpus', async () => {
+  const { transactions, depot, fixture, commande } = banc()
+  const lire = depot.lireFichier.bind(depot)
+  vi.spyOn(depot, 'lireFichier').mockImplementation(async (chemin, ref) => {
+    const fichier = await lire(chemin, ref)
+    return fichier && { ...fichier, blobId: fichier.commitId }
+  })
+  const inventorierBlobs = vi.fn(async () => new Map([...depot.fichiers].map(([p, f]) => [p.split('/').at(-1)!, f.commitId])))
+  Object.assign(depot, { inventorierBlobs })
+  const avant = fixture.sources()[0].contenu, local = JSON.parse(avant)
+  local.participations[0].nom = 'Saisie locale'
+  const session = await transactions.lireDetailsLocuteurs({ entretienId: 'A', avant, candidat: JSON.stringify(local) })
+  expect(JSON.stringify(session.inventaire)).toContain('Saisie locale')
+  expect(depot.lectures.size).toBe(4)
+  expect(inventorierBlobs).toHaveBeenCalledTimes(1)
+  inventorierBlobs.mockClear()
+  depot.lectures.clear()
+  expect(JSON.stringify((await transactions.lireDetailsLocuteurs()).inventaire)).toBe(fixture.attendu())
+  expect(depot.lectures.size).toBe(0)
+  expect(inventorierBlobs).not.toHaveBeenCalled()
+
+  const perimee = commande(), chemin = 'entretiens/C.json'
+  fixture.entretiens[2].data.participations[0].nom = 'Nouveau nom'
+  const { id } = await depot.publierCommit('main', 'Nouveau nom local', [{ action: 'update', file_path: chemin,
+    last_commit_id: depot.fichiers.get(chemin)!.commitId, content: fixture.sources()[2].contenu }])
+  expect(JSON.stringify((await transactions.lireDetailsLocuteurs()).inventaire)).toBe(fixture.attendu())
+  expect(inventorierBlobs).toHaveBeenCalledWith('entretiens', id)
+  expect([...depot.lectures.keys()]).toEqual(['corpus.crp', chemin])
+  depot.lectures.clear()
+  await expect(transactions.corrigerLocuteurs(perimee, () => {})).rejects.toThrow('ont changé')
+  expect([...depot.lectures.keys()].filter(p => p.startsWith('entretiens/'))).toEqual(['entretiens/A.json', 'entretiens/B.json', chemin])
+  expect(inventorierBlobs).toHaveBeenCalledTimes(1)
+})
+
+test('un accès GitLab perdu ne peut pas être remplacé par le dernier aperçu', async () => {
+  const { transactions, depot } = banc()
+  await transactions.lireDetailsLocuteurs()
+  vi.spyOn(depot, 'resoudreTete').mockRejectedValueOnce(new Error('Accès refusé'))
+  await expect(transactions.lireDetailsLocuteurs()).rejects.toThrow('Accès refusé')
 })
 
 test('renommage gardé : un seul commit, sources serveur et miroir installé seulement après confirmation', async () => {

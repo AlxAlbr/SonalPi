@@ -1,18 +1,18 @@
 import { randomUUID } from 'node:crypto'
-import { ouvrirBilanWebDAV } from './bilanAnonWebDAV'
+import { decoderCorpusAnon, decoderEntretienAnon, lireInventaireRetraitWebDAV, lireSourceAnonWebDAV,
+  type InstantaneAnonWebDAV as Instantane, type ModeInventaire } from './inventaireAnonWebDAV'
+import type { SourceBilanWebDAV as Lecture } from './bilanAnonWebDAV'
 import { ErreurHttp, type ClientWebDAV } from '../webdav/client'
 import type { VerrouProvider } from '../verrous/types'
-import { FORMAT_VERSION, type CorpusFichier, type EntretienFichier } from '../../shared/format'
+import type { CorpusFichier, EntretienFichier } from '../../shared/format'
 import { inventorierSuppressionAnon, preparerSuppressionAnon, type ApercuSuppressionAnon, type BilanSuppressionDistant, type DemandeSuppressionAnon, type SuiviSuppressionAnon } from '../../shared/corpus/suppressionAnon'
 import { lireBarriereSuppressionAnon } from '../../shared/corpus/barriereSuppressionAnon'
 import { verifierBarriereDissociationWebDAV } from '../../shared/corpus/barriereDissociationWebDAV'
 import { validerMemoireLocale } from '../../shared/entretien/anon/definitionsLocales'
 import { JournalSuppressionAnonWebDAV, barriereSuppressionWebDAV, egauxSuppressionWebDAV as egaux, type LotSuppressionWebDAV, type EnvoiSuppressionWebDAV } from './journalSuppressionAnonWebDAV'
-import { etagImportWebDAVFort, idImportWebDAVSain } from './journalCorrespondancesWebDAV'
 import { empreinteCorrespondance } from '../tablesCorrespondance'
 import { messageRefusOperation } from './messagesVerrou'
 
-interface Lecture { contenu: string; etag: string }
 type Verrou = { provider: VerrouProvider; chemin: string; echeance?: number }
 interface Dependances {
   client: ClientWebDAV; dirLocal: string; sessionsLocales: () => string[]
@@ -21,12 +21,7 @@ interface Dependances {
   machineId?: () => string
   miroir: (chemin: string, contenu: string, etag: string) => void; maintenant?: () => number
 }
-interface Instantane {
-  corpus: CorpusFichier; sourceCorpus: Lecture
-  entretiens: Array<{ id: string; titre: string; data?: EntretienFichier; source?: Lecture }>
-}
 const sources = (s: Instantane) => s.entretiens.map((e) => ({ id: e.id, titre: e.titre, data: e.data }))
-class InventaireTropGrand extends Error {}
 
 /** Retire les seuls choix liés consentis ; le verrou corpus protège la preuve finale. */
 export class SuppressionsAnonWebDAV {
@@ -83,7 +78,7 @@ export class SuppressionsAnonWebDAV {
     if (this.lireSuivi()) throw new Error('Un lot de suppression reste à reprendre.')
     this.enCours = true
     try {
-      const s = await this.lireInventaire(undefined, true)
+      const s = await this.lireInventaire('apercu')
       if (s.corpus.suppressionAnon !== undefined) throw new Error('Une suppression publiée est déjà engagée.')
       return this.memoriser(s, demande)
     } finally { this.enCours = false }
@@ -124,14 +119,15 @@ export class SuppressionsAnonWebDAV {
     if (!j && this.lireSuivi()) throw new Error('Un lot de suppression reste à reprendre.')
     this.enCours = true; this.corpusGarde = { actif: true }
     try {
+      const ids = new Set(p.plan.entretiens.map(e => e.id))
+      const mode = p.reprise ? 'reprise' : { cibles: ids }
       await this.avecVerrous([], async (maintenir, garantir) => {
-        const frais = await this.lireInventaire(maintenir)
+        const frais = await this.lireInventaire(mode, maintenir)
         if (p.expire <= this.maintenant()) throw new Error('L’aperçu de suppression a expiré. Recalculez-le.')
         if (!egaux(frais.corpus, p.instantane.corpus) || frais.sourceCorpus.etag !== p.instantane.sourceCorpus.etag) throw new Error('Le corpus a changé depuis l’aperçu. Recalculez la suppression.')
         if (j) { this.verifierCorpus(j, frais.corpus); this.verifierAcquis(j, frais) }
         const controle = inventorierSuppressionAnon(this.corpusDePreparation(frais.corpus), sources(frais), p.plan.inventaire.demande)
         if (!controle.faisable) throw new Error('L’inventaire publié présente des obstacles. Aucun retrait autorisé.')
-        const ids = new Set(p.plan.entretiens.map((e) => e.id))
         if (controle.entretiens.some((e) => e.annotations && !ids.has(e.id))) throw new Error('De nouveaux usages exigent un nouvel aperçu et consentement.')
         if (!j) j = { version: 1, destination: this.destination, operationId: `suppression-anon-${randomUUID()}`, demande: structuredClone(p.plan.inventaire.demande),
           corpusAvant: this.corpusDePreparation(frais.corpus), barriereConfirmee: false, regleRetiree: false, miroirComplet: true, cibles: [], nouvellesCibles: [] }
@@ -174,7 +170,7 @@ export class SuppressionsAnonWebDAV {
         }
       }
       await this.avecVerrous([], async (maintenir, garantir) => {
-        const final = await this.lireInventaire(maintenir)
+        const final = await this.lireInventaire(mode, maintenir)
         this.verifierCorpus(j!, final.corpus); this.verifierAcquis(j!, final)
         const controle = inventorierSuppressionAnon(this.corpusDePreparation(final.corpus), sources(final), j!.demande)
         j!.nouvellesCibles = controle.entretiens.filter((e) => e.annotations && !j!.cibles.some((c) => c.id === e.id && c.etat === 'a-faire')).map((e) => e.id)
@@ -369,52 +365,12 @@ export class SuppressionsAnonWebDAV {
       }
     }
   }
-  private async lireInventaire(maintenir?: () => Promise<void>, premierBilan = false): Promise<Instantane> {
-    await maintenir?.()
-    const premier = await this.lire('corpus.crp'), corpus = this.corpus(premier.contenu)
-    const bilan = premierBilan ? await ouvrirBilanWebDAV(this.deps.client) : null
-    const entretiens: Instantane['entretiens'] = []
-    let octets = Buffer.byteLength(premier.contenu)
-    if (octets > 64 * 1024 * 1024) throw new InventaireTropGrand('L’inventaire de suppression dépasse 64 Mio.')
-    for (const [id, membre] of Object.entries(corpus.membership)) {
-      await maintenir?.()
-      try {
-        if (!idImportWebDAVSain(id)) throw new Error()
-        const source = bilan?.retrouver(id) ?? await this.lire(`entretiens/${id}.json`)
-        octets += Buffer.byteLength(source.contenu)
-        if (octets > 64 * 1024 * 1024) throw new InventaireTropGrand('L’inventaire de suppression dépasse 64 Mio.')
-        entretiens.push({ id, titre: membre.titre ?? id, data: this.entretien(source.contenu), source })
-        bilan?.noter(id, source)
-      } catch (e) {
-        if (e instanceof InventaireTropGrand) throw e
-        entretiens.push({ id, titre: membre.titre ?? id })
-      }
-    }
-    await maintenir?.()
-    const dernier = await this.lire('corpus.crp')
-    if (dernier.etag !== premier.etag || dernier.contenu !== premier.contenu) throw new Error('Le corpus a changé pendant l’inventaire. Recalculez la suppression.')
-    bilan?.terminer(entretiens.length)
-    return { corpus, sourceCorpus: dernier, entretiens }
+  private lireInventaire(mode: ModeInventaire = 'reprise', maintenir?: () => Promise<void>) {
+    return lireInventaireRetraitWebDAV(this.deps.client, 'suppression', mode, maintenir)
   }
-  private async lire(chemin: string): Promise<Lecture> {
-    const source = await this.deps.client.getTexteAvecEtag(chemin)
-    if (!etagImportWebDAVFort(source.etag)) throw new Error('Le serveur ne fournit pas d’ETag fort : suppression refusée.')
-    return { contenu: source.contenu, etag: source.etag }
-  }
-  private corpus(contenu: string): CorpusFichier {
-    try {
-      const data = JSON.parse(contenu) as CorpusFichier
-      if (data?.formatVersion !== FORMAT_VERSION || !data.membership || typeof data.membership !== 'object' || Array.isArray(data.membership) || !data.reglesAnon) throw new Error()
-      return data
-    } catch { throw new Error('Le corpus publié n’est pas pris en charge.') }
-  }
-  private entretien(contenu: string): EntretienFichier {
-    try {
-      const data = JSON.parse(contenu) as EntretienFichier
-      if (data?.formatVersion !== FORMAT_VERSION || !Array.isArray(data.annotations)) throw new Error()
-      return data
-    } catch { throw new Error('L’entretien publié n’est pas pris en charge.') }
-  }
+  private lire(chemin: string) { return lireSourceAnonWebDAV(this.deps.client, chemin, 'suppression') }
+  private readonly corpus = decoderCorpusAnon
+  private readonly entretien = decoderEntretienAnon
   private serialiser(data: unknown, avant: string) {
     const contenu = JSON.stringify(data, null, 2)
     // Nextcloud peut conserver un ETag à taille et date identiques.

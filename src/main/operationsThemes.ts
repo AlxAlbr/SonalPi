@@ -48,6 +48,11 @@ interface DependancesOperationsThemes {
   maxOctetsCache?: number
 }
 
+/** Une reprise exige une lecture complète même si les destinations ne sont pas encore créées. */
+export interface RepriseApercuTheme {
+  destinations?: Array<{ token: string; id: string }>
+}
+
 export interface ManifesteExecutionTheme {
   apercu: ApercuOperationTheme
   corpus: string

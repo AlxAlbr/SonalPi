@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import type { ClientWebDAV } from '../webdav/client'
+import { ouvrirBilanWebDAV, verifierVersionsPublieesWebDAV, type SourceBilanWebDAV as Lecture } from './bilanAnonWebDAV'
 import { ErreurHttp } from '../webdav/client'
 import { avecReessais, rendreVerrouLibre } from '../verrous/providerPutConditionnel'
 import type { EntretienFichier } from '../../shared/format'
@@ -14,9 +15,8 @@ import { validerCorpusNatif, validerEntretienNatif } from '../../shared/natif/va
 import { exigerAbsenceDissociationWebDAV } from '../../shared/corpus/barriereDissociationWebDAV'
 import { planRetraitAliasDistant, type CommandeRetraitAliasDistant } from '../retraitAliasDistant'
 import { preparerNommageLocuteurs, preparerCorrectionLocuteurs } from '../preparationCorrectionsLocuteurs'
-import { MAX_ENTRETIENS_CORRECTION_WEBDAV, JournalCorrectionsLocuteursWebDAV, idSourceLocuteursValide, type JournalCorrectionLocuteursWebDAV, type FichierCorrectionLocuteurs } from './journalCorrectionsLocuteursWebDAV'
+import { JournalCorrectionsLocuteursWebDAV, idSourceLocuteursValide, type JournalCorrectionLocuteursWebDAV, type FichierCorrectionLocuteurs } from './journalCorrectionsLocuteursWebDAV'
 
-interface Lecture { contenu: string; etag: string }
 interface Dependances {
   client: ClientWebDAV
   dirLocal: string
@@ -28,13 +28,23 @@ interface Dependances {
   miroir: (chemin: string, contenu: string, etag: string) => void
 }
 
-export { MAX_ENTRETIENS_CORRECTION_WEBDAV }
-const MAX_OCTETS_SOURCES = 32 * 1024 * 1024
+const MAX_OCTETS_SOURCES = 64 * 1024 * 1024
 const margePublication = 60_000
 const CHEMIN_VERROU_CORPUS = 'verrous/corpus.lock.json'
 
 export function destinationCorrectionLocuteurs(baseUrl: string, utilisateur: string): string {
   return createHash('sha256').update(JSON.stringify([baseUrl.replace(/\/+$/, ''), utilisateur])).digest('hex')
+}
+
+function sourcesEntretiens(courants: Map<string, Lecture>) {
+  return [...courants].filter(([chemin]) => chemin !== 'corpus.crp')
+    .map(([chemin, s]) => ({ id: chemin.slice(11, -5), contenu: s.contenu }))
+}
+
+function compterSource(octets: number, source: Lecture): number {
+  const total = octets + Buffer.byteLength(source.contenu)
+  if (total > MAX_OCTETS_SOURCES) throw new Error('Le corpus est trop volumineux pour cette correction protégée.')
+  return total
 }
 
 function serialiser(valeur: unknown, precedents: string[]): string {
@@ -93,7 +103,7 @@ export class CorrectionsLocuteursWebDAV {
     this.exigerDisponible(); this.enCours = true; this.lectureEnCours = true
     this.contexteSession = copie ? { entretienId: copie.entretienId, creation: copie.creation === true } : undefined
     try {
-      const lecture = await this.lireEnsemble()
+      const lecture = await this.lireEnsemble('apercu')
       const entretiens = [...lecture.sources].map(([id, s]) => {
         if (id === copie?.entretienId && (s.contenu !== copie.avant || s.etag !== copie.etag)) throw new Error('La version publiée de cet entretien a changé. Rouvrez-le avant de modifier ses locuteurs.')
         const data: unknown = JSON.parse(id === copie?.entretienId ? copie.candidat : s.contenu); validerEntretienNatif(data)
@@ -131,9 +141,10 @@ export class CorrectionsLocuteursWebDAV {
   private async appliquerOperation(commande: JournalCorrectionLocuteursWebDAV['commande']): Promise<string> {
     this.exigerDisponible(); this.enCours = true
     try {
-      return await this.avecProtections(null, async (courants, reservations, reserver) => {
+      const renommage = commande.type === 'renommerGlobal' && !this.sessionCourante ? commande : undefined
+      return await this.avecProtections({ renommage }, async (courants, reservations, reserver) => {
         const corpus = courants.get('corpus.crp')!
-        const sources = [...courants].filter(([chemin]) => chemin !== 'corpus.crp').map(([chemin, s]) => ({ id: chemin.slice(11, -5), contenu: s.contenu }))
+        const sources = sourcesEntretiens(courants)
         const plan = commande.type === 'retirerAlias'
           ? { ...planRetraitAliasDistant(corpus.contenu, sources, commande), locuteurId: '' }
           : commande.type === 'identifierAuNommage' || commande.type === 'rapprocherAuNommage' || commande.type === 'renommerParticipation'
@@ -184,7 +195,7 @@ export class CorrectionsLocuteursWebDAV {
     this.enCours = true
     try {
       await this.libererProtectionReconnue(j)
-      return await this.avecProtections(j, (courants, reservations) => this.continuer(j, courants, reservations))
+      return await this.avecProtections({ reprise: j }, (courants, reservations) => this.continuer(j, courants, reservations))
     }
     finally { this.enCours = false; this.entretienUnique = undefined; this.cibles = undefined }
   }
@@ -208,7 +219,7 @@ export class CorrectionsLocuteursWebDAV {
     try {
       if (j.envoi !== undefined && j.verrouCorpus) await this.reconnaitreEnvoiRetenu(j)
       await this.libererProtectionReconnue(j)
-      await this.avecProtections(j, async (courants, reservations) => {
+      await this.avecProtections({ reprise: j }, async (courants, reservations) => {
         if (j.envoi !== undefined) {
           await this.reconnaitreEnvoiRetenu(j, reservations)
           courants = await this.lireEtatCorrection(j)
@@ -350,33 +361,68 @@ export class CorrectionsLocuteursWebDAV {
 
   /** Lit un fichier et sa version ; une panne passagère du serveur est réessayée, une lecture ne modifiant rien. */
   private async lire(chemin: string): Promise<Lecture> {
-    const r = await avecReessais(() => this.deps.client.getTexteAvecEtag(chemin))
+    const r = await avecReessais(() => this.deps.client.getTexteAvecEtag(chemin, chemin.startsWith('entretiens/')))
     if (!r.etag || /^W\//i.test(r.etag)) throw new Error('La version de ce fichier ne permet pas une correction protégée.')
-    return { contenu: r.contenu, etag: r.etag }
+    return { contenu: r.contenu, etag: r.etag, ...(r.dateStable && { dateStable: r.dateStable }) }
   }
 
-  private async lireEnsemble(premiere?: Lecture) {
+  private async verifierCorpusInchange(depart: Lecture) {
+    const fin = await this.lire('corpus.crp')
+    if (fin.etag !== depart.etag || fin.contenu !== depart.contenu) throw new Error('Le corpus a changé pendant sa lecture. Actualisez avant de confirmer.')
+  }
+
+  private async lireEnsemble(depart: 'apercu' | Lecture, reutilises?: Set<string>) {
     this.deps.verifierContexte(this.contexteSession)
-    const lecture = premiere ?? await this.lire('corpus.crp'), corpus: unknown = JSON.parse(lecture.contenu)
+    const lecture = depart === 'apercu' ? await this.lire('corpus.crp') : depart
+    const corpus: unknown = JSON.parse(lecture.contenu)
     validerCorpusNatif(corpus); exigerAbsenceDissociationWebDAV(corpus)
     const ids = this.entretienUnique === undefined ? Object.keys(corpus.membership) : [this.entretienUnique]
     if (ids.some((id) => !Object.hasOwn(corpus.membership, id))) throw new Error('Cet entretien ne fait plus partie du corpus.')
-    if (ids.length > MAX_ENTRETIENS_CORRECTION_WEBDAV || !ids.every(idSourceLocuteursValide)) throw new Error(`Cette correction est limitée à ${MAX_ENTRETIENS_CORRECTION_WEBDAV} entretiens valides.`)
+    if (!ids.every(idSourceLocuteursValide)) throw new Error('Un identifiant d’entretien est invalide. Aucune correction effectuée.')
+    const bilan = depart === 'apercu' ? await ouvrirBilanWebDAV(this.deps.client) : undefined
+    const publie = reutilises ? await verifierVersionsPublieesWebDAV(this.deps.client) : undefined
     const sources = new Map<string, Lecture>()
-    let octets = Buffer.byteLength(lecture.contenu)
+    let octets = compterSource(0, lecture)
     for (const id of ids) {
-      const source = await this.lire(`entretiens/${id}.json`)
-      octets += Buffer.byteLength(source.contenu)
-      if (octets > MAX_OCTETS_SOURCES) throw new Error('Le corpus est trop volumineux pour cette correction protégée.')
+      const confirme = publie?.(id)
+      if (confirme) reutilises?.add(id)
+      const source = confirme ?? bilan?.retrouver(id) ?? await this.lire(`entretiens/${id}.json`)
+      octets = compterSource(octets, source)
       validerEntretienNatif(JSON.parse(source.contenu)); sources.set(id, source)
+      bilan?.noter(id, source)
     }
-    const fin = await this.lire('corpus.crp')
-    if (fin.etag !== lecture.etag || fin.contenu !== lecture.contenu) throw new Error('Le corpus a changé pendant sa lecture. Actualisez avant de confirmer.')
+    await this.verifierCorpusInchange(lecture)
+    bilan?.terminer(ids.length)
     return { lecture, corpus, sources }
   }
 
-  private async avecProtections<T>(j: JournalCorrectionLocuteursWebDAV | null, action: (courants: Map<string, Lecture>, reservations: Reservation[], reserver: (ids: string[]) => Promise<void>) => Promise<T>): Promise<T> {
+  /** Une nouvelle participation peut apparaître pendant la réservation des cibles. */
+  private async confirmerRenommage(commande: CommandeRenommageLocuteur, courants: Map<string, Lecture>, ids: string[]) {
+    const corpus = courants.get('corpus.crp')!, cibles = new Set(ids)
+    const confirme = await verifierVersionsPublieesWebDAV(this.deps.client)
+    let changement = false, octets = compterSource(0, corpus)
+    for (const [chemin, avant] of courants) {
+      if (chemin === 'corpus.crp') continue
+      const id = chemin.slice(11, -5)
+      if (!cibles.has(id) && !confirme?.(id, avant)) {
+        const frais = await this.lire(chemin)
+        if (frais.contenu !== avant.contenu) changement = true
+        courants.set(chemin, frais)
+      }
+      octets = compterSource(octets, courants.get(chemin)!)
+    }
+    await this.verifierCorpusInchange(corpus)
+    if (changement) {
+      // Une transcription modifiée ne remet pas forcément en cause le choix confirmé.
+      const plan = preparerCorrectionLocuteurs(corpus.contenu, sourcesEntretiens(courants), commande)
+      if (plan.entretiens.length !== cibles.size || plan.entretiens.some(e => !cibles.has(e.id))) throw new Error('Les entretiens concernés ont changé. Actualisez avant de confirmer.')
+    }
+  }
+
+  private async avecProtections<T>({ reprise: j, renommage }: { reprise?: JournalCorrectionLocuteursWebDAV; renommage?: CommandeRenommageLocuteur },
+    action: (courants: Map<string, Lecture>, reservations: Reservation[], reserver: (ids: string[]) => Promise<void>) => Promise<T>): Promise<T> {
     const reservations: Reservation[] = []
+    const reutilises = renommage ? new Set<string>() : undefined
     let courants: Map<string, Lecture> | undefined
     const prendre = async (r: Reservation) => {
       const debut = Date.now(), acquisition = await r.provider.acquerir(r.chemin)
@@ -394,14 +440,16 @@ export class CorrectionsLocuteursWebDAV {
         else {
           const droit = this.deps.verrouEntretien(id)
           await prendre(droit)
-          // Nextcloud peut changer la version du fichier lors de son verrouillage natif.
-          if (courants && droit.chemin === `entretiens/${id}.json`) {
-            const frais = await this.lire(droit.chemin)
-            if (frais.contenu !== courants.get(droit.chemin)?.contenu) throw new Error('Cet entretien a changé. Actualisez avant de corriger ses locuteurs.')
-            courants.set(droit.chemin, frais)
+          // Une cible issue du cache doit être relue sous son droit, même sans verrou natif.
+          const chemin = `entretiens/${id}.json`
+          if (courants && (droit.chemin === chemin || reutilises?.has(id))) {
+            const frais = await this.lire(chemin)
+            if (frais.contenu !== courants.get(chemin)?.contenu) throw new Error('Cet entretien a changé. Actualisez avant de corriger ses locuteurs.')
+            courants.set(chemin, frais)
           }
         }
       }
+      if (renommage && courants && reutilises?.size) await this.confirmerRenommage(renommage, courants, ids)
     }
     try {
       this.verifierSession()
@@ -415,7 +463,7 @@ export class CorrectionsLocuteursWebDAV {
         await reserver(j.sources.filter((s) => s.avant !== s.apres).map((s) => s.id))
         courants = await this.lireEtatCorrection(j, corpus)
       } else {
-        const lecture = await this.lireEnsemble(corpus)
+        const lecture = await this.lireEnsemble(corpus, reutilises)
         courants = new Map([['corpus.crp', lecture.lecture], ...[...lecture.sources].map(([id, s]): [string, Lecture] => [`entretiens/${id}.json`, s])])
       }
       return await action(courants, reservations, reserver)

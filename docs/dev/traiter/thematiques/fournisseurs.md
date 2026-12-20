@@ -59,12 +59,26 @@ contenu inconnu. La transaction n’est pas atomique entre plusieurs fichiers,
 mais son intention est persistée et terminée avant que le corpus soit de nouveau
 exposé.
 
+## Lectures des aperçus distants
+
+Un nouvel aperçu ordinaire peut réutiliser les textes publiés du contexte,
+comme les bilans de pseudonymisation et de locuteurs. À froid, seules les copies
+du miroir dont [les octets et la version publiée sont vérifiés](../locuteurs/fournisseurs.md)
+évitent un téléchargement. À chaud, les fichiers locaux ne sont plus relus. Ce cache en mémoire
+(64 Mio au maximum pour un inventaire thématique) est indépendant des extraits
+et des choix. Son dépassement ne bloque pas l’analyse. Les codages, obstacles et
+détails sont recalculés. Une lecture partielle ne constitue pas un nouveau cache
+complet. La reprise d’un lot relit tous les membres, même si les destinations
+ne sont pas encore confirmées. La publication n’utilise pas ce cache.
+
 ## WebDAV
 
-`ApercusThemesWebDAV` lit `corpus.crp` et chaque entretien directement sur le
-serveur. Le contenu et son ETag fort proviennent du même GET ; un ETag absent ou
-faible rend la source indisponible. Le corpus est relu après l’inventaire pour
-détecter une modification des définitions ou du membership.
+`ApercusThemesWebDAV` lit `corpus.crp` sur le serveur et le relit après
+l’inventaire pour détecter un changement des définitions ou de la liste des membres.
+Entre ces lectures, si des textes sont disponibles en mémoire ou vérifiables sur disque, une consultation
+du dossier vérifie l’accès et les ETags forts. Toute version absente, ambiguë ou
+changée impose un GET individuel. Le contenu téléchargé et son ETag proviennent
+alors de la même réponse ; un ETag absent ou faible rend la source indisponible.
 
 Un aperçu peut rester partiel pour un transfert ou une division conservant la
 source. Les compteurs portent alors uniquement sur les membres réellement lus,
@@ -89,8 +103,11 @@ suivi n’annule jamais les succès déjà publiés.
 
 ## GitLab
 
-`ApercusThemesGitLab` résout un commit unique et lit le corpus et ses membres à
-ce SHA. Les entretiens effectivement modifiés font ensuite l’objet d’une
+`ApercusThemesGitLab` résout un commit unique à chaque analyse. Au même SHA,
+les textes du contexte sont réutilisables. À un nouveau SHA, le corpus est relu
+et seuls les entretiens dont le contenu est reconnu dans l’arbre de ce commit
+sont réutilisés ; sans inventaire fiable, les fichiers sont relus individuellement.
+Les entretiens effectivement modifiés font ensuite l’objet d’une
 observation ciblée des baux. Cette observation n’est pas une réservation : la
 disponibilité est vérifiée à nouveau pendant l’exécution.
 

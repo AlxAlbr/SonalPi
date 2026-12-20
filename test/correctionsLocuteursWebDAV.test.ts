@@ -1,24 +1,40 @@
-import { afterEach, expect, test } from 'vitest'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { afterEach, expect, test, vi } from 'vitest'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { ClientWebDAV } from '../src/main/webdav/client'
 import { ProviderFilesLock } from '../src/main/verrous/providerFilesLock'
 import { DELAIS_REESSAI_VERROU_MS, ProviderPutConditionnel } from '../src/main/verrous/providerPutConditionnel'
-import { CorrectionsLocuteursWebDAV } from '../src/main/distant/correctionsLocuteursWebDAV'
+import { CorrectionsLocuteursWebDAV, destinationCorrectionLocuteurs } from '../src/main/distant/correctionsLocuteursWebDAV'
+import { JournalCorrectionsLocuteursWebDAV } from '../src/main/distant/journalCorrectionsLocuteursWebDAV'
 import { ServeurWebDAVMemoire } from './webdav/serveurWebdavMemoire'
 import { fixtureLocuteursDistants } from './fixtures/locuteursDistants'
+import { simulerVersionsWebDAV } from './fixtures/versionsWebDAV'
+import { ApercusRetraitAliasDistants } from '../src/main/retraitAliasDistant'
+
+const panne = vi.hoisted(() => ({ avantRemplacement: undefined as ((temporaire: string, fichier: string) => void) | undefined }))
+vi.mock('node:fs', async original => {
+  const fs = await original<typeof import('node:fs')>()
+  return { ...fs, renameSync: (...args: Parameters<typeof fs.renameSync>) => {
+    panne.avantRemplacement?.(String(args[0]), String(args[1]))
+    fs.renameSync(...args)
+  } }
+})
 
 const dossiers: string[] = []
-afterEach(() => { for (const d of dossiers.splice(0)) rmSync(d, { recursive: true, force: true }) })
-function banc(natif = false, nombre = 3) {
+afterEach(() => {
+  panne.avantRemplacement = undefined
+  vi.restoreAllMocks()
+  for (const d of dossiers.splice(0)) rmSync(d, { recursive: true, force: true })
+})
+function banc(natif = false, nombre = 3, cibles = nombre === 3 ? 2 : nombre) {
   const fixture = fixtureLocuteursDistants(), serveur = new ServeurWebDAVMemoire()
   for (let i = 3; i < nombre; i++) {
     const id = `E${i}`, e = structuredClone(fixture.entretiens[0]); e.id = id; e.titre = id
     fixture.entretiens.push(e); fixture.corpus.membership[id] = { ...fixture.corpus.membership.A, titre: id }
   }
-  if (nombre > 3) fixture.entretiens[2].data.participations[0].locuteurRef = 'a'
+  fixture.entretiens.forEach((e, i) => { e.data.participations[0].locuteurRef = i < cibles ? 'a' : 'b' })
   serveur.creerDossierRelatif('verrous')
   serveur.poser('corpus.crp', JSON.stringify(fixture.corpus))
   for (const s of fixture.sources()) serveur.poser(`entretiens/${s.id}.json`, s.contenu)
@@ -36,10 +52,12 @@ function banc(natif = false, nombre = 3) {
     verrouEntretien: (id) => { const propre = identite(); return { provider: natif ? new ProviderFilesLock(client, () => propre) : new ProviderPutConditionnel(client, () => propre), chemin: natif ? `entretiens/${id}.json` : `verrous/${id}.lock.json` } },
   })
   const commande = () => ({ type: 'renommerGlobal' as const, locuteurId: 'a', nom: 'Alice publiée', attendu: fixture.attendu() })
-  const puts = () => requetes.filter((r) => r.method === 'PUT' && /\/(corpus\.crp|entretiens\/[ABC]\.json)$/.test(new URL(r.url).pathname))
+  const puts = () => requetes.filter((r) => r.method === 'PUT' && /\/(corpus\.crp|entretiens\/[^/]+\.json)$/.test(new URL(r.url).pathname))
   const cible = (r: Request, id: string) => new URL(r.url).pathname.endsWith(`/entretiens/${id}.json`)
   const journal = () => JSON.parse(readFileSync(join(dir, '.corrections-locuteurs-webdav.json'), 'utf8'))
-  return { fixture, serveur, client, dir, recreer, service: recreer(), commande, puts, cible, journal, requetes, miroir, sessions,
+  const suivi = () => new JournalCorrectionsLocuteursWebDAV(dir, destinationCorrectionLocuteurs(client.config.baseUrl, 'max')).lire()!
+  const cheminPlan = () => join(dir, `.corrections-locuteurs-webdav.plan-${journal().plan}.json`)
+  return { fixture, serveur, client, dir, recreer, service: recreer(), commande, puts, cible, journal, suivi, cheminPlan, requetes, miroir, sessions,
     intercepter: (fn: typeof intercepter) => { intercepter = fn } }
 }
 
@@ -49,6 +67,161 @@ test.each([false, true])('aperçu natif=%s : sources serveur complètes, aucun v
   expect(details.inventaire.notes).toHaveLength(3)
   expect(b.requetes.every((r) => r.method === 'GET')).toBe(true)
   expect(b.miroir.size).toBe(0)
+})
+
+function bancAvecVersions(natif = false, lectureImmediate = false) {
+  const b = banc(natif)
+  const { liste, versions } = simulerVersionsWebDAV(b.client, b.serveur, b.fixture.entretiens, lectureImmediate)
+  const lectures = () => b.requetes.splice(0).filter(r => r.method === 'GET').map(r => new URL(r.url).pathname.split('/').at(-1))
+  return { ...b, liste, versions, lectures }
+}
+
+test('aperçus : seules les versions changées sont téléchargées, sans réutiliser une saisie locale', async () => {
+  const b = bancAvecVersions(), avant = b.fixture.sources()[0].contenu, local = JSON.parse(avant)
+  local.participations[0].nom = 'Saisie locale'
+  const session = await b.service.lireDetails({ entretienId: 'A', avant, etag: b.serveur.etagDe('entretiens/A.json')!, candidat: JSON.stringify(local) })
+  expect(JSON.stringify(session.inventaire)).toContain('Saisie locale')
+  expect(b.lectures()).toEqual(['corpus.crp', 'A.json', 'B.json', 'C.json', 'corpus.crp'])
+  expect(JSON.stringify((await b.service.lireDetails()).inventaire)).toBe(b.fixture.attendu())
+  expect(b.liste).toHaveBeenCalledExactlyOnceWith('entretiens', true)
+  expect(b.lectures()).toEqual(['corpus.crp', 'corpus.crp'])
+
+  const perimee = b.commande()
+  b.fixture.entretiens[2].data.participations[0].nom = 'Nouveau nom'
+  b.serveur.poser('entretiens/C.json', b.fixture.sources()[2].contenu)
+  expect(JSON.stringify((await b.service.lireDetails()).inventaire)).toBe(b.fixture.attendu())
+  expect(b.lectures()).toEqual(['corpus.crp', 'C.json', 'corpus.crp'])
+  await expect(b.service.appliquer(perimee)).rejects.toThrow('ont changé')
+  expect(b.puts()).toEqual([])
+  expect(b.lectures()).toEqual(['corpus.lock.json', 'corpus.crp', 'corpus.crp'])
+  expect(b.liste).toHaveBeenCalledTimes(3)
+})
+
+test.each([false, true])('renommage natif=%s : les deux contrôles encadrent la réservation et aucune non-cible inchangée n’est téléchargée', async natif => {
+  const b = bancAvecVersions(natif)
+  await b.service.lireDetails(); b.lectures()
+  const etats: boolean[] = []
+  b.liste.mockImplementation(async () => {
+    expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeDefined()
+    etats.push(!!(natif ? b.serveur.verrouNatifDe('entretiens/B.json') : b.serveur.reservationDe('verrous/B.lock.json')))
+    return b.versions()
+  })
+  await b.service.appliquer(b.commande())
+  expect(etats).toEqual([false, true])
+  expect(b.lectures().filter(p => /^[ABC]\.json$/.test(p!))).toEqual(['A.json', 'B.json', 'A.json', 'B.json'])
+})
+
+test.each(['ajout', 'retrait', 'note', 'nom', 'pseudo'] as const)('renommage : un changement de l’inventaire (%s) reste bloquant', async cas => {
+  const b = bancAvecVersions(), commande = b.commande()
+  await b.service.lireDetails(); b.lectures()
+  const e = b.fixture.entretiens[cas === 'retrait' ? 0 : 2]
+  if (cas === 'ajout') e.data.participations[0].locuteurRef = 'a'
+  if (cas === 'retrait') e.data.participations[0].locuteurRef = 'b'
+  if (cas === 'note') e.data.notes![0].corps = 'Note modifiée ailleurs'
+  if (cas === 'pseudo') e.data.participations[0].pseudo = 'Autre pseudonyme'
+  if (cas === 'nom') e.data.participations[0].nom = 'Nom modifié ailleurs'
+  b.serveur.poser(`entretiens/${e.id}.json`, JSON.stringify(e.data))
+  await expect(b.service.appliquer(commande)).rejects.toThrow('ont changé')
+  expect(b.puts()).toHaveLength(0)
+  expect(b.lectures().filter(p => /^[ABC]\.json$/.test(p!))).toEqual([`${e.id}.json`])
+})
+
+test.each(['transcription', 'participation', 'corpus'] as const)('pendant les réservations : changement de %s', async cas => {
+  const b = bancAvecVersions(), commande = b.commande()
+  await b.service.lireDetails(); b.lectures()
+  const tiers = structuredClone(b.fixture.entretiens[2].data)
+  if (cas === 'participation') tiers.participations[0].locuteurRef = 'a'
+  else tiers.corpsTexte = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Changement sans rapport' }] }] }
+  b.intercepter(async r => {
+    if (r.method === 'PUT' && r.url.endsWith('/verrous/B.lock.json')) {
+      if (cas === 'corpus') b.serveur.poser('corpus.crp', JSON.stringify({ ...b.fixture.corpus, nom: 'Autre nom' }))
+      else b.serveur.poser('entretiens/C.json', JSON.stringify(tiers))
+    }
+  })
+  if (cas === 'transcription') {
+    await b.service.appliquer(commande)
+    expect(b.serveur.contenuDe('entretiens/C.json')).toBe(JSON.stringify(tiers))
+    expect(b.miroir.has('entretiens/C.json')).toBe(false)
+  } else {
+    await expect(b.service.appliquer(commande)).rejects.toThrow('chang')
+    expect(b.puts()).toHaveLength(0)
+    expect(b.service.lireSuivi()).toBeNull()
+  }
+  expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
+})
+
+test('la transcription récente d’une cible est conservée et un cache trompeur ne peut pas écraser une saisie', async () => {
+  const b = bancAvecVersions()
+  await b.service.lireDetails(); b.lectures()
+  const tiers = structuredClone(b.fixture.entretiens[0].data)
+  tiers.corpsTexte = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Nouvelle transcription' }] }] }
+  tiers.annotations[0].auteur = 'Autre poste'
+  const anciennes = b.versions()
+  b.serveur.poser('entretiens/A.json', JSON.stringify(tiers))
+  b.liste.mockResolvedValueOnce(anciennes)
+  await expect(b.service.appliquer(b.commande())).rejects.toThrow('a changé')
+  expect(b.puts()).toHaveLength(0)
+  await b.service.appliquer(b.commande())
+  expect(JSON.parse(b.serveur.contenuDe('entretiens/A.json')!)).toMatchObject({ corpsTexte: tiers.corpsTexte, annotations: tiers.annotations })
+})
+
+test('deux versions de même taille dans la même seconde : une nouvelle participation reste détectée malgré le même ETag', async () => {
+  const b = bancAvecVersions(false, true)
+  const versions = b.versions()
+  await b.service.lireDetails(); b.lectures()
+  const tiers = structuredClone(b.fixture.entretiens[2].data)
+  tiers.participations[0].locuteurRef = 'a'
+  b.serveur.poser('entretiens/C.json', JSON.stringify(tiers))
+  b.liste.mockResolvedValue(versions)
+  await expect(b.service.appliquer(b.commande())).rejects.toThrow('ont changé')
+  expect(b.lectures()).toContain('C.json')
+  expect(b.puts()).toHaveLength(0)
+})
+
+test.each(['erreur', 'droits', 'doublon', 'faible', 'taille', 'date', 'disparu'] as const)('renommage : inventaire incertain (%s) et lecture refusée bloquent la publication', async cas => {
+  const b = bancAvecVersions()
+  await b.service.lireDetails(); b.lectures()
+  const liste = b.versions()
+  if (cas === 'erreur') b.liste.mockRejectedValueOnce(new Error('Indisponible'))
+  else {
+    if (cas === 'droits') liste[2].lectureAutorisee = false
+    if (cas === 'doublon') liste.push(liste[2])
+    if (cas === 'faible') liste[2].etag = 'W/ancien'
+    if (cas === 'taille') Object.assign(liste[2], { taille: 1 })
+    if (cas === 'date') liste[2].dernierModifie = 'Wed, 01 Jan 2025 12:00:01 GMT'
+    if (cas === 'disparu') liste.pop()
+    b.liste.mockResolvedValueOnce(liste)
+  }
+  const status = cas === 'disparu' ? 404 : 403
+  b.intercepter(async r => b.cible(r, 'C') ? new Response(null, { status }) : undefined)
+  await expect(b.service.appliquer(b.commande())).rejects.toThrow(String(status))
+  expect(b.puts()).toHaveLength(0)
+  expect(b.lectures()).toContain('C.json')
+})
+
+test('droit de lecture perdu pendant les réservations : aucun envoi et toutes les réservations rendues', async () => {
+  const b = bancAvecVersions()
+  await b.service.lireDetails(); b.lectures()
+  const dernier = b.versions()
+  dernier[2].lectureAutorisee = false
+  b.liste.mockResolvedValueOnce(b.versions()).mockResolvedValueOnce(dernier)
+  b.intercepter(async r => b.cible(r, 'C') ? new Response(null, { status: 403 }) : undefined)
+  await expect(b.service.appliquer(b.commande())).rejects.toThrow('403')
+  expect(b.puts()).toHaveLength(0)
+  expect(b.service.lireSuivi()).toBeNull()
+  for (const id of ['corpus', 'A', 'B']) expect(b.serveur.reservationDe(`verrous/${id}.lock.json`)).toBeUndefined()
+})
+
+test('sans confirmation des droits, la relecture est obligatoire et son échec bloque l’aperçu', async () => {
+  const b = bancAvecVersions()
+  await b.service.lireDetails()
+  b.lectures()
+  const versions = b.versions()
+  versions[1].lectureAutorisee = false
+  b.liste.mockResolvedValueOnce(versions)
+  b.intercepter(async r => b.cible(r, 'B') ? new Response('Accès refusé', { status: 403 }) : undefined)
+  await expect(b.service.lireDetails()).rejects.toThrow()
+  expect(b.lectures()).toEqual(['corpus.crp', 'B.json'])
 })
 
 test('aperçu puis renommage quand les entretiens ne sont pas rangés par identifiant dans le corpus', async () => {
@@ -77,13 +250,16 @@ test.each([false, true])('renommage natif=%s : seuls les entretiens modifiés so
 })
 
 test.each([false, true])('réunion natif=%s : la définition absorbée reste présente jusqu’à la dernière publication', async (natif) => {
-  const b = banc(natif)
+  const b = bancAvecVersions(natif)
+  await b.service.lireDetails(); b.lectures()
   b.intercepter(async (r) => {
     if (r.method === 'PUT' && b.cible(r, 'C')) expect(JSON.parse(b.serveur.contenuDe('corpus.crp')!).locuteurs.b).toBeDefined()
     return undefined
   })
   await b.service.appliquer({ type: 'regrouperSelection', locuteurIds: ['a', 'b'], conserverId: 'a', nom: 'Réunis', uniformiserNoms: false, attendu: b.fixture.attendu() })
   expect(b.puts()).toHaveLength(2)
+  expect(b.liste).not.toHaveBeenCalled()
+  expect(b.lectures()).toEqual(expect.arrayContaining(['A.json', 'B.json', 'C.json']))
   expect(JSON.parse(b.serveur.contenuDe('corpus.crp')!).locuteurs.b).toBeUndefined()
   expect(JSON.parse(b.serveur.contenuDe('entretiens/C.json')!).participations[0]).toEqual({ ...b.fixture.entretiens[2].data.participations[0], locuteurRef: 'a' })
 })
@@ -114,7 +290,7 @@ test.each([0, 1, 2, 3].flatMap((etape) => [false, true].map((accepte) => ({ etap
     await b.serveur.fetch(r.clone()); throw new Error('Réponse perdue après acceptation')
   })
   await expect(b.service.appliquer({ type: 'dissocierSelection', locuteurId: 'a', participations: [{ entretienId: 'A', participationId: 'local' }], attendu: b.fixture.attendu() })).rejects.toThrow()
-  const journal = b.journal(), avant = b.puts().length, repris = b.recreer()
+  const journal = b.suivi(), avant = b.puts().length, repris = b.recreer()
   expect(journal.etapes).toHaveLength(4)
   b.intercepter(async () => undefined)
   if (accepte) {
@@ -123,7 +299,8 @@ test.each([0, 1, 2, 3].flatMap((etape) => [false, true].map((accepte) => ({ etap
   }
   if (repris.lireSuivi()) await repris.reprendre(journal.operationId)
   expect(repris.lireSuivi()).toBeNull()
-  expect(b.journal().etapes).toEqual(journal.etapes)
+  expect(b.journal()).toMatchObject({ termine: true, position: journal.etapes.length })
+  expect(b.journal().plan).toBeUndefined()
   expect(b.puts()).toHaveLength(accepte ? 4 : 5)
   expect(b.serveur.contenuDe('corpus.crp')).toBe(journal.corpusApres)
   for (const s of journal.sources) expect(b.serveur.contenuDe(`entretiens/${s.id}.json`)).toBe(s.apres)
@@ -232,15 +409,130 @@ test('ancien suivi sans preuve conservée : la vérification protège les défin
   const b = banc()
   b.intercepter(async (r) => r.method === 'PUT' && b.cible(r, 'A') ? Promise.reject(new Error('Réponse inconnue')) : undefined)
   await expect(b.service.appliquer(b.commande())).rejects.toThrow('vérifié')
-  const j = b.journal(), preuve = j.verrouCorpus
+  const j = b.suivi(), preuve = j.verrouCorpus!
+  const c = b.fixture.sources()[2]
+  j.sources.push({ id: c.id, avant: c.contenu, apres: c.contenu })
+  rmSync(b.cheminPlan())
   await b.client.supprimer('verrous/corpus.lock.json', preuve.etag)
   delete j.verrouCorpus; writeFileSync(join(b.dir, '.corrections-locuteurs-webdav.json'), JSON.stringify(j))
   b.intercepter(async () => undefined)
   await b.recreer().reconcilier(j.operationId)
+  expect(b.journal().version).toBe(2)
   expect(b.journal().envoi).toBeUndefined()
   expect(b.journal().verrouCorpus).toBeUndefined()
   expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
   expect(b.service.lireSuivi()?.etat).toBe('a-reprendre')
+})
+
+test.each([3, 150])('200 membres, %i cibles : reprise sur le plan initial sans renvoyer les succès', { timeout: 30_000 }, async cibles => {
+  const b = banc(false, 200, cibles), index = Math.floor(cibles / 2)
+  const cible = b.fixture.entretiens[index].id
+  b.intercepter(async r => {
+    if (r.method === 'PUT' && b.cible(r, cible)) {
+      await b.serveur.fetch(r.clone())
+      throw new Error('Retour perdu')
+    }
+  })
+  await expect(b.service.appliquer(b.commande())).rejects.toThrow('vérifié')
+  const etat = b.journal(), fichier = b.cheminPlan(), contenu = readFileSync(fichier, 'utf8')
+  const plan = JSON.parse(contenu)
+  expect(etat).toMatchObject({ version: 2, position: index, envoi: index })
+  expect(etat.sources).toBeUndefined()
+  expect(plan.sources).toHaveLength(cibles)
+  expect(plan.temoins).toHaveLength(200 - cibles)
+  expect(plan.temoins.at(-1)).toEqual({ id: 'E199', references: ['b'] })
+  expect(plan.etapes).toEqual([...b.fixture.entretiens.slice(0, cibles).map(e => `entretiens/${e.id}.json`), 'corpus.crp'])
+  const autre = 'entretiens/E199.json', copie = JSON.parse(b.serveur.contenuDe(autre)!)
+  copie.notes[0].corps = 'Édition tierce'
+  b.serveur.poser(autre, JSON.stringify(copie))
+  b.intercepter(async () => undefined)
+  await b.recreer().reconcilier(etat.operationId)
+  expect(readFileSync(fichier, 'utf8')).toBe(contenu)
+  await b.recreer().reprendre(etat.operationId)
+  expect(b.puts()).toHaveLength(cibles + 1)
+  expect(new Set(b.puts().map(r => r.url)).size).toBe(cibles + 1)
+  expect(b.serveur.contenuDe(autre)).toBe(JSON.stringify(copie))
+  expect(b.miroir.has(autre)).toBe(false)
+  expect(existsSync(fichier)).toBe(false)
+  expect(b.recreer().lireSuivi()).toBeNull()
+})
+
+test.each(['absent', 'altéré', 'autre opération'] as const)('plan %s : reprise bloquée avant tout accès au serveur', async cas => {
+  const b = banc()
+  b.intercepter(async r => r.method === 'PUT' && b.cible(r, 'B') ? new Response('refus', { status: 412 }) : undefined)
+  await expect(b.service.appliquer(b.commande())).rejects.toThrow()
+  const fichier = b.cheminPlan(), journal = b.journal()
+  if (cas === 'absent') rmSync(fichier)
+  if (cas === 'altéré') writeFileSync(fichier, readFileSync(fichier, 'utf8').replace('Alice publiée', 'Autre nom'))
+  if (cas === 'autre opération') {
+    const autre = banc()
+    autre.intercepter(async r => r.method === 'PUT' && autre.cible(r, 'B') ? new Response('refus', { status: 412 }) : undefined)
+    await expect(autre.service.appliquer(autre.commande())).rejects.toThrow()
+    writeFileSync(fichier, readFileSync(autre.cheminPlan()))
+  }
+  const avant = b.requetes.length
+  await expect(b.recreer().reprendre(journal.operationId)).rejects.toThrow('suivi')
+  expect(b.requetes).toHaveLength(avant)
+})
+
+test('une ancienne progression ne peut pas écraser la confirmation du même envoi', async () => {
+  const b = banc()
+  b.intercepter(async r => {
+    if (r.method === 'PUT' && b.cible(r, 'A')) {
+      await b.serveur.fetch(r.clone())
+      throw new Error('Retour perdu')
+    }
+  })
+  await expect(b.service.appliquer(b.commande())).rejects.toThrow('vérifié')
+  const historique = new JournalCorrectionsLocuteursWebDAV(b.dir, destinationCorrectionLocuteurs(b.client.config.baseUrl, 'max'))
+  const ancienne = historique.lire()!
+  await b.recreer().reconcilier(ancienne.operationId)
+  expect(() => historique.ecrire(ancienne)).toThrow('suivi de la correction a changé')
+  expect(b.recreer().lireSuivi()).toMatchObject({ etat: 'a-reprendre', termines: 1 })
+})
+
+test('disque plein entre le plan et la première progression : aucun envoi ni fichier temporaire', async () => {
+  const b = banc()
+  panne.avantRemplacement = (_, fichier) => {
+    if (fichier.endsWith('.corrections-locuteurs-webdav.json')) throw new Error('Disque plein')
+  }
+  await expect(b.service.appliquer(b.commande())).rejects.toThrow('Disque plein')
+  expect(b.puts()).toHaveLength(0)
+  expect(readdirSync(b.dir)).toEqual([])
+  expect(b.recreer().lireSuivi()).toBeNull()
+})
+
+test('disque plein après un PUT : la dernière intention reste vérifiable sans rejeu', async () => {
+  const b = banc()
+  panne.avantRemplacement = (temporaire, fichier) => {
+    if (fichier.endsWith('.corrections-locuteurs-webdav.json') && JSON.parse(readFileSync(temporaire, 'utf8')).position === 1) throw new Error('Disque plein')
+  }
+  await expect(b.service.appliquer(b.commande())).rejects.toThrow('Disque plein')
+  panne.avantRemplacement = undefined
+  expect(b.recreer().lireSuivi()?.etat).toBe('a-verifier')
+  const id = b.journal().operationId
+  await b.recreer().reconcilier(id)
+  await b.recreer().reprendre(id)
+  expect(b.puts().filter(r => b.cible(r, 'A'))).toHaveLength(1)
+  expect(b.recreer().lireSuivi()).toBeNull()
+})
+
+test('retrait d’alias : toutes les sources restent disponibles pour recalculer la commande à la reprise', async () => {
+  const b = banc(), { corpus, entretiens } = b.fixture
+  corpus.reglesAnon.site = { id: 'site', entite: ['Paroles', 'Mots'], pseudos: ['Discours'] }
+  entretiens[0].data.annotations.push({ id: 'lie', type: 'anon', from: 1, to: 8, auteur: 'Test', regle: 'site', pseudo: 'Discours', etat: 'anonymise' })
+  b.serveur.poser('corpus.crp', JSON.stringify(corpus))
+  b.serveur.poser('entretiens/A.json', JSON.stringify(entretiens[0].data))
+  const apercus = new ApercusRetraitAliasDistants<string>()
+  const apercu = apercus.preparer('test', { corpus, entretiens: entretiens.map(e => ({ ...e, ok: true, avant: e.data })) },
+    { regleAvant: corpus.reglesAnon.site, alias: 'Paroles', mode: 'retirer' })
+  b.intercepter(async r => r.method === 'PUT' && r.url.endsWith('/corpus.crp') ? new Response('refus', { status: 412 }) : undefined)
+  await expect(b.service.retirerAlias(apercus.consommer('test', apercu.token, true).commande)).rejects.toThrow()
+  expect(b.suivi().sources).toHaveLength(3)
+  b.intercepter(async () => undefined)
+  await b.recreer().reprendre(b.journal().operationId)
+  expect(JSON.parse(b.serveur.contenuDe('corpus.crp')!).reglesAnon.site.entite).toEqual(['Mots'])
+  expect(b.puts().filter(r => b.cible(r, 'A'))).toHaveLength(1)
 })
 
 test('une édition extérieure après un progrès confirmé suspend la reprise sans l’écraser', async () => {
@@ -311,6 +603,8 @@ test.each([0, -1, 1.5, 128 * 1024 * 1024 + 1, 'contenu remplacé'])('une neutral
   await expect(b.service.appliquer(b.commande())).rejects.toThrow('vérifié')
   const j = b.journal(), avant = b.puts().length
   j.neutralisation = valeur
+  delete j.controle
+  j.controle = createHash('sha256').update(JSON.stringify(j)).digest('hex')
   writeFileSync(join(b.dir, '.corrections-locuteurs-webdav.json'), JSON.stringify(j))
   await expect(b.recreer().reconcilier(j.operationId)).rejects.toThrow('suivi')
   expect(b.puts()).toHaveLength(avant)
