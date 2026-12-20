@@ -254,7 +254,9 @@ for (const natif of [false, true]) describe(`dissociation WebDAV : verrous ${nat
     expect(b.service.lireSuivi()).toMatchObject({ statut: 'partiel', regleRetiree: true })
     expect(() => b.service.exigerMiroirComplet()).toThrow('incomplet')
     b.panne.final = false
-    expect(await b.service.relireSuivi(r.operationId)).toMatchObject({ statut: 'termine', regleRetiree: true })
+    const relance = b.creer()
+    expect(() => relance.exigerMiroirComplet()).toThrow('incomplet')
+    expect(await relance.relireSuivi(r.operationId)).toMatchObject({ statut: 'termine', regleRetiree: true })
     expect(b.service.lireSuivi()).toBeNull(); expect(b.puts).toHaveLength(4)
   })
   it('échec de lecture d’une source acquise bloque encore le miroir après connaissance du transfert', async () => {
@@ -280,19 +282,21 @@ for (const natif of [false, true]) describe(`dissociation WebDAV : verrous ${nat
   })
   it('refuse un journal altéré avant toute lecture serveur', async () => {
     const b = banc(natif), rendre = await b.tenir('e2')
-    const p = await b.service.preparer(demande), r = await b.service.appliquer(p.token, true)
-    const fichier = join(b.dir, '.dissociation-anon-webdav.json'), j = JSON.parse(readFileSync(fichier, 'utf8'))
+    const p = await b.service.preparer(demande); await b.service.appliquer(p.token, true)
+    const fichier = join(b.dir, '.dissociation-anon-webdav.json'), etat = JSON.parse(readFileSync(fichier, 'utf8'))
+    const j = new JournalDissociationAnonWebDAV(b.dir, etat.destination).lire()!
     const data = JSON.parse(j.cibles[0].apres); data.annotations[0].pseudo = 'forgé'; j.cibles[0].apres = JSON.stringify(data)
     writeFileSync(fichier, JSON.stringify(j)); let lectures = 0
     b.pieges.avant = async (_p, init) => { if (init.method === 'GET') lectures++ }
-    await expect(b.creer().preparerReprise(r.operationId)).rejects.toThrow('journal de dissociation')
+    expect(() => b.creer()).toThrow('journal de dissociation')
     expect(lectures).toBe(0); await rendre()
   })
 })
 it('le journal refuse le déclassement, la destination étrangère et la perte des protections acquises', async () => {
   const b = banc(false), rendre = await b.tenir('e2'), p = await b.service.preparer(demande)
   await b.service.appliquer(p.token, true)
-  const fichier = join(b.dir, '.dissociation-anon-webdav.json'), valide = JSON.parse(readFileSync(fichier, 'utf8'))
+  const fichier = join(b.dir, '.dissociation-anon-webdav.json'), etat = JSON.parse(readFileSync(fichier, 'utf8'))
+  const valide = new JournalDissociationAnonWebDAV(b.dir, etat.destination).lire()!
   expect(barriereDissociationWebDAV(valide)).toEqual(b.corpus().dissociationAnon)
   expect(egauxDissociationWebDAV(undefined, undefined)).toBe(true)
   for (const alterer of [(j) => { j.version = 0 }, (j) => { j.destination = '0'.repeat(64) }, (j) => { j.protegees = ['e2'] }]) {

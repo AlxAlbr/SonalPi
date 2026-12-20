@@ -201,10 +201,12 @@ sont publiées. Un verrou sur un entretien déjà traité n’est pas levé pour
 Services principaux : `src/main/distant/*AnonWebDAV.ts` et leurs journaux
 spécialisés.
 
-### Journal du renommage WebDAV
+### Journaux du renommage et des retraits WebDAV
 
-`JournalRenommageAnonWebDAV` lit toujours le suivi monofichier v1. Sa prochaine
-écriture le convertit au format privé v2, sans changer le format du corpus.
+Le renommage, la dissociation, la suppression et le retrait de variante utilisent
+`JournalAvecPlanWebDAV`. Chaque journal lit encore son ancien suivi monofichier v1.
+La prochaine écriture le convertit au format privé v2, sans changer le format du corpus.
+Exemple pour le renommage :
 
 - `.renommage-anon-webdav.plan-<empreinte>.json` contient la demande, le corpus,
   la règle et les copies consenties de chaque cible. Le service reconstitue et
@@ -220,7 +222,16 @@ vérifie que les copies et les fichiers privés n’ont pas changé. Avant de re
 les droits, il contrôle la version des fichiers du dernier état durable sans
 recharger le lot. Une confirmation non enregistrée laisse l’envoi à vérifier.
 Un nouvel accord peut remplacer le plan à la reprise. L’ancien plan n’est
-supprimé qu’après remplacement durable de la progression ou clôture du lot.
+supprimé qu’après remplacement durable de la progression, clôture du lot ou
+abandon confirmé d’une suppression.
+
+Pour les trois retraits, `JournalRetraitWebDAV` sépare les copies et bilans par
+entretien des états de progression. Chaque journal spécialisé vérifie sa propre
+barrière, ses transformations et les conditions du retrait final. Les fichiers
+privés portent le préfixe `.dissociation-anon-webdav`, `.suppression-anon-webdav`
+ou `.retrait-variante-anon-webdav`. Si le retrait final est acquis mais que le
+miroir reste à actualiser, le plan est conservé jusqu’à cette actualisation.
+La relecture réinstalle les sources courantes sans republier les entretiens.
 
 ## Suivi, miroir et ouverture
 

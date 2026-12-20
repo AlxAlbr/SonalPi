@@ -165,7 +165,9 @@ for (const natif of [false, true]) describe(`retrait WebDAV : ${natif ? 'natif' 
       const a = await neuf.preparerReprise(r.operationId), refus = await neuf.appliquer(a.token, true)
       expect(refus.statut).toBe('partiel'); expect(b.puts).toEqual(publications)
     }
-    await b.service.relireSuivi(r.operationId)
+    const rendu = await b.service.relireSuivi(r.operationId)
+    expect(rendu.statut).toBe(reconnu.statut)
+    expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
   })
   it('après réponse acceptée, panne de GET ou miroir conserve la confirmation et installe ensuite la source actuelle', async () => {
     const b = banc(natif); let lu = false
@@ -234,7 +236,8 @@ for (const natif of [false, true]) describe(`retrait WebDAV : ${natif ? 'natif' 
   it('journal altéré ou redérivation d’un état différent refusés avant tout réseau', async () => {
     const b = banc(natif), rendre = await b.tenir('e2'), p = await b.service.preparer(b.f.demande)
     await b.service.appliquer(p.token, true); await rendre()
-    const fichier = join(b.dir, '.retrait-variante-anon-webdav.json'), j = JSON.parse(readFileSync(fichier, 'utf8'))
+    const fichier = join(b.dir, '.retrait-variante-anon-webdav.json'), etat = JSON.parse(readFileSync(fichier, 'utf8'))
+    const j = new JournalRetraitVarianteAnonWebDAV(b.dir, etat.destination).lire()!
     const e = JSON.parse(j.cibles[0].apres); e.annotations[0].etat = 'exception'; j.cibles[0].apres = JSON.stringify(e)
     writeFileSync(fichier, JSON.stringify(j)); expect(() => b.creer()).toThrow('invalide')
   })

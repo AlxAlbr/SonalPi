@@ -23,6 +23,7 @@
     "test:dimensionnement:pseudo:nextcloud": "node scripts/vitest.mjs run --mode dimensionnement-pseudo-nextcloud test/dimensionnement/renommagePseudo.test.ts --silent=true",
     "test:dimensionnement:pseudo:frequent:nextcloud": "node scripts/vitest.mjs run --mode dimensionnement-pseudo-frequent-nextcloud test/dimensionnement/renommagePseudo.test.ts --silent=true",
     "test:dimensionnement:alias:nextcloud": "node scripts/vitest.mjs run --mode dimensionnement-alias-nextcloud test/dimensionnement/mesures.test.ts --silent=true",
+    "test:dimensionnement:retraits:frequent": "node scripts/vitest.mjs run --mode dimensionnement-retraits-frequent test/dimensionnement/retraitsPseudo.test.ts --silent=true",
     "test:dimensionnement:retraits:nextcloud": "node scripts/vitest.mjs run --mode dimensionnement-retraits-nextcloud test/dimensionnement/retraitsPseudo.test.ts --silent=true",
     "test:dimensionnement:nextcloud": "node scripts/vitest.mjs run --mode dimensionnement-nextcloud test/dimensionnement/nextcloud.test.ts --silent=true",
     "test:dimensionnement:nextcloud:cible": "node scripts/vitest.mjs run --mode dimensionnement-nextcloud-cible test/dimensionnement/nextcloud.test.ts --silent=true",

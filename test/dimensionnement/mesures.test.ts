@@ -169,6 +169,52 @@ async function mesurerCorrection(ref: CorpusReference, fournisseur: 'local' | 'g
   })
 }
 
+async function mesurerRetraitIdentite(ref: CorpusReference, absorber: Cible | 'vide') {
+  const conserverId = absorber === 'enqueteur' ? 'second' : 'personne-e001'
+  const cibles = absorber === 'vide' ? [] : ref.manifeste.cibles[absorber]
+  if (absorber === 'vide') ref.corpus.locuteurs.vide = { id: 'vide', nom: 'Sans entretien' }
+  ref.fichiers.set('corpus.crp', JSON.stringify(ref.corpus, null, 2))
+  return enDossier(ref, async (dir, store) => {
+    const b = bancWebDAV(dir, store, ref)
+    const attendu = JSON.stringify((await b.tx.lireDetailsLocuteursCorrection()).inventaire)
+    const avant = b.compteurs(), debut = performance.now()
+    if (absorber === 'vide') await b.tx.corrigerLocuteurs({ type: 'supprimerVide', locuteurId: absorber, attendu })
+    else await b.tx.corrigerLocuteurs({ type: 'regrouperSelection', locuteurIds: [conserverId, absorber], conserverId, nom, uniformiserNoms: false, attendu })
+    const ms = Math.round(performance.now() - debut), apres = b.compteurs()
+    const lectures = apres.lecturesEntretiens - avant.lecturesEntretiens, listes = apres.listesVersions - avant.listesVersions
+    assert.equal(b.tx.lireSuiviCorrectionLocuteurs(), null)
+    assert.equal(b.envois.length, cibles.length)
+    assert.equal(lectures, 3 * cibles.length)
+    assert.equal(listes, absorber === 'vide' ? 3 : 4)
+    const corpus = JSON.parse(b.lire('corpus.crp')!), resultat = structuredClone(ref.corpus)
+    delete resultat.locuteurs[absorber]
+    if (absorber !== 'vide') resultat.locuteurs[conserverId].nom = nom
+    if (absorber === 'temoin') {
+      resultat.cas!.suivi.regles = [{ type: 'locuteurs', membres: [{ locuteurId: conserverId, inclureEnqueteurs: false }] }]
+      resultat.cas!.suivi.modifieLe = corpus.cas.suivi.modifieLe
+    }
+    for (const id of cibles) resultat.membership[id].lastModified = corpus.membership[id].lastModified
+    assert.deepEqual(corpus, resultat)
+    for (const { id, data } of ref.entretiens) {
+      const chemin = `entretiens/${id}.json`, distant = b.lire(chemin)!
+      if (!cibles.includes(id)) { assert.ok(distant === ref.fichiers.get(chemin), chemin); continue }
+      const recu = JSON.parse(distant), cible = structuredClone(data)
+      cible.participations.find(p => p.locuteurRef === absorber)!.locuteurRef = conserverId
+      cible.lastModified = corpus.membership[id].lastModified
+      assert.deepEqual(recu, cible)
+      assert.ok(readFileSync(join(dir, chemin), 'utf8') === distant)
+    }
+    return { absorber, cibles: cibles.length, lectures, listes, ms }
+  })
+}
+
+test.runIf(import.meta.env.MODE === 'dimensionnement').each([120, 200])('retraits d’identités WebDAV sur %i entretiens', { timeout: 180_000 }, async nombre => {
+  const mesures = []
+  for (const cible of ['vide', 'temoin', 'enqueteur'] as const) mesures.push(await mesurerRetraitIdentite(corpusReference(nombre), cible))
+  mkdirSync(sortie, { recursive: true })
+  writeFileSync(join(sortie, `identites-${nombre}.json`), JSON.stringify(mesures, null, 2))
+})
+
 async function mesurerMiroir(ref: CorpusReference, fournisseur: 'webdav' | 'gitlab') {
   return enDossier(ref, async (dir, store) => {
     const resultats = [], nombre = ref.manifeste.nombre

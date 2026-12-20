@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -383,6 +383,7 @@ for (const natif of [false, true]) describe(`suppression WebDAV : verrous ${nati
     const acquis = b.serveur.contenuDe('entretiens/e1.json')
     await rendre()
     await b.service.abandonner(r.operationId)
+    expect(readdirSync(b.dir).some(n => n.startsWith('.suppression-anon-webdav'))).toBe(false)
     expect(b.corpus().suppressionAnon).toBeUndefined()
     expect(b.corpus().reglesAnon.personne).toBeDefined()
     expect(b.serveur.contenuDe('entretiens/e1.json')).toBe(acquis)
@@ -494,7 +495,8 @@ for (const natif of [false, true]) describe(`suppression WebDAV : verrous ${nati
   it('refuse un journal altéré avant toute lecture serveur', async () => {
     const b = banc(natif), rendre = await b.tenir('e2')
     const p = await b.service.preparer(demande), r = await b.service.appliquer(p.token, true)
-    const fichier = join(b.dir, '.suppression-anon-webdav.json'), j = JSON.parse(readFileSync(fichier, 'utf8'))
+    const fichier = join(b.dir, '.suppression-anon-webdav.json'), etat = JSON.parse(readFileSync(fichier, 'utf8'))
+    const j = new JournalSuppressionAnonWebDAV(b.dir, etat.destination).lire()!
     const data = JSON.parse(j.cibles[0].apres); data.annotations[0].pseudo = 'forgé'; j.cibles[0].apres = JSON.stringify(data)
     writeFileSync(fichier, JSON.stringify(j)); let lectures = 0
     b.pieges.avant = async (_p, init) => { if (init.method === 'GET') lectures++ }
@@ -521,7 +523,8 @@ it('l’ouverture produit retrouve le suivi partiel et refuse un journal falsifi
   const { contexte } = await ouvrir()
   expect(contexte.lireSuiviSuppressionAnon()).toMatchObject({ statut: 'partiel', annotations: 4 })
   await contexte.fermer(); acces = 0
-  const fichier = join(b.dir, '.suppression-anon-webdav.json'), j = JSON.parse(readFileSync(fichier, 'utf8'))
+  const fichier = join(b.dir, '.suppression-anon-webdav.json'), etat = JSON.parse(readFileSync(fichier, 'utf8'))
+  const j = new JournalSuppressionAnonWebDAV(b.dir, etat.destination).lire()!
   j.cibles[0].bilan.annotations++; writeFileSync(fichier, JSON.stringify(j))
   await expect(ouvrir()).rejects.toThrow('journal de suppression'); expect(acces).toBe(0)
   await rendre()
@@ -529,7 +532,8 @@ it('l’ouverture produit retrouve le suivi partiel et refuse un journal falsifi
 it('le journal refuse le déclassement, la destination étrangère et la perte de l’état du miroir', async () => {
   const b = banc(false), rendre = await b.tenir('e2'), p = await b.service.preparer(demande)
   await b.service.appliquer(p.token, true)
-  const fichier = join(b.dir, '.suppression-anon-webdav.json'), valide = JSON.parse(readFileSync(fichier, 'utf8'))
+  const fichier = join(b.dir, '.suppression-anon-webdav.json'), etat = JSON.parse(readFileSync(fichier, 'utf8'))
+  const valide = new JournalSuppressionAnonWebDAV(b.dir, etat.destination).lire()!
   expect(barriereSuppressionWebDAV(valide)).toEqual(b.corpus().suppressionAnon)
   expect(egauxSuppressionWebDAV(undefined, undefined)).toBe(true)
   for (const alterer of [(j) => { j.version = 0 }, (j) => { j.destination = '0'.repeat(64) }, (j) => { delete j.miroirComplet }]) {

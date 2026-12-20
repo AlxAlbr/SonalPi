@@ -139,7 +139,9 @@ export class SuppressionsAnonWebDAV {
           const plan = preparerSuppressionAnon(corpus, [{ id: e.id, titre: e.id, data: e.avant }], j.demande)
           j.cibles.push({ id: e.id, avant: JSON.stringify(e.avant), apres: JSON.stringify(e.apres), bilan: plan.bilan, etat: 'a-faire' })
         }
-        j.nouvellesCibles = []; delete j.motif; this.journal.ecrire(j)
+        j.nouvellesCibles = []; delete j.motif
+        // Un accord non enregistré ne doit pas remplacer l’ancien suivi pendant le traitement de l’erreur.
+        try { this.journal.ecrire(j, true) } catch (e) { j = null; throw e }
         if (!j.barriereConfirmee) {
           const apres = structuredClone(frais.corpus)
           apres.suppressionAnon = barriereSuppressionWebDAV(j)
@@ -159,10 +161,10 @@ export class SuppressionsAnonWebDAV {
             const apres = JSON.parse(c.apres) as EntretienFichier
             apres.lastModified = new Date(this.maintenant()).toISOString()
             verifierBarriereDissociationWebDAV(corpus, apres, c.id)
-            c.avant = source.contenu; c.apres = this.serialiser(apres, source.contenu)
             const garde = await this.lire('corpus.crp')
             if (garde.etag !== corpusSource.etag || garde.contenu !== corpusSource.contenu) throw new Error('Le corpus a changé avant le PUT de la cible.')
-            await this.publier(j!, { phase: 'entretien', chemin: `entretiens/${c.id}.json`, avant: c.avant, apres: c.apres, etagAvant: source.etag }, garantir, corpusSource)
+            await this.publier(j!, { phase: 'entretien', chemin: `entretiens/${c.id}.json`, avant: source.contenu,
+              apres: this.serialiser(apres, source.contenu), etagAvant: source.etag }, garantir, corpusSource)
           })
         } catch (e) {
           if (j!.envoi || this.miroirIncomplet) throw e
@@ -248,7 +250,7 @@ export class SuppressionsAnonWebDAV {
           this.deps.miroir('corpus.crp', relu.contenu, relu.etag)
         })
       }
-      this.journal.effacer()
+      this.journal.effacer(j)
       this.miroirIncomplet = false
     } finally { this.enCours = false }
   }
@@ -325,7 +327,7 @@ export class SuppressionsAnonWebDAV {
   /** Rend la réservation du corpus gardée pendant l'application, sauf si un envoi reste à vérifier. */
   private async rendreCorpusGarde() {
     const v = this.corpusGarde.verrou; this.corpusGarde = { actif: false }
-    if (!v || this.journal.lire()?.envoi) return
+    if (!v || this.journal.envoiEnCours()) return
     this.retenus.delete(v.chemin); await v.provider.liberer(v.chemin).catch(() => {})
   }
   private async avecVerrous<T>(ids: string[], action: (maintenir: () => Promise<void>, garantir: () => void) => Promise<T>): Promise<T> {
@@ -356,7 +358,7 @@ export class SuppressionsAnonWebDAV {
       }
       await maintenir(); garantir(); return await action(maintenir, garantir)
     } finally {
-      const incertain = !!this.journal.lire()?.envoi
+      const incertain = this.journal.envoiEnCours()
       const corpus = verrous[0]
       for (const v of verrous.reverse()) {
         if (incertain) this.retenus.set(v.chemin, v)

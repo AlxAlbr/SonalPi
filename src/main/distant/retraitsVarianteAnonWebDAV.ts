@@ -36,6 +36,7 @@ export class RetraitsVarianteAnonWebDAV {
   private enCours = false
   private miroirIncomplet = false
   private durabiliteIncertaine = false
+  private finEnAttente?: BilanRetraitVarianteDistant
   constructor(private readonly deps: Dependances) {
     this.destination = empreinteCorrespondance(deps.client.config.baseUrl.replace(/\/+$/, ''))
     this.journal = new JournalRetraitVarianteAnonWebDAV(deps.dirLocal, this.destination)
@@ -143,7 +144,9 @@ export class RetraitsVarianteAnonWebDAV {
           const plan = preparerRetraitVarianteAnon(corpus, [{ id: e.id, titre: e.id, data: e.avant }], j.demande)
           j.cibles.push({ id: e.id, avant: JSON.stringify(e.avant), apres: JSON.stringify(e.apres), bilan: plan.bilan, etat: 'a-faire' })
         }
-        j.nouvellesCibles = []; delete j.motif; this.journal.ecrire(j)
+        j.nouvellesCibles = []; delete j.motif
+        // Un accord non enregistré ne doit pas remplacer l’ancien suivi pendant le traitement de l’erreur.
+        try { this.journal.ecrire(j, true) } catch (e) { j = null; throw e }
         if (!j.barriereConfirmee) {
           const apres = structuredClone(frais.corpus)
           apres.retraitVarianteAnon = barriereRetraitVarianteWebDAV(j)
@@ -164,8 +167,8 @@ export class RetraitsVarianteAnonWebDAV {
             const apres = JSON.parse(c.apres) as EntretienFichier
             apres.lastModified = new Date(this.maintenant()).toISOString()
             verifierBarriereDissociationWebDAV(corpus, apres, c.id)
-            c.avant = source.contenu; c.apres = this.serialiser(apres, source.contenu)
-            await this.publier(j!, { phase: 'entretien', chemin: `entretiens/${c.id}.json`, avant: c.avant, apres: c.apres, etagAvant: source.etag }, garantir, corpusSource)
+            await this.publier(j!, { phase: 'entretien', chemin: `entretiens/${c.id}.json`, avant: source.contenu,
+              apres: this.serialiser(apres, source.contenu), etagAvant: source.etag }, garantir, corpusSource)
           })
         } catch (e) {
           if (j!.envoi || this.miroirIncomplet || this.durabiliteIncertaine) throw e
@@ -193,16 +196,25 @@ export class RetraitsVarianteAnonWebDAV {
       j.motif = this.miroirIncomplet ? 'Une publication est acquise mais votre copie reste à actualiser. Relisez le suivi sans rejouer.'
         : j.envoi ? 'Une publication reste indéterminée. Aucun rejeu ni libération automatique des droits.'
           : e instanceof Error ? e.message : 'Le retrait de variante reste incomplet.'
-      this.journal.ecrire(j); return this.bilan(j)
+      this.journal.ecrire(j)
+      if (j.envoi?.phase === 'retrait') this.finEnAttente = this.bilan(j)
+      return this.bilan(j)
     } finally { this.enCours = false }
   }
   async relireSuivi(operationId: string): Promise<BilanRetraitVarianteDistant> {
     if (this.enCours) throw new Error('Attendez la fin du retrait avant de relire son suivi.')
     this.verifierContexte('suivi')
     const j = this.journal.lire()
-    if (!j || j.operationId !== operationId) throw new Error('Le retrait de variante n’existe plus.')
     this.enCours = true
     try {
+      // Une autre instance a pu reconnaître le dernier envoi, sans pouvoir rendre nos droits.
+      if (!j && this.journal.operationCloturee === operationId && this.finEnAttente?.operationId === operationId) {
+        await this.rendreRetenus()
+        const bilan = this.finEnAttente; this.finEnAttente = undefined
+        delete bilan.motif
+        return { ...bilan, statut: 'termine', varianteRetiree: true }
+      }
+      if (!j || j.operationId !== operationId) throw new Error('Le retrait de variante n’existe plus.')
       if (j.envoi) {
         const source = await this.lire(j.envoi.chemin)
         if (source.contenu !== j.envoi.apres) throw new Error('La publication reste indéterminée. L’original ne prouve pas un refus ; aucun rejeu autorisé.')
@@ -215,10 +227,13 @@ export class RetraitsVarianteAnonWebDAV {
         j.miroirComplet = true; delete j.motif; this.journal.ecrire(j)
         this.miroirIncomplet = false; this.durabiliteIncertaine = false
       }
-      // Une nouvelle instance ne possède aucun de ces providers acquis.
-      for (const [chemin, droit] of this.retenus) { await this.rendreDroit(droit); this.retenus.delete(chemin) }
+      await this.rendreRetenus()
+      this.finEnAttente = undefined
       return this.bilan(j)
     } finally { this.enCours = false }
+  }
+  private async rendreRetenus() {
+    for (const [chemin, droit] of this.retenus) { await this.rendreDroit(droit); this.retenus.delete(chemin) }
   }
   private installerActuels(j: LotRetraitVarianteWebDAV, s: Instantane) {
     try {
@@ -281,20 +296,13 @@ export class RetraitsVarianteAnonWebDAV {
     } catch { throw new Error('Votre copie du corpus reste à actualiser. Relisez le suivi sans rejouer.') }
   }
   private confirmer(j: LotRetraitVarianteWebDAV) {
-    const suivant = structuredClone(j), e = suivant.envoi!
-    if (e.phase === 'barriere') suivant.barriereConfirmee = true
-    else if (e.phase === 'retrait') { suivant.varianteRetiree = true; delete suivant.motif }
-    else { const c = suivant.cibles.find((c) => `entretiens/${c.id}.json` === e.chemin)!; c.etat = 'confirme'; delete c.motif }
-    delete suivant.envoi; suivant.miroirComplet = false
+    const e = j.envoi!
+    if (e.phase === 'barriere') j.barriereConfirmee = true
+    else if (e.phase === 'retrait') { j.varianteRetiree = true; delete j.motif }
+    else { const c = j.cibles.find((c) => `entretiens/${c.id}.json` === e.chemin)!; c.etat = 'confirme'; delete c.motif }
+    delete j.envoi; j.miroirComplet = false
     this.miroirIncomplet = true
-    try { this.journal.ecrire(suivant) } catch (e) { this.durabiliteIncertaine = true; throw e }
-    j.barriereConfirmee = suivant.barriereConfirmee; j.varianteRetiree = suivant.varianteRetiree; j.miroirComplet = false
-    for (let i = 0; i < j.cibles.length; i++) {
-      j.cibles[i].etat = suivant.cibles[i].etat
-      if (suivant.cibles[i].motif === undefined) delete j.cibles[i].motif
-    }
-    if (suivant.motif === undefined) delete j.motif
-    delete j.envoi
+    try { this.journal.ecrire(j) } catch (e) { this.durabiliteIncertaine = true; throw e }
   }
   private sessionPresente(id: string) { return this.deps.sessionsLocales().some((s) => s === id || s === `entretiens/${id}.json` || s.endsWith(`:${id}`)) }
   private exigerSansSession(ids: string[]) { if (ids.some((id) => this.sessionPresente(id))) throw new Error('Fermez la session locale ou récupérable de cette cible puis recalculez la reprise.') }
@@ -367,7 +375,7 @@ export class RetraitsVarianteAnonWebDAV {
       }
       await garantir(); return await action(maintenir, garantir)
     } finally {
-      const incertain = this.durabiliteIncertaine || !!this.journal.lire()?.envoi
+      const incertain = this.durabiliteIncertaine || this.journal.envoiEnCours()
       for (const v of verrous.reverse()) {
         if (incertain) this.retenus.set(v.chemin, v)
         else { this.retenus.delete(v.chemin); await this.rendreDroit(v) }

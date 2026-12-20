@@ -356,7 +356,7 @@ for (const natif of [false, true]) describe(`renommage WebDAV ciblé — ${natif
     const j = journal.lire()!, perime = journal.lire()!, modifie = journal.lire()!
     modifie.cibles[1].apres += ' '
     expect(() => journal.ecrire(modifie)).toThrow('choix')
-    expect(() => journal.ecrire(structuredClone(j), true)).toThrow('autre renommage')
+    expect(() => journal.ecrire(structuredClone(j), true)).toThrow('reste à terminer')
     j.motif = 'État courant'; journal.ecrire(j)
     expect(() => journal.ecrire(perime)).toThrow('a changé')
     expect(journal.lire()?.motif).toBe('État courant')

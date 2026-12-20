@@ -1,12 +1,9 @@
-import { existsSync, openSync, closeSync, fsyncSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { randomUUID } from 'node:crypto'
+import { JournalRetraitWebDAV, verifierEnvoiRetrait } from './journalRetraitWebDAV'
 import { FORMAT_VERSION, type CorpusFichier } from '../../shared/format'
 import { preparerRetraitVarianteAnon, type BilanRetraitVarianteAnon, type DemandeRetraitVarianteAnon } from '../../shared/corpus/retraitVarianteAnon'
 import { lireBarriereRetraitVarianteAnon, type BarriereRetraitVarianteAnon } from '../../shared/corpus/barriereRetraitVarianteAnon'
 import { empreinteCorrespondance } from '../tablesCorrespondance'
 import { etagImportWebDAVFort, idImportWebDAVSain } from './journalCorrespondancesWebDAV'
-import { synchroniserDossier } from '../synchronisationDossier'
 
 export interface CibleRetraitVarianteWebDAV {
   id: string; avant: string; apres: string; bilan: BilanRetraitVarianteAnon
@@ -20,7 +17,6 @@ export interface LotRetraitVarianteWebDAV {
   corpusAvant: CorpusFichier; barriereConfirmee: boolean; varianteRetiree: boolean; miroirComplet: boolean
   cibles: CibleRetraitVarianteWebDAV[]; nouvellesCibles: string[]; motif?: string; envoi?: EnvoiRetraitVarianteWebDAV
 }
-const MAX_OCTETS = 128 * 1024 * 1024
 const idSain = (s: unknown): s is string => typeof s === 'string' && idImportWebDAVSain(s) && !!s.trim() && !/[\r\n]/.test(s)
 const idsSains = (s: unknown): s is string[] => Array.isArray(s) && s.every(idSain) && new Set(s).size === s.length
 export const egauxRetraitVarianteWebDAV = (a: unknown, b: unknown) => a === undefined || b === undefined ? a === b : empreinteCorrespondance(a) === empreinteCorrespondance(b)
@@ -29,30 +25,10 @@ export const barriereRetraitVarianteWebDAV = (j: LotRetraitVarianteWebDAV): Barr
 })
 
 /** Conserve le seul remplacement consenti et ses intentions, jamais une restauration. */
-export class JournalRetraitVarianteAnonWebDAV {
-  readonly chemin: string
-  constructor(dir: string, private readonly destination: string) { this.chemin = join(dir, '.retrait-variante-anon-webdav.json') }
-  lire(): LotRetraitVarianteWebDAV | null {
-    if (!existsSync(this.chemin)) return null
-    try {
-      if (statSync(this.chemin).size > MAX_OCTETS) throw new Error()
-      const j = JSON.parse(readFileSync(this.chemin, 'utf8')) as LotRetraitVarianteWebDAV
-      this.valider(j); return j
-    } catch { throw new Error('Le journal de retrait de variante WebDAV est invalide ou illisible. Aucun écrasement autorisé.') }
-  }
-  ecrire(j: LotRetraitVarianteWebDAV): void {
-    this.valider(j)
-    const contenu = JSON.stringify(j)
-    if (Buffer.byteLength(contenu) > MAX_OCTETS) throw new Error('Le journal de retrait de variante dépasse 128 Mio.')
-    const temporaire = `${this.chemin}.${randomUUID()}.tmp`
-    try {
-      const fd = openSync(temporaire, 'wx', 0o600)
-      try { writeFileSync(fd, contenu, 'utf8'); fsyncSync(fd) } finally { closeSync(fd) }
-      renameSync(temporaire, this.chemin)
-      synchroniserDossier(dirname(this.chemin))
-    } finally { if (existsSync(temporaire)) unlinkSync(temporaire) }
-  }
-  private valider(j: LotRetraitVarianteWebDAV): void {
+export class JournalRetraitVarianteAnonWebDAV extends JournalRetraitWebDAV<LotRetraitVarianteWebDAV> {
+  constructor(dir: string, destination: string) { super(dir, destination, '.retrait-variante-anon-webdav', 'de retrait de variante') }
+  protected termine(j: LotRetraitVarianteWebDAV) { return j.varianteRetiree && j.miroirComplet }
+  protected valider(j: LotRetraitVarianteWebDAV, verifierCopies: boolean): void {
     const regleId = j?.demande?.regleAvant?.id
     if (!j || j.version !== 1 || j.destination !== this.destination || !/^retrait-variante-[a-zA-Z0-9_-]{1,160}$/.test(j.operationId)
       || !idSain(regleId) || j.corpusAvant?.formatVersion !== FORMAT_VERSION
@@ -62,11 +38,13 @@ export class JournalRetraitVarianteAnonWebDAV {
       || typeof j.barriereConfirmee !== 'boolean' || typeof j.varianteRetiree !== 'boolean' || typeof j.miroirComplet !== 'boolean'
       || !Array.isArray(j.cibles) || new Set(j.cibles.map((c) => c?.id)).size !== j.cibles.length
       || !idsSains(j.nouvellesCibles) || (j.motif !== undefined && typeof j.motif !== 'string')) throw new Error('Progression de retrait invalide.')
-    const final = preparerRetraitVarianteAnon({ ...structuredClone(j.corpusAvant), membership: {} }, [], j.demande).corpusApres
+    const final = verifierCopies || j.envoi?.phase === 'retrait'
+      ? preparerRetraitVarianteAnon({ ...structuredClone(j.corpusAvant), membership: {} }, [], j.demande).corpusApres : undefined
     for (const c of j.cibles) {
       if (!idSain(c.id) || !Object.hasOwn(j.corpusAvant.membership, c.id) || !['a-faire', 'confirme', 'retire'].includes(c.etat)
         || (c.etat === 'confirme' && !j.barriereConfirmee)
         || typeof c.avant !== 'string' || typeof c.apres !== 'string' || (c.motif !== undefined && typeof c.motif !== 'string')) throw new Error('Cible de retrait invalide.')
+      if (!verifierCopies) continue
       const corpus = { ...structuredClone(j.corpusAvant), membership: { [c.id]: j.corpusAvant.membership[c.id] } }
       const plan = preparerRetraitVarianteAnon(corpus, [{ id: c.id, titre: c.id, data: JSON.parse(c.avant) }], j.demande)
       const attendu = plan.entretiens[0]?.apres, apres = JSON.parse(c.apres)
@@ -82,8 +60,8 @@ export class JournalRetraitVarianteAnonWebDAV {
       || typeof e.avant !== 'string' || typeof e.apres !== 'string' || e.avant === e.apres) throw new Error('Intention de retrait invalide.')
     if (e.phase === 'entretien') {
       const c = j.cibles.find((c) => `entretiens/${c.id}.json` === e.chemin)
-      if (!j.barriereConfirmee || !c || c.etat !== 'a-faire' || c.avant !== e.avant || c.apres !== e.apres) throw new Error('Intention cible invalide.')
-      return
+      if (!j.barriereConfirmee || !c || c.etat !== 'a-faire') throw new Error('Intention cible invalide.')
+      return verifierEnvoiRetrait(c, e)
     }
     if (e.chemin !== 'corpus.crp') throw new Error('Destination de retrait invalide.')
     const avant = JSON.parse(e.avant) as CorpusFichier, apres = JSON.parse(e.apres)
@@ -95,7 +73,7 @@ export class JournalRetraitVarianteAnonWebDAV {
       avant.retraitVarianteAnon = barriereRetraitVarianteWebDAV(j)
     } else {
       if (!j.barriereConfirmee || j.nouvellesCibles.length || j.cibles.some((c) => c.etat === 'a-faire')) throw new Error('Retrait prématuré.')
-      avant.reglesAnon[regleId] = structuredClone(final.reglesAnon[regleId]); delete avant.retraitVarianteAnon
+      avant.reglesAnon[regleId] = structuredClone(final!.reglesAnon[regleId]); delete avant.retraitVarianteAnon
     }
     if (!egauxRetraitVarianteWebDAV(avant, apres)) throw new Error('Transformation du corpus invalide.')
   }

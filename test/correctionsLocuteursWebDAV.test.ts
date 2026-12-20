@@ -258,11 +258,125 @@ test.each([false, true])('réunion natif=%s : la définition absorbée reste pr�
   })
   await b.service.appliquer({ type: 'regrouperSelection', locuteurIds: ['a', 'b'], conserverId: 'a', nom: 'Réunis', uniformiserNoms: false, attendu: b.fixture.attendu() })
   expect(b.puts()).toHaveLength(2)
-  expect(b.liste).not.toHaveBeenCalled()
-  expect(b.lectures()).toEqual(expect.arrayContaining(['A.json', 'B.json', 'C.json']))
+  expect(b.liste).toHaveBeenCalledTimes(4)
+  expect(b.lectures().filter(n => /^[ABC]\.json$/.test(n!))).toEqual(['C.json', 'C.json', 'C.json'])
   expect(JSON.parse(b.serveur.contenuDe('corpus.crp')!).locuteurs.b).toBeUndefined()
   expect(JSON.parse(b.serveur.contenuDe('entretiens/C.json')!).participations[0]).toEqual({ ...b.fixture.entretiens[2].data.participations[0], locuteurRef: 'a' })
 })
+
+test.each(['voix', 'refus', 'transcription'] as const)('réunion : changement hors sélection pendant la réservation (%s)', async cas => {
+  const b = bancAvecVersions()
+  await b.service.lireDetails()
+  const tiers = structuredClone(b.fixture.entretiens[0].data)
+  if (cas === 'voix') tiers.participations[0].locuteurRef = 'b'
+  else if (cas === 'refus') tiers.participations[0].rapprochementsRefuses = [{ type: 'locuteur', locuteurId: 'b' }]
+  else tiers.corpsTexte = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Nouvelle transcription' }] }] }
+  b.intercepter(async r => {
+    if (r.method === 'GET' && b.cible(r, 'C') && b.liste.mock.calls.length === 1) b.serveur.poser('entretiens/A.json', JSON.stringify(tiers))
+  })
+  const correction = b.service.appliquer({ type: 'regrouperSelection', locuteurIds: ['a', 'b'], conserverId: 'a', nom: 'Réunis',
+    uniformiserNoms: false, attendu: b.fixture.attendu() })
+  if (cas === 'transcription') await expect(correction).resolves.toBe('a')
+  else {
+    await expect(correction).rejects.toThrow('ont changé')
+    expect(b.puts()).toHaveLength(0)
+  }
+  expect(b.service.lireSuivi()).toBeNull()
+  expect(b.serveur.contenuDe('entretiens/A.json')).toBe(JSON.stringify(tiers))
+  expect(b.miroir.has('entretiens/A.json')).toBe(false)
+})
+
+test('réunion avec noms uniformisés : les voix conservées font aussi partie des cibles', async () => {
+  const b = bancAvecVersions()
+  await b.service.lireDetails(); b.lectures()
+  await b.service.appliquer({ type: 'regrouperSelection', locuteurIds: ['a', 'b'], conserverId: 'a', nom: 'Réunis',
+    uniformiserNoms: true, attendu: b.fixture.attendu() })
+  expect(b.puts()).toHaveLength(4)
+  for (const id of ['A', 'B', 'C']) {
+    expect(JSON.parse(b.serveur.contenuDe(`entretiens/${id}.json`)!).participations[0]).toMatchObject({ locuteurRef: 'a', nom: 'Réunis' })
+  }
+})
+
+test('identité vide : contrôle de tous les membres sans télécharger ni réserver les entretiens stables', async () => {
+  const b = bancAvecVersions()
+  await b.service.lireDetails(); b.requetes.length = 0
+  await b.service.appliquer({ type: 'supprimerVide', locuteurId: 'vide', attendu: b.fixture.attendu() })
+  expect(b.requetes.some(r => r.url.includes('/entretiens/') || /\/[ABC]\.lock\.json$/.test(r.url))).toBe(false)
+  expect(b.puts()).toHaveLength(1)
+  expect(JSON.parse(b.serveur.contenuDe('corpus.crp')!).locuteurs.vide).toBeUndefined()
+  expect([...b.miroir.keys()]).toEqual(['corpus.crp'])
+})
+
+test.each(['cas', 'refus', 'voix'] as const)('identité vide : un usage existant (%s) interdit le retrait', async cas => {
+  const b = bancAvecVersions()
+  if (cas === 'cas') {
+    b.fixture.corpus.cas = { suivi: { id: 'suivi', nom: 'Suivi', memo: '', creeLe: '', modifieLe: '', rattachements: [],
+      regles: [{ type: 'locuteurs', membres: [{ locuteurId: 'vide', inclureEnqueteurs: true }] }] } }
+    b.serveur.poser('corpus.crp', JSON.stringify(b.fixture.corpus))
+  } else {
+    const p = b.fixture.entretiens[0].data.participations[0]
+    if (cas === 'refus') p.rapprochementsRefuses = [{ type: 'locuteur', locuteurId: 'vide' }]
+    else p.locuteurRef = 'vide'
+    b.serveur.poser('entretiens/A.json', b.fixture.sources()[0].contenu)
+  }
+  await b.service.lireDetails()
+  await expect(b.service.appliquer({ type: 'supprimerVide', locuteurId: 'vide', attendu: b.fixture.attendu() }))
+    .rejects.toThrow(/règles des cas|rapprochements refusés|Déliez/)
+  expect(b.puts()).toEqual([]); expect(b.service.lireSuivi()).toBeNull()
+})
+
+test('identité vide : une association apparue pendant une interruption bloque la reprise sans cache', async () => {
+  const b = bancAvecVersions()
+  await b.service.lireDetails()
+  b.intercepter(async r => { if (r.method === 'PUT' && r.url.endsWith('/corpus.crp')) return new Response(null, { status: 412 }) })
+  await expect(b.service.appliquer({ type: 'supprimerVide', locuteurId: 'vide', attendu: b.fixture.attendu() })).rejects.toThrow()
+  const service = b.recreer(), id = service.lireSuivi()!.operationId
+  b.intercepter(async () => undefined); b.liste.mockClear()
+  const tiers = structuredClone(b.fixture.entretiens[2].data)
+  tiers.participations[0].locuteurRef = 'vide'
+  b.serveur.poser('entretiens/C.json', JSON.stringify(tiers))
+  await expect(service.reprendre(id)).rejects.toThrow('utilise encore')
+  expect(b.puts()).toHaveLength(1); expect(b.liste).not.toHaveBeenCalled()
+  expect(JSON.parse(b.serveur.contenuDe('corpus.crp')!).locuteurs.vide).toBeDefined()
+  expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
+})
+
+for (const natif of [false, true]) {
+  test.each(['voix', 'refus', 'illisible', 'cible', 'cas'] as const)(`réunion, natif=${natif} : changement avant retrait (%s)`, async cas => {
+    const b = bancAvecVersions(natif)
+    await b.service.lireDetails()
+    const tiers = structuredClone(b.fixture.entretiens[0].data)
+    if (cas === 'voix') tiers.participations[0].locuteurRef = 'b'
+    else tiers.participations[0].rapprochementsRefuses = [{ type: 'locuteur', locuteurId: 'b' }]
+    b.intercepter(async r => {
+      if (r.method === 'GET' && b.cible(r, 'C') && b.liste.mock.calls.length === 3) {
+        if (cas === 'cas') {
+          const corpus = structuredClone(b.fixture.corpus)
+          corpus.cas = { suivi: { id: 'suivi', nom: 'Suivi', memo: '', creeLe: '', modifieLe: '', rattachements: [],
+            regles: [{ type: 'locuteur', locuteurId: 'b', inclureEnqueteurs: false }] } }
+          b.serveur.poser('corpus.crp', JSON.stringify(corpus))
+        } else if (cas === 'cible') b.serveur.poser('entretiens/C.json', JSON.stringify(tiers))
+        else b.serveur.poser('entretiens/A.json', JSON.stringify(tiers))
+      }
+      if (cas === 'illisible' && r.method === 'GET' && b.cible(r, 'A')) return new Response(null, { status: 403 })
+    })
+    await expect(b.service.appliquer({ type: 'regrouperSelection', locuteurIds: ['a', 'b'], conserverId: 'a', nom: 'Réunis',
+      uniformiserNoms: false, attendu: b.fixture.attendu() })).rejects.toThrow()
+    expect(b.puts()).toHaveLength(1)
+    expect(b.service.lireSuivi()?.termines).toBe(1)
+    expect(JSON.parse(b.serveur.contenuDe('corpus.crp')!).locuteurs.b).toBeDefined()
+    expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
+    if (cas === 'cas' || cas === 'cible') return
+    b.intercepter(async () => undefined); b.liste.mockClear()
+    const reprise = b.recreer(), id = reprise.lireSuivi()!.operationId
+    await expect(reprise.reprendre(id)).rejects.toThrow('utilise encore')
+    expect(b.liste).not.toHaveBeenCalled()
+    b.serveur.poser('entretiens/A.json', b.fixture.sources()[0].contenu)
+    await reprise.reprendre(id)
+    expect(b.puts().filter(r => b.cible(r, 'C'))).toHaveLength(1)
+    expect(reprise.lireSuivi()).toBeNull()
+  })
+}
 
 test('dissociation : définition publiée avant son association et ids stables après un arrêt', async () => {
   const b = banc()

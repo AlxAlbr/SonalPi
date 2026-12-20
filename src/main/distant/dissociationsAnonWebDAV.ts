@@ -34,6 +34,7 @@ export class DissociationsAnonWebDAV {
   constructor(private readonly deps: Dependances) {
     this.destination = empreinteCorrespondance(deps.client.config.baseUrl.replace(/\/+$/, ''))
     this.journal = new JournalDissociationAnonWebDAV(deps.dirLocal, this.destination)
+    this.miroirIncomplet = this.journal.lire()?.miroirComplet === false
   }
   get occupe() { return this.enCours }
   private maintenant() { return (this.deps.maintenant ?? Date.now)() }
@@ -135,7 +136,9 @@ export class DissociationsAnonWebDAV {
           const plan = preparerDissociationAnon(corpus, [{ id: e.id, titre: e.id, data: e.avant }], j.demande)
           j.cibles.push({ id: e.id, avant: JSON.stringify(e.avant), apres: JSON.stringify(e.apres), bilan: plan.bilan, etat: 'a-faire' })
         }
-        j.nouvellesCibles = []; delete j.motif; this.journal.ecrire(j)
+        j.nouvellesCibles = []; delete j.motif
+        // Un accord non enregistré ne doit pas remplacer l’ancien suivi pendant le traitement de l’erreur.
+        try { this.journal.ecrire(j, true) } catch (e) { j = null; throw e }
         const protegees = protectionsDissociationWebDAV(j)
         if (!j.barriereConfirmee || !egaux(protegees, j.protegees)) {
           const apres = structuredClone(frais.corpus)
@@ -156,10 +159,10 @@ export class DissociationsAnonWebDAV {
             const apres = JSON.parse(c.apres) as EntretienFichier
             apres.lastModified = new Date(this.maintenant()).toISOString()
             verifierBarriereDissociationWebDAV(corpus, apres, c.id)
-            c.avant = source.contenu; c.apres = this.serialiser(apres, source.contenu)
             const garde = await this.lire('corpus.crp')
             if (garde.etag !== corpusSource.etag || garde.contenu !== corpusSource.contenu) throw new Error('Le corpus a changé avant le PUT de la cible.')
-            await this.publier(j!, { phase: 'entretien', chemin: `entretiens/${c.id}.json`, avant: c.avant, apres: c.apres, etagAvant: source.etag }, garantir)
+            await this.publier(j!, { phase: 'entretien', chemin: `entretiens/${c.id}.json`, avant: source.contenu,
+              apres: this.serialiser(apres, source.contenu), etagAvant: source.etag }, garantir)
           })
         } catch (e) {
           if (j!.envoi || this.miroirIncomplet) throw e
@@ -204,11 +207,11 @@ export class DissociationsAnonWebDAV {
           this.confirmer(j)
         })
       }
-      if (incertain || this.miroirIncomplet) {
+      if (incertain || j.miroirComplet === false || this.miroirIncomplet) {
         this.miroirIncomplet = true
         const s = await this.lireInventaire()
-        this.installerActuels(j, s); this.miroirIncomplet = false
-        delete j.motif; this.journal.ecrire(j)
+        this.installerActuels(j, s); j.miroirComplet = true
+        delete j.motif; this.journal.ecrire(j); this.miroirIncomplet = false
       }
       return this.bilan(j)
     } finally { this.enCours = false }
@@ -256,13 +259,15 @@ export class DissociationsAnonWebDAV {
     const source = await this.lire(envoi.chemin)
     if (source.contenu !== envoi.apres) throw new Error('Publication indéterminée. Aucun rejeu autorisé.')
     this.confirmer(j)
-    try { this.deps.miroir(envoi.chemin, source.contenu, source.etag) }
-    catch { this.miroirIncomplet = true; throw new Error('Le miroir de dissociation reste incomplet.') }
+    try {
+      this.deps.miroir(envoi.chemin, source.contenu, source.etag)
+    } catch { this.miroirIncomplet = true; throw new Error('Le miroir de dissociation reste incomplet.') }
+    if (j.regleRetiree) { j.miroirComplet = true; this.journal.ecrire(j) }
   }
   private confirmer(j: LotDissociationWebDAV) {
     const e = j.envoi!
     if (e.phase === 'barriere') { j.barriereConfirmee = true; j.protegees = [...lireBarriereDissociationWebDAV(this.corpus(e.apres))!.cibles] }
-    else if (e.phase === 'retrait') { j.regleRetiree = true; delete j.motif }
+    else if (e.phase === 'retrait') { j.regleRetiree = true; j.miroirComplet = false; delete j.motif }
     else { const c = j.cibles.find((c) => `entretiens/${c.id}.json` === e.chemin)!; c.etat = 'confirme'; delete c.motif }
     delete j.envoi; this.journal.ecrire(j)
   }
@@ -271,7 +276,7 @@ export class DissociationsAnonWebDAV {
   /** Rend la réservation du corpus gardée pendant l'application, sauf si un envoi reste à vérifier. */
   private async rendreCorpusGarde() {
     const v = this.corpusGarde.verrou; this.corpusGarde = { actif: false }
-    if (!v || this.journal.lire()?.envoi) return
+    if (!v || this.journal.envoiEnCours()) return
     this.retenus.delete(v.chemin); await v.provider.liberer(v.chemin).catch(() => {})
   }
   private async avecVerrous<T>(ids: string[], action: (maintenir: () => Promise<void>, garantir: () => void) => Promise<T>): Promise<T> {
@@ -302,7 +307,7 @@ export class DissociationsAnonWebDAV {
       }
       await maintenir(); garantir(); return await action(maintenir, garantir)
     } finally {
-      const incertain = !!this.journal.lire()?.envoi
+      const incertain = this.journal.envoiEnCours()
       const corpus = verrous[0]
       for (const v of verrous.reverse()) {
         if (incertain) this.retenus.set(v.chemin, v)

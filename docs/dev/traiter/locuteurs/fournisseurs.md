@@ -77,7 +77,8 @@ Les aperçus suivants utilisent la mémoire sans relire ni contrôler les fichie
 locaux tant que le cache reste disponible. Sans preuve, le service télécharge
 le fichier sans écraser la copie de travail. Une source distante manquante
 ou invalide bloque l’aperçu, sans repli local. Parmi les corrections de locuteurs,
-seul le renommage global WebDAV depuis le corpus réutilise ces textes avant écriture.
+le renommage global, le regroupement et la suppression d’une identité vide depuis
+le corpus WebDAV réutilisent ces textes avant écriture.
 Les [renommages et retraits de pseudonymisation](../pseudonymisation/fournisseurs.md#webdav) partagent
 le contrôle des versions, mais pas la sélection des fichiers à relire.
 Les reprises conservent leurs contrôles propres.
@@ -126,8 +127,8 @@ existants. Les sessions locales ouvertes ou récupérables ne bloquent la correc
 que si leur entretien doit être modifié ; les opérations incompatibles restent bloquantes.
 Une nouvelle session ne peut pas contourner une correction en cours ou à reprendre.
 
-Pour un renommage global depuis le corpus, deux inventaires du dossier encadrent
-la réservation des cibles. Le premier, sous protection du corpus, vérifie les droits,
+Pour un renommage global ou un regroupement depuis le corpus, deux inventaires
+du dossier encadrent la réservation des cibles. Le premier, sous protection du corpus, vérifie les droits,
 les ETags forts et les tailles annoncées. Un texte en mémoire n’est réutilisable
 que si sa date de modification est également confirmée et si le GET d’origine
 a eu lieu après la seconde de modification (en-têtes serveur `Date` et `Last-Modified`).
@@ -140,16 +141,26 @@ Chaque cible issue du cache est relue après réservation, y compris sans verrou
 Le second inventaire contrôle les autres entretiens : en cas de doute, relecture
 et nouvelle comparaison métier si le texte a changé. Le service vérifie aussi
 que `corpus.crp` n’a pas changé. Aucun de ces inventaires ne constitue une
-transaction atomique sur le dossier. Les autres corrections de locuteurs et les
-sessions ne s’appuient pas sur cette optimisation. Le [retrait d’alias](../pseudonymisation/fournisseurs.md#webdav)
+transaction atomique sur le dossier. Le [retrait d’alias](../pseudonymisation/fournisseurs.md#webdav)
 partage ces vérifications, mais compare toutes les données du bilan et ajoute un
 contrôle des usages avant de modifier le catalogue.
+
+Avant de retirer une identité, la réunion et la suppression d’un locuteur vide
+vérifient les participations et les rapprochements refusés de tous les membres.
+La réunion relit les entretiens publiés et contrôle à nouveau les versions des
+non-cibles après ces lectures. La suppression d’une identité vide ne réserve
+aucun entretien. Les règles des cas sont vérifiées dans le corpus : la réunion
+les reporte sur l’identité conservée, la suppression refuse une identité utilisée.
+Si un usage apparaît ou si un membre devient illisible, la définition reste en
+place. À la reprise, tous les membres sont téléchargés avant le retrait, y compris
+ceux dont le journal ne conserve que les références. Les autres corrections de
+locuteurs et les sessions ne s’appuient pas sur cette optimisation.
 
 Les GET initiaux fournissent ensemble les contenus et leurs ETags forts. Chaque PUT
 porte `If-Match` ; sa réponse fournit la version à utiliser pour une éventuelle étape
 suivante du même fichier. Seuls les droits du corpus et de la cible courante sont
-renouvelés avant chaque envoi. Une seule vérification finale relit le corpus et les
-entretiens modifiés ; il n’y a plus de relecture complète entre les étapes.
+renouvelés avant chaque envoi. Après la dernière publication, une vérification
+relit le corpus et les entretiens modifiés avant d’actualiser le miroir.
 Nextcloud peut changer l’ETag lors d’un verrouillage natif : une seule relecture de
 la cible juste après cette acquisition conserve sa garde sans masquer un changement.
 Les fichiers sans modification ne sont jamais réinstallés dans le miroir : une

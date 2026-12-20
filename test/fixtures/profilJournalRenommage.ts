@@ -2,11 +2,12 @@ import { JournalRenommageAnonWebDAV } from '../../src/main/distant/journalRenomm
 
 /** Mesure les temps exclusifs des appels synchrones sans conserver les arguments des écritures. */
 export function profilerJournalRenommage() {
-  const prototype = JournalRenommageAnonWebDAV.prototype
+  const journal = JournalRenommageAnonWebDAV.prototype
   const mesures: Record<string, { appels: number; ms: number }> = {}
   const restaurations: (() => void)[] = []
   let parent: { enfants: number } | undefined
   for (const nom of ['lire', 'ecrire', 'valider', 'serialiser']) {
+    const prototype = Object.hasOwn(journal, nom) ? journal : Object.getPrototypeOf(journal)
     const descripteur = Object.getOwnPropertyDescriptor(prototype, nom)
     if (!descripteur) throw new Error(`Méthode du journal absente : ${nom}`)
     const compteur = mesures[nom] = { appels: 0, ms: 0 }

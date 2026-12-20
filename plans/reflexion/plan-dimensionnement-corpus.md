@@ -20,8 +20,8 @@ Pas de cible à 1 000 entretiens, pas de nouveau format de corpus, de moteur de 
 
 | Parcours | Ce qui est déjà ciblé | Ce qui reste coûteux ou bloquant |
 |---|---|---|
-| Locuteurs | Consultation sur la copie locale. Aperçus successifs : réutilisation des textes publiés après vérification des versions. Réservations et modifications des seuls entretiens changés. | Inventaire complet sous protection. Le renommage global WebDAV depuis le corpus peut réutiliser les versions vérifiées (section 9). Sur Nextcloud, la borne de 100 membres a été retirée après séparation du plan et de la progression. Sur GitLab, un seul commit, avec des gardes supplémentaires en cas de retrait d’identité. |
-| Pseudonymisation | Plusieurs bilans partagent déjà les textes vérifiés. Renommage, dissociation, suppression et retrait de variante publient par cible, avec leurs propres règles de reprise. | Ces quatre gestes WebDAV vérifient désormais les versions hors cible (sections 10 et 11). Le journal du renommage sépare désormais les copies et la progression. Mesurer les grands retraits séparément. Le retrait d’alias emprunte la publication des locuteurs et ajoute son propre contrôle final (section 12). |
+| Locuteurs | Consultation sur la copie locale. Aperçus successifs : réutilisation des textes publiés après vérification des versions. Réservations et modifications des seuls entretiens changés. | Inventaire complet sous protection. Le renommage global, le regroupement et la suppression d’une identité vide depuis le corpus WebDAV peuvent réutiliser les versions vérifiées (sections 9 et 13). Sur Nextcloud, la borne de 100 membres a été retirée après séparation du plan et de la progression. Sur GitLab, un seul commit, avec des gardes supplémentaires en cas de retrait d’identité. |
+| Pseudonymisation | Plusieurs bilans partagent déjà les textes vérifiés. Renommage, dissociation, suppression et retrait de variante publient par cible, avec leurs propres règles de reprise. | Ces quatre gestes WebDAV vérifient désormais les versions hors cible (sections 10 et 11). Leurs journaux séparent les copies et la progression. Les grands retraits ont été mesurés en simulation. Le retrait d’alias emprunte la publication des locuteurs et ajoute son propre contrôle final (section 12). |
 | Thématiques | Une modification de nom ou de couleur relève du catalogue, pas d’une réécriture des codages. Transfert et division : publication par entretien, avec relecture de la cible et de `corpus.crp`. Journal de progression et candidat de la publication en cours. | Au départ, chaque nouvelle analyse distante relisait tous les entretiens. Les aperçus ordinaires réutilisent désormais les textes vérifiés, indépendamment du cache des extraits. Sur GitLab, un retrait de source exige en plus un contrôle final complet. WebDAV ne propose ni fusion ni retrait de source lors des réaffectations. |
 | Correspondances | Aperçu partagé avec les bilans ; publication sur sélection explicite. | Sur WebDAV, les 100 concernent **la sélection**, pas le nombre de membres. Journal avant/après des fichiers sélectionnés. Sur GitLab, un seul commit gardé. |
 | Local | Pas de réseau. Les transactions multi-fichiers enregistrent une intention durable et vérifient les états admis à la reprise. | Mesurer lectures disque, copies en mémoire, taille de `.transaction-fichiers.json` et ouverture après coupure. Ne pas lui appliquer les solutions distantes sans mesure. |
@@ -110,7 +110,8 @@ Repartir du même état avant chaque parcours. Isoler l’ouverture, la synchron
 - [x] Lire les suivis monofichiers v1 et les convertir à la prochaine écriture. Contrôler les empreintes, la destination et la progression. Tester plan absent, altéré ou étranger, disque plein avant et après un envoi, réponse perdue et requête retardée.
 - [x] Retirer le refus fondé sur les seuls 100 membres. Le jeu à 250 dépasse 32 Mio ; budget d’inventaire porté à 64 Mio, plafond du plan maintenu à 128 Mio.
 - [x] Chronométrer sur les deux Nextcloud les réservations de 150 cibles sur 200 et le parcours ciblé à 3 sur 200. Résultats en fin de document. La limite de sélection des correspondances reste distincte.
-- [ ] Comparer les journaux de pseudonymisation, correspondances, thématiques et transactions locales. Ne modifier que ceux dont les mesures montrent un problème. Les journaux thématiques, centrés sur l’envoi courant, sont un exemple à étudier, pas un format à imposer.
+- [x] Comparer et alléger les journaux du renommage de pseudonyme et des trois retraits WebDAV (sections 10 et 11).
+- [ ] Comparer les journaux de correspondances, thématiques et transactions locales. Ne modifier que ceux dont les mesures montrent un problème. Les journaux thématiques, centrés sur l’envoi courant, sont un exemple à étudier, pas un format à imposer.
 
 **Sortie :** sur 200 membres, une correction de 3 n’est pas refusée à cause du nombre de membres. Pas de duplication des images dans les étapes ; quantifier le gain disque cumulé. La reprise reste possible après redémarrage sur les deux Nextcloud, y compris avec un ancien suivi. L’enquêteur de 150 est testé séparément.
 
@@ -394,7 +395,31 @@ Ces chiffres ne prédisent pas le temps réseau : les 750 GET d’entretiens et 
 
 Pour les six applications, 200 téléchargements à l’aperçu sans miroir, puis **15 après confirmation** : trois à chaque inventaire et neuf pendant la publication. Quatre consultations du dossier et aucun téléchargement des 197 non-cibles stables après confirmation. Les cinq publications restent ordonnées : barrière, trois entretiens, retrait final. Le retrait de variante vérifie les droits séparément et limitait déjà ses renouvellements à l’approche de l’échéance. Ne pas supprimer ces contrôles sur la seule base de son temps plus élevé.
 
-- [ ] Mesurer les grands retraits (150/200), notamment le coût des journaux et la durée de maintien des droits. Le résultat ciblé ne préjuge pas du gain quand il ne reste que 50 non-cibles.
+### Journaux des trois retraits sur 150 entretiens
+
+`TMPDIR=/dev/shm npm run test:dimensionnement:retraits:frequent` : serveur simulé et fichiers temporaires en mémoire. La règle `ville` reste liée à 150 entretiens ; les annotations de cette règle sont retirées des 50 autres avant installation pour comparer les trois gestes sur les mêmes cibles. Le banc contrôle les 201 fichiers et le miroir après chaque opération.
+
+**Comparaison jusqu’au départ du premier envoi d’entretien**, après confirmation, un passage par geste. Le relevé initial a été arrêté à ce stade : il ne donne pas de durée totale avant optimisation. Les volumes sont cumulés sur les écritures privées, pas sur le réseau.
+
+| Geste | Temps avant → après | Journal avant → après |
+|---|---:|---:|
+| Dissociation | 7,81 → 2,83 s | 120,72 → 30,45 Mio |
+| Suppression | 8,31 → 2,54 s | 148,63 → 30,02 Mio |
+| Retrait de variante | 7,43 → 2,97 s | 150,99 → 30,49 Mio |
+
+**Lot complet après optimisation**, hors aperçu et vérification indépendante :
+
+| Geste | Durée simulée | Écritures privées | Cumul écrit | Requêtes |
+|---|---:|---:|---:|---:|
+| Dissociation | 6,47 s | 1 plan + 306 progressions | 74,05 Mio | 2 575 |
+| Suppression | 6,17 s | 1 plan + 457 progressions | 73,38 Mio | 2 725 |
+| Retrait de variante | 7,38 s | 1 plan + 457 progressions | 74,58 Mio | 3 630 |
+
+Les [journaux](../../src/main/distant/journalAvecPlanWebDAV.ts) ne recalculent plus toutes les transformations à chaque écriture ou restitution des droits. Un nouvel accord ou une relecture du suivi valide toutes les copies. Les [tests de reprise](../../test/webdav/inventairesAnon.test.ts) vérifient notamment la conversion v1, les fichiers absents ou altérés et le maintien de l’ancien accord si le nouveau ne peut pas être enregistré. Le plafond de 128 Mio porte sur le plan et la progression courante, pas le cumul écrit.
+
+**Reprises sur Nextcloud réel, petits lots.** Les 12 scénarios ciblés de perte de réponse ont réussi sur les bancs A et B (`dissociationsAnon-nextcloud`, `suppressionsAnon-nextcloud`, `retraitsVarianteAnon-nextcloud`, filtre `réponse perdue|barrière et retrait perdus`). Ces essais vérifient la reconnaissance sans double publication, pas les temps des grands lots.
+
+- [ ] Mesurer sur les deux serveurs les grands retraits et la durée de maintien des droits. Les 750 téléchargements d’entretiens par geste restent présents ; ces durées simulées ne prédisent pas la durée réelle.
 
 ## 12. Catalogue et retrait d’alias WebDAV
 
@@ -403,3 +428,17 @@ Pour les six applications, 200 téléchargements à l’aperçu sans miroir, pui
 `npm run test:dimensionnement` sur serveur simulé : à 120 et 200 membres, **aucun téléchargement d’entretien ni inventaire du dossier** pour les deux ajouts. Ils consultent seulement le catalogue et sa réservation. Ne pas leur ajouter de cache d’entretiens. L’aperçu à froid du retrait lit tous les membres. Après confirmation, les téléchargements passent de **203 à 9 pour 3/200** ; 9 aussi pour 3/120 après optimisation. Quatre consultations de dossier et 46 requêtes au total à chaque taille après confirmation.
 
 Les trois cibles sont relues sous leur droit, juste avant le retrait dans le catalogue et après la publication. La reprise contrôle tous les membres directement avant de retirer l’alias. Le journal des locuteurs conserve toutes les sources pour reconstituer les décisions : cumul de 18,27 Mio à 120 et 30,15 Mio à 200, sans réécriture du plan à chaque étape. Le lecteur de l’aperçu des correspondances conserve sa limite de 32 Mio, distincte du plafond des corrections de locuteurs.
+
+## 13. Retrait d’identités WebDAV
+
+[Mesures simulées](../../test/dimensionnement/mesures.test.ts) : `npm run test:dimensionnement -- -t 'retraits d’identités'`. Après un aperçu complet, sur un corpus neuf par geste, sans uniformiser les noms locaux. Le banc compare les fichiers publiés, la règle de cas transférée et les copies locales des cibles. Rapports : `test-results/dimensionnement/identites-{120,200}.json`.
+
+| Geste | Téléchargements sur 120, avant → après | Sur 200, avant → après | Listes du dossier après |
+|---|---:|---:|---:|
+| Supprimer une identité vide | 120 → 0 | 200 → 0 | 3 |
+| Absorber `temoin` (3 cibles) | 123 → 9 | 203 → 9 | 4 |
+| Absorber `enqueteur` (90 ou 150 cibles) | 210 → 270 | 350 → 450 | 4 |
+
+**Le contrôle avant retrait est nouveau.** L’ancien parcours relisait tous les textes à la préparation mais ne contrôlait plus les non-cibles après publication des entretiens, notamment à la reprise. Un autre poste pouvait entre-temps citer l’identité dans une voix ou un rapprochement refusé. Désormais les cibles sont relues sous réservation, avant retrait puis après publication ; les autres versions sont vérifiées, sans téléchargement si elles sont stables. En reprise, tous les membres sont relus directement avant le retrait. Le gain sur petit lot ne se généralise donc pas : pour 150 cibles sur 200, le coût augmente de 100 lectures sur le banc à verrous conditionnels. Ne pas supprimer un contrôle pour abaisser ce chiffre sans preuve équivalente.
+
+[Tests sur Nextcloud réel](../../test/webdav/correctionsLocuteurs-nextcloud.test.ts) : les quatre scénarios ciblés (`réunion|requête retardée`) ont réussi sur A et B. Ils couvrent la reprise de finalisation, le transfert des cas et des refus de tiers, la suppression d’une identité vide et la neutralisation d’une requête retardée. Les nombres de téléchargements du tableau sont simulés, pas des mesures de temps sur serveur.
