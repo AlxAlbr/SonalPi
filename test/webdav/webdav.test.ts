@@ -297,6 +297,21 @@ describe('analyserMultistatus — mini-parseur XML borné', () => {
     expect(lisible(prop.replace('&quot;v1', 'W/&quot;v1'))).toBe(false)
     expect(lisible(prop + prop)).toBe(false)
   })
+  test('un contrôle groupé distingue le droit d’écriture, le détenteur et la durée restante', () => {
+    const prop = '<d:propstat><d:prop><d:getetag>"v1"</d:getetag><oc:permissions>RW</oc:permissions>'
+      + '<nc:lock>1</nc:lock><nc:lock-owner>max</nc:lock-owner><nc:lock-timeout>0</nc:lock-timeout>'
+      + '</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>'
+    const entree = (xml: string, heure?: number) => analyserMultistatus(`<d:response><d:href>/e.json</d:href>${xml}</d:response>`, true, true, heure)[0]
+    expect(entree(prop)).toMatchObject({ lectureAutorisee: true, ecritureAutorisee: true, reservationNative: { detenteur: 'max', resteMs: Infinity } })
+    expect(entree(prop.replace('RW', 'R')).ecritureAutorisee).toBe(false)
+    expect(entree(prop.replace('200 OK', '403 Forbidden')).reservationNative).toBeUndefined()
+    expect(entree(prop.replace('>1<', '>0<')).reservationNative).toBeUndefined()
+    expect(entree(prop + prop).reservationNative).toBeUndefined()
+    const temporaire = prop.replace('>0<', '>300<').replace('</d:prop>', '<nc:lock-time>1000</nc:lock-time></d:prop>')
+    expect(entree(temporaire, 1_010_000).reservationNative).toEqual({ detenteur: 'max', resteMs: 289_000 })
+    expect(entree(temporaire).reservationNative).toBeUndefined()
+    expect(entree(temporaire, 1_310_000).reservationNative).toBeUndefined()
+  })
   it('lit préfixes variés, entités, barres finales de collections', () => {
     const xml = `<?xml version="1.0"?>
 <D:multistatus xmlns:D="DAV:">

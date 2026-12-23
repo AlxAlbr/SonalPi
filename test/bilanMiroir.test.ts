@@ -117,6 +117,27 @@ test('WebDAV : compléter un ancien manifeste ne doit pas annuler une publicatio
   expect(b.miroir.empreinteDistante(chemin)).toEqual({ type: 'webdav-etag', valeur: 'nouvelle' })
 })
 
+test('GitLab : le contrôle ignore le miroir et revérifie l’arbre même au même commit', async () => {
+  const dir = dossier(), fichier = join(dir, chemin)
+  mkdirSync(join(dir, 'entretiens'))
+  writeFileSync(fichier, publie)
+  const blobId = empreinteBlobMigration(publie)
+  const inventorierBlobs = vi.fn(async () => new Map([['e1.json', blobId]]))
+  const options = { depot: Object.assign(new DepotMemoire(), { inventorierBlobs }), store: { repertoire: dir } }
+  const controle = () => ouvrirBilanGitLab(options, 'commit', 'entretiens', 'controle')
+  expect((await controle()).retrouver('e1')).toBeUndefined()
+  const bilan = await ouvrirBilanGitLab(options, 'commit', 'entretiens')
+  bilan.noter('e1', bilan.retrouver('e1')!)
+  bilan.terminer({ chemin: 'corpus.crp', contenu: '{}', commitId: 'commit', executable: false }, 1, Buffer.byteLength(publie))
+  writeFileSync(fichier, saisie)
+  const verifie = await controle()
+  expect(verifie.sourceCorpus).toBeUndefined()
+  expect(verifie.retrouver('e1')).toEqual({ contenu: publie, blobId })
+  inventorierBlobs.mockRejectedValueOnce(new Error('Accès refusé'))
+  expect((await controle()).retrouver('e1')).toBeUndefined()
+  expect(readFileSync(fichier, 'utf8')).toBe(saisie)
+})
+
 test('GitLab : seul le contenu exact confirmé par l’arbre du commit peut remplacer une lecture', async () => {
   const dir = dossier(), fichier = join(dir, chemin)
   mkdirSync(join(dir, 'entretiens'))

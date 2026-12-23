@@ -78,6 +78,10 @@ describe('publication des opérations de thèmes WebDAV', () => {
     const resultat = await b.tx.executerOperationTheme(a.operationId, transfert, options, (p) => etapes.push(p))
     expect(resultat).toMatchObject({ statut: 'appliquee', entretiens: 3, reaffectes: 3, doublonsSupprimes: 3 })
     expect(b.maximumVerrous()).toBe(1)
+    const droits = b.requetes.filter(r => natif ? r.method === 'LOCK' && cible(r, 'e1')
+      : r.method === 'PUT' && r.url.endsWith('/verrous/e1.lock.json'))
+    // Acquisition puis renouvellement avant publication. Le verrou conditionnel est rendu par un dernier PUT.
+    expect(droits).toHaveLength(natif ? 2 : 3)
     for (const id of ['e1', 'e2', 'e3']) {
       expect(b.lire(id).annotations.filter((a) => a.type === 'codage').map((a) => a.code)).toEqual(['cible', 'cible'])
       expect(b.lire(id).annotations.find((a) => a.id === 'memo')).toEqual(entretien().annotations[3])
@@ -115,7 +119,11 @@ describe('publication des opérations de thèmes WebDAV', () => {
     const r = await b.tx.executerOperationTheme(a.operationId, d, options)
     expect(r.statut).toBe('partielle')
     expect(b.journal().cibles).toEqual([])
+    expect(b.journal().demande.choix).toEqual([])
     expect(Object.values(JSON.parse(b.serveur.contenuDe('corpus.crp')!).codebook)).toHaveLength(4)
+    // Les anciens journaux contenaient tous les choix, même ceux d’une tentative déjà terminée.
+    const ancien = { ...b.journal(), demande: d }
+    writeFileSync(join(b.miroir.dirLocal, '.themes-webdav.json'), JSON.stringify(ancien, null, 2))
     const tx = b.creerTransactions()
     refuser = false
     const reprise = await tx.preparerRepriseOperationTheme(a.operationId)
@@ -126,9 +134,69 @@ describe('publication des opérations de thèmes WebDAV', () => {
     const fini = await tx.executerOperationTheme(final.operationId, nouvelleDemande, options)
     expect(fini).toMatchObject({ statut: 'appliquee', entretiens: 3, reaffectes: 3 })
     expect(b.journal().cibles).toEqual([])
+    expect(b.journal().demande.choix).toEqual([])
+    for (const id of ['e1', 'e3']) expect(b.puts().filter(req => cible(req, id))).toHaveLength(1)
     expect(b.lire('e2').annotations.find((a) => a.id === 'a')?.code).toBe('destination-b')
     expect(b.lire('e2').annotations.find((a) => a.id === 'orphelin')?.code).toBe('source')
     expect(b.puts().filter((req) => new URL(req.url).pathname.endsWith('/corpus.crp'))).toHaveLength(0)
+  })
+
+  test('division : les choix confirmés restent fixes pendant les envois et seule la publication inconnue est conservée', async () => {
+    const b = await banc(), demande = division()
+    const a = await b.tx.analyserOperationTheme(demande)
+    b.intercepter(async req => {
+      if (req.method === 'PUT' && cible(req, 'e2')) throw new Error('Retour perdu')
+    })
+    const r = await b.tx.executerOperationTheme(a.operationId, demande, options, () => {
+      demande.choix[1].destination = 'destination-b'
+    })
+    expect(r.statut).toBe('indeterminee')
+    const { publication, demande: suivie } = b.journal()
+    expect(suivie.choix).toEqual([])
+    expect(publication.contenu).toBe(await b.puts()[1].clone().text())
+    expect(JSON.parse(publication.contenu).annotations[0].code).toBe('destination-a')
+    b.serveur.poser(publication.chemin, publication.contenu)
+    b.intercepter(async () => undefined)
+    expect(await b.tx.reconcilierOperationTheme(a.operationId)).toMatchObject({ statut: 'partielle', bilan: { reussis: [{ id: 'e1' }, { id: 'e2' }] } })
+    expect(b.puts()).toHaveLength(2)
+    expect((await b.tx.preparerRepriseOperationTheme(a.operationId)).demande).toMatchObject({ choix: [] })
+  })
+
+  test.each([false, true])('perte du droit après lecture, natif=%s : aucun envoi de la cible', async natif => {
+    const b = await banc(natif), a = await b.tx.analyserOperationTheme(transfert)
+    let lu = false
+    b.intercepter(async req => {
+      if (req.method === 'GET' && cible(req, 'e2')) {
+        lu = true
+        if (!natif) {
+          const verrou = JSON.parse(b.serveur.reservationDe('verrous/e2.lock.json')!)
+          b.serveur.poser('verrous/e2.lock.json', JSON.stringify({ ...verrou, sessionId: 'autre-poste' }))
+        }
+      }
+      if (lu && req.method === 'LOCK' && cible(req, 'e2')) return new Response(null, { status: 423 })
+    })
+    expect(await b.tx.executerOperationTheme(a.operationId, transfert, options)).toMatchObject({ statut: 'partielle', bilan: { echecs: [{ id: 'e2' }] } })
+    expect(b.puts().some(req => cible(req, 'e2'))).toBe(false)
+    expect(b.lire('e2')).toEqual(entretien())
+  })
+
+  test('un changement de même taille et de même ETag lors de la dernière lecture interdit l’envoi', async () => {
+    const b = await banc(), a = await b.tx.analyserOperationTheme(transfert)
+    const chemin = 'entretiens/e2.json', etag = b.serveur.etagDe(chemin)!
+    const avant = b.serveur.contenuDe(chemin)!, modifie = avant.replace('conserver', 'autre mot')
+    expect(modifie).not.toBe(avant)
+    expect(Buffer.byteLength(modifie)).toBe(Buffer.byteLength(avant))
+    let lectures = 0
+    b.intercepter(async req => {
+      if (req.method === 'GET' && cible(req, 'e2') && ++lectures === 2) {
+        b.serveur.poser(chemin, modifie)
+        return new Response(modifie, { headers: { ETag: etag } })
+      }
+    })
+    expect(await b.tx.executerOperationTheme(a.operationId, transfert, options)).toMatchObject({ statut: 'partielle', bilan: { echecs: [{ id: 'e2', motif: expect.stringMatching(/changé/) }] } })
+    expect(b.puts().some(req => cible(req, 'e2'))).toBe(false)
+    expect(b.serveur.contenuDe(chemin)).toBe(modifie)
+    expect(b.journal().publication).toBeUndefined()
   })
 
   test('entretien changé après l’aperçu : aucun écrasement, échec nommé et poursuite du lot', async () => {

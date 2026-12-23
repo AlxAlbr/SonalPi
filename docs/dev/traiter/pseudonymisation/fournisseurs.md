@@ -100,6 +100,21 @@ Les gardes principales sont :
 - barrière publiée pour dissociation, suppression ou retrait de variante ;
 - contrôle final de tout le membership.
 
+**Renommage d’un pseudonyme.** Avant la définition puis après le lot,
+`CorrespondancesGitLab.lireControle()` résout la tête de branche et lit directement
+le catalogue à ce commit. `ouvrirBilanGitLab()` compare les textes publiés en
+mémoire avec l’arbre de ce même commit. Le nom de fichier, l’identifiant du blob
+mémorisé et celui recalculé sur les octets doivent correspondre. Sans preuve,
+le lecteur télécharge le fichier à ce commit. Si l’arbre manque, il les relit tous.
+Une source illisible bloque le départ ou empêche de conclure au succès final.
+
+Les deux inventaires recalculent tous les usages. Chaque cible est toujours
+relue directement sous son bail avant publication. Le contrôle final peut
+alimenter l’aperçu suivant, jamais prouver un envoi incertain. Aucun contrôle
+ne lit les fichiers de travail. En reprise, la préparation, le contrôle avant
+poursuite et le contrôle final relisent directement tous les membres.
+[Tests des contrôles et reprises](../../../../test/gitlab/renommagesAnon.test.ts).
+
 Chaque opération longue possède un journal spécialisé, par exemple :
 
 - `.renommage-anon-gitlab.json` ;
@@ -276,14 +291,79 @@ Sur WebDAV :
 - le corpus puis les entretiens sont verrouillés dans un ordre stable ;
 - les définitions sont publiées avant les entretiens ;
 - chaque PUT utilise `If-Match` ;
-- le journal `.correspondances-webdav.json` conserve le plan et sa progression ;
+- le journal `.correspondances-webdav.json` enregistre la progression avant et après chaque envoi ;
 - une reprise revalide tout le plan avant de publier les fichiers restants.
+
+Dans le même contexte WebDAV, l’aperçu peut retrouver les textes publiés lors
+[d’une analyse thématique](../thematiques/fournisseurs.md#lectures-des-aperçus-distants).
+Il relit le catalogue avant et après l’inventaire et vérifie les droits de
+lecture et les versions dans le dossier des entretiens. Si la vérification ne
+suffit pas et que la lecture directe échoue, l’entretien est indisponible :
+aucune proposition ne vient du texte précédent ou du brouillon local.
+
+Un autre compte sur le même dossier partagé ouvre son propre client et son
+propre miroir. Les copies vérifiées de ce miroir peuvent servir dès son premier
+aperçu. `TablesCorrespondance` refuse un jeton associé à un autre `CorpusStore` ;
+`CorrespondancesWebDAV.appliquer()` refuse également une sélection déjà préparée
+pour cet autre corpus, avant toute réservation.
 
 Les limites de sélection, d’inventaire et de journal sont contrôlées dans
 `src/main/distant/correspondancesWebDAV.ts` et
 `src/main/distant/journalCorrespondancesWebDAV.ts`. Le suivi public ne transmet
 ni les copies avant/après ni la table d’origine ; celles-ci restent privées.
 L’import ciblé reste distinct des opérations globales sur les règles.
+
+Le [journal v2](../../../../src/main/distant/journalCorrespondancesWebDAV.ts)
+utilise le même [stockage privé](../../../../src/main/distant/journalAvecPlanWebDAV.ts)
+que les retraits de pseudonymes, mais conserve les règles de l’import :
+
+- `.correspondances-webdav.plan-<empreinte>.json` contient le bilan prévu, les
+  chemins et les octets exacts avant et après import, catalogue compris. Le plan
+  est écrit une seule fois. La progression ordonne les mêmes fichiers et conserve
+  leurs états et leurs versions, sans recopier les transcriptions.
+- Les copies sont validées à la création et à la relecture. Chaque mise à jour
+  vérifie que le plan et les fichiers de suivi n’ont pas changé. Plan et
+  progression courante se partagent les 64 Mio, indépendamment des 32 Mio
+  d’inventaire et de la limite de 100 entretiens sélectionnés.
+- Une reprise confirmée peut actualiser les versions sous réservation après
+  contrôle de tout le lot, jamais étendre la sélection. Un suivi v1 reste lisible
+  et n’est remplacé qu’une fois le plan écrit. Si la mise à jour du miroir ou le
+  contrôle final échoue, le plan reste disponible. Après clôture, le journal
+  conserve le bilan sans les copies, pour répondre à une nouvelle demande sur
+  la même opération sans recommencer l’import.
+
+Le [banc de dimensionnement](../../../../test/dimensionnement/mesures.test.ts)
+sépare l’aperçu sur tout le corpus et la publication des seuls entretiens choisis.
+Il compte le plan et chaque remplacement de la progression, y compris après perte
+de réponse. Les contrôles réseau sont distincts des écritures locales.
+
+### Contrôles de l’import avant chaque publication WebDAV
+
+`CorrespondancesWebDAV` commence par télécharger la sélection sous réservation.
+Ces lectures ne sont valables que pour cette tentative, jamais depuis un aperçu
+ou un miroir. Avant chaque envoi, le catalogue et la cible sont lus directement,
+la cible en dernier. Les autres fichiers, succès compris, restent contrôlés :
+une consultation du dossier remplace plusieurs téléchargements si la lecture est
+autorisée et que version forte, taille et date déjà stable concordent. Sinon,
+le fichier est relu. Un envoi invalide immédiatement la lecture de sa cible.
+La reprise et la clôture relisent directement tout le lot. La reprise utilise les
+versions ainsi vérifiées pour remettre les succès dans le miroir sans nouveau GET.
+
+[Réservations de l’import](../../../../src/main/distant/reservationsImportWebDAV.ts) :
+le premier envoi renouvelle tous les droits. Ensuite, le corpus, le fichier à écrire
+et les droits proches de leur échéance sont toujours renouvelés individuellement.
+Si au moins trois autres droits peuvent être contrôlés ensemble, une consultation
+non mise en cache vérifie les permissions de lecture et d’écriture :
+
+- Pour un verrou natif, Nextcloud doit confirmer le détenteur et une durée restante
+  suffisante, calculée avec l’heure du serveur, ou une durée illimitée.
+- Pour un fichier de réservation, la première réutilisation exige une lecture de la
+  signature et des octets écrits par ce poste. Les contrôles suivants comparent la
+  version, la taille et la date stable. Tout renouvellement invalide cette preuve.
+
+Une liste ne prolonge jamais un droit. Une preuve incomplète impose le contrôle
+individuel ; une signature étrangère ou un renouvellement refusé interrompt le lot.
+Les sessions locales et la marge avant expiration restent contrôlées avant l’envoi.
 
 Code principal :
 

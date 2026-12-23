@@ -7,7 +7,22 @@ propres aux thématiques ; les transports généraux sont détaillés dans
 [GitLab](../../distant/gitlab.md) et
 [WebDAV](../../distant/webdav.md).
 
-## Cycle commun
+## Nom et couleur d’un thème
+
+Renommer ou recolorer un thème ne réaffecte aucun passage. Les codages gardent
+l’identifiant du thème. `useThemesCorpus.modifierTheme` transmet le changement
+à `corpus:modifierCategorie` et actualise l’affichage avec le catalogue renvoyé.
+Une couleur appliquée à plusieurs thèmes est transmise en une seule demande.
+
+Sur WebDAV, `theme.modifier` passe par `TransactionsCorpus.executer` et non par
+le service de transfert. Sous la réservation du corpus, le service relit
+`corpus.crp`, applique la modification aux définitions à jour, vérifie qu’aucune
+dissociation de pseudonyme ne bloque la publication et envoie le catalogue sous
+condition de version. Il ne consulte ni le dossier des entretiens ni leurs fichiers.
+Le [banc de mesure](../../../../test/dimensionnement/mesures.test.ts) vérifie que
+les codages et les changements indépendants déjà publiés restent intacts.
+
+## Cycle commun des réaffectations
 
 Une opération globale suit les étapes suivantes :
 
@@ -71,6 +86,12 @@ détails sont recalculés. Une lecture partielle ne constitue pas un nouveau cac
 complet. La reprise d’un lot relit tous les membres, même si les destinations
 ne sont pas encore confirmées. La publication n’utilise pas ce cache.
 
+Sur WebDAV, renommer un thème ne périme pas les textes déjà lus. Après un
+transfert, l’[aperçu d’import de correspondances](../pseudonymisation/fournisseurs.md#import-ciblé-de-correspondances)
+relit les entretiens dont la version a changé, ainsi que tout fichier dont la
+lecture ne peut pas être vérifiée. Le [scénario avec deux comptes](../../../../test/dimensionnement/enchainement.test.ts)
+contrôle les codages après le transfert puis après l’import des pseudonymes.
+
 ## WebDAV
 
 `ApercusThemesWebDAV` lit `corpus.crp` sur le serveur et le relit après
@@ -80,22 +101,41 @@ du dossier vérifie l’accès et les ETags forts. Toute version absente, ambigu
 changée impose un GET individuel. Le contenu téléchargé et son ETag proviennent
 alors de la même réponse ; un ETag absent ou faible rend la source indisponible.
 
+À la reprise d’une division, le premier inventaire lit systématiquement tous les
+entretiens sur le serveur. Quand l’utilisateur valide sa nouvelle répartition,
+Sonal contrôle les versions du dossier. Seuls les textes en mémoire dont la date
+de modification était déjà stable et reste identique sont réutilisables, sous
+réserve des contrôles de lecture, d’ETag et de taille. Au moindre doute, la source
+est téléchargée. Si un entretien déjà observé a changé, les choix sont à revoir.
+
 Un aperçu peut rester partiel pour un transfert ou une division conservant la
 source. Les compteurs portent alors uniquement sur les membres réellement lus,
 et les indisponibles sont nommés dans le bilan.
 
 `OperationsThemesWebDAV` traite chaque entretien séparément :
 
-1. prendre le verrou disponible ou préparer un PUT conditionnel ;
-2. relire le contenu serveur ;
-3. comparer l’empreinte à l’aperçu ;
-4. écrire et confirmer la publication ;
-5. mettre à jour le miroir seulement après confirmation.
+1. réserver l’entretien avec le verrou natif ou le fichier conditionnel ;
+2. relire le catalogue et l’entretien, puis comparer l’empreinte à l’aperçu ;
+3. préparer la réaffectation et renouveler le droit avant publication ;
+4. enregistrer l’envoi à vérifier, relire la cible et comparer la version **et les octets** ;
+5. contrôler les références sous protection du corpus et publier sous condition de version ;
+6. mettre à jour le miroir seulement après confirmation.
+
+La réservation initiale suffit pour commencer la lecture si sa durée restante est
+suffisante. Un droit conservé après une coupure est toujours revérifié. Les deux
+lectures de la cible sont intentionnelles : Nextcloud peut conserver le même ETag
+pour deux contenus de même taille modifiés dans la même seconde.
 
 Le journal `.themes-webdav.json` conserve l’intention et le candidat avant le
 PUT. Un refus HTTP certain est inscrit au bilan et le lot peut continuer. Une
 coupure ou une réponse ambiguë arrête le lot : la réconciliation relit le serveur
 et confirme uniquement le candidat exact, sans rejouer aveuglément l’écriture.
+
+Les choix de division sont copiés une fois en mémoire pour la tentative confirmée.
+Le journal conserve les destinations et la progression, mais ne recopie pas toute
+la répartition à chaque envoi. Le contenu exact de la publication en attente,
+choix appliqués compris, reste enregistré avant l’envoi. Le format reste lisible
+avec les anciens suivis : leurs choix ne valent pas accord pour une nouvelle tentative.
 
 La reprise réinventorie les sources, conserve les identifiants des destinations
 déjà créées et redemande seulement les choix encore nécessaires. Clôturer un

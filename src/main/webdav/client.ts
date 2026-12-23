@@ -84,6 +84,8 @@ const DELAIS_PAR_DEFAUT: DelaisWebDAV = {
  *  pour que le miroir distingue `entretiens/` d'un fichier homonyme). */
 export interface EntreePropfind {
   lectureAutorisee?: boolean
+  ecritureAutorisee?: boolean
+  reservationNative?: { detenteur: string; resteMs: number }
   chemin: string // relatif à la racine du corpus, sans barre initiale
   etag: string | null // null = le serveur n'expose pas d'ETag (anomalie signalable)
   dossier: boolean
@@ -284,22 +286,27 @@ export class ClientWebDAV {
   /** PROPFIND Depth:1 sur un dossier relatif (« », « entretiens »).
    *  Renvoie les entrées ENFANTS (la collection interrogée elle-même est
    *  exclue), triées par chemin pour un diff déterministe. */
-  async propfind(dossierRelatif: string, verifierLecture = false): Promise<EntreePropfind[]> {
+  async propfind(dossierRelatif: string, verifierLecture = false, verifierReservations = false): Promise<EntreePropfind[]> {
     const corps = `<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:">
   <d:prop>
     ${verifierLecture ? '<oc:permissions xmlns:oc="http://owncloud.org/ns"/>' : ''}
+    ${verifierReservations && dossierRelatif === 'entretiens' ? `
+    <nc:lock xmlns:nc="http://nextcloud.org/ns"/>
+    <nc:lock-owner xmlns:nc="http://nextcloud.org/ns"/>
+    <nc:lock-time xmlns:nc="http://nextcloud.org/ns"/>
+    <nc:lock-timeout xmlns:nc="http://nextcloud.org/ns"/>` : ''}
     <d:getetag/>
     <d:resourcetype/>
     <d:getcontentlength/>
     <d:getlastmodified/>
   </d:prop>
 </d:propfind>`
-    const xml = await this.requete<string>('PROPFIND', dossierRelatif, {
+    const { xml, heureServeur } = await this.requete<{ xml: string; heureServeur: number }>('PROPFIND', dossierRelatif, {
       entetes: { Depth: '1', 'Content-Type': 'application/xml', ...(verifierLecture ? { 'Cache-Control': 'no-cache' } : {}) },
       corps,
       statutsOk: [207],
-      traiter: (reponse) => reponse.text(),
+      traiter: async reponse => ({ xml: await reponse.text(), heureServeur: Date.parse(reponse.headers.get('date') ?? '') }),
     })
     // Les `href` du multistatus sont des chemins SERVEUR absolus ;
     // on les relativise contre le chemin de la collection interrogée (baseUrl + dossier),
@@ -309,7 +316,7 @@ export class ClientWebDAV {
       '',
     )
     const cible = [cheminRacine, dossierRelatif].filter(Boolean).join('/')
-    return analyserMultistatus(xml, verifierLecture)
+    return analyserMultistatus(xml, verifierLecture, verifierReservations, heureServeur)
       .filter((e) => e.chemin === cible || e.chemin.startsWith(`${cible}/`))
       // La collection interrogée elle-même est exclue ;
       // seules ses entrées enfants reviennent, en chemins relatifs à la racine du corpus.
@@ -852,7 +859,25 @@ function droitsConfirmes(bloc: string, etag: string | null, droit: 'R' | 'W'): b
     && valeurBalise(versions[0], 'getetag') === etag && (valeurBalise(versions[0], 'permissions') ?? '').includes(droit)
 }
 
-export function analyserMultistatus(xml: string, verifierLecture = false): EntreePropfind[] {
+/** L’échéance du verrou et l’heure de référence doivent provenir du même serveur. */
+function reservationNative(bloc: string, heureServeur: number): EntreePropfind['reservationNative'] {
+  const groupes = bloc.match(/<(?:[\w.-]+:)?propstat\b[\s\S]*?<\/(?:[\w.-]+:)?propstat>/gi) ?? []
+  const verrous = groupes.filter(p => /<(?:[\w.-]+:)?lock(?:-owner|-timeout)?\b/i.test(p))
+  if (verrous.length !== 1 || !/^HTTP\/\S+ 200\b/.test(valeurBalise(verrous[0], 'status') ?? '')) return
+  const unique = (nom: string) => {
+    const valeurs = [...verrous[0].matchAll(new RegExp(`<nc:${nom}(?:\\s[^>]*)?>([^<]*)</nc:${nom}>`, 'gi'))]
+    return valeurs.length === 1 ? decoderXml(valeurs[0][1].trim()) : undefined
+  }
+  const detenteur = unique('lock-owner'), duree = unique('lock-timeout')
+  if (unique('lock') !== '1' || !detenteur || !duree || !/^\d+$/.test(duree)) return
+  if (duree === '0') return { detenteur, resteMs: Infinity }
+  const debut = unique('lock-time')
+  if (!debut || !/^\d+$/.test(debut) || !Number.isFinite(heureServeur) || Number(debut) * 1000 > heureServeur) return
+  const resteMs = (Number(debut) + Number(duree)) * 1000 - heureServeur - 1000
+  if (Number.isSafeInteger(resteMs) && resteMs > 0) return { detenteur, resteMs }
+}
+
+export function analyserMultistatus(xml: string, verifierLecture = false, verifierReservations = false, heureServeur = NaN): EntreePropfind[] {
   const sorties: EntreePropfind[] = []
   // Blocs `<response>` (préfixe quelconque ou absent).
   const blocs = xml.match(/<(?:[\w.-]+:)?response\b[\s\S]*?<\/(?:[\w.-]+:)?response>/gi) ?? []
@@ -876,6 +901,7 @@ export function analyserMultistatus(xml: string, verifierLecture = false): Entre
       chemin,
       etag: etagBrut ? retirerGuillemets(etagBrut) : null,
       ...(verifierLecture ? { lectureAutorisee: droitsConfirmes(bloc, etagBrut, 'R') } : {}),
+      ...(verifierReservations ? { ecritureAutorisee: droitsConfirmes(bloc, etagBrut, 'W'), reservationNative: reservationNative(bloc, heureServeur) } : {}),
       dossier,
       ...(taille !== undefined ? { taille } : {}),
       ...(typeMime ? { typeMime } : {}),

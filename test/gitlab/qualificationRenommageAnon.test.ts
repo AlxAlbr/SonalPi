@@ -52,8 +52,19 @@ decrire('renommage GitLab ciblé — qualification à deux comptes', () => {
     const { p, s, preparation } = await banc('130-membres', 130)
     try {
       expect(preparation.cibles).toHaveLength(2)
+      const debut = p.requetes.length
       expect((await s.appliquer(preparation)).statut).toBe('termine')
       expect(donnees(p).map((c) => c.actions)).toEqual([2, 3, 3])
+      const lectures = p.requetes.slice(debut).filter(r => r.startsWith('GET ')).map(r => new URL(r.slice(4), configuration.url))
+      const dossier = `${p.racine}/entretiens`
+      const arbres = lectures.filter(u => u.pathname.endsWith('/repository/tree') && u.searchParams.get('path') === dossier)
+      expect(new Set(arbres.map(u => u.searchParams.get('ref'))).size).toBe(2)
+      const prefixe = `/repository/files/${dossier}/`
+      const fichiers = lectures.map(u => decodeURIComponent(u.pathname)).filter(p => p.includes(prefixe))
+      expect(fichiers.map(p => p.split(prefixe)[1]).sort()).toEqual(['e1.json', 'e1.json', 'e2.json', 'e2.json'])
+      const suivant = p.requetes.length
+      expect((await s.instantane()).entretiens).toHaveLength(130)
+      expect(p.requetes.slice(suivant).some(r => decodeURIComponent(r).includes(prefixe))).toBe(false)
     } finally { nettoyer(p) }
   })
   it('session non ciblée du second compte ouverte pendant le lot, puis publication normale', { timeout: 120_000 }, async () => {

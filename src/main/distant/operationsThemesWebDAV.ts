@@ -30,10 +30,12 @@ interface Dependances {
 
 class PublicationInconnue extends Error {}
 function message(e: unknown): string { return e instanceof Error ? e.message : String(e) }
+// La reprise conserve les destinations mais demande de nouveaux choix sur les passages restants.
+function demandePourReprise(demande: DemandeOperationTheme): DemandeOperationTheme {
+  return demande.type === 'division' ? { ...demande, choix: [] } : demande
+}
 function signature(demande: DemandeOperationTheme): string {
-  const copie = structuredClone(demande)
-  if (copie.type === 'division') copie.choix = []
-  return empreinteTheme(copie)
+  return empreinteTheme(demandePourReprise(demande))
 }
 
 /** Publie séquentiellement les réaffectations ; une réponse inconnue arrête le lot sans rejeu. */
@@ -51,7 +53,7 @@ export class OperationsThemesWebDAV {
   lireSuivi() {
     const j = this.journal.lire()
     return j && !j.termine && !j.abandonne ? {
-      operationId: j.operationId, demande: structuredClone(j.demande), bilan: this.bilan(j),
+      operationId: j.operationId, demande: demandePourReprise(j.demande), bilan: this.bilan(j),
       indeterminee: !!j.publication,
     } : null
   }
@@ -80,8 +82,7 @@ export class OperationsThemesWebDAV {
     const j = this.exigerJournal(operationId)
     if (j.publication) throw new RefusOperationTheme('Réconciliez la publication inconnue avant de reprendre.')
     if (j.termine || j.abandonne) throw new RefusOperationTheme('Ce lot est déjà terminé ou son suivi a été abandonné.')
-    const demande = structuredClone(j.demande)
-    if (demande.type === 'division') demande.choix = []
+    const demande = demandePourReprise(j.demande)
     return { demande, apercu: await this.analyser(demande) }
   }
 
@@ -93,12 +94,14 @@ export class OperationsThemesWebDAV {
     this.journal.ecrire(j)
   }
 
-  async executer(operationId: string, demande: DemandeOperationTheme, options: OptionsExecutionOperationTheme,
+  async executer(operationId: string, requete: DemandeOperationTheme, options: OptionsExecutionOperationTheme,
     progression?: (etat: ProgressionOperationTheme) => void): Promise<ResultatOperationTheme> {
     if (this.enCours) return { statut: 'non-appliquee', motif: 'Une opération sur les thématiques est déjà en cours.' }
     this.enCours = true
     let j: JournalThemesWebDAV | null = null
     try {
+      // Les choix validés restent fixes jusqu’à la fin de cette tentative, même pendant les attentes réseau.
+      const demande = structuredClone(requete)
       this.exigerSourceConservee(demande)
       if (options?.entretiens !== 'tous-prevus') throw new RefusOperationTheme('WebDAV doit traiter tous les entretiens prévus.')
       j = this.journal.lire()
@@ -126,9 +129,10 @@ export class OperationsThemesWebDAV {
         if (!j) {
           const definitions = preparerDefinitionsOperationTheme(corpus, demande, () => `cat-${randomUUID()}`)
           j = { version: 1, destination: empreinteTheme(this.deps.client.config.baseUrl), operationId, tentatives: [operationId], aTraiter: ids,
-            demande: structuredClone(demande), cibles: definitions.ciblesCreees, definitionsConfirmees: false, corpus,
+            demande: demandePourReprise(demande), cibles: definitions.ciblesCreees, definitionsConfirmees: false, corpus,
             bilan: { reussis: [], echecs, ciblesCreees: [], sourceConservee: true, finalisation: 'non-demandee' }, termine: false }
         } else {
+          j.demande = demandePourReprise(j.demande)
           j.tentatives = [...new Set([...j.tentatives, operationId])]
           j.bilan.echecs = echecs
           j.aTraiter = ids
@@ -141,7 +145,7 @@ export class OperationsThemesWebDAV {
           const definitions = preparerDefinitionsOperationTheme(corpus, demande, () => j!.cibles[index++].id)
           verifierReferencesThemes(definitions.corpus, [])
           await verifier()
-          await this.publier(j, { chemin: 'corpus.crp', contenu: this.serialiser(definitions.corpus, lecture.contenu) }, lecture.etag, garantir)
+          await this.publier(j, { chemin: 'corpus.crp', contenu: this.serialiser(definitions.corpus, lecture.contenu) }, lecture, garantir)
         } else {
           this.verifierDestinations(corpus, j)
           j.definitionsConfirmees = true
@@ -175,7 +179,7 @@ export class OperationsThemesWebDAV {
             this.exigerSansSession(id)
             await this.publier(j!, { chemin: `entretiens/${id}.json`,
               contenu: this.serialiser(mutation.entretien, lecture.contenu),
-              entretien: { id, reaffectes: mutation.reaffectes, doublonsSupprimes: mutation.doublonsSupprimes } }, lecture.etag, garantir)
+              entretien: { id, reaffectes: mutation.reaffectes, doublonsSupprimes: mutation.doublonsSupprimes } }, lecture, garantir)
           })
           reussis++
         } catch (e) {
@@ -263,9 +267,7 @@ export class OperationsThemesWebDAV {
   }
 
   private verifierDestinations(corpus: CorpusFichier, j: JournalThemesWebDAV): void {
-    const demande = structuredClone(j.demande)
-    if (demande.type === 'division') demande.choix = []
-    verifierDemandeOperationTheme(corpus, demande)
+    verifierDemandeOperationTheme(corpus, demandePourReprise(j.demande))
     verifierReferencesThemes(corpus, [])
     if (j.definitionsConfirmees && j.cibles.some((c) => !Object.hasOwn(corpus.codebook, c.id))) throw new RefusOperationTheme('Une destination créée a disparu ; le lot ne peut pas continuer.')
   }
@@ -299,9 +301,11 @@ export class OperationsThemesWebDAV {
       verrou.echeance = debut + battement.dureeGarantieMs
     }
     try {
-      await verifier()
+      // Une réservation neuve suffit pour lire. Une réservation conservée après coupure doit être vérifiée.
+      const expireBientot = () => Date.now() + 60_000 >= verrou.echeance
+      if (connu || expireBientot()) await verifier()
       return await fn(verifier, () => {
-        if (Date.now() + 60_000 >= verrou.echeance) throw new RefusOperationTheme('Le droit d’écriture va expirer ; aucun PUT n’est envoyé.')
+        if (expireBientot()) throw new RefusOperationTheme('Le droit d’écriture va expirer ; aucun PUT n’est envoyé.')
       })
     } finally {
       if (this.journal.lire()?.publication) this.retenus.set(verrou.chemin, verrou)
@@ -309,7 +313,8 @@ export class OperationsThemesWebDAV {
     }
   }
 
-  private async publier(j: JournalThemesWebDAV, publication: PublicationThemeEnAttente, etag: string, garantir: () => void): Promise<void> {
+  private async publier(j: JournalThemesWebDAV, publication: PublicationThemeEnAttente,
+    source: { contenu: string; etag: string }, garantir: () => void): Promise<void> {
     j.publication = publication
     try { this.journal.ecrire(j) } catch (e) {
       delete j.publication
@@ -324,12 +329,15 @@ export class OperationsThemesWebDAV {
     const envoyer = (garantirCorpus: () => void = () => {}) => {
       try { garantirCorpus(); garantir() } catch (e) { throw new RefusAvantEnvoiPseudos(message(e)) }
       envoiCommence = true
-      return this.deps.client.putTexte(publication.chemin, publication.contenu, { ifMatch: etag })
+      return this.deps.client.putTexte(publication.chemin, publication.contenu, { ifMatch: source.etag })
     }
     try {
       if (publication.entretien) {
         const avant = await this.lire(publication.chemin)
-        if (avant.etag !== etag) throw new RefusAvantEnvoiPseudos('La source a changé avant le PUT thématique.')
+        // Nextcloud peut conserver la même version pour deux contenus de même taille dans la même seconde.
+        if (avant.etag !== source.etag || avant.contenu !== source.contenu) {
+          throw new RefusAvantEnvoiPseudos('L’entretien a changé depuis l’aperçu. Vérifiez à nouveau les passages.')
+        }
         etagFinal = await this.deps.gardePseudos.publier(publication.contenu, avant.contenu, envoyer, publication.chemin)
       } else etagFinal = await envoyer()
     } catch (e) {

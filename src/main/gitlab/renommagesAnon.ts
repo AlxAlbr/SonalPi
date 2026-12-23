@@ -96,10 +96,11 @@ export class RenommagesAnonGitLab {
       if (!preparation.reprise && precedent && !precedent.termine) throw new Error('Un lot de renommage reste à reprendre.')
       let j: LotRenommageGitLab | null = preparation.reprise ? this.exigerLot(preparation.reprise) : null
       if (j && empreinteCorrespondance(j.demande) !== empreinteCorrespondance(preparation.demande)) throw new Error('La reprise ne correspond pas au lot.')
+      const inventorier = () => preparation.reprise ? this.lecteur.lireInstantane(false) : this.lecteur.lireControle()
       this.enCours = true
       try {
         await this.avecBail('corpus.crp', async (droit) => {
-          const frais = await this.lecteur.lireInstantane(false)
+          const frais = await inventorier()
           exigerAbsenceDissociationGitLab(frais.corpus)
           if (empreinteCorrespondance(frais.corpus) !== preparation.empreinteCorpus) throw new Error('Le corpus a changé depuis l’inventaire. Recalculez le renommage.')
           if (j) this.verifierRegle(j, frais.corpus)
@@ -176,7 +177,7 @@ export class RenommagesAnonGitLab {
             this.journal.ecrire(j)
           }
         }
-        const final = await this.lecteur.lireInstantane(false)
+        const final = await inventorier()
         this.verifierRegle(j, final.corpus)
         final.corpus.reglesAnon[j.demande.regleId] = structuredClone(j.corpusAvant.reglesAnon[j.demande.regleId])
         const controle = inventorierRenommageAnon(final.corpus, final.entretiens.map((e) => ({ id: e.id, titre: e.titre, data: e.ok ? e.avant : undefined })), j.demande, [j.demande.nouveauPseudo])

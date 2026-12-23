@@ -8,6 +8,7 @@ import { ClientWebDAV } from '../../src/main/webdav/client'
 import { ProviderFilesLock } from '../../src/main/verrous/providerFilesLock'
 import { ProviderPutConditionnel } from '../../src/main/verrous/providerPutConditionnel'
 import { fixtureLocuteursDistants } from '../fixtures/locuteursDistants'
+import { simulerVersionsWebDAV } from '../fixtures/versionsWebDAV'
 import { ServeurWebDAVMemoire } from './serveurWebdavMemoire'
 import type { EntretienFichier } from '../../src/shared/format'
 
@@ -15,7 +16,7 @@ const dossiers: string[] = [], contextes: ContexteCorpusDistant[] = []
 beforeEach(() => vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] }))
 afterEach(async () => {
   for (const c of contextes.splice(0).reverse()) { await c.sessions.fermerToutes().catch(() => {}); try { c.sessions.dispose() } catch {} }
-  vi.clearAllTimers(); vi.useRealTimers()
+  vi.clearAllTimers(); vi.useRealTimers(); vi.restoreAllMocks()
   dossiers.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }))
 })
 const reference = { entretienId: 'A', participationId: 'local' }
@@ -44,7 +45,86 @@ async function banc(natif: boolean, sansAssociation = false, invalidite?: 'retra
   return { f, serveur, client, dir, c, lire, sauver, ouvrir, identite, requetes, puts, intercepter: (fn: typeof intercepter) => { intercepter = fn } }
 }
 
+async function bancAvecApercu(natif: boolean) {
+  const b = await banc(natif)
+  await b.c.ouvrirEntretienPourEdition('A')
+  // Faire lire les versions stables de B et C à l’aperçu, indépendamment du miroir d’ouverture.
+  for (const s of b.f.sources().slice(1)) b.serveur.poser(`entretiens/${s.id}.json`, s.contenu + '\n')
+  const { liste } = simulerVersionsWebDAV(b.client, b.serveur, b.f.entretiens)
+  const attendu = JSON.stringify(await b.c.inventaireLocuteursDepuisEntretien(reference))
+  const rapprocher = () => b.c.rapprocherLocuteurDepuisEntretien({ ...reference, source: { entretienId: 'C', participationId: 'local' }, attendu })
+  b.requetes.length = 0; liste.mockClear()
+  return { ...b, attendu, rapprocher, liste }
+}
+
+test('la version de la session est relue directement même si le dossier annonce encore la version de l’aperçu', async () => {
+  const b = await bancAvecApercu(false)
+  const versions = await b.client.propfind('entretiens', true)
+  b.liste.mockResolvedValue(versions)
+  const autre = b.lire(); autre.annotations[0].auteur = 'Autre poste'
+  b.serveur.poser('entretiens/A.json', JSON.stringify(autre))
+  await expect(b.rapprocher()).rejects.toThrow('version publiée')
+  expect(b.puts()).toHaveLength(0)
+  expect(b.serveur.contenuDe('entretiens/A.json')).toBe(JSON.stringify(autre))
+  expect(b.c.lireSuiviCorrectionLocuteurs()).toBeNull()
+})
+
+test('rapprochement : une annotation concurrente de la source est conservée sans recopier ses autres données', async () => {
+  const b = await bancAvecApercu(false)
+  const autre = b.lire('C'); autre.annotations[0].auteur = 'Autre poste'
+  b.intercepter(async r => {
+    if (r.method === 'GET' && r.url.endsWith('/entretiens/B.json') && b.liste.mock.calls.length === 1) {
+      b.serveur.poser('entretiens/C.json', JSON.stringify(autre))
+    }
+  })
+  const apres = await b.rapprocher()
+  expect(apres.participations[0]).toEqual({ ...b.f.entretiens[0].data.participations[0], locuteurRef: 'b' })
+  expect(b.serveur.contenuDe('entretiens/C.json')).toBe(JSON.stringify(autre))
+  expect(b.c.sessions.etat('A').etat).toBe('a-nous')
+  await b.c.fermerEntretien('A')
+})
+
 for (const natif of [false, true]) {
+  test.each(['rapprocher', 'renommer'] as const)(`%s en session natif=${natif} : une modification de C pendant la réservation de B invalide l’accord`, async geste => {
+    const b = await bancAvecApercu(natif)
+    const autre = b.lire('C'); autre.participations[0].pseudo = 'Correction concurrente'
+    b.intercepter(async r => {
+      if (r.method === 'GET' && r.url.endsWith('/entretiens/B.json')) b.serveur.poser('entretiens/C.json', JSON.stringify(autre))
+    })
+    const operation = geste === 'rapprocher' ? b.rapprocher() : b.c.renommerLocuteurDepuisEntretien(reference,
+      { type: 'renommerGlobal', locuteurId: 'a', nom: 'Après', attendu: b.attendu })
+    await expect(operation).rejects.toThrow('ont changé')
+    expect(b.liste).toHaveBeenCalledTimes(2)
+    expect(b.puts()).toHaveLength(0)
+    expect(b.serveur.contenuDe('entretiens/C.json')).toBe(JSON.stringify(autre))
+    expect(b.c.sessions.etat('A').etat).toBe('a-nous')
+    expect(b.c.lireSuiviCorrectionLocuteurs()).toBeNull()
+    await b.c.fermerEntretien('A')
+  })
+
+  test(`rapprochement natif=${natif} : une référence apparue pendant une interruption bloque le retrait sans renvoyer les acquis`, async () => {
+    const b = await bancAvecApercu(natif)
+    b.intercepter(async r => {
+      if (r.method === 'PUT' && r.url.endsWith('/corpus.crp')) return new Response(null, { status: 412 })
+    })
+    await expect(b.rapprocher()).rejects.toThrow()
+    expect(await b.c.fermerEntretien('A')).toEqual({ fermee: true })
+    const suivi = b.c.lireSuiviCorrectionLocuteurs()!
+    expect(suivi).toMatchObject({ etat: 'a-reprendre', termines: 2 })
+    const autre = b.lire('C'); autre.participations[0].rapprochementsRefuses = [{ type: 'locuteur', locuteurId: 'a' }]
+    b.serveur.poser('entretiens/C.json', JSON.stringify(autre))
+    b.intercepter(async () => undefined)
+    const avant = b.puts().length
+    await expect(b.c.reprendreCorrectionLocuteurs(suivi.operationId)).rejects.toThrow('utilise encore')
+    expect(b.puts()).toHaveLength(avant)
+    expect(JSON.parse(b.serveur.contenuDe('corpus.crp')!).locuteurs.a).toBeDefined()
+    b.serveur.poser('entretiens/C.json', b.f.sources()[2].contenu)
+    await b.c.reprendreCorrectionLocuteurs(suivi.operationId)
+    expect(b.puts()).toHaveLength(avant + 1)
+    expect(JSON.parse(b.serveur.contenuDe('corpus.crp')!).locuteurs.a).toBeUndefined()
+    expect(b.c.lireSuiviCorrectionLocuteurs()).toBeNull()
+  })
+
   test(`renommage en session natif=${natif} : aperçu sans publication, droit conservé et nouvelle base pour la saisie suivante`, async () => {
     const b = await banc(natif); await b.c.ouvrirEntretienPourEdition('A')
     const courant = b.lire(); courant.notes![0].corps = 'Note récente'; courant.participations[0].pseudo = 'Pseudo récent'; b.sauver(courant)

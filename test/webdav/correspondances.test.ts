@@ -1,16 +1,21 @@
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { ClientWebDAV, type ImplementationFetch } from '../../src/main/webdav/client'
 import { ProviderPutConditionnel } from '../../src/main/verrous/providerPutConditionnel'
 import { ProviderFilesLock } from '../../src/main/verrous/providerFilesLock'
-import { JournalCorrespondancesWebDAV } from '../../src/main/distant/journalCorrespondancesWebDAV'
+import { JournalCorrespondancesWebDAV, MAX_OCTETS_JOURNAL_CORRESPONDANCES } from '../../src/main/distant/journalCorrespondancesWebDAV'
+import * as fichiersSuivi from '../../src/main/distant/fichiersSuiviWebDAV'
 import { ServeurWebDAVMemoire } from './serveurWebdavMemoire'
+import { corpusDistantValide } from './fixturesCorpusDistant'
 import { corpusImportWebDAV, entretienImportWebDAV, serviceImportWebDAV, preparationImportWebDAV, documentsImportWebDAV } from '../fixtures/correspondancesWebDAV'
 
 const dossiers: string[] = []
-afterEach(() => { for (const dir of dossiers.splice(0)) rmSync(dir, { recursive: true, force: true }) })
+afterEach(() => {
+  vi.restoreAllMocks()
+  for (const dir of dossiers.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
 function banc(natif = false) {
   const serveur = new ServeurWebDAVMemoire({ olivier: 'pass-oli' })
   serveur.creerDossierRelatif('verrous')
@@ -53,7 +58,7 @@ for (const natif of [false, true]) describe(`correspondances WebDAV — ${natif 
     expect(doc.definitionsAnonLocales[0].entite).toEqual(['Alias sans occurrence', 'Autre graphie'])
     expect(b.service.lireSuivi()).toBeNull()
     const avant = b.puts.length
-    expect((await b.service.appliquer(await b.preparer())).entretiens.entretiens).toBe(0)
+    expect((await b.service.appliquer(await b.preparer())).entretiens?.entretiens).toBe(0)
     expect(b.puts).toHaveLength(avant)
   })
   test('refuse la session récupérable ou le verrou tiers avant publication', async () => {
@@ -89,14 +94,14 @@ for (const natif of [false, true]) describe(`correspondances WebDAV — ${natif 
     await expect(b.creer().reprendre(suivi.operationId, false)).rejects.toThrow('Confirmez explicitement')
     b.pieges.avant = async () => {}
     const relance = b.creer()
-    expect((await relance.reprendre(suivi.operationId, true)).entretiens.entretiens).toBe(2)
+    expect((await relance.reprendre(suivi.operationId, true)).entretiens?.entretiens).toBe(2)
     expect(b.puts).toEqual(['entretiens/e1.json', 'entretiens/e2.json'])
     expect(relance.lireSuivi()).toBeNull()
   })
   test('réponse perdue après acceptation : relit sans nouveau PUT', async () => {
     const b = banc(natif)
     b.pieges.apres = async (chemin, init) => { if (chemin === 'entretiens/e1.json' && init?.method === 'PUT') throw new Error('réponse perdue') }
-    expect((await b.service.appliquer(await b.preparer())).entretiens.entretiens).toBe(2)
+    expect((await b.service.appliquer(await b.preparer())).entretiens?.entretiens).toBe(2)
     expect(b.puts).toEqual(['entretiens/e1.json', 'entretiens/e2.json'])
   })
   test('réponse et relecture perdues : redémarrage reconnaît le succès sans rejeu', async () => {
@@ -106,7 +111,7 @@ for (const natif of [false, true]) describe(`correspondances WebDAV — ${natif 
     await expect(b.service.appliquer(p)).rejects.toThrow('indéterminée')
     const suivi = b.service.lireSuivi()!
     b.pieges.avant = async () => {}; b.pieges.apres = async () => {}
-    expect((await b.creer().reprendre(suivi.operationId, true)).entretiens.entretiens).toBe(2)
+    expect((await b.creer().reprendre(suivi.operationId, true)).entretiens?.entretiens).toBe(2)
     expect(b.puts).toEqual(['entretiens/e1.json', 'entretiens/e2.json'])
   })
   test('reprise refuse une modification concurrente, y compris d’un succès confirmé', async () => {
@@ -121,6 +126,222 @@ for (const natif of [false, true]) describe(`correspondances WebDAV — ${natif 
       expect(b.serveur.contenuDe(`entretiens/${id}.json`)).toBe(autre)
       expect(b.puts).toEqual(['entretiens/e1.json'])
     }
+  })
+})
+
+function lot(natif: boolean) {
+  const b = banc(natif), ids = ['e1', 'e2', 'e3', 'e4', 'e5', 'e6']
+  b.serveur.poser('corpus.crp', corpusDistantValide(ids))
+  for (const id of ids) b.serveur.poser(`entretiens/${id}.json`, entretienImportWebDAV())
+  const date = 'Wed, 01 Jan 2025 12:00:00 GMT'
+  const repondre = b.serveur.fetch.bind(b.serveur)
+  const options = { recente: false, listeAbsente: false, doute: false, resteMs: 300_000 }
+  vi.spyOn(b.serveur, 'fetch').mockImplementation(async (url, init) => {
+    const rep = await repondre(url, init)
+    if (init?.method === 'GET') {
+      rep.headers.set('Last-Modified', date)
+      rep.headers.set('Date', options.recente ? date : 'Wed, 01 Jan 2025 12:00:02 GMT')
+    }
+    return rep
+  })
+  const liste = vi.spyOn(b.client, 'propfind').mockImplementation(async dossier => {
+    if (options.listeAbsente) throw new Error('Dossier indisponible')
+    return ids.map(id => {
+      const nom = dossier === 'verrous' ? `${id}.lock.json` : `${id}.json`, chemin = `${dossier}/${nom}`
+      const detenteur = b.serveur.verrouNatifDe(chemin)?.utilisateur
+      return { chemin: nom, dossier: false, lectureAutorisee: !options.doute, ecritureAutorisee: !options.doute,
+        dernierModifie: date, taille: Buffer.byteLength(b.serveur.contenuDe(chemin) ?? ''), etag: b.serveur.etagDe(chemin) ?? null,
+        reservationNative: detenteur ? { detenteur, resteMs: options.resteMs } : undefined }
+    })
+  })
+  return { ...b, options, liste }
+}
+
+for (const natif of [false, true]) describe(`contrôle du lot avec réservation ${natif ? 'native' : 'conditionnelle'}`, () => {
+  test('relit les cibles sous réservation, avant envoi et au contrôle final', async () => {
+    const b = lot(natif), p = await b.preparer()
+    b.pistes.length = 0
+    await b.service.appliquer(p)
+    const lectures = b.pistes.filter(r => r.startsWith('GET entretiens/'))
+    expect(lectures).toHaveLength(23)
+    expect(lectures.slice(0, 6)).toEqual(b.puts.map(c => `GET ${c}`))
+    expect(lectures.slice(-6)).toEqual(b.puts.map(c => `GET ${c}`))
+    for (const fichier of b.puts) expect(b.pistes[b.pistes.indexOf(`PUT ${fichier}`) - 1]).toBe(`GET ${fichier}`)
+    expect(b.liste.mock.calls.filter(([, , reservations]) => reservations)).toHaveLength(5)
+    const battements = b.pistes.filter(r => r === (natif ? 'LOCK entretiens/e6.json' : 'PUT verrous/e6.lock.json'))
+    expect(battements).toHaveLength(natif ? 3 : 4)
+  })
+  test('renouvelle même les autres droits à l’approche de l’échéance', async () => {
+    const b = lot(natif), p = await b.preparer()
+    b.options.resteMs = 70_000
+    if (!natif) {
+      const debut = Date.now(), horloge = vi.spyOn(Date, 'now').mockReturnValue(debut)
+      b.pieges.apres = async (c, init) => {
+        if (c.startsWith('entretiens/') && init?.method === 'PUT') horloge.mockReturnValue(debut + b.puts.length * 250_000)
+      }
+    }
+    await b.service.appliquer(p)
+    const battements = b.pistes.filter(r => r === (natif ? 'LOCK entretiens/e6.json' : 'PUT verrous/e6.lock.json'))
+    expect(battements).toHaveLength(natif ? 7 : 8)
+  })
+  test.each(['listeAbsente', 'doute', 'recente'] as const)('sans preuve de version (%s), relit les fichiers', async cas => {
+    const b = lot(natif), p = await b.preparer()
+    b.options[cas] = true; b.pistes.length = 0
+    await b.service.appliquer(p)
+    expect(b.pistes.filter(r => r.startsWith('GET entretiens/'))).toHaveLength(54)
+    expect(b.puts).toHaveLength(6)
+  })
+  test.each(['e1', 'e6'])('une modification concurrente de %s bloque le troisième envoi', async id => {
+    const b = lot(natif), p = await b.preparer()
+    const chemin = `entretiens/${id}.json`
+    b.pieges.apres = async (c, init) => {
+      if (c === 'entretiens/e2.json' && init?.method === 'PUT') b.serveur.poser(chemin, b.serveur.contenuDe(chemin)!.replace('Karine', 'Karina'))
+    }
+    await expect(b.service.appliquer(p)).rejects.toThrow('incomplet')
+    expect(b.puts).toEqual(['entretiens/e1.json', 'entretiens/e2.json'])
+    expect(b.serveur.contenuDe(chemin)).toContain('Karina')
+  })
+  test('un tiers reprend un autre entretien du lot après deux succès', async () => {
+    const b = lot(natif), p = await b.preparer()
+    b.pieges.apres = async (c, init) => {
+      if (c !== 'entretiens/e2.json' || init?.method !== 'PUT') return
+      if (natif) b.serveur.poserVerrouDirect('entretiens/e6.json', 'olivier')
+      else b.serveur.poser('verrous/e6.lock.json', '{"sessionId":"tiers"}')
+    }
+    await expect(b.service.appliquer(p)).rejects.toThrow('incomplet')
+    expect(b.puts).toEqual(['entretiens/e1.json', 'entretiens/e2.json'])
+    if (natif) expect(b.serveur.verrouNatifDe('entretiens/e6.json')?.utilisateur).toBe('olivier')
+    else expect(b.serveur.contenuDe('verrous/e6.lock.json')).toContain('tiers')
+  })
+})
+
+test('un même ETag ne suffit pas à reconnaître la cible avant publication', async () => {
+  const b = lot(false), p = await b.preparer()
+  const lire = b.client.getTexteAvecEtag.bind(b.client)
+  vi.spyOn(b.client, 'getTexteAvecEtag').mockImplementation(async (chemin, dater) => {
+    const lu = await lire(chemin, dater)
+    if (chemin === 'entretiens/e3.json' && b.puts.length === 2) lu.contenu = lu.contenu.replace('Karine', 'Karina')
+    return lu
+  })
+  await expect(b.service.appliquer(p)).rejects.toThrow('incomplet')
+  expect(b.puts).toEqual(['entretiens/e1.json', 'entretiens/e2.json'])
+})
+
+test('la version de la réservation ne suffit pas si sa signature a changé', async () => {
+  const b = lot(false), p = await b.preparer()
+  const lire = b.client.getTexteAvecEtag.bind(b.client)
+  vi.spyOn(b.client, 'getTexteAvecEtag').mockImplementation(async (chemin, dater) => {
+    const lu = await lire(chemin, dater)
+    if (chemin === 'verrous/e6.lock.json' && b.puts.length) {
+      lu.contenu = JSON.stringify({ ...JSON.parse(lu.contenu), sessionId: 'autre-poste' })
+    }
+    return lu
+  })
+  await expect(b.service.appliquer(p)).rejects.toThrow('incomplet')
+  expect(b.puts).toEqual(['entretiens/e1.json'])
+  expect(b.pistes.filter(r => r === 'PUT verrous/e6.lock.json')).toHaveLength(2)
+})
+
+describe('journal privé des correspondances', () => {
+  async function interrompre() {
+    const b = banc(), preparation = await b.preparer()
+    b.pieges.avant = async (chemin, init) => {
+      if (chemin === 'entretiens/e2.json' && init?.method === 'PUT') throw new Error('Coupure')
+    }
+    await expect(b.service.appliquer(preparation)).rejects.toThrow('indéterminée')
+    b.pieges.avant = async () => {}
+    const suivi = join(b.dir, '.correspondances-webdav.json')
+    const etat = JSON.parse(readFileSync(suivi, 'utf8'))
+    const plan = join(b.dir, `.correspondances-webdav.plan-${etat.plan}.json`)
+    const journal = new JournalCorrespondancesWebDAV(b.dir, etat.destination)
+    return { ...b, journal, suivi, etat, plan }
+  }
+  test('un seul plan privé, puis le bilan seul après clôture, même après réouverture', async () => {
+    const b = await interrompre()
+    expect(b.etat).toMatchObject({ version: 2, termine: false, plan: expect.stringMatching(/^[a-f0-9]{64}$/) })
+    expect(b.etat.fichiers.map((f: { etat: string }) => f.etat)).toEqual(['garde', 'confirme', 'envoi'])
+    expect(JSON.stringify(b.etat)).not.toContain('Alias sans occurrence')
+    expect(readFileSync(b.plan, 'utf8')).toContain('Alias sans occurrence')
+    if (process.platform !== 'win32') expect(statSync(b.plan).mode & 0o777).toBe(0o600)
+    const version = fichiersSuivi.versionFichier(b.plan)
+    b.pieges.avant = async (chemin, init) => {
+      if (chemin === 'entretiens/e2.json' && init?.method === 'PUT') expect(fichiersSuivi.versionFichier(b.plan)).toBe(version)
+    }
+    const bilan = await b.creer().reprendre(b.etat.operationId, true)
+    expect(readdirSync(b.dir).some(n => n.includes('.plan-'))).toBe(false)
+    expect(JSON.parse(readFileSync(b.suivi, 'utf8'))).toMatchObject({ termine: true, plan: '', fichiers: [], bilan })
+    expect(await b.creer().reprendre(b.etat.operationId, true)).toEqual(bilan)
+    await expect(b.creer().reprendre('autre', true)).rejects.toThrow('absent')
+    expect(b.puts).toEqual(['entretiens/e1.json', 'entretiens/e2.json'])
+  })
+  test('si le dernier succès manque au miroir, la reprise répare le miroir sans republier', async () => {
+    const b = banc(), preparation = await b.preparer()
+    const installer = b.miroirs.push.bind(b.miroirs)
+    const panne = vi.spyOn(b.miroirs, 'push').mockImplementation(chemin => {
+      if (chemin === 'entretiens/e2.json') throw new Error('Disque plein')
+      return installer(chemin)
+    })
+    await expect(b.service.appliquer(preparation)).rejects.toThrow('incomplet')
+    const suivi = b.service.lireSuivi()!
+    expect(suivi).toMatchObject({ confirmes: 2, restants: 0, indeterminee: false })
+    expect(readdirSync(b.dir).filter(n => n.includes('.plan-'))).toHaveLength(1)
+    panne.mockRestore()
+    await b.creer().reprendre(suivi.operationId, true)
+    expect(b.miroirs.at(-1)).toBe('entretiens/e2.json')
+    expect(b.puts).toEqual(['entretiens/e1.json', 'entretiens/e2.json'])
+    expect(readdirSync(b.dir).some(n => n.includes('.plan-'))).toBe(false)
+  })
+  test('migration v1 : une panne en remplaçant le suivi conserve la reprise précédente', async () => {
+    const b = await interrompre()
+    const ancien = JSON.stringify(b.journal.lire())
+    writeFileSync(b.suivi, ancien); rmSync(b.plan)
+    const ecrire = fichiersSuivi.ecrirePrive
+    const panne = vi.spyOn(fichiersSuivi, 'ecrirePrive').mockImplementation((chemin, contenu) => {
+      if (chemin === b.suivi) throw new Error('Disque plein')
+      ecrire(chemin, contenu)
+    })
+    await expect(b.creer().reprendre(b.etat.operationId, true)).rejects.toThrow('incomplet')
+    expect(readFileSync(b.suivi, 'utf8')).toBe(ancien)
+    expect(readdirSync(b.dir).some(n => n.includes('.plan-'))).toBe(false)
+    expect(b.puts).toEqual(['entretiens/e1.json'])
+    panne.mockRestore()
+    await b.creer().reprendre(b.etat.operationId, true)
+    expect(b.puts).toEqual(['entretiens/e1.json', 'entretiens/e2.json'])
+    expect(JSON.parse(readFileSync(b.suivi, 'utf8'))).toMatchObject({ version: 2, termine: true })
+  })
+  test.each(['manquant', 'altéré', 'progression altérée', 'autre destination'])('refuse la reprise : plan %s', async cas => {
+    const b = await interrompre()
+    if (cas === 'manquant') rmSync(b.plan)
+    if (cas === 'altéré') writeFileSync(b.plan, readFileSync(b.plan, 'utf8').replace('Claire', 'Jeanne'))
+    if (cas === 'progression altérée') {
+      b.etat.fichiers[2].etat = 'confirme'
+      writeFileSync(b.suivi, JSON.stringify(b.etat))
+    }
+    if (cas === 'autre destination') expect(() => new JournalCorrespondancesWebDAV(b.dir, 'autre').lire()).toThrow('invalide')
+    else await expect(b.creer().reprendre(b.etat.operationId, true)).rejects.toThrow('invalide')
+    expect(b.puts).toEqual(['entretiens/e1.json'])
+  })
+  test('une progression ne peut ni changer une copie ni écraser un suivi plus récent', async () => {
+    const b = await interrompre(), lot = b.journal.lire()!
+    const copie = lot.fichiers[2].apres
+    lot.fichiers[2].apres = copie.replace('Claire', 'Jeanne')
+    expect(() => b.journal.ecrire(lot)).toThrow('plan d’import a changé')
+    lot.fichiers[2].apres = copie
+    const autre = new JournalCorrespondancesWebDAV(b.dir, b.etat.destination)
+    autre.ecrire(autre.lire()!)
+    expect(() => b.journal.ecrire(lot)).toThrow('suivi des correspondances a changé')
+    expect(b.service.lireSuivi()).toMatchObject({ indeterminee: true, confirmes: 1 })
+  })
+  test('le plan et la progression se partagent les 64 Mio avant le premier envoi', async () => {
+    const b = banc(), preparation = await b.preparer()
+    const taille = Buffer.byteLength
+    // Simuler un plan juste sous la limite sans allouer un fichier de 64 Mio.
+    vi.spyOn(Buffer, 'byteLength').mockImplementation((valeur, encodage) =>
+      typeof valeur === 'string' && valeur.includes('"avant":') && valeur.includes('"operationId":')
+        ? MAX_OCTETS_JOURNAL_CORRESPONDANCES - 1 : taille(valeur, encodage))
+    await expect(b.service.appliquer(preparation)).rejects.toThrow('avant publication')
+    expect(readdirSync(b.dir).some(n => n.startsWith('.correspondances-webdav'))).toBe(false)
+    expect(b.puts).toEqual([])
   })
 })
 
@@ -144,7 +365,7 @@ describe('garanties du plan WebDAV', () => {
     const b = banc(); const p = await b.preparer()
     const original = JournalCorrespondancesWebDAV.prototype.ecrire
     let arret = false
-    const ecrire = vi.spyOn(JournalCorrespondancesWebDAV.prototype, 'ecrire').mockImplementation(function (j) {
+    const ecrire = vi.spyOn(JournalCorrespondancesWebDAV.prototype, 'ecrire').mockImplementation(function (this: JournalCorrespondancesWebDAV, j) {
       if (!arret && j.fichiers[1].etat === 'confirme') { arret = true; throw new Error('arrêt de processus simulé') }
       return original.call(this, j)
     })

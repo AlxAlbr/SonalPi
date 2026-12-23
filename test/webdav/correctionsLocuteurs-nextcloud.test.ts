@@ -168,6 +168,86 @@ for (const port of [8080, 8081]) {
       } finally { await b.nettoyer() }
     })
 
+    test('distinction réciproque : réponse perdue, reprise puis réexamen sans regroupement', { timeout: 120_000 }, async () => {
+      const b = await banc(port)
+      try {
+        const reference = { entretienId: 'A', participationId: 'local' }, cible = { entretienId: 'C', participationId: 'local' }
+        const attendu = JSON.stringify((await b.tx.lireDetailsLocuteursCorrection()).inventaire)
+        const avant = b.putsA(); b.perdre()
+        await expect(b.tx.corrigerLocuteurs({ type: 'ecarterRapprochement', reference, cible, attendu })).rejects.toThrow('doit être vérifié')
+        const suivi = b.tx.lireSuiviCorrectionLocuteurs()!, repris = b.recreer()
+        const acquis = await b.client.getTexte('entretiens/A.json')
+        await repris.reconcilierCorrectionLocuteurs(suivi.operationId)
+        await repris.reprendreCorrectionLocuteurs(suivi.operationId)
+        expect(b.putsA()).toBe(avant + 1)
+        expect(await b.client.getTexte('entretiens/A.json')).toBe(acquis)
+        const refus = { type: 'locuteur' as const, locuteurId: 'b' }
+        expect(JSON.parse(acquis).participations[0].rapprochementsRefuses).toEqual([refus])
+        expect(JSON.parse(await b.client.getTexte('entretiens/C.json')).participations[0].rapprochementsRefuses).toEqual([{ type: 'locuteur', locuteurId: 'a' }])
+        await repris.corrigerLocuteurs({ type: 'retablirRapprochement', reference, cible: refus,
+          attendu: JSON.stringify((await repris.lireDetailsLocuteursCorrection()).inventaire) })
+        for (const e of b.f.entretiens) {
+          const contenu = await b.client.getTexte(`entretiens/${e.id}.json`)
+          if (e.id === 'B') expect(contenu).toBe(JSON.stringify(e.data))
+          else expect(JSON.parse(contenu)).toEqual({ ...e.data, lastModified: expect.any(String) })
+        }
+        expect(repris.lireSuiviCorrectionLocuteurs()).toBeNull()
+      } finally { await b.nettoyer() }
+    })
+
+    test('reprise d’informations : la source réservée par un tiers reste intacte', { timeout: 120_000 }, async () => {
+      const b = await banc(port), tiers = b.reserve('olivier', b.tiers)
+      const chemin = port === 8080 ? 'entretiens/B.json' : 'verrous/B.lock.json'
+      try {
+        expect((await tiers.acquerir(chemin)).ok).toBe(true)
+        const attendu = JSON.stringify((await b.tx.lireDetailsLocuteursCorrection()).inventaire)
+        await b.tx.corrigerLocuteurs({ type: 'reprendreInformations', attendu,
+          reference: { entretienId: 'A', participationId: 'local' }, source: { entretienId: 'B', participationId: 'local' },
+          choix: { pseudo: true, variables: [], remplacer: true } })
+        const a = b.f.entretiens[0].data
+        expect(JSON.parse(await b.client.getTexte('entretiens/A.json'))).toEqual({ ...a, lastModified: expect.any(String),
+          participations: [{ ...a.participations[0], pseudo: 'Pseudo B', pseudoEtat: 'confirme' }] })
+        for (const s of b.f.sources().slice(1)) expect(await b.client.getTexte(`entretiens/${s.id}.json`)).toBe(s.contenu)
+        expect(b.tx.lireSuiviCorrectionLocuteurs()).toBeNull()
+      } finally { await tiers.liberer(chemin).catch(() => {}); await b.nettoyer() }
+    })
+
+    test.each(['dissocierSelection', 'individualiserSelection'] as const)('%s : identités conservées après une réponse perdue', { timeout: 120_000 }, async geste => {
+      const b = await banc(port)
+      try {
+        const dissocier = geste === 'dissocierSelection'
+        const participations = ['A', 'B'].map(entretienId => ({ entretienId, participationId: 'local' }))
+        if (!dissocier) {
+          for (const e of b.f.entretiens.slice(0, 2)) {
+            e.data.participations[0].locuteurRef = null
+            const chemin = `entretiens/${e.id}.json`, version = await b.client.getTexteAvecEtag(chemin)
+            await b.client.putTexte(chemin, JSON.stringify(e.data), { ifMatch: version.etag! })
+          }
+        }
+        const attendu = JSON.stringify((await b.tx.lireDetailsLocuteursCorrection()).inventaire)
+        const avant = b.putsA(); b.perdre()
+        await expect(b.tx.corrigerLocuteurs(dissocier
+          ? { type: 'dissocierSelection', locuteurId: 'a', participations: participations.slice(0, 1), attendu }
+          : { type: 'individualiserSelection', participations, attendu })).rejects.toThrow('doit être vérifié')
+        const suivi = b.tx.lireSuiviCorrectionLocuteurs()!, repris = b.recreer()
+        const definitions = JSON.parse(await b.client.getTexte('corpus.crp')).locuteurs
+        const crees = Object.keys(definitions).filter(id => !Object.hasOwn(b.f.corpus.locuteurs, id))
+        expect(crees).toHaveLength(dissocier ? 1 : 2)
+        const acquis = await b.client.getTexte('entretiens/A.json')
+        expect(JSON.parse(acquis).participations[0].locuteurRef).toBe(crees[0])
+        await repris.reconcilierCorrectionLocuteurs(suivi.operationId)
+        await repris.reprendreCorrectionLocuteurs(suivi.operationId)
+        expect(repris.lireSuiviCorrectionLocuteurs()).toBeNull()
+        expect(b.putsA()).toBe(avant + 1)
+        expect(await b.client.getTexte('entretiens/A.json')).toBe(acquis)
+        expect(JSON.parse(await b.client.getTexte('corpus.crp')).locuteurs).toEqual(definitions)
+        const voix = JSON.parse(await b.client.getTexte('entretiens/B.json')).participations[0]
+        expect(voix.locuteurRef).toBe(dissocier ? 'a' : crees[1])
+        if (dissocier) expect(voix.rapprochementsRefuses).toEqual([{ type: 'locuteur', locuteurId: crees[0] }])
+        expect(await b.client.getTexte('entretiens/C.json')).toBe(b.f.sources()[2].contenu)
+      } finally { await b.nettoyer() }
+    })
+
     test.each([1, 2])('réponse perdue : reprise du suivi v%i après redémarrage, vérification sans PUT puis fin sans doublon', { timeout: 120_000 }, async version => {
       const b = await banc(port)
       try {

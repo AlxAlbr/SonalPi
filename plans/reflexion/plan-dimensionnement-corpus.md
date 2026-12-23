@@ -20,9 +20,9 @@ Pas de cible à 1 000 entretiens, pas de nouveau format de corpus, de moteur de 
 
 | Parcours | Ce qui est déjà ciblé | Ce qui reste coûteux ou bloquant |
 |---|---|---|
-| Locuteurs | Consultation sur la copie locale. Aperçus successifs : réutilisation des textes publiés après vérification des versions. Réservations et modifications des seuls entretiens changés. | Inventaire complet sous protection. Le renommage global, le regroupement et la suppression d’une identité vide depuis le corpus WebDAV peuvent réutiliser les versions vérifiées (sections 9 et 13). Sur Nextcloud, la borne de 100 membres a été retirée après séparation du plan et de la progression. Sur GitLab, un seul commit, avec des gardes supplémentaires en cas de retrait d’identité. |
-| Pseudonymisation | Plusieurs bilans partagent déjà les textes vérifiés. Renommage, dissociation, suppression et retrait de variante publient par cible, avec leurs propres règles de reprise. | Ces quatre gestes WebDAV vérifient désormais les versions hors cible (sections 10 et 11). Leurs journaux séparent les copies et la progression. Les grands retraits ont été mesurés en simulation. Le retrait d’alias emprunte la publication des locuteurs et ajoute son propre contrôle final (section 12). |
-| Thématiques | Une modification de nom ou de couleur relève du catalogue, pas d’une réécriture des codages. Transfert et division : publication par entretien, avec relecture de la cible et de `corpus.crp`. Journal de progression et candidat de la publication en cours. | Au départ, chaque nouvelle analyse distante relisait tous les entretiens. Les aperçus ordinaires réutilisent désormais les textes vérifiés, indépendamment du cache des extraits. Sur GitLab, un retrait de source exige en plus un contrôle final complet. WebDAV ne propose ni fusion ni retrait de source lors des réaffectations. |
+| Locuteurs | Consultation sur la copie locale. Aperçus successifs : réutilisation des textes publiés après vérification des versions. Réservations et modifications des seuls entretiens changés. | Inventaire complet sous protection. Les corrections depuis le corpus WebDAV, le rapprochement et le renommage global en session peuvent réutiliser les versions vérifiées (sections 9, 13 à 16). Sur Nextcloud, la borne de 100 membres a été retirée après séparation du plan et de la progression. Sur GitLab, un seul commit, avec des gardes supplémentaires en cas de retrait d’identité. |
+| Pseudonymisation | Plusieurs bilans partagent déjà les textes vérifiés. Renommage, dissociation, suppression et retrait de variante publient par cible, avec leurs propres règles de reprise. | Ces quatre gestes WebDAV vérifient désormais les versions hors cible (sections 10 et 11). Leurs journaux séparent les copies et la progression. Les grands retraits ont été mesurés en simulation. Le retrait d’alias emprunte la publication des locuteurs et ajoute son propre contrôle final (section 12). Sur GitLab, les deux inventaires du renommage vérifient les contenus en mémoire ; le journal reste coûteux (section 22). |
+| Thématiques | Nom et couleur : catalogue seul, vérifié sur Nextcloud A/B (section 17). Transfert et division : publication par entretien, avec relecture de la cible et de `corpus.crp`. Journal de progression et candidat de la publication en cours, sans recopier la répartition à chaque envoi (section 18). | Au départ, chaque nouvelle analyse distante relisait tous les entretiens. Les aperçus ordinaires réutilisent désormais les textes vérifiés, indépendamment du cache des extraits. Sur GitLab, un retrait de source exige en plus un contrôle final complet. WebDAV ne propose ni fusion ni retrait de source lors des réaffectations. |
 | Correspondances | Aperçu partagé avec les bilans ; publication sur sélection explicite. | Sur WebDAV, les 100 concernent **la sélection**, pas le nombre de membres. Journal avant/après des fichiers sélectionnés. Sur GitLab, un seul commit gardé. |
 | Local | Pas de réseau. Les transactions multi-fichiers enregistrent une intention durable et vérifient les états admis à la reprise. | Mesurer lectures disque, copies en mémoire, taille de `.transaction-fichiers.json` et ouverture après coupure. Ne pas lui appliquer les solutions distantes sans mesure. |
 
@@ -33,7 +33,7 @@ Ce sont des contrôles du code actuel, pas la preuve des limites des serveurs. V
 | Contrôle actuel | Portée et conséquence | Points d’entrée sous `src/main/` |
 |---|---|---|
 | Locuteurs WebDAV : 64 Mio de sources, 128 Mio de plan | Ancien refus à 101 membres supprimé. L’inventaire comprend le corpus ; le plan conserve les versions complètes des cibles. | `distant/correctionsLocuteursWebDAV.ts`, `distant/journalCorrectionsLocuteursWebDAV.ts`, `distant/planCorrectionsLocuteursWebDAV.ts` |
-| Import WebDAV : 32 Mio d’inventaire, 100 cibles, 64 Mio de journal | Trois contrôles différents ; le journal admet au plus 101 fichiers avec le corpus. | `distant/correspondancesWebDAV.ts`, `distant/journalCorrespondancesWebDAV.ts` |
+| Import WebDAV : 32 Mio d’inventaire, 100 cibles, 64 Mio de journal | Trois contrôles différents ; au plus 101 fichiers avec le corpus. Le plan et la progression se partagent les 64 Mio. | `distant/correspondancesWebDAV.ts`, `distant/journalCorrespondancesWebDAV.ts` |
 | GitLab : 64 Mio pour les textes des bilans | Pour les locuteurs, au-delà, pas de conservation pour le prochain aperçu, sans refus lié à ce cache. Pour les correspondances et les parcours de pseudonymisation utilisant ce lecteur, l’inventaire peut être refusé. | `gitlab/bilanGitLab.ts`, `gitlab/correspondances.ts` |
 | Pseudonymisation : selon le geste, 64 Mio d’inventaire, 8 Mio d’aperçu, 128 Mio de journal | Distinguer textes sources, résultat transmis et données privées de reprise. Vérifier les exceptions par opération. | `distant/*AnonWebDAV.ts`, `gitlab/*Anon.ts` et journaux associés |
 | Thématiques : 32 Mio, 8 aperçus, 15 minutes par défaut | Budget des demandes, résultats, extraits et manifestes, **pas** des transcriptions du corpus. Éviction des anciens aperçus ; refus si un aperçu seul dépasse le budget. | `operationsThemes.ts`, `gitlab/apercusThemes.ts`, `distant/apercusThemesWebDAV.ts` |
@@ -98,7 +98,7 @@ Repartir du même état avant chaque parcours. Isoler l’ouverture, la synchron
 
 - [x] Réutiliser les mécanismes de [`gitlab/bilanGitLab.ts`](../../src/main/gitlab/bilanGitLab.ts) et [`distant/bilanAnonWebDAV.ts`](../../src/main/distant/bilanAnonWebDAV.ts) pour les nouveaux aperçus ordinaires. Vérifier le branchement du contexte GitLab : `ApercusThemesGitLab` construit son propre lecteur. Pas de cache global par nom de fichier ou par branche.
 - [x] Séparer les textes publiés du cache des extraits, des accords et des choix de division. Recalculer l’aperçu et la disponibilité des cibles ; conserver les règles d’expiration, de changement de contexte, de sélection et d’inventaire partiel. Aucune saisie locale en cache partagé.
-- [ ] Vérifier versions, droits, nouveaux membres, suppressions et renommages. Sans preuve, relire la source ; si elle reste indisponible, la signaler selon le geste. Ne pas transformer un bilan incomplet en autorisation de suppression. Ne pas confondre un aperçu avec une autorisation d’écrire. Seule exception à la relecture complète étudiée ici : préparation du renommage WebDAV, avec contrôles supplémentaires (section 9).
+- [ ] Vérifier versions, droits, nouveaux membres, suppressions et renommages. Sans preuve, relire la source ; si elle reste indisponible, la signaler selon le geste. Ne pas transformer un bilan incomplet en autorisation de suppression. Ne pas confondre un aperçu avec une autorisation d’écrire. Pour les gestes WebDAV étudiés, les contrôles supplémentaires dépendent de la transformation (sections 9 à 16).
 
 **Sortie :** versions vérifiables et cache disponible : pour `N` membres, `N` téléchargements d’entretiens sans miroir vérifiable ou **0** avec un miroir conforme, **0** au deuxième aperçu inchangé, **1** après un seul changement. Compter à part la consultation des versions, `corpus.crp` et les droits. Aucun verrou ni publication à l’aperçu. Vérifier aussi les locuteurs et la pseudonymisation pour éviter une régression.
 
@@ -111,7 +111,9 @@ Repartir du même état avant chaque parcours. Isoler l’ouverture, la synchron
 - [x] Retirer le refus fondé sur les seuls 100 membres. Le jeu à 250 dépasse 32 Mio ; budget d’inventaire porté à 64 Mio, plafond du plan maintenu à 128 Mio.
 - [x] Chronométrer sur les deux Nextcloud les réservations de 150 cibles sur 200 et le parcours ciblé à 3 sur 200. Résultats en fin de document. La limite de sélection des correspondances reste distincte.
 - [x] Comparer et alléger les journaux du renommage de pseudonyme et des trois retraits WebDAV (sections 10 et 11).
-- [ ] Comparer les journaux de correspondances, thématiques et transactions locales. Ne modifier que ceux dont les mesures montrent un problème. Les journaux thématiques, centrés sur l’envoi courant, sont un exemple à étudier, pas un format à imposer.
+- [x] Mesurer le journal thématique WebDAV et éviter la répétition des choix de division (section 18). Conserver le candidat exact de l’envoi en cours.
+- [x] Mesurer le journal de correspondances WebDAV et séparer le plan de la progression (section 19).
+- [ ] Examiner les journaux de transactions locales. Ne modifier que ceux dont les mesures montrent un problème.
 
 **Sortie :** sur 200 membres, une correction de 3 n’est pas refusée à cause du nombre de membres. Pas de duplication des images dans les étapes ; quantifier le gain disque cumulé. La reprise reste possible après redémarrage sur les deux Nextcloud, y compris avec un ancien suivi. L’enquêteur de 150 est testé séparément.
 
@@ -371,7 +373,7 @@ Ces chiffres ne prédisent pas le temps réseau : les 750 GET d’entretiens et 
 
 ### GitLab simulé, point de départ
 
-`npm run test:dimensionnement` mesure aussi `Site A` avec un miroir conforme : 0 téléchargement d’entretien à l’aperçu, **243 pour 3/120 et 403 pour 3/200** après confirmation, puis 3 à l’aperçu suivant. Deux inventaires complets plus une lecture directe par cible. Quatre commits métier, sans modification du protocole GitLab. [Suite dans le plan transversal](plan-optimisation-operations-corpus.md#4-travaux-communs-et-ordre-proposé).
+`npm run test:dimensionnement` mesure aussi `Site A` avec un miroir conforme : 0 téléchargement d’entretien à l’aperçu, **243 pour 3/120 et 403 pour 3/200** après confirmation, puis 3 à l’aperçu suivant. Deux inventaires complets plus une lecture directe par cible. Quatre commits métier, sans modification du protocole GitLab. [Mesures après optimisation et cas fréquent](#22-renommage-de-pseudonyme-gitlab).
 
 ## 11. Dissociation, suppression et retrait de variante WebDAV
 
@@ -442,3 +444,216 @@ Les trois cibles sont relues sous leur droit, juste avant le retrait dans le cat
 **Le contrôle avant retrait est nouveau.** L’ancien parcours relisait tous les textes à la préparation mais ne contrôlait plus les non-cibles après publication des entretiens, notamment à la reprise. Un autre poste pouvait entre-temps citer l’identité dans une voix ou un rapprochement refusé. Désormais les cibles sont relues sous réservation, avant retrait puis après publication ; les autres versions sont vérifiées, sans téléchargement si elles sont stables. En reprise, tous les membres sont relus directement avant le retrait. Le gain sur petit lot ne se généralise donc pas : pour 150 cibles sur 200, le coût augmente de 100 lectures sur le banc à verrous conditionnels. Ne pas supprimer un contrôle pour abaisser ce chiffre sans preuve équivalente.
 
 [Tests sur Nextcloud réel](../../test/webdav/correctionsLocuteurs-nextcloud.test.ts) : les quatre scénarios ciblés (`réunion|requête retardée`) ont réussi sur A et B. Ils couvrent la reprise de finalisation, le transfert des cas et des refus de tiers, la suppression d’une identité vide et la neutralisation d’une requête retardée. Les nombres de téléchargements du tableau sont simulés, pas des mesures de temps sur serveur.
+
+## 14. Création d’identités WebDAV
+
+[Mesures simulées](../../test/dimensionnement/mesures.test.ts) : `npm run test:dimensionnement -- -t 'créations d’identités'`. Les mesures commencent après l’aperçu complet, sur un corpus neuf par geste avec des verrous conditionnels. Rapports : `test-results/dimensionnement/creations-{120,200}.json`.
+
+| Geste | Entretiens modifiés | Téléchargements sur 120, avant → après | Sur 200, avant → après |
+|---|---:|---:|---:|
+| Dissocier une voix de `temoin` | 3 | 123 → 6 | 203 → 6 |
+| Individualiser trois voix non associées | 3 | 123 → 6 | 203 → 6 |
+| Dissocier une voix de `enqueteur` | 90 ou 150 | 210 → 180 | 350 → 300 |
+| Individualiser les voix non associées du grand lot | 90 ou 150 | 210 → 180 | 350 → 300 |
+
+Une seule voix dissociée suffit ici à modifier tous les entretiens de l’identité d’origine : ils mémorisent la distinction avec la nouvelle identité. L’individualisation, conservée pour compatibilité mais absente de l’interface corpus, crée une identité par voix sélectionnée. Deux listes de versions encadrent les réservations ; chaque cible est relue sous son droit puis après publication. Le banc vérifie les identifiants, les refus réciproques, les contenus des cibles et du miroir, et les non-cibles intactes.
+
+Les [tests de concurrence](../../test/correctionsLocuteursWebDAV.test.ts) couvrent notamment une nouvelle association, une note modifiée, une cible modifiée et une source illisible. Sur [Nextcloud A et B](../../test/webdav/correctionsLocuteurs-nextcloud.test.ts), les quatre essais ciblés de perte de réponse après acceptation du premier entretien ont abouti : les définitions déjà publiées sont conservées et l’entretien accepté n’est pas renvoyé. Il s’agit de petits lots, pas d’une mesure de latence à 200 membres.
+
+**Banc de mesure.** Les campagnes successives dépassaient la mémoire du processus de test. Chaque scénario retire maintenant l’autorisation de reprise de son corpus à la fermeture, comme dans l’application. Les compteurs de lectures conservent les chemins, pas les réponses complètes.
+
+## 15. Détails des locuteurs WebDAV
+
+[Simulation](../../test/dimensionnement/mesures.test.ts) : `npm run test:dimensionnement -- -t 'détails des locuteurs'`. Corpus neuf par scénario, verrous conditionnels, versions stables après aperçu. Rapports : `test-results/dimensionnement/details-locuteurs-{120,200}.json`.
+
+| Geste | Entretiens modifiés | GET d’entretiens sur 120, avant → après | Sur 200, avant → après |
+|---|---:|---:|---:|
+| Écarter un rapprochement | 2 | 122 → 4 | 202 → 4 |
+| Rétablir un rapprochement | 2 | 122 → 4 | 202 → 4 |
+| Rétablir avec des refus répartis sur deux groupes | 90 ou 150 | 210 → 180 | 350 → 300 |
+| Reprendre le pseudonyme et une variable | 1 | 121 → 2 | 201 → 2 |
+
+Hors aperçu, deux listes de versions s’ajoutent aux téléchargements indiqués. Chaque cible est relue après réservation puis après publication. Le banc compare les fichiers entiers, y compris les refus étrangers à la décision, le rôle non sélectionné, le miroir des cibles et les octets des non-cibles. Les durées locales varient dans les deux sens : ces chiffres établissent une baisse des téléchargements, pas un gain de temps sur serveur.
+
+Les [tests simulés](../../test/correctionsLocuteursWebDAV.test.ts) couvrent les deux protections, les changements concurrents, les sources illisibles et la reprise sans double envoi. Les [quatre essais réels sur Nextcloud A et B](../../test/webdav/correctionsLocuteurs-nextcloud.test.ts) ont réussi : reprise après réponse perdue sans renvoyer le premier entretien, réexamen de la distinction sans fusion et copie depuis une source réservée par un tiers. Durée totale de la suite ciblée : 123 s sur de petits corpus, pas une mesure de latence à 200 membres. Commande : `node scripts/vitest.mjs run test/webdav/correctionsLocuteurs-nextcloud.test.ts -t 'distinction réciproque|reprise d’informations'`.
+
+## 16. Locuteurs en session WebDAV
+
+[Simulation depuis une session ouverte](../../test/dimensionnement/locuteursSession.test.ts) : `TMPDIR=/dev/shm node scripts/vitest.mjs run --mode dimensionnement test/dimensionnement/locuteursSession.test.ts --silent=true`. Rapports `test-results/dimensionnement/locuteurs-session-{120,200}.json`. Un corpus neuf par geste, miroir synchronisé, verrous conditionnels et note en cours de saisie. Ouverture exclue. Les suggestions utilisent le miroir local. Pour les deux gestes exigeant un inventaire, l’aperçu a coûté ici une liste et un téléchargement, sans publication, avant comme après.
+
+| Confirmation, saisie comprise | GET d’entretiens sur 120, avant → après | Sur 200, avant → après | Listes après |
+|---|---:|---:|---:|
+| Créer une identité | 3 → 3 | 3 → 3 | 0 |
+| Changer le nom local | 3 → 3 | 3 → 3 | 0 |
+| Rapprocher une voix isolée d’une identité existante | 122 → 4 | 202 → 4 | 4 |
+| Renommer globalement depuis la session, trois cibles | 124 → 7 | 204 → 7 | 2 |
+
+La création et le nom local ne téléchargeaient déjà aucun autre entretien. Les quatre lectures du rapprochement portent ici sur le seul entretien ouvert, dont une avant de retirer l’identité absorbée. Si d’autres entretiens portent encore cette identité ou des distinctions à reporter, ils doivent aussi être traités. Le renommage global en session est mesuré via le service, sans appel identifié depuis l’interface de transcription actuelle. La confirmation ne consultait pas les listes de versions avant cette modification.
+
+Sur 200, en mémoire, un passage avant puis après donne 1 090 → 1 406 ms pour le rapprochement et 1 252 → 1 173 ms pour le renommage global. Le contrôle supplémentaire avant retrait a un coût ; le gain établi concerne les téléchargements, pas la latence. Les [six essais fonctionnels Nextcloud A/B](../../test/webdav/locuteursSession-nextcloud.test.ts) sur petits corpus ont réussi : nom local, renommage global, création et rapprochement avec une autre édition, poursuite de la saisie et reprise après réponse perdue. Ils ne mesurent pas les délais sur 200 entretiens.
+
+## 17. Nom et couleur des thèmes WebDAV
+
+[Mesure du catalogue](../../test/dimensionnement/mesures.test.ts) : `npm run test:dimensionnement -- -t 'catalogue des thèmes'` en simulation sur 120 et 200, `npm run test:dimensionnement:themes:nextcloud` sur les deux bancs réels avec 200 entretiens. Rapports : `test-results/dimensionnement/catalogue-themes-{120,200}-{simule,8080,8081}.json` selon le banc.
+
+| Geste | Entretiens portant ces codages sur 120 / 200 | Nextcloud A, 200 | Nextcloud B, 200 |
+|---|---:|---:|---:|
+| Renommer un thème | 3 / 3 | 2,32 s | 2,92 s |
+| Changer la couleur d’un thème fréquent | 90 / 150 | 2,74 s | 2,87 s |
+| Appliquer une couleur à 30 thèmes ensemble | 114 / 190 | 2,74 s | 3,06 s |
+
+Dans tous les cas, six requêtes : trois pour réserver et libérer le corpus, deux lectures de `corpus.crp` et une publication conditionnelle. Aucune consultation du dossier des entretiens, aucun téléchargement ni envoi d’entretien. La seconde lecture du catalogue contrôle l’absence de dissociation de pseudonyme avant l’envoi. Conserver le fonctionnement actuel, y compris l’envoi groupé.
+
+Un passage par geste, A et B en parallèle sur la même machine. Le chronométrage couvre la transaction seule, hors installation, affichage et vérifications indépendantes. La sonde compare la totalité du catalogue publié et du miroir, vérifie la conservation d’un titre changé par un autre poste et compare chaque entretien aux octets d’origine. Ce sont des mesures de l’existant, pas un gain avant/après.
+
+## 18. Transfert et division de thèmes WebDAV
+
+[Mesures par phase](../../test/dimensionnement/mesures.test.ts) : `TMPDIR=/dev/shm node scripts/vitest.mjs run --mode dimensionnement test/dimensionnement/mesures.test.ts -t 'réaffectations thématiques'` en simulation. Un corpus neuf par geste, sans manifeste de versions initial. Le transfert réaffecte les codages à une destination existante ; la division les répartit alternativement entre deux destinations existantes. La définition source reste en place. La sonde compare les documents entiers, le catalogue, les fichiers hors cible et le miroir, hors chronométrage.
+
+### Simulation, réservations conditionnelles
+
+Le premier aperçu à froid télécharge tous les entretiens. Les extraits de division ne demandent aucune requête supplémentaire. Après saisie des choix, le nouvel aperçu contrôle deux fois le catalogue et une fois le dossier : aucun entretien retéléchargé lorsque les versions sont stables. La reprise après interruption reste distincte : elle refait l’inventaire sans cache.
+
+| Cibles / membres | Passages | Requêtes de publication par geste, avant → après | Journal du transfert, Mio cumulés | Journal de division, Mio cumulés |
+|---|---:|---:|---:|---:|
+| 3 / 120 | 3 | 47 → 43 | 0,75 → 0,60 | 0,75 → 0,60 |
+| 3 / 200 | 3 | 47 → 43 | 0,94 → 0,72 | 0,95 → 0,72 |
+| 90 / 120 | 1 902 | 1 265 → 1 174 | 21,31 → 17,89 | 71,46 → 17,89 |
+| 150 / 200 | 3 156 | 2 105 → 1 954 | 42,97 → 34,39 | 180,74 → 34,39 |
+
+Le cumul mesure les remplacements de `.themes-webdav.json` uniquement, pas la place à réserver ni les autres suivis. Pour la grande division, le maximum passe de 892 848 à 383 894 octets, toujours en 303 écritures. La répartition confirmée reste fixe en mémoire pendant la tentative ; seule la copie exacte en attente d’envoi doit survivre avec la progression et les destinations. La reprise demandait déjà de nouveaux choix. Les anciens journaux restent lisibles.
+
+Une acquisition fraîche n’est plus immédiatement renouvelée. Le contrôle avant publication et celui d’un droit retenu après coupure restent obligatoires. Sur 150 cibles, les 300 téléchargements d’entretiens et 451 lectures de `corpus.crp` restent inchangés. La première lecture de la cible permet de comparer à l’aperçu, la seconde de contrôler les octets et la version avant l’envoi. Les lectures du catalogue couvrent la présence des destinations et les contrôles de publication communs aux entretiens. Ne pas confondre réduction des requêtes de réservation et réduction des téléchargements. Un passage simulé avant puis après sur 150 cibles donne 5,00 → 2,87 s pour le transfert et 5,72 → 3,04 s pour la division. Les durées varient avec la charge de la machine ; elles ne prédisent pas le délai serveur.
+
+### Reprise d’une division après 149 succès
+
+Sur 200 membres simulés, le dernier entretien est réservé par un tiers, puis libéré. Après réouverture, l’inventaire relit directement les 200 entretiens. Au nouveau choix, le contrôle des versions remplace **200 téléchargements par une consultation du dossier** si toutes les dates sont stables. La publication relit deux fois le dernier entretien et n’envoie que lui. Chaque entretien a été envoyé exactement une fois sur les deux tentatives. Les [tests de révision](../../test/apercusThemesWebDAV.test.ts) vérifient le repli en cas de date récente, de permission incertaine ou de liste inaccessible et le refus d’un choix devenu périmé.
+
+### Nextcloud réel, 3 cibles sur 200
+
+`npm run test:dimensionnement:reaffectations:nextcloud` : un passage sur chaque banc en parallèle, hors installation et contrôles indépendants. Chronométrage sans version initiale vérifiable, après allègement du journal et des réservations. Ce ne sont ni des mesures avant/après sur serveur ni des publications de 150 cibles.
+
+| Geste | Banc | Aperçu à froid | Révision des choix | Publication |
+|---|---|---:|---:|---:|
+| Transfert | A | 90,35 s | — | 22,33 s |
+| Transfert | B | 102,27 s | — | 28,98 s |
+| Division | A | 90,13 s | 2,18 s | 23,85 s |
+| Division | B | 103,89 s | 4,61 s | 31,17 s |
+
+Le premier aperçu domine : 202 requêtes, dont 200 téléchargements d’entretiens. Les extraits sont locaux. La révision demande trois requêtes sans téléchargement d’entretien. La publication en demande 43, dont six téléchargements d’entretiens et dix lectures du catalogue. Reste à étudier les lectures parallèles bornées à froid, séparément des envois.
+
+Six tests fonctionnels réussis sur A et B en 203,50 s sur de petits corpus : [aperçu sans écriture](../../test/webdav/themes-apercus-nextcloud.test.ts), [division interrompue par un tiers ou après réponse perdue](../../test/webdav/themes-publication-nextcloud.test.ts). Les deux entretiens sont relus à la réouverture ; la publication de reprise ne lit que le second, deux fois, et ne renvoie jamais le premier. Le gain de téléchargements à la révision après 149 succès a été mesuré en simulation uniquement.
+
+## 19. Import de correspondances WebDAV
+
+**Point de départ, sans modification du service.** [Simulation à réservations conditionnelles](../../test/dimensionnement/mesures.test.ts) : `TMPDIR=/dev/shm node scripts/vitest.mjs run --mode dimensionnement test/dimensionnement/mesures.test.ts -t 'import de correspondances WebDAV'`. Trois lignes de correspondances de locuteurs, une voix proposée par entretien. L’utilisateur confirme le pseudonyme de la première voix des seuls entretiens choisis, sans nouvelle définition au catalogue. Le test compare les fichiers entiers, les liens aux personnes, le miroir et les octets hors sélection.
+
+À froid, l’aperçu télécharge chaque entretien et deux fois `corpus.crp`. La publication se limite bien à la sélection, mais relit tout le lot avant chaque envoi. Le tableau exclut l’aperçu et les contrôles indépendants. Les durées sont celles d’un passage en mémoire, pas des délais Nextcloud.
+
+| Cibles / membres | GET entretiens | GET catalogue | Requêtes de réservation | PUT entretiens | Journal : maximum / cumul en Mio | Publication |
+|---|---:|---:|---:|---:|---:|---:|
+| 3 / 120 | 18 | 6 | 24 | 3 | 0,76 / 6,04 | 0,44 s |
+| 3 / 200 | 18 | 6 | 24 | 3 | 0,80 / 6,41 | 0,33 s |
+| 20 / 120 | 460 | 23 | 483 | 20 | 5,70 / 239,54 | 9,36 s |
+| 20 / 200 | 460 | 23 | 483 | 20 | 5,75 / 241,49 | 8,12 s |
+
+**Origine du coût.** Pour `n` entretiens modifiés sans écriture du catalogue, le service télécharge les `n` cibles à la préparation, à la validation du plan, avant chacun des `n` envois et au contrôle final, soit `n × (n + 3)` téléchargements. Il renouvelle aussi tous les droits du lot avant chaque envoi. Le suivi réécrit tous les originaux et candidats à chaque étape : 8 écritures pour 3 cibles, 42 pour 20. Priorité au journal ; traiter séparément les contrôles réseau et la durée des réservations.
+
+**Reprise sur 20 / 200.** Après acceptation du 19e envoi, sa réponse est perdue et la relecture immédiate impossible. Une nouvelle transaction sur le même poste rouvre le suivi. Après confirmation explicite, elle vérifie les contenus puis envoie seulement le dernier entretien. Reprise seule : 79 lectures d’entretiens, trois du catalogue, 84 requêtes de réservation, un envoi. Aucun doublon.
+
+**Limites distinctes.** Sur 200 membres, sélectionner 101 entretiens est refusé avant toute réservation, écriture de journal ou publication. Sur le corpus de marge de 250 membres, l’inventaire dépasse 32 Mio avant même le choix des trois cibles. Le plafond de 64 Mio concernait le fichier v1, pas la somme des remplacements. Aucun plafond modifié.
+
+### Journal v2 : copies séparées de la progression
+
+Le [plan privé](../../src/main/distant/journalCorrespondancesWebDAV.ts) fixe les chemins et les octets avant/après, y compris ceux du catalogue. Les copies sont validées à la création et à la relecture. Les mises à jour vérifient que le choix est inchangé, sans redécoder toutes les transcriptions. La vérification réseau ne duplique plus les chaînes de texte en mémoire pour actualiser les versions. Les 64 Mio couvrent le plan et la progression courante ensemble. Après clôture, le bilan reste lisible sans les transcriptions.
+
+| Cibles / membres | Écritures cumulées, plan compris, en Mio, avant → après | Baisse | Publication simulée, avant → après |
+|---|---:|---:|---:|
+| 3 / 120 | 6,04 → 0,76 | 87,4 % | 173 → 117 ms |
+| 3 / 200 | 6,41 → 0,81 | 87,4 % | 265 → 71 ms |
+| 20 / 120 | 239,54 → 5,78 | 97,6 % | 6 417 → 1 655 ms |
+| 20 / 200 | 241,49 → 5,82 | 97,6 % | 7 382 → 1 014 ms |
+
+Le tableau compare la répétition du banc initial avec la première passe v2, sur `/dev/shm` ; les temps varient avec la charge. Ce ne sont pas des gains de latence mesurés sur Nextcloud. Pour 20 / 200, le plan de 6 028 284 octets est écrit une seule fois ; les 42 écritures de progression totalisent 78 289 octets (maximum 1 911). Même résultat après interruption au 19e envoi : la reprise ne réécrit pas le plan et ne publie que le dernier entretien. Les 460 lectures d’entretiens et 483 requêtes de réservation de l’import sans coupure ne changent pas.
+
+**Au plafond, 100 / 200 simulés.** `TMPDIR=/dev/shm npm run test:dimensionnement:correspondances:maximum`. Import réussi en 17,00 s de publication, sans point de comparaison v1 à cette taille. Un plan de 29,48 Mio, 202 progressions de 7 991 octets au maximum, 31,00 Mio cumulés. Le coût réseau reste à traiter : 10 300 lectures d’entretiens, 103 lectures du catalogue, 10 403 requêtes de réservation et 100 envois. Ne pas extrapoler cette durée au serveur réel.
+
+Les [tests locaux](../../test/webdav/correspondances.test.ts) vérifient la migration v1 interrompue, le plafond cumulé, la confidentialité des fichiers, le refus d’un plan absent ou altéré et la réparation du miroir sans renvoi après le dernier succès.
+
+[Nextcloud réel A/B](../../test/webdav/correspondances-nextcloud.test.ts) : 13 scénarios fonctionnels réussis en 298,89 s, sur deux entretiens. Interruption avant le second envoi, réponse et relecture perdues, refus d’un tiers, réouverture et confirmation explicite, arrêt brutal du processus avec droits persistants, modification concurrente. Le contrôle propre au verrou natif est exécuté sur A et ignoré sur B. Pas de chronométrage avant/après de grandes publications réelles.
+
+## 20. Communications réseau de l’import WebDAV
+
+Même scénario de pseudonymes de locuteurs que précédemment, sans changement du catalogue. On compare le service après allègement du journal, puis après contrôle groupé des versions, enfin après contrôle groupé des réservations. Les requêtes indiquées couvrent la publication, **hors aperçu, installation et contrôles indépendants**. Les entretiens sont toujours envoyés un par un.
+
+### Simulation à versions stables
+
+[Banc](../../test/dimensionnement/mesures.test.ts) : mêmes commandes que pour le journal, dont `TMPDIR=/dev/shm npm run test:dimensionnement:correspondances:maximum`. Les dates de modification des publications simulées sont antérieures à l’heure de la réponse. Les deux tailles de corpus donnent les mêmes comptes pour une sélection identique.
+
+| Cibles / membres | GET entretiens avant → après | Consultations du dossier des entretiens après | Requêtes de réservation avant → après | Total avant → lectures groupées → résultat final | Baisse du total |
+|---|---:|---:|---:|---:|---:|
+| 3 / 120 ou 200 | 18 → 13 | 2 | 24 → 24 | 51 → 48 → 48 | 5,9 % |
+| 20 / 120 ou 200 | 460 → 79 | 21 | 483 → 178 | 986 → 626 → 321 | 67,4 % |
+| 100 / 200 | 10 300 → 399 | 101 | 10 403 → 898 | 20 906 → 11 106 → 1 601 | 92,3 % |
+
+Les totaux incluent aussi les lectures du catalogue (6, 23 et 103) et les envois (3, 20 et 100). Les requêtes de réservation comprennent les consultations de `verrous/`. Après perte de la réponse au 19e envoi sur 20, la reprise seule passe de 167 à 130 requêtes. Les 41 téléchargements d’entretiens restants correspondent à deux lectures complètes du lot et à celle de la dernière cible avant son unique envoi. Les 19 succès précédents sont conservés.
+
+### Nextcloud réel, 8 entretiens choisis sur 20
+
+`TMPDIR=/dev/shm npm run test:dimensionnement:correspondances:nextcloud`. Un passage par configuration, les deux bancs en parallèle sur la même machine. Les consultations des réservations natives portent sur `entretiens/` et celles des réservations conditionnelles sur `verrous/`. Les sept consultations groupées des droits sont incluses une seule fois dans chaque total.
+
+| Banc | Avant | Lectures groupées seules | Lectures et réservations groupées |
+|---|---:|---:|---:|
+| A, verrou natif | 206 requêtes, 79,80 s | 158, 60,08 s | 116, 32,05 s |
+| B, réservation conditionnelle | 206 requêtes, 102,98 s | 158, 80,21 s | 129, 41,82 s |
+
+Sur les deux bancs, 88 téléchargements d’entretiens deviennent 31 téléchargements et neuf consultations des versions. Les 11 lectures du catalogue et huit publications restent inchangées. Les contrôles des droits passent de 99 à 57 requêtes sur A et à 70 sur B. La première sonde sur A ne reconnaissait que les verrous sans expiration et ne supprimait aucun renouvellement. Ce banc annonce une durée limitée ; le contrôle tient désormais compte de l’heure de pose, de la durée et de l’heure du serveur.
+
+Ces temps ne sont ni des moyennes ni des prévisions pour 100 cibles. Les réponses aux consultations de dossier grossissent avec le corpus ; les versions récentes, les permissions incertaines, les échéances proches ou une liste indisponible imposent des contrôles individuels. [Garanties et critères de réutilisation](../../docs/dev/traiter/pseudonymisation/fournisseurs.md#contrôles-de-limport-avant-chaque-publication-webdav).
+
+**Validation.** Les [essais fonctionnels réels A/B](../../test/webdav/correspondances-nextcloud.test.ts) sur deux entretiens ont de nouveau réussi : 13 scénarios en 249,39 s, dont réponse perdue, arrêt brutal et modification concurrente. Le cas propre au verrou natif ne concerne pas B. Les [tests simulés à six cibles](../../test/webdav/correspondances.test.ts) exercent le contrôle groupé : reprise d’un droit par un tiers, échéance proche, changement d’un succès ou d’une source encore en attente, collision de version, date récente, droits incertains et liste indisponible.
+
+## 21. Enchaînement thématiques et correspondances WebDAV
+
+[Scénario](../../test/dimensionnement/enchainement.test.ts) : garder le même client, le même magasin et les mêmes transactions pendant tous les gestes du premier compte. Démarrer sans manifeste vérifiable. Renommer une thématique, transférer ses passages vers une destination existante sans retirer la source, puis importer les pseudonymes de locuteurs dans les trois mêmes entretiens. Un autre poste modifie ensuite un nom local hors sélection. Enfin, ouvrir le dossier partagé avec un second compte et un miroir vide.
+
+- Simulation : `TMPDIR=/dev/shm node scripts/vitest.mjs run --mode dimensionnement test/dimensionnement/enchainement.test.ts` (120 et 200 membres).
+- Nextcloud réel : `TMPDIR=/dev/shm npm run test:dimensionnement:enchainement:nextcloud` (40 membres, un passage par banc, A et B en parallèle). Installation et modification par la sonde exclues. Rapports locaux : `test-results/dimensionnement/enchainement-*.json`.
+
+| Étape | GET entretiens simulés (120 / 200) | GET entretiens réels (40) | Requêtes réelles par banc | A | B |
+|---|---:|---:|---:|---:|---:|
+| Premier aperçu thématique à froid | 120 / 200 | 40 | 42 | 16,21 s | 18,77 s |
+| Renommage au catalogue | 0 / 0 | 0 | 6 | 4,68 s | 3,33 s |
+| Aperçu d’import après renommage | 0 / 0 | 0 | 3 | 1,18 s | 1,30 s |
+| Nouvel aperçu du transfert | 0 / 0 | 0 | 3 | 1,19 s | 1,28 s |
+| Publication du transfert | 6 / 6 | 6 | 43 | 15,15 s | 18,08 s |
+| Aperçu d’import après transfert | 3 / 3 | 3 | 6 | 2,25 s | 2,31 s |
+| Publication de l’import | 13 / 13 | 13 | 48 | 20,15 s | 27,34 s |
+| Nouvel aperçu après import | 3 / 3 | 3 | 6 | 2,76 s | 2,85 s |
+| Aperçu après modification extérieure | 1 / 1 | 1 | 4 | 1,80 s | 1,65 s |
+| Premier tirage du second compte | 120 / 200 | 40 | 43 | 17,03 s | 17,29 s |
+| Refus de la sélection du premier compte | 0 / 0 | 0 | 0 | — | — |
+| Premier aperçu d’import du second compte | 0 / 0 | 0 | 3 | 1,12 s | 1,12 s |
+
+**Conserver le fonctionnement actuel.** À chaud, deux lectures du catalogue encadrent une consultation du dossier et les seuls téléchargements nécessaires. Les chemins relus correspondent exactement aux modifications. Les publications gardent leurs propres contrôles. Les durées ne sont ni des moyennes ni des mesures sur 200 membres réels.
+
+Le second compte télécharge sa propre copie lors du tirage, distinct du premier aperçu. Son inventaire vérifie les versions et les droits sur ce miroir. Le test compare les entretiens complets, les octets hors cible, les codages et les participations ; la saisie non publiée reste sur le premier poste. Le jeton précédent et la sélection déjà préparée sont refusés. Les [tests de contexte simulés](../../test/webdav/correspondances-contexte.test.ts) vérifient aussi qu’un accès retiré entre les deux aperçus ne fournit plus de texte ni de proposition si la lecture directe échoue.
+
+## 22. Renommage de pseudonyme GitLab
+
+[Mesure reproductible](../../test/dimensionnement/mesures.test.ts) : `TMPDIR=/dev/shm npm run test:dimensionnement:pseudo:gitlab`. Dépôt **simulé**, miroir conforme au départ, sans modification concurrente. Nouveau corpus pour chaque demande : `Site A` (rare) ou `Ville A` (fréquent). Contrôle du contenu des entretiens, des exceptions, des fichiers hors cible, des cibles installées et de l’inventaire suivant. Rapports locaux `test-results/dimensionnement/renommage-gitlab-*.json`.
+
+| Cibles / membres | Téléchargements après confirmation avant → après | Baisse | Bilan suivant avant → après | Publication simulée avant → après | Journal du lot, cumul inchangé |
+|---|---:|---:|---:|---:|---:|
+| 3 / 120 | 243 → 6 | 97,5 % | 3 → 0 | 1,35 → 1,67 s | 5,46 Mio |
+| 3 / 200 | 403 → 6 | 98,5 % | 3 → 0 | 2,60 → 2,11 s | 5,62 Mio |
+| 90 / 120 | 330 → 180 | 45,5 % | 90 → 0 | 116,40 → 121,37 s | 3,00 Gio |
+| 150 / 200 | 550 → 300 | 45,5 % | 150 → 0 | 335,51 → 304,34 s | 8,23 Gio |
+
+Le premier aperçu ne télécharge aucun entretien, avant comme après. Les deux inventaires métier demeurent complets. Au lieu de télécharger deux fois les `N` membres, le [lecteur](../../src/main/gitlab/correspondances.ts) consulte deux fois l’arbre des entretiens, chaque fois sur le commit courant. Une consultation peut demander plusieurs pages HTTP. Le [cache](../../src/main/gitlab/bilanGitLab.ts) contrôle l’identifiant du blob et les octets en mémoire, sans lire les fichiers de travail. S’il manque une preuve, le fichier est téléchargé. Chaque cible est lue directement sous son bail puis, sa version ayant changé, au contrôle final. Dans ces essais, `2N + K` lectures d’entretiens deviennent `2K`. Le contrôle final alimente le bilan suivant.
+
+Les lectures du catalogue (`K + 3`), les demandes de droits et les commits métier (`K + 1` chacun) ne changent pas. Les 150 cibles passent parce que ce geste publie déjà par entretien, **pas** parce que les plafonds d’un commit ont changé. Une seule passe par configuration, avec charge locale variable. Ces durées ne démontrent pas un gain de latence réseau.
+
+**Coût distinct du suivi.** Le [journal du renommage](../../src/main/gitlab/journalRenommageAnon.ts) revalide et réécrit les copies du lot à chaque étape. À 150 cibles, 304 écritures cumulent 8,23 Gio, pour un maximum de 27,98 Mio par fichier. Il s’agit du volume logique des remplacements sur un disque en mémoire, hors journal commun de publication, et non de l’espace occupé simultanément. Traiter ce coût séparément.
+
+**Validation.** [Concurrence, sources absentes et reprise](../../test/gitlab/renommagesAnon.test.ts), [séparation du miroir](../../test/bilanMiroir.test.ts) et [réponses HTTP simulées sur deux pages](../../test/gitlab/lecture.test.ts). Les inventaires de reprise restent directs. La [qualification réelle à 130 membres](../../test/gitlab/qualificationRenommageAnon.test.ts) est instrumentée mais non exécutée : `~/TestGitlabLocal/qualification.env` absent sur ce poste. [Configuration du banc](../../docs/dev/distant/gitlab.md#charger-le-banc-de-qualification-local).

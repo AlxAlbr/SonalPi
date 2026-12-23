@@ -93,7 +93,7 @@ export class JournalLocalThemesWebDAV {
   ecrire(journal: JournalThemesWebDAV): void {
     this.verifierDocuments(journal)
     const temporaire = `${this.fichier}.tmp`
-    writeFileSync(temporaire, JSON.stringify(journal, null, 2), { encoding: 'utf8', mode: 0o600, flush: true })
+    writeFileSync(temporaire, JSON.stringify(journal), { encoding: 'utf8', mode: 0o600, flush: true })
     renameSync(temporaire, this.fichier)
   }
 }

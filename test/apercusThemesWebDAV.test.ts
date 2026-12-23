@@ -9,6 +9,7 @@ import { creerHandlersOperationsThemes } from '../src/main/ipcOperationsThemes'
 import type { CorpusFichier, EntretienFichier } from '../src/shared/format'
 import type { DemandeOperationTheme } from '../src/shared/corpus/themes'
 import { ServeurWebDAVMemoire } from './webdav/serveurWebdavMemoire'
+import { simulerVersionsWebDAV } from './fixtures/versionsWebDAV'
 import { corpusDistantValide, entretienDistantValide } from './webdav/fixturesCorpusDistant'
 
 afterEach(() => vi.restoreAllMocks())
@@ -192,6 +193,25 @@ describe('aperçus de thèmes depuis WebDAV', () => {
     await b.apercus.analyser(transfert, undefined, {})
     expect(lectures()).toEqual(['e1.json', 'e2.json'])
     expect(liste).toHaveBeenCalledTimes(3)
+  })
+
+  test.each(['stable', 'récente', 'droit incertain', 'changement', 'liste indisponible'] as const)('division reprise : contrôle de la répartition sur une version %s', async cas => {
+    const b = banc(), d = division()
+    const { liste, versions } = simulerVersionsWebDAV(b.client, b.serveur, [{ id: 'e1' }, { id: 'e2' }], cas === 'récente')
+    const lectures = () => b.requetes.splice(0).map(chemin).filter(p => p.includes('/entretiens/')).map(p => p.split('/').at(-1))
+    await b.apercus.analyser(d); lectures()
+    const initial = await b.apercus.analyser(d, undefined, {})
+    expect(lectures()).toEqual(['e1.json', 'e2.json'])
+    expect(liste).not.toHaveBeenCalled()
+    if (cas === 'droit incertain') liste.mockResolvedValueOnce(versions().map(v => ({ ...v, lectureAutorisee: v.chemin !== 'e2.json' })))
+    if (cas === 'liste indisponible') liste.mockRejectedValueOnce(new Error('Indisponible'))
+    if (cas === 'changement') b.serveur.poser('entretiens/e2.json', JSON.stringify({ ...entretien(), annotations: [] }))
+    d.choix.push({ codage: { entretienId: 'e1', annotationId: 'a' }, destination: 'destination-b' })
+    const revision = b.apercus.analyser(d, initial.operationId, {})
+    if (cas === 'changement') await expect(revision).rejects.toThrow('a changé')
+    else expect((await revision).parEntretien.map(e => e.aModifier)).toEqual([true, false])
+    expect(liste).toHaveBeenCalledExactlyOnceWith('entretiens', true)
+    expect(lectures()).toEqual(cas === 'stable' ? [] : cas === 'droit incertain' || cas === 'changement' ? ['e2.json'] : ['e1.json', 'e2.json'])
   })
 
   test('les choix recalculent les fichiers à modifier, avec identités distinctes par entretien', async () => {

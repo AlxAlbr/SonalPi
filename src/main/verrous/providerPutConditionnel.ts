@@ -225,14 +225,32 @@ export class ProviderPutConditionnel implements VerrouProvider {
     return { ok: false, tenuPar }
   }
 
+  private memeDetenteur(notre: ContenuVerrou, v: ContenuVerrou | null | undefined) {
+    return !!v && v.userId === notre.userId && v.machineId === notre.machineId
+      && v.sessionId === notre.sessionId && v.acquiredAt === notre.acquiredAt && v.nature === notre.nature
+  }
+
+  /** Vérifie la réservation avant de suivre sa version dans une liste du dossier. */
+  async preuveStable(chemin: string) {
+    const notre = this.contenus.get(chemin)
+    if (!notre) return
+    const lu = await this.client.getTexteAvecEtag(chemin, true)
+    if (!this.memeDetenteur(notre, analyserContenu(lu.contenu))) {
+      // Même à la libération, ne plus utiliser cette version sans relire la signature.
+      this.etags.delete(chemin)
+      throw new Error('La réservation a changé de détenteur.')
+    }
+    if (lu.dateStable && lu.etag && lu.etag === this.etags.get(chemin) && lu.contenu === JSON.stringify(notre, null, 2)) {
+      return { etag: lu.etag, date: lu.dateStable, taille: Buffer.byteLength(lu.contenu) }
+    }
+  }
+
   /** Compare la signature, même si le serveur a réutilisé une version. */
   async verifierDetention(chemin: string): Promise<boolean> {
     const notre = this.contenus.get(chemin)
     if (!notre) return false
     const lu = await this.lireVersion(chemin)
-    const v = lu?.contenu
-    return !!lu?.etag && !!v && v.userId === notre.userId && v.machineId === notre.machineId
-      && v.sessionId === notre.sessionId && v.acquiredAt === notre.acquiredAt && v.nature === notre.nature
+    return !!lu?.etag && this.memeDetenteur(notre, lu.contenu)
   }
 
   /** Remplace uniquement la réservation confirmée, sans réessayer sur une autre version. */

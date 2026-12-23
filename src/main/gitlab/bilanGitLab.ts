@@ -13,13 +13,18 @@ const bilans = new WeakMap<ContexteBilan, {
   sha: string; sourceCorpus: FichierGitLab; textes: Map<string, Texte>
 }>()
 
-/** À chaque nouveau commit, vérifie les versions des entretiens dans l’arbre du dépôt. */
-export async function ouvrirBilanGitLab(options: ContexteBilan, sha: string, dossier: string) {
+function correspondAuBlob(contenu: string | Buffer, blobId: string) {
+  return createHash('sha1').update(`blob ${Buffer.byteLength(contenu)}\0`).update(contenu).digest('hex') === blobId
+}
+
+/** Pour un contrôle de publication, vérifier les textes en mémoire sur le commit courant,
+ *  sans prendre le catalogue ni les fichiers de travail comme sources. */
+export async function ouvrirBilanGitLab(options: ContexteBilan, sha: string, dossier: string, mode: 'apercu' | 'controle' = 'apercu') {
   const precedent = bilans.get(options)
-  const identique = precedent?.sha === sha
+  const identique = mode === 'apercu' && precedent?.sha === sha
   const textes = new Map<string, Texte>()
   let versions: Map<string, string> | undefined
-  const miroir = !precedent ? options.store?.repertoire : undefined
+  const miroir = mode === 'apercu' && !precedent ? options.store?.repertoire : undefined
   if ((precedent || miroir) && !identique && options.depot.inventorierBlobs) {
     try { versions = await options.depot.inventorierBlobs(dossier, sha) }
     catch { /* Sans inventaire fiable, relire chaque fichier sur ce commit. */ }
@@ -29,11 +34,11 @@ export async function ouvrirBilanGitLab(options: ContexteBilan, sha: string, dos
     retrouver(id: string) {
       const ancien = precedent?.textes.get(id)
       const blobId = versions?.get(`${id}.json`)
-      if (ancien && (identique || (ancien.blobId && ancien.blobId === blobId))) return ancien
+      if (ancien && identique) return ancien
+      if (ancien && blobId && ancien.blobId === blobId && (mode === 'apercu' || correspondAuBlob(ancien.contenu, blobId))) return ancien
       if (!miroir || !blobId || !/^[a-f0-9]{40}$/.test(blobId)) return
       // Laisser au serveur les gros fichiers soumis à la limite du document GitLab en base64.
-      const contenu = lireCopieBilan(miroir, id, TAILLE_MAX_DOCUMENT_GITLAB / 2, octets =>
-        createHash('sha1').update(`blob ${octets.length}\0`).update(octets).digest('hex') === blobId)
+      const contenu = lireCopieBilan(miroir, id, TAILLE_MAX_DOCUMENT_GITLAB / 2, octets => correspondAuBlob(octets, blobId))
       if (contenu !== undefined) return { contenu, blobId }
     },
     noter(id: string, source: Texte) {

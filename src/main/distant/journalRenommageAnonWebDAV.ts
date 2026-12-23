@@ -1,4 +1,4 @@
-import { JournalAvecPlanWebDAV } from './journalAvecPlanWebDAV'
+import { JournalPseudosAvecPlanWebDAV } from './journalAvecPlanWebDAV'
 import { planRenommage, progressionRenommage, restaurerRenommage, verifierChoixRenommage,
   type PlanRenommage, type ProgressionRenommage } from './planRenommageAnonWebDAV'
 import type { CorpusFichier, RegleAnon } from '../../shared/format'
@@ -25,7 +25,7 @@ const compte = (v: unknown): v is number => Number.isSafeInteger(v) && (v as num
 const idSain = (v: unknown): v is string => typeof v === 'string' && idImportWebDAVSain(v)
 
 /** Conserve les copies consenties et l’intention avant chaque PUT, hors du renderer. */
-export class JournalRenommageAnonWebDAV extends JournalAvecPlanWebDAV<LotRenommageWebDAV, PlanRenommage, ProgressionRenommage> {
+export class JournalRenommageAnonWebDAV extends JournalPseudosAvecPlanWebDAV<LotRenommageWebDAV, PlanRenommage, ProgressionRenommage> {
   constructor(dir: string, destination: string) { super(dir, destination, '.renommage-anon-webdav', 'du renommage') }
   protected termine(j: LotRenommageWebDAV) { return j.termine }
   protected creerPlan = planRenommage

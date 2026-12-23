@@ -7,6 +7,9 @@ import {
   type ConfigurationClientGitLab,
 } from '../../src/main/gitlab/client'
 import { LecteurGitLab } from '../../src/main/gitlab/lecture'
+import { DepotCommitsGitLabClient } from '../../src/main/gitlab/bailGitLab'
+import { ouvrirBilanGitLab } from '../../src/main/gitlab/bilanGitLab'
+import { empreinteBlobMigration } from '../../src/main/gitlab/suiviMigration'
 
 const SHA = '0123456789abcdef0123456789abcdef01234567'
 const TOKEN = 'jeton-secret'
@@ -45,6 +48,33 @@ function clientAvec(
 }
 
 describe('lecture GitLab à commit fixé', () => {
+  test('le contrôle utilise les identifiants des fichiers et toutes les pages du nouveau commit', async () => {
+    const dossier = 'racine/entretiens', courant = 'a'.repeat(40)
+    const fichiers = Array.from({ length: 130 }, (_, i) => {
+      const name = `e${i}.json`, texte = JSON.stringify({ nom: `Témoin ${i}` })
+      return { name, texte, id: empreinteBlobMigration(texte), path: `${dossier}/${name}` }
+    })
+    const { client, requetes } = clientAvec(({ url }) => {
+      if (url.pathname.endsWith('/repository/tree')) {
+        const debut = url.searchParams.get('page') === '1' ? 0 : 100
+        const entrees = fichiers.slice(debut, debut + 100).map(({ name, path, id }) => ({ name, path, id, type: 'blob', mode: '100644' }))
+        return reponseJson(entrees, { 'x-next-page': debut ? '' : '2' })
+      }
+      const fichier = fichiers.find(f => decodeURIComponent(url.pathname).endsWith(`/repository/files/${f.path}`))!
+      return reponseJson({ file_path: fichier.path, blob_id: fichier.id, last_commit_id: SHA, execute_filemode: false,
+        encoding: 'base64', content: Buffer.from(fichier.texte).toString('base64') })
+    })
+    const depot = new DepotCommitsGitLabClient(client), options = { depot }
+    const avant = await ouvrirBilanGitLab(options, SHA, dossier)
+    for (const [i, f] of fichiers.entries()) avant.noter(`e${i}`, (await depot.lireFichier(f.path, SHA))!)
+    const octets = fichiers.reduce((total, f) => total + Buffer.byteLength(f.texte), 2)
+    avant.terminer({ chemin: 'racine/corpus.crp', contenu: '{}', commitId: SHA, executable: false }, fichiers.length, octets)
+    requetes.length = 0
+    fichiers[117].id = empreinteBlobMigration('modification extérieure')
+    const controle = await ouvrirBilanGitLab(options, courant, dossier, 'controle')
+    expect(requetes.map(r => [r.url.searchParams.get('ref'), r.url.searchParams.get('page')])).toEqual([[courant, '1'], [courant, '2']])
+    for (const [i, f] of fichiers.entries()) expect(controle.retrouver(`e${i}`)?.contenu).toBe(i === 117 ? undefined : f.texte)
+  })
   test('résout la branche une fois puis pagine toujours au même commit', async () => {
     const { client, requetes } = clientAvec(({ url }) => {
       if (url.pathname.includes('/repository/branches/')) {
@@ -258,6 +288,6 @@ describe('lecture GitLab à commit fixé', () => {
     controleur.abort(new Error('annulation demandée'))
 
     await expect(lecture).rejects.toThrow('annulation demandée')
-    expect(signalRecu?.aborted).toBe(true)
+    expect(signalRecu).toMatchObject({ aborted: true })
   })
 })

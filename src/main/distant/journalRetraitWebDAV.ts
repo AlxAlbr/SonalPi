@@ -1,4 +1,4 @@
-import { JournalAvecPlanWebDAV } from './journalAvecPlanWebDAV'
+import { JournalPseudosAvecPlanWebDAV } from './journalAvecPlanWebDAV'
 import type { LotDissociationWebDAV } from './journalDissociationAnonWebDAV'
 import type { LotSuppressionWebDAV } from './journalSuppressionAnonWebDAV'
 import type { LotRetraitVarianteWebDAV } from './journalRetraitVarianteAnonWebDAV'
@@ -28,7 +28,7 @@ export function verifierEnvoiRetrait(c: Cible, e: NonNullable<Lot['envoi']>) {
 }
 
 /** Les trois retraits conservent les mêmes copies, mais vérifient chacun leur transformation et leur barrière. */
-export abstract class JournalRetraitWebDAV<J extends Lot> extends JournalAvecPlanWebDAV<J, Plan, Progression> {
+export abstract class JournalRetraitWebDAV<J extends Lot> extends JournalPseudosAvecPlanWebDAV<J, Plan, Progression> {
   protected creerPlan(j: J): Plan {
     return { ...structuredClone(choix(j)), cibles: j.cibles.map(({ id, avant, apres, bilan }) =>
       ({ id, avant, apres, bilan: structuredClone(bilan) })) }

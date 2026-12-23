@@ -81,6 +81,33 @@ for (const natif of [false, true]) describe(`gardes du contexte d’import — $
     expect((await b.contexte.importerCorrespondances(preparation)).entretiens?.entretiens).toBe(2)
     await b.contexte.fermer()
   })
+  test('après un aperçu thématique, un accès retiré exclut le texte et les propositions de l’import', async () => {
+    const b = await banc(natif)
+    const theme = await b.contexte.analyserOperationTheme({ type: 'transfert', source: 'cat_002',
+      conserverSource: true, cible: { type: 'existante', id: 'cat_003' } })
+    expect(theme.obstacles).toEqual([])
+    const lectures: string[] = []
+    b.client.propfind = async (dossier, droits) => {
+      expect([dossier, droits]).toEqual(['entretiens', true])
+      return ['e1', 'e2'].map(id => ({ chemin: `${id}.json`, dossier: false, lectureAutorisee: id === 'e2',
+        taille: Buffer.byteLength(entretienImportWebDAV()), etag: b.serveur.etagDe(`entretiens/${id}.json`)! }))
+    }
+    b.pieges.avant = async (chemin, init) => {
+      if (init?.method !== 'GET' || !chemin.startsWith('entretiens/')) return
+      lectures.push(chemin)
+      if (chemin === 'entretiens/e1.json') throw new Error('Lecture refusée')
+    }
+    const instantane = await b.contexte.instantaneCorrespondances()
+    expect(lectures).toEqual(['entretiens/e1.json'])
+    expect(instantane.entretiens[0]).toMatchObject({ id: 'e1', ok: false })
+    expect(instantane.entretiens[0]).not.toHaveProperty('avant')
+    const tables = new TablesCorrespondance({ store: () => b.contexte.store, lecture: () => 'miroir' })
+    const apercu = tables.preparerImportWebDAV(documentsImportWebDAV, [], instantane)
+    expect(apercu.indisponibles).toEqual([{ id: 'e1', titre: 'e1' }])
+    expect(apercu.cibles?.map(c => c.entretienId)).toEqual(['e2', 'e2'])
+    expect(b.puts).toEqual([])
+    await b.contexte.fermer()
+  })
   test('refuse ouverture, tirage, mutations et changement de corpus pendant un envoi', async () => {
     const b = await banc(natif), arrive = attente(), suite = attente()
     b.pieges.avant = async (chemin, init) => {

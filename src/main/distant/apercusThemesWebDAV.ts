@@ -1,5 +1,5 @@
 import type { ClientWebDAV } from '../webdav/client'
-import { ouvrirBilanWebDAV } from './bilanAnonWebDAV'
+import { ouvrirBilanWebDAV, type SourceBilanWebDAV } from './bilanAnonWebDAV'
 import {
   decoderCorpusTheme,
   OperationsThemesCorpus,
@@ -15,6 +15,7 @@ type LimitesCache = Pick<ConstructorParameters<typeof OperationsThemesCorpus>[0]
 /** Prépare des aperçus depuis le serveur ; les copies du miroir ne servent jamais de repli. */
 export class ApercusThemesWebDAV {
   private generation = 0
+  private derniereDivisionReprise?: string
   private instantane: InstantaneOperationTheme | null = null
   private readonly cache: OperationsThemesCorpus
 
@@ -43,6 +44,7 @@ export class ApercusThemesWebDAV {
   vider(): void {
     this.generation++
     this.cache.vider()
+    this.derniereDivisionReprise = undefined
     this.instantane = null
   }
 
@@ -56,11 +58,16 @@ export class ApercusThemesWebDAV {
     }
     const capture = this.generation
     const requete = structuredClone(demande)
-    const instantane = await this.lireInstantane(capture, !reprise)
+    // Repartir du serveur après une interruption. Seule la révision des choix peut réutiliser cette lecture.
+    const divisionReprise = reprise && requete.type === 'division'
+    const revision = divisionReprise && operationPrecedente && operationPrecedente === this.derniereDivisionReprise
+    const instantane = await this.lireInstantane(capture, !reprise ? 'ordinaire' : revision ? 'stable' : 'directe')
     this.verifierGeneration(capture)
     this.instantane = instantane
     try {
-      return this.cache.analyser(requete, operationPrecedente, reprise?.destinations)
+      const apercu = this.cache.analyser(requete, operationPrecedente, reprise?.destinations)
+      this.derniereDivisionReprise = divisionReprise ? apercu.operationId : undefined
+      return apercu
     } finally {
       // Les objets décodés ne sont pas conservés avec les extraits.
       this.instantane = null
@@ -81,19 +88,19 @@ export class ApercusThemesWebDAV {
     }
   }
 
-  private async lireFichier(chemin: string): Promise<{ contenu: string; etag: string }> {
-    const lecture = await this.client.getTexteAvecEtag(chemin)
+  private async lireFichier(chemin: string): Promise<SourceBilanWebDAV> {
+    const lecture = await this.client.getTexteAvecEtag(chemin, chemin.startsWith('entretiens/'))
     if (!lecture.etag || /^W\//i.test(lecture.etag)) {
       throw new RefusOperationTheme('Le serveur ne fournit pas d’ETag fort pour ce fichier.')
     }
-    return { contenu: lecture.contenu, etag: lecture.etag }
+    return { ...lecture, etag: lecture.etag }
   }
 
-  private async lireInstantane(capture: number, reutiliser: boolean): Promise<InstantaneOperationTheme> {
+  private async lireInstantane(capture: number, mode: 'ordinaire' | 'directe' | 'stable'): Promise<InstantaneOperationTheme> {
     this.verifierGeneration(capture)
     const avant = await this.lireFichier('corpus.crp')
     const corpus = decoderCorpusTheme(avant.contenu)
-    const bilan = reutiliser ? await ouvrirBilanWebDAV(this.client) : undefined
+    const bilan = await ouvrirBilanWebDAV(this.client, mode)
     let octets = Buffer.byteLength(avant.contenu)
     const entretiens: InstantaneOperationTheme['entretiens'] = []
     for (const [id, membre] of Object.entries(corpus.membership)) {
@@ -103,13 +110,13 @@ export class ApercusThemesWebDAV {
         if (!id || id === '.' || id === '..' || /[/\\\0]/.test(id)) {
           throw new RefusOperationTheme('Identifiant d’entretien invalide dans le membership.')
         }
-        const lecture = bilan?.retrouver(id) ?? await this.lireFichier(`entretiens/${id}.json`)
+        const lecture = bilan.retrouver(id) ?? await this.lireFichier(`entretiens/${id}.json`)
         this.verifierGeneration(capture)
         const brut = JSON.parse(lecture.contenu) as EntretienFichier
         const data = this.adapter(structuredClone(brut))
         entretiens.push({ id, titre, ok: true, avant: brut, data })
         octets += Buffer.byteLength(lecture.contenu)
-        bilan?.noter(id, lecture)
+        bilan.noter(id, lecture)
       } catch (erreur) {
         this.verifierGeneration(capture)
         entretiens.push({ id, titre, ok: false, motif: erreur instanceof Error ? erreur.message : String(erreur) })
@@ -122,7 +129,7 @@ export class ApercusThemesWebDAV {
       throw new RefusOperationTheme('Le corpus distant a changé pendant l’inventaire : recalculez l’aperçu.')
     }
     // Le budget des textes en mémoire ne limite pas la taille du corpus analysable.
-    if (octets <= 64 * 1024 * 1024) bilan?.terminer(entretiens.length)
+    if (octets <= 64 * 1024 * 1024) bilan.terminer(entretiens.length)
     return { corpus, entretiens }
   }
 }

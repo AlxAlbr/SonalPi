@@ -18,6 +18,7 @@ import { reprendreOperationsGitLab } from '../../src/main/gitlab/reprise'
 import { PORTEEES_OVERTES_GITLAB } from '../../src/main/gitlab/politiqueGestes'
 import { fixtureRenommageAnon } from '../fixtures/renommageAnon'
 import { DepotMemoire } from './depotMemoire'
+import { empreinteBlobMigration } from '../../src/main/gitlab/suiviMigration'
 import type { CorpusFichier, EntretienFichier } from '../../src/shared/format'
 const dossiers: string[] = [], portees = [...PORTEEES_OVERTES_GITLAB]
 afterEach(() => { vi.restoreAllMocks(); PORTEEES_OVERTES_GITLAB.splice(0, Infinity, ...portees); for (const d of dossiers.splice(0)) rmSync(d, { recursive: true, force: true }) })
@@ -32,6 +33,20 @@ function banc(nombre = 3) {
   const store = new CorpusStore(dir); store.lectureSeule = true
   const depot = new DepotMemoire()
   depot.charger(new Map([['racine/corpus.crp', JSON.stringify(f.corpus)], ...f.sources.map((s) => [`racine/entretiens/${s.id}.json`, JSON.stringify(s.data)] as [string, string])]))
+  const arbre = vi.fn(async (dossier: string, sha: string) => {
+    if (dossier !== 'racine/entretiens' || sha !== await depot.resoudreTete('main')) throw new Error('Arbre inconnu')
+    const versions = new Map<string, string>()
+    for (const [chemin, fichier] of depot.fichiers) {
+      if (chemin.startsWith(`${dossier}/`)) versions.set(chemin.slice(dossier.length + 1), empreinteBlobMigration(fichier.contenu))
+    }
+    return versions
+  })
+  Object.assign(depot, { inventorierBlobs: arbre })
+  const lireFichier = depot.lireFichier.bind(depot)
+  depot.lireFichier = async (chemin, ref) => {
+    const fichier = await lireFichier(chemin, ref)
+    return fichier && { ...fichier, blobId: empreinteBlobMigration(fichier.contenu) }
+  }
   const coordination = new BailGitLab({ branche: 'main', depot, identite: () => ({ userId: 'alice', machineId: 'poste', sessionId: 's1' }) })
   const journal = new JournalPublicationGitLab('destination', join(dir, 'operations'))
   const publication = new PublieurGitLab({ branche: 'main', depot, coordination, journal, attendre: async () => {} })
@@ -51,7 +66,7 @@ function banc(nombre = 3) {
   }
   const lire = (id: string): EntretienFichier => JSON.parse(depot.fichiers.get(`racine/entretiens/${id}.json`)!.contenu)
   const changer = (id: string, modifier: (e: EntretienFichier) => void) => { const e = lire(id); modifier(e); depot.modifierHorsProtocole(`racine/entretiens/${id}.json`, JSON.stringify(e)) }
-  return { ...f, dir, store, depot, coordination, journal, publication, file, options, service, cache, sessions, preparer, reprise, lire, changer }
+  return { ...f, dir, store, depot, arbre, coordination, journal, publication, file, options, service, cache, sessions, preparer, reprise, lire, changer }
 }
 const donnees = (b: ReturnType<typeof banc>) => b.depot.commits.filter((c) => c.message.startsWith('Sonal renommage-test-'))
 function contexte(b: ReturnType<typeof banc>, recuperables: string[] = []) {
@@ -95,6 +110,83 @@ describe('renommage GitLab par lot ciblé', () => {
     expect(readFileSync(join(b.dir, 'entretiens/e3.json'), 'utf8')).toContain('miroir-périmé')
     expect(b.service.lireSuivi()).toBeNull(); expect(b.journal.lister()).toEqual([])
     if (process.platform !== 'win32') expect(statSync(join(b.dir, '.renommage-anon-gitlab.json')).mode & 0o777).toBe(0o600)
+  })
+  test('deux contrôles sur des commits distincts, lecture sous bail puis relecture des cibles publiées', async () => {
+    const b = banc(), { preparation } = await b.preparer()
+    b.arbre.mockClear(); b.depot.lectures.clear()
+    const lire = vi.spyOn(b.depot, 'lireFichier')
+    expect((await b.service.appliquer(preparation)).statut).toBe('termine')
+    expect(b.arbre).toHaveBeenCalledTimes(2)
+    const [avant, apres] = b.arbre.mock.calls.map(([, sha]) => sha)
+    expect(avant).not.toBe(apres)
+    expect(apres).toBe(await b.depot.resoudreTete('main'))
+    for (const sha of [avant, apres]) expect(lire).toHaveBeenCalledWith('racine/corpus.crp', sha)
+    for (const id of ['e1', 'e2']) {
+      const refs = lire.mock.calls.filter(([p]) => p === `racine/entretiens/${id}.json`).map(([, sha]) => sha)
+      expect(refs).toHaveLength(2)
+      expect([avant, apres, 'main']).not.toContain(refs[0])
+      expect(refs[1]).toBe(apres)
+    }
+    expect(b.depot.lectures.has('racine/entretiens/e3.json')).toBe(false)
+    lire.mockClear()
+    const suivant = await b.service.instantane()
+    expect(suivant.entretiens[0]).toMatchObject({ ok: true, avant: b.lire('e1') })
+    expect(lire).not.toHaveBeenCalled()
+  })
+  test.each(['arbre indisponible', 'entrée absente', 'empreinte invalide'])('relit la source si %s', async motif => {
+    const b = banc(), { preparation } = await b.preparer()
+    b.depot.lectures.clear()
+    if (motif === 'arbre indisponible') b.arbre.mockRejectedValueOnce(new Error('Hors ligne'))
+    else {
+      const versions = await b.arbre('racine/entretiens', await b.depot.resoudreTete('main'))
+      if (motif === 'entrée absente') versions.delete('e3.json')
+      else versions.set('e3.json', 'invalide')
+      b.arbre.mockResolvedValueOnce(versions)
+    }
+    expect((await b.service.appliquer(preparation)).statut).toBe('termine')
+    expect(b.depot.lectures.get('racine/entretiens/e3.json')).toBe(1)
+    expect(b.depot.lectures.get('racine/entretiens/e1.json')).toBe(motif === 'arbre indisponible' ? 3 : 2)
+  })
+  test('une empreinte reçue incohérente avec les octets en mémoire ne masque pas un nouvel usage', async () => {
+    const b = banc(), chemin = 'racine/entretiens/e3.json'
+    const nouveau = JSON.stringify({ ...b.lire('e3'), annotations: [b.sources[0].data.annotations[0]] })
+    const lire = b.depot.lireFichier.bind(b.depot)
+    const espion = vi.spyOn(b.depot, 'lireFichier').mockImplementation(async (p, sha) => {
+      const fichier = await lire(p, sha)
+      return fichier && p === chemin ? { ...fichier, blobId: empreinteBlobMigration(nouveau) } : fichier
+    })
+    const { preparation } = await b.preparer()
+    espion.mockRestore()
+    b.depot.modifierHorsProtocole(chemin, nouveau)
+    await expect(b.service.appliquer(preparation)).rejects.toThrow('nouveaux usages')
+    expect(donnees(b)).toHaveLength(0)
+  })
+  test('source devenue illisible avant le premier envoi : aucun repli sur la copie précédente', async () => {
+    const b = banc(), { preparation } = await b.preparer()
+    b.depot.fichiers.delete('racine/entretiens/e3.json')
+    await expect(b.service.appliquer(preparation)).rejects.toThrow('inventaire')
+    expect(donnees(b)).toHaveLength(0)
+  })
+  test('une non-cible disparue pendant la publication empêche de conclure au succès', async () => {
+    const b = banc(), { preparation } = await b.preparer()
+    b.depot.avantCommit = actions => {
+      if (actions.some(a => a.file_path === 'racine/entretiens/e2.json')) b.depot.fichiers.delete('racine/entretiens/e3.json')
+    }
+    expect(await b.service.appliquer(preparation)).toMatchObject({ statut: 'partiel', entretiens: 2 })
+    expect(b.service.lireSuivi()?.bilan.motif).toContain('contrôle final')
+    expect(donnees(b)).toHaveLength(3)
+  })
+  test('les trois inventaires de reprise restent directs malgré un bilan complet en mémoire', async () => {
+    const b = banc(), { preparation } = await b.preparer()
+    b.sessions.push('e2')
+    expect((await b.service.appliquer(preparation)).statut).toBe('partiel')
+    b.sessions.length = 0
+    b.arbre.mockClear(); b.depot.lectures.clear()
+    const relance = await b.reprise()
+    expect((await b.service.appliquer(relance.preparation)).statut).toBe('termine')
+    expect(b.arbre).not.toHaveBeenCalled()
+    for (const id of ['e1', 'e2', 'e3']) expect(b.depot.lectures.get(`racine/entretiens/${id}.json`)).toBe(id === 'e2' ? 4 : 3)
+    expect(donnees(b)).toHaveLength(3)
   })
   test('150 membres et seulement deux cibles : accepté, bornes par publication', async () => {
     const b = banc(150), p = (await b.preparer()).preparation
@@ -218,7 +310,7 @@ describe('renommage GitLab par lot ciblé', () => {
   })
   test('corpus changé, source indisponible, token étranger ou défaut de consentement : aucune autorité', async () => {
     const b = banc(), p = (await b.preparer()).preparation
-    const cp = JSON.parse(b.depot.fichiers.get('racine/corpus.crp')!.contenu) as CorpusFichier; cp.titre = 'Concurrent'
+    const cp = JSON.parse(b.depot.fichiers.get('racine/corpus.crp')!.contenu) as CorpusFichier; cp.nom = 'Concurrent'
     b.depot.modifierHorsProtocole('racine/corpus.crp', JSON.stringify(cp))
     await expect(b.service.appliquer(p)).rejects.toThrow('corpus a changé')
     await expect(b.service.appliquer({ ...p, store: new CorpusStore(b.dir) })).rejects.toThrow('corpus a changé')

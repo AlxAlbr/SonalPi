@@ -378,6 +378,190 @@ for (const natif of [false, true]) {
   })
 }
 
+const gestesDetails = ['ecarterRapprochement', 'retablirRapprochement', 'reprendreInformations'] as const
+async function bancDetails(natif: boolean, type: typeof gestesDetails[number]) {
+  const b = bancAvecVersions(natif)
+  const reference = { entretienId: 'A', participationId: 'local' }
+  const refus = { type: 'locuteur' as const, locuteurId: 'b' }
+  if (type === 'retablirRapprochement') {
+    for (const e of b.fixture.entretiens) {
+      e.data.participations[0].rapprochementsRefuses = [e.id === 'C' ? { type: 'locuteur', locuteurId: 'a' } : refus]
+      b.serveur.poser(`entretiens/${e.id}.json`, JSON.stringify(e.data))
+    }
+  }
+  const attendu = JSON.stringify((await b.service.lireDetails()).inventaire)
+  b.lectures()
+  const appliquer = () => b.service.appliquer(type === 'reprendreInformations'
+    ? { type, reference, source: { entretienId: 'B', participationId: 'local' }, choix: { pseudo: true, variables: [], remplacer: true }, attendu }
+    : type === 'ecarterRapprochement' ? { type, reference, cible: { entretienId: 'C', participationId: 'local' }, attendu }
+      : { type, reference, cible: refus, attendu })
+  return { ...b, appliquer }
+}
+
+for (const geste of gestesDetails) {
+  const cibles = geste === 'reprendreInformations' ? ['A'] : geste === 'ecarterRapprochement' ? ['A', 'C'] : ['A', 'B', 'C']
+  test.each([false, true])(`${geste}, natif=%s : seules les cibles sont réservées, relues et publiées`, async natif => {
+    const b = await bancDetails(natif, geste)
+    if (!cibles.includes('B')) b.sessions.push('B')
+    await b.appliquer()
+    expect(b.liste).toHaveBeenCalledTimes(2)
+    expect(b.puts().map(r => new URL(r.url).pathname.split('/').at(-1))).toEqual([...cibles.map(id => `${id}.json`), 'corpus.crp'])
+    expect(b.lectures().filter(n => /^[ABC]\.json$/.test(n!))).toEqual([...cibles, ...cibles].map(id => `${id}.json`))
+    for (const { id, data } of b.fixture.entretiens) {
+      const chemin = `entretiens/${id}.json`, contenu = b.serveur.contenuDe(chemin)!
+      if (!cibles.includes(id)) {
+        expect(contenu).toBe(JSON.stringify(data)); expect(b.miroir.has(chemin)).toBe(false)
+        continue
+      }
+      const p = structuredClone(data.participations[0])
+      if (geste === 'reprendreInformations') { p.pseudo = 'Pseudo B'; p.pseudoEtat = 'confirme' }
+      else p.rapprochementsRefuses = geste === 'ecarterRapprochement' ? [{ type: 'locuteur', locuteurId: id === 'A' ? 'b' : 'a' }] : []
+      expect(JSON.parse(contenu)).toEqual({ ...data, lastModified: expect.any(String), participations: [p] })
+    }
+  })
+
+  test(`${geste} : après une réponse perdue, la reprise ne renvoie pas le premier entretien`, async () => {
+    const b = await bancDetails(false, geste)
+    b.intercepter(async r => {
+      if (r.method === 'PUT' && b.cible(r, 'A')) { await b.serveur.fetch(r.clone()); throw new Error('Réponse perdue') }
+    })
+    await expect(b.appliquer()).rejects.toThrow('doit être vérifié')
+    const j = b.suivi(), repris = b.recreer()
+    b.intercepter(async () => undefined)
+    await repris.reconcilier(j.operationId)
+    expect(b.puts()).toHaveLength(1)
+    await repris.reprendre(j.operationId)
+    expect(repris.lireSuivi()).toBeNull()
+    expect(b.puts().filter(r => b.cible(r, 'A'))).toHaveLength(1)
+    for (const e of j.etapes) expect(b.serveur.contenuDe(e.chemin)).toBe(e.apres)
+  })
+
+  test(`${geste} : une distinction concurrente pendant la réservation interdit toute publication`, async () => {
+    const b = await bancDetails(false, geste)
+    const autre = structuredClone(b.fixture.entretiens[1].data)
+    autre.participations[0].rapprochementsRefuses = [{ type: 'locuteur', locuteurId: 'vide' }]
+    b.intercepter(async r => {
+      if (r.method === 'GET' && b.cible(r, 'A')) b.serveur.poser('entretiens/B.json', JSON.stringify(autre))
+    })
+    await expect(b.appliquer()).rejects.toThrow('changé')
+    expect(b.puts()).toEqual([]); expect(b.service.lireSuivi()).toBeNull()
+    expect(b.serveur.contenuDe('entretiens/B.json')).toBe(JSON.stringify(autre))
+  })
+}
+
+test('reprise d’informations : un champ déjà rempli sans accord de remplacement ne déclenche aucun envoi', async () => {
+  const b = bancAvecVersions()
+  const attendu = JSON.stringify((await b.service.lireDetails()).inventaire)
+  b.sessions.push('A', 'B')
+  await b.service.appliquer({ type: 'reprendreInformations', attendu,
+    reference: { entretienId: 'A', participationId: 'local' }, source: { entretienId: 'B', participationId: 'local' },
+    choix: { pseudo: true, variables: [], remplacer: false } })
+  expect(b.puts()).toEqual([])
+  expect(b.service.lireSuivi()).toBeNull()
+})
+
+test('reprise d’informations : si le droit de lecture de la source est incertain, la version en mémoire ne suffit pas', async () => {
+  const b = await bancDetails(false, 'reprendreInformations')
+  b.liste.mockResolvedValue(b.versions().map(v => ({ ...v, lectureAutorisee: v.chemin !== 'B.json' })))
+  b.intercepter(async r => {
+    if (r.method === 'GET' && b.cible(r, 'B')) return new Response(null, { status: 403 })
+  })
+  await expect(b.appliquer()).rejects.toThrow()
+  expect(b.puts()).toEqual([])
+  expect(b.lectures()).toContain('B.json')
+  expect(b.service.lireSuivi()).toBeNull()
+})
+
+test.each(['pseudo', 'note', 'illisible', 'transcription'] as const)('reprise d’informations : source modifiée pendant la réservation (%s)', async cas => {
+  const b = await bancDetails(false, 'reprendreInformations')
+  const autre = structuredClone(b.fixture.entretiens[1].data)
+  if (cas === 'pseudo') autre.participations[0].pseudo = 'Pseudo concurrent'
+  else if (cas === 'note') autre.notes![0].corps = 'Note modifiée'
+  else autre.annotations[0].auteur = 'Autre poste'
+  b.intercepter(async r => {
+    if (r.method === 'GET' && b.cible(r, 'A')) b.serveur.poser('entretiens/B.json', JSON.stringify(autre))
+    if (cas === 'illisible' && r.method === 'GET' && b.cible(r, 'B')) return new Response(null, { status: 403 })
+  })
+  if (cas === 'transcription') {
+    await b.appliquer()
+    expect(JSON.parse(b.serveur.contenuDe('entretiens/A.json')!).participations[0].pseudo).toBe('Pseudo B')
+  } else {
+    await expect(b.appliquer()).rejects.toThrow()
+    expect(b.puts()).toEqual([])
+  }
+  expect(b.serveur.contenuDe('entretiens/B.json')).toBe(JSON.stringify(autre))
+  expect(b.service.lireSuivi()).toBeNull()
+  expect(b.serveur.reservationDe('verrous/A.lock.json')).toBeUndefined()
+})
+
+async function bancCreationIdentites(natif: boolean, type: 'dissocierSelection' | 'individualiserSelection') {
+  const b = bancAvecVersions(natif)
+  const participations = ['B', 'A'].map(entretienId => ({ entretienId, participationId: 'local' }))
+  if (type === 'individualiserSelection') {
+    for (const e of b.fixture.entretiens.slice(0, 2)) {
+      e.data.participations[0].locuteurRef = null
+      b.serveur.poser(`entretiens/${e.id}.json`, JSON.stringify(e.data))
+    }
+  }
+  const attendu = JSON.stringify((await b.service.lireDetails()).inventaire)
+  b.lectures()
+  const appliquer = () => b.service.appliquer(type === 'dissocierSelection'
+    ? { type, locuteurId: 'a', participations: participations.slice(0, 1), attendu }
+    : { type, participations, attendu })
+  return { ...b, appliquer }
+}
+
+for (const geste of ['dissocierSelection', 'individualiserSelection'] as const) {
+  test.each([false, true])(`${geste}, natif=%s : les définitions précèdent les associations, seules les cibles sont relues`, async natif => {
+    const b = await bancCreationIdentites(natif, geste)
+    const dissocier = geste === 'dissocierSelection'
+    b.sessions.push('C')
+    const resultat = await b.appliquer()
+    expect(b.liste).toHaveBeenCalledTimes(2)
+    expect(b.puts().map(r => new URL(r.url).pathname.split('/').at(-1))).toEqual(['corpus.crp', 'A.json', 'B.json', 'corpus.crp'])
+    const definitions = JSON.parse(await b.puts()[0].clone().text()).locuteurs
+    const crees = Object.keys(definitions).filter(id => !Object.hasOwn(b.fixture.corpus.locuteurs, id))
+    expect(crees).toHaveLength(dissocier ? 1 : 2)
+    expect(resultat).toBe(dissocier ? 'a' : crees[0])
+    const a = JSON.parse(b.serveur.contenuDe('entretiens/A.json')!).participations[0]
+    const autre = JSON.parse(b.serveur.contenuDe('entretiens/B.json')!).participations[0]
+    expect(autre.locuteurRef).toBe(crees[0]); expect(a.locuteurRef).toBe(dissocier ? 'a' : crees[1])
+    if (dissocier) {
+      expect(a.rapprochementsRefuses).toEqual([{ type: 'locuteur', locuteurId: crees[0] }])
+      expect(autre.rapprochementsRefuses).toEqual([{ type: 'locuteur', locuteurId: 'a' }])
+    }
+    expect(b.lectures().filter(n => /^[ABC]\.json$/.test(n!))).toEqual(['A.json', 'B.json', 'A.json', 'B.json'])
+    expect(b.miroir.has('entretiens/C.json')).toBe(false)
+  })
+
+  test.each(['cible', 'association', 'note', 'illisible', 'transcription'] as const)(`${geste} : changement pendant la réservation (%s)`, async cas => {
+    const b = await bancCreationIdentites(false, geste)
+    const tiers = structuredClone(b.fixture.entretiens[cas === 'cible' ? 1 : 2])
+    if (cas === 'association') tiers.data.participations[0].locuteurRef = 'a'
+    else if (cas === 'note') tiers.data.notes![0].corps = 'Note modifiée'
+    else tiers.data.annotations[0].auteur = 'Autre poste'
+    const chemin = `entretiens/${tiers.id}.json`
+    b.intercepter(async r => {
+      if (r.method === 'GET' && b.cible(r, 'A') && b.liste.mock.calls.length === 1) b.serveur.poser(chemin, JSON.stringify(tiers.data))
+      if (cas === 'illisible' && r.method === 'GET' && b.cible(r, 'C')) return new Response(null, { status: 403 })
+    })
+    if (cas === 'transcription') {
+      await b.appliquer()
+      expect(b.puts()).toHaveLength(4)
+      expect(b.miroir.has(chemin)).toBe(false)
+      const definitions = JSON.parse(b.serveur.contenuDe('corpus.crp')!).locuteurs
+      const id = JSON.parse(b.serveur.contenuDe('entretiens/B.json')!).participations[0].locuteurRef
+      expect(definitions[id].nom).toBe('Alice B')
+    } else {
+      await expect(b.appliquer()).rejects.toThrow()
+      expect(b.puts()).toHaveLength(0)
+    }
+    expect(b.serveur.contenuDe(chemin)).toBe(JSON.stringify(tiers.data))
+    expect(b.service.lireSuivi()).toBeNull()
+    for (const nom of ['corpus', 'A', 'B']) expect(b.serveur.reservationDe(`verrous/${nom}.lock.json`)).toBeUndefined()
+  })
+}
+
 test('dissociation : définition publiée avant son association et ids stables après un arrêt', async () => {
   const b = banc()
   b.intercepter(async (r) => {

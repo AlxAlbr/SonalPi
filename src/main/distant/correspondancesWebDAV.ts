@@ -1,10 +1,11 @@
 import { exigerAbsenceDissociationWebDAV } from '../../shared/corpus/barriereDissociationWebDAV'
 import { randomUUID } from 'node:crypto'
 import type { CorpusStore } from '../corpusStore'
-import { ouvrirBilanWebDAV, type SourceBilanWebDAV } from './bilanAnonWebDAV'
+import { ouvrirBilanWebDAV, verifierLecturesReserveesWebDAV, type SourceBilanWebDAV } from './bilanAnonWebDAV'
 import type { ClientWebDAV } from '../webdav/client'
 import { ErreurHttp } from '../webdav/client'
 import type { VerrouProvider } from '../verrous/types'
+import { maintenirReservationsImport, type ReservationImport } from './reservationsImportWebDAV'
 import type { CorpusFichier, EntretienFichier } from '../../shared/format'
 import { FORMAT_VERSION } from '../../shared/format'
 import { appliquerImportCorrespondances, type SuiviImportCorrespondances } from '../../shared/corpus/importCorrespondances'
@@ -15,6 +16,7 @@ import { JournalCorrespondancesWebDAV, etagImportWebDAVFort, idImportWebDAVSain,
 
 type Preparation = ReturnType<TablesCorrespondance['consommerImport']>
 type Verrou = { provider: VerrouProvider; chemin: string }
+type LecturesImport = Map<string, SourceBilanWebDAV>
 interface Dependances {
   client: ClientWebDAV
   store: CorpusStore
@@ -109,15 +111,16 @@ export class CorrespondancesWebDAV {
         const corpus = this.decoderCorpus(sourceCorpus.contenu)
         exigerAbsenceDissociationWebDAV(corpus)
         if (empreinteCorrespondance(corpus) !== preparation.empreinteCorpus) throw new Error('Le corpus a changé depuis l’aperçu. Recalculez avant d’importer.')
-        const sources = new Map<string, { contenu: string; etag: string }>()
+        const lectures: LecturesImport = new Map()
         const entretiens: Record<string, EntretienFichier> = Object.create(null)
         for (const id of ids) {
           if (!Object.hasOwn(corpus.membership, id)) throw new Error('Un entretien cible ne fait plus partie du corpus.')
-          const source = await this.lire(`entretiens/${id}.json`)
+          const chemin = `entretiens/${id}.json`
+          const source = await this.lire(chemin, true)
           const data = this.decoderEntretien(source.contenu)
           if (empreinteCorrespondance(data) !== preparation.empreintesEntretiens[id]) throw new Error('Un entretien cible a changé depuis l’aperçu. Recalculez avant d’importer.')
           this.deps.store.adapterEntretienOperationTheme(structuredClone(data))
-          sources.set(id, source); entretiens[id] = data
+          lectures.set(chemin, source); entretiens[id] = data
         }
         const global = appliquerImportCorrespondances(corpus.reglesAnon ?? {}, preparation.lignes, preparation.choix, () => `reg-${randomUUID()}`)
         const apres = structuredClone(corpus)
@@ -128,18 +131,18 @@ export class CorrespondancesWebDAV {
           apres: definitionsModifiees ? this.serialiser(apres, sourceCorpus.contenu) : sourceCorpus.contenu,
           etagAvant: sourceCorpus.etag, etat: definitionsModifiees ? 'a-faire' : 'garde' }]
         for (const id of ids) {
-          const source = sources.get(id)!
+          const chemin = `entretiens/${id}.json`, source = lectures.get(chemin)!
           const modifie = local.apres[id]
-          fichiers.push({ chemin: `entretiens/${id}.json`, avant: source.contenu,
+          fichiers.push({ chemin, avant: source.contenu,
             apres: modifie ? this.serialiser({ ...modifie, lastModified: new Date(this.maintenant()).toISOString() }, source.contenu) : source.contenu,
             etagAvant: source.etag, etat: modifie ? 'a-faire' : 'garde' })
         }
         global.bilan.ignores -= new Set(preparation.choixCibles.map((c) => cibles.get(c.cibleId)!.ligneId)).size
         const j: JournalImportWebDAV = { version: 1, destination: empreinteCorrespondance(this.deps.client.config.baseUrl.replace(/\/+$/, '')),
           operationId: this.deps.operationId?.() ?? randomUUID(), fichiers, bilan: { ...global.bilan, entretiens: local.bilan }, termine: false }
-        await this.verifierPlan(j, false)
+        await this.verifierPlan(j, false, lectures)
         this.journal.ecrire(j)
-        return this.publier(j, renouveler, garantir)
+        return this.publier(j, lectures, renouveler, garantir)
       })
     } catch {
       this.refuserAvecSuivi()
@@ -150,15 +153,21 @@ export class CorrespondancesWebDAV {
     this.exigerLibre()
     if (confirmee !== true) throw new Error('Confirmez explicitement la reprise de cet import WebDAV.')
     const j = this.journal.lire()
+    if (!j) {
+      const bilan = this.journal.bilanCloture(operationId)
+      if (bilan) return bilan
+    }
     if (!j || j.operationId !== operationId) throw new Error('Import absent ou appartenant à une autre destination.')
     if (j.termine) return structuredClone(j.bilan)
     const ids = j.fichiers.slice(1).map((f) => /^entretiens\/(.+)\.json$/.exec(f.chemin)![1])
     this.enCours = true
     try {
       return await this.avecVerrous(ids, async (renouveler, garantir) => {
-        await this.verifierPlan(j, true)
+        // Une nouvelle réservation repart toujours des octets du serveur.
+        const lectures: LecturesImport = new Map()
+        await this.verifierPlan(j, true, lectures)
         this.journal.ecrire(j)
-        return this.publier(j, renouveler, garantir)
+        return this.publier(j, lectures, renouveler, garantir)
       })
     } catch (e) {
       this.refuserAvecSuivi(e)
@@ -171,10 +180,16 @@ export class CorrespondancesWebDAV {
     const motif = erreur instanceof RefusSourceImport || erreur instanceof RefusVerrouImport ? ` ${erreur.message}` : ''
     throw new Error(`Import WebDAV incomplet : ${suivi.confirmes} fichiers confirmés, ${suivi.restants} à reprendre${suivi.indeterminee ? ', dont une publication indéterminée' : ''}. Reprise explicite requise ; aucune compensation ni écrasement concurrent.${motif}`)
   }
-  private async verifierPlan(j: JournalImportWebDAV, reprise: boolean): Promise<void> {
-    const copie = structuredClone(j)
-    for (const f of copie.fichiers) {
-      const lecture = await this.lire(f.chemin)
+  private async verifierPlan(j: JournalImportWebDAV, reprise: boolean, lectures?: LecturesImport, cible?: string): Promise<void> {
+    // Une liste du dossier doit pouvoir remplacer au moins deux téléchargements.
+    const stables = j.fichiers.filter(f => f.chemin !== cible && lectures?.get(f.chemin)?.dateStable)
+    const verifier = !reprise && stables.length >= 2 ? await verifierLecturesReserveesWebDAV(this.deps.client) : undefined
+    // Ne reporter les nouvelles versions qu’après vérification de tout le lot.
+    const fichiers = j.fichiers.map(f => ({ ...f }))
+    const controler = async (f: FichierImportWebDAV) => {
+      const entretien = f.chemin.startsWith('entretiens/')
+      const stable = entretien && f.chemin !== cible ? verifier?.(f.chemin.slice('entretiens/'.length), lectures?.get(f.chemin)) : undefined
+      const lecture = stable ?? await this.lire(f.chemin, entretien && !!lectures)
       if (f.etat === 'confirme' || (reprise && f.etat === 'envoi' && lecture.contenu === f.apres)) {
         if (lecture.contenu !== f.apres) throw new RefusSourceImport('Un fichier déjà publié a changé ; aucun écrasement autorisé.')
         f.etat = 'confirme'
@@ -184,17 +199,21 @@ export class CorrespondancesWebDAV {
         if (reprise) f.etagAvant = lecture.etag
         if (f.etat === 'envoi') f.etat = 'a-faire'
       }
+      lectures?.set(f.chemin, lecture)
     }
-    copie.fichiers.forEach((f, index) => {
+    // Le catalogue et le fichier à envoyer sont toujours relus directement, la cible en dernier.
+    for (const f of fichiers) if (f.chemin !== cible) await controler(f)
+    if (cible) await controler(fichiers.find(f => f.chemin === cible)!)
+    fichiers.forEach((f, index) => {
       j.fichiers[index].etat = f.etat
       j.fichiers[index].etagAvant = f.etagAvant
     })
   }
-  private async publier(j: JournalImportWebDAV, renouveler: () => Promise<void>, garantir: () => void) {
+  private async publier(j: JournalImportWebDAV, lectures: LecturesImport, renouveler: (cible: string) => Promise<void>, garantir: () => void) {
     for (const f of j.fichiers) {
       if (f.etat === 'a-faire') {
-        await renouveler()
-        await this.verifierPlan(j, false)
+        await renouveler(f.chemin)
+        await this.verifierPlan(j, false, lectures, f.chemin)
         garantir()
         f.etat = 'envoi'
         this.journal.ecrire(j)
@@ -213,11 +232,13 @@ export class CorrespondancesWebDAV {
           if (relu.contenu !== f.apres) throw new Error('Publication non confirmée.')
           etag = relu.etag
         }
+        lectures.delete(f.chemin)
         f.etat = 'confirme'
         this.journal.ecrire(j)
         this.deps.miroir(f.chemin, f.apres, etag)
       } else if (f.etat === 'confirme') {
-        const relu = await this.lire(f.chemin)
+        // La reprise vient de comparer cette publication au plan, sous les mêmes réservations.
+        const relu = lectures.get(f.chemin)!
         this.deps.miroir(f.chemin, f.apres, relu.etag)
       }
     }
@@ -226,11 +247,13 @@ export class CorrespondancesWebDAV {
     this.journal.ecrire(j)
     return structuredClone(j.bilan)
   }
-  private async avecVerrous<T>(ids: string[], fn: (renouveler: () => Promise<void>, garantir: () => void) => Promise<T>): Promise<T> {
+  private async avecVerrous<T>(ids: string[], fn: (renouveler: (cible: string) => Promise<void>, garantir: () => void) => Promise<T>): Promise<T> {
     this.exigerSansSessions(ids)
-    const verrous: Array<Verrou & { echeance: number }> = []
+    const verrous: ReservationImport[] = []
+    const demandes = [{ ...this.deps.verrouCorpus(), cible: 'corpus.crp' },
+      ...ids.map(id => ({ ...this.deps.verrouEntretien(id), cible: `entretiens/${id}.json` }))]
     try {
-      for (const v of [this.deps.verrouCorpus(), ...ids.map((id) => this.deps.verrouEntretien(id))]) {
+      for (const v of demandes) {
         this.exigerSansSessions(ids)
         const debut = this.maintenant()
         const acquisition = await v.provider.acquerir(v.chemin)
@@ -238,13 +261,10 @@ export class CorrespondancesWebDAV {
         verrous.push({ ...v, echeance: debut + acquisition.dureeGarantieMs })
       }
       this.exigerSansSessions(ids)
-      return await fn(async () => {
-        for (const v of verrous) {
-          const debut = this.maintenant()
-          const battement = await v.provider.battre(v.chemin)
-          if (!battement.ok) throw new Error('Le verrou n’est plus garanti.')
-          v.echeance = debut + battement.dureeGarantieMs
-        }
+      let premier = true
+      return await fn(async cible => {
+        await maintenirReservationsImport(this.deps.client, verrous, cible, premier, () => this.maintenant())
+        premier = false
       }, () => {
         this.exigerSansSessions(ids)
         if (verrous.some((v) => this.maintenant() + 60_000 >= v.echeance)) throw new Error('Un verrou va expirer ; aucun PUT envoyé.')

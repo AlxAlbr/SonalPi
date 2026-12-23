@@ -27,22 +27,26 @@ export class CorrespondancesGitLab {
     return this.options.file.executer(() => this.lireBilan())
   }
 
-  /** Seul un premier bilan peut réutiliser les textes d’un bilan précédent. */
   lireBilan() {
     this.exigerReconcilie()
-    return this.lireSources(true)
+    return this.lireSources('apercu')
   }
 
-  /** Les reprises et les contrôles d’écriture relisent toujours toutes les sources. */
+  /** Les reprises relisent directement toutes les sources. */
   async lireInstantane(controlerJournal = true) {
     if (controlerJournal) this.exigerReconcilie()
-    return this.lireSources(false)
+    return this.lireSources('directe')
   }
 
-  private async lireSources(bilan: boolean): Promise<InstantaneOperationTheme & { sha: string; sourceCorpus: FichierGitLab }> {
+  /** Réinventorie les usages sans reprendre les choix ni les droits de l’aperçu. */
+  lireControle() {
+    return this.lireSources('controle')
+  }
+
+  private async lireSources(mode: 'apercu' | 'directe' | 'controle'): Promise<InstantaneOperationTheme & { sha: string; sourceCorpus: FichierGitLab }> {
     const { depot, destination } = this.options
     const sha = await depot.resoudreTete(destination.branche)
-    const cache = bilan ? await ouvrirBilanGitLab(this.options, sha, this.chemin('entretiens')) : undefined
+    const cache = mode === 'directe' ? undefined : await ouvrirBilanGitLab(this.options, sha, this.chemin('entretiens'), mode)
     const sourceCorpus = cache?.sourceCorpus ?? await this.lire('corpus.crp', sha)
     const corpus = this.decoderCorpus(sourceCorpus.contenu)
     let octets = Buffer.byteLength(sourceCorpus.contenu)

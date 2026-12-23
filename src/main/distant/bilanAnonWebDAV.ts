@@ -39,21 +39,31 @@ function correspond(source: SourceBilanWebDAV, version: Version | undefined): bo
   return !!version && source.etag === version.etag && (version.taille === undefined || version.taille === Buffer.byteLength(source.contenu))
 }
 
+function versionStable(source: SourceBilanWebDAV | undefined, version: Version | undefined) {
+  if (source?.dateStable && source.dateStable === version?.dernierModifie && correspond(source, version)) return { ...source }
+}
+
+/** Contrôle les lectures de la réservation en cours, indépendamment du cache des aperçus. */
+export async function verifierLecturesReserveesWebDAV(client: ClientWebDAV) {
+  const versions = await versionsLisibles(client)
+  return (nom: string, source: SourceBilanWebDAV | undefined) => {
+    const version = versions.get(nom)
+    if (version?.taille !== undefined) return versionStable(source, version)
+  }
+}
+
 /** Vérifie les textes publiés en mémoire avant une correction, sans relire le miroir de travail. */
 export async function verifierVersionsPublieesWebDAV(client: ClientWebDAV) {
   const precedent = bilans.get(client)
   if (!precedent?.size) return
   const versions = await versionsLisibles(client)
-  return (id: string, source = precedent.get(`${id}.json`)) => {
-    const version = versions.get(`${id}.json`)
-    if (source?.dateStable && source.dateStable === version?.dernierModifie && correspond(source, version)) return { ...source }
-  }
+  return (id: string, source = precedent.get(`${id}.json`)) => versionStable(source, versions.get(`${id}.json`))
 }
 
 /** Compare les versions du dossier, sans se fier à la seule version de corpus.crp. */
-export async function ouvrirBilanWebDAV(client: ClientWebDAV) {
-  const precedent = bilans.get(client)
-  const miroir = precedent?.size ? undefined : miroirs.get(client)
+export async function ouvrirBilanWebDAV(client: ClientWebDAV, lecture: 'ordinaire' | 'directe' | 'stable' = 'ordinaire') {
+  const precedent = lecture === 'directe' ? undefined : bilans.get(client)
+  const miroir = lecture === 'ordinaire' && !precedent?.size ? miroirs.get(client) : undefined
   let versions: ReturnType<MiroirWebDAV['versionsPourBilan']> | undefined
   try { versions = miroir?.versionsPourBilan() }
   catch { /* Sans manifeste fiable, seuls les téléchargements sont utilisables. */ }
@@ -67,6 +77,7 @@ export async function ouvrirBilanWebDAV(client: ClientWebDAV) {
       if (!distante) return
       const { etag, taille } = distante
       const source = precedent?.get(nom)
+      if (lecture === 'stable') return versionStable(source, distante)
       if (source && correspond(source, distante)) return { ...source }
       const chemin = `entretiens/${nom}`, locale = versions?.[chemin]
       if (!miroir || locale?.type !== 'webdav-etag' || locale.valeur !== etag || !locale.preuve) return

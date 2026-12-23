@@ -5,20 +5,18 @@ import { ecrirePrive, empreinte, lirePrive, MAX_OCTETS_JOURNAL, versionFichier }
 
 type ReferencePlan = { id: string; version: string; octets: number }
 type Suivi = { version: string; plan?: ReferencePlan; envoi: boolean; cloture?: string }
-type LotWebDAV = {
-  cibles: { id: string; avant: string; apres: string }[]
-  envoi?: { chemin: string; avant: string; apres: string }
-}
 
 /** Le plan contient les copies acceptées. Seule la progression est remplacée à chaque envoi. */
-export abstract class JournalAvecPlanWebDAV<Lot extends LotWebDAV, Plan extends object, Progression> {
+export abstract class JournalAvecPlanWebDAV<Lot extends object, Plan extends object, Progression> {
   readonly chemin: string
   private readonly suivis = new WeakMap<Lot, { suivi: Suivi; choix?: Plan }>()
-  private dernier?: Suivi
+  private dernier?: Suivi & { etatFinal?: Progression }
   constructor(private readonly dir: string, protected readonly destination: string,
-    private readonly base: string, private readonly nom: string) {
+    private readonly base: string, private readonly nom: string, private readonly plafond = MAX_OCTETS_JOURNAL) {
     this.chemin = join(dir, `${base}.json`)
   }
+  protected abstract envoiEnAttente(j: Lot): boolean
+  protected verifierAncien(_j: Lot): void {}
   protected abstract valider(j: Lot, verifierCopies: boolean): void
   protected abstract termine(j: Lot): boolean
   protected abstract creerPlan(j: Lot): Plan
@@ -37,42 +35,42 @@ export abstract class JournalAvecPlanWebDAV<Lot extends LotWebDAV, Plan extends 
   }
   /** Avant de rendre les droits, vérifier que les fichiers du dernier état durable sont toujours les mêmes. */
   envoiEnCours(): boolean {
-    if (!this.dernier) return !!this.lire()?.envoi
+    if (!this.dernier) this.lire()
+    if (!this.dernier) return false
     this.verifierVersion(this.dernier)
     return this.dernier.envoi
   }
   get operationCloturee() { return this.dernier?.cloture }
+  protected get etatFinal() { return this.dernier?.etatFinal }
   lire(): Lot | null {
     try {
       if (!existsSync(this.chemin) && !this.dernier) return null
       const version = versionFichier(this.chemin)
+      const octetsSuivi = statSync(this.chemin).size
+      if (octetsSuivi > this.plafond) throw new Error()
       const valeur = JSON.parse(lirePrive(this.chemin))
       let j: Lot, choix: Plan | undefined, plan: ReferencePlan | undefined
       if (valeur?.version === 1) {
         j = valeur
-        // L’ancien suivi rangeait les octets exacts de l’envoi aussi dans la cible.
-        if (j.envoi && j.envoi.chemin !== 'corpus.crp') {
-          const c = j.cibles.find(c => `entretiens/${c.id}.json` === j.envoi!.chemin)
-          if (!c || c.avant !== j.envoi.avant || c.apres !== j.envoi.apres) throw new Error()
-        }
+        this.verifierAncien(j)
       } else {
         const { controle, ...etat } = valeur
         if (etat.version !== 2 || etat.destination !== this.destination || empreinte(JSON.stringify(etat)) !== controle) throw new Error()
         if (etat.termine === true && !etat.envoi && etat.plan === '') {
-          this.dernier = { version, envoi: false, cloture: etat.operationId }
+          this.dernier = { version, envoi: false, cloture: etat.operationId, etatFinal: etat as Progression }
           this.verifierVersion(this.dernier)
           return null
         }
         const fichier = this.cheminPlan(etat.plan)
         plan = { id: etat.plan, version: versionFichier(fichier), octets: statSync(fichier).size }
-        if (plan.octets + statSync(this.chemin).size > MAX_OCTETS_JOURNAL) throw new Error()
+        if (plan.octets + octetsSuivi > this.plafond) throw new Error()
         const contenu = lirePrive(fichier)
         if (empreinte(contenu) !== plan.id) throw new Error()
         choix = JSON.parse(contenu) as Plan
         j = this.restaurer(choix, etat as Progression)
       }
       this.valider(j, true)
-      const suivi = { version, plan, envoi: !!j.envoi }
+      const suivi = { version, plan, envoi: this.envoiEnAttente(j) }
       this.verifierVersion(suivi)
       this.suivis.set(j, { suivi, choix })
       this.dernier = suivi
@@ -81,7 +79,7 @@ export abstract class JournalAvecPlanWebDAV<Lot extends LotWebDAV, Plan extends 
   }
   private serialiser(objet: unknown, octetsPlan = 0): string {
     const contenu = JSON.stringify(objet)
-    if (octetsPlan + Buffer.byteLength(contenu) > MAX_OCTETS_JOURNAL) throw new Error(`Le journal ${this.nom} dépasse 128 Mio.`)
+    if (octetsPlan + Buffer.byteLength(contenu) > this.plafond) throw new Error(`Le journal ${this.nom} dépasse ${this.plafond / 1024 ** 2} Mio.`)
     return contenu
   }
   /** L’ancien plan reste utilisable jusqu’au remplacement du suivi après un nouvel accord. */
@@ -92,7 +90,7 @@ export abstract class JournalAvecPlanWebDAV<Lot extends LotWebDAV, Plan extends 
       const precedent = this.lire()
       if (precedent && !this.termine(precedent)) throw new Error(`Un autre suivi ${this.nom} reste à terminer.`)
     }
-    if (nouvelAccord && (actif?.suivi.envoi || j.envoi)) throw new Error(`Un envoi ${this.nom} reste à vérifier.`)
+    if (nouvelAccord && (actif?.suivi.envoi || this.envoiEnAttente(j))) throw new Error(`Un envoi ${this.nom} reste à vérifier.`)
     const ancien = actif?.suivi.plan
     let plan = ancien, choix = actif?.choix
     this.valider(j, nouvelAccord || !choix)
@@ -124,7 +122,7 @@ export abstract class JournalAvecPlanWebDAV<Lot extends LotWebDAV, Plan extends 
       }
       throw e
     }
-    const suivi = { version: versionFichier(this.chemin), plan, envoi: !!j.envoi }
+    const suivi = { version: versionFichier(this.chemin), plan, envoi: this.envoiEnAttente(j) }
     this.suivis.set(j, { suivi, choix })
     this.dernier = suivi
     if (ancien && ancien.id !== plan?.id) this.supprimerPlan(ancien.id)
@@ -141,5 +139,22 @@ export abstract class JournalAvecPlanWebDAV<Lot extends LotWebDAV, Plan extends 
   private supprimerPlan(id: string) {
     try { rmSync(this.cheminPlan(id), { force: true }) }
     catch { /* Aucun suivi actif ne référence plus ce fichier. */ }
+  }
+}
+
+type LotPseudos = {
+  cibles: { id: string; avant: string; apres: string }[]
+  envoi?: { chemin: string; avant: string; apres: string }
+}
+
+export abstract class JournalPseudosAvecPlanWebDAV<Lot extends LotPseudos, Plan extends object, Progression>
+  extends JournalAvecPlanWebDAV<Lot, Plan, Progression> {
+  protected envoiEnAttente(j: Lot) { return !!j.envoi }
+  protected verifierAncien(j: Lot) {
+    // L’ancien suivi rangeait les octets exacts de l’envoi aussi dans la cible.
+    if (j.envoi && j.envoi.chemin !== 'corpus.crp') {
+      const c = j.cibles.find(c => `entretiens/${c.id}.json` === j.envoi!.chemin)
+      if (!c || c.avant !== j.envoi.avant || c.apres !== j.envoi.apres) throw new Error()
+    }
   }
 }

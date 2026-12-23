@@ -76,9 +76,9 @@ en une seule mise à jour après relecture du manifeste courant.
 Les aperçus suivants utilisent la mémoire sans relire ni contrôler les fichiers
 locaux tant que le cache reste disponible. Sans preuve, le service télécharge
 le fichier sans écraser la copie de travail. Une source distante manquante
-ou invalide bloque l’aperçu, sans repli local. Parmi les corrections de locuteurs,
-le renommage global, le regroupement et la suppression d’une identité vide depuis
-le corpus WebDAV réutilisent ces textes avant écriture.
+ou invalide bloque l’aperçu, sans repli local. Sur WebDAV, les corrections depuis
+le corpus, le rapprochement et le renommage global depuis un entretien peuvent
+réutiliser les textes vérifiés. La base de l’entretien ouvert reste lue directement.
 Les [renommages et retraits de pseudonymisation](../pseudonymisation/fournisseurs.md#webdav) partagent
 le contrôle des versions, mais pas la sélection des fichiers à relire.
 Les reprises conservent leurs contrôles propres.
@@ -127,8 +127,9 @@ existants. Les sessions locales ouvertes ou récupérables ne bloquent la correc
 que si leur entretien doit être modifié ; les opérations incompatibles restent bloquantes.
 Une nouvelle session ne peut pas contourner une correction en cours ou à reprendre.
 
-Pour un renommage global ou un regroupement depuis le corpus, deux inventaires
-du dossier encadrent la réservation des cibles. Le premier, sous protection du corpus, vérifie les droits,
+Lorsque le service réutilise les textes d’un aperçu pour modifier des entretiens,
+deux inventaires du dossier encadrent la réservation des cibles.
+Le premier, sous protection du corpus, vérifie les droits,
 les ETags forts et les tailles annoncées. Un texte en mémoire n’est réutilisable
 que si sa date de modification est également confirmée et si le GET d’origine
 a eu lieu après la seconde de modification (en-têtes serveur `Date` et `Last-Modified`).
@@ -145,6 +146,27 @@ transaction atomique sur le dossier. Le [retrait d’alias](../pseudonymisation/
 partage ces vérifications, mais compare toutes les données du bilan et ajoute un
 contrôle des usages avant de modifier le catalogue.
 
+Pour une dissociation, les entretiens qui gardent l’identité d’origine peuvent
+aussi être modifiés : ils enregistrent les distinctions réciproques. Le service
+réserve les fichiers réellement modifiés, pas seulement la sélection affichée.
+Si un autre entretien change pendant la réservation, le nouveau contrôle reprend
+les identifiants déjà préparés, dans l’ordre de la sélection. Les définitions sont
+publiées avant toute association ; la reprise utilise les copies du journal sans
+régénérer les identifiants. `individualiserSelection` suit le même protocole pour
+les commandes historiques et n’est pas proposé par l’interface corpus.
+
+Écarter un rapprochement inscrit la distinction dans les deux participations.
+Rétablir le rapprochement retire les refus correspondants dans les deux groupes,
+sans les fusionner ni effacer leurs autres distinctions.
+Les cibles sont les entretiens qui portent effectivement un refus à modifier.
+
+Pour `reprendreInformations`, la source reste en lecture seule, même si elle est
+ouverte sur un autre poste. Le second contrôle couvre aussi cette source : si
+son pseudonyme ou une note liée change, la confirmation ne vaut plus. Un simple
+changement de transcription hors cible est conservé. Seuls les champs choisis
+sont copiés, en respectant le choix de remplacement. Sans changement, aucun
+entretien n’est réservé et aucune donnée n’est publiée.
+
 Avant de retirer une identité, la réunion et la suppression d’un locuteur vide
 vérifient les participations et les rapprochements refusés de tous les membres.
 La réunion relit les entretiens publiés et contrôle à nouveau les versions des
@@ -153,8 +175,7 @@ aucun entretien. Les règles des cas sont vérifiées dans le corpus : la réuni
 les reporte sur l’identité conservée, la suppression refuse une identité utilisée.
 Si un usage apparaît ou si un membre devient illisible, la définition reste en
 place. À la reprise, tous les membres sont téléchargés avant le retrait, y compris
-ceux dont le journal ne conserve que les références. Les autres corrections de
-locuteurs et les sessions ne s’appuient pas sur cette optimisation.
+ceux dont le journal ne conserve que les références.
 
 Les GET initiaux fournissent ensemble les contenus et leurs ETags forts. Chaque PUT
 porte `If-Match` ; sa réponse fournit la version à utiliser pour une éventuelle étape
@@ -332,6 +353,10 @@ Electron réels** couvrent la vue commune, les notes contextualisées et la repr
 sans renvoi du succès. Leurs extensions vérifient aussi l’arrêt confirmé d’un lot
 partiel connu, sans annulation des étapes déjà acceptées.
 
+Sur chaque banc, deux essais réels supplémentaires couvrent les détails des locuteurs :
+reprendre une distinction après perte de réponse puis la retirer sans fusionner les
+identités, et copier un pseudonyme sans modifier la source réservée par un autre compte.
+
 Les tests simulés couvrent notamment les trois phases de dissociation avant et
 après acceptation, les ids stables, les modifications extérieures, la perte d’un
 droit, les sources invalides et les suivis illisibles. Les totaux des séries ciblées
@@ -351,12 +376,21 @@ service n’acquiert ni ne libère une seconde fois le droit de cet entretien. S
 renouvellement reste celui de la session ; les autres entretiens modifiés sont
 protégés dans l’ordre habituel, après le corpus.
 
-L’aperçu utilise la version publiée et le candidat local autorisé, sans publication.
-La confirmation vérifie encore cette base, applique le métier commun et fixe les
-candidats dans le suivi privé avant l’envoi. La création indépendante ne lit ni ne
-réserve les autres entretiens, même si d’autres éditions sont ouvertes. Le renommage
-et le rapprochement exigent un inventaire complet. Les éditions locales et les
-droits d’autres comptes ou postes ne bloquent que les entretiens modifiés.
+Les propositions de rapprochement viennent de la copie locale, sans requête réseau.
+La création indépendante et le changement de nom local ne lisent ni ne réservent
+les autres entretiens, même si d’autres éditions sont ouvertes.
+
+Le rapprochement explicite et le renommage global exigent un inventaire complet.
+L’aperçu y substitue la saisie autorisée de l’entretien ouvert sans la publier ni
+la placer dans le cache partagé. Après publication ordinaire de cette saisie,
+la correction relit directement l’entretien et compare son contenu et son ETag
+à la base de session. Les autres textes publiés peuvent être réutilisés sous les
+mêmes contrôles que depuis le corpus. Seules les autres cibles sont réservées ;
+un changement sur un autre fichier entraîne une nouvelle comparaison de l’inventaire.
+
+Si le rapprochement supprime une identité, un dernier contrôle vérifie que plus
+aucune voix ni distinction ne la cite. À la reprise, il relit tous les membres
+sans cache. Une simple association sans suppression n’exige pas cette étape.
 
 Après confirmation, le contenu et l’ETag deviennent la nouvelle base de session.
 Le renderer ne remplace que les champs attendus, sans recharger le document. Les
@@ -377,6 +411,11 @@ correspondent, sous son ETag. Un droit natif ne distingue pas deux postes du mê
 compte : il n’est jamais forcé par cette reprise automatique. S’il subsiste, la
 reprise reste bloquée jusqu’à sa libération ou son expiration. Après une correction
 terminée, de nouvelles saisies non publiées gardent leur récupération ordinaire.
+
+Les [mesures de session](../../../../test/dimensionnement/locuteursSession.test.ts)
+séparent l’aperçu de la confirmation et vérifient les lectures hors de l’entretien courant.
+Les [essais Nextcloud A/B](../../../../test/webdav/locuteursSession-nextcloud.test.ts)
+couvrent aussi la poursuite de la saisie et la reprise sans double envoi.
 
 Qualification ciblée : 167 tests sur neuf fichiers, dont 14 scénarios simulés de
 session et redémarrage ; quatre scénarios backend réels sur A et B ; deux parcours
