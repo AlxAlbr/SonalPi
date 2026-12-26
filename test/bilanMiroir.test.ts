@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { ClientWebDAV } from '../src/main/webdav/client'
 import { MiroirWebDAV } from '../src/main/distant/miroirWebDAV'
 import { ouvrirBilanWebDAV, verifierVersionsPublieesWebDAV } from '../src/main/distant/bilanAnonWebDAV'
-import { ouvrirBilanGitLab } from '../src/main/gitlab/bilanGitLab'
+import { MAX_OCTETS_BILAN, noterEntretienConfirmeGitLab, ouvrirBilanGitLab } from '../src/main/gitlab/bilanGitLab'
 import { empreinteBlobMigration } from '../src/main/gitlab/suiviMigration'
 import { ServeurWebDAVMemoire } from './webdav/serveurWebdavMemoire'
 import { corpusDistantValide, entretienDistantValide } from './webdav/fixturesCorpusDistant'
@@ -136,6 +136,34 @@ test('GitLab : le contrôle ignore le miroir et revérifie l’arbre même au m�
   inventorierBlobs.mockRejectedValueOnce(new Error('Accès refusé'))
   expect((await controle()).retrouver('e1')).toBeUndefined()
   expect(readFileSync(fichier, 'utf8')).toBe(saisie)
+})
+
+test('GitLab : une publication confirmée ne change pas un bilan ouvert et ne vaut pas preuve pour le suivant', async () => {
+  const versions = new Map([['e1.json', empreinteBlobMigration(publie)]])
+  const options = { depot: Object.assign(new DepotMemoire(), { inventorierBlobs: async () => versions }) }
+  const ouvrir = () => ouvrirBilanGitLab(options, 'depart', 'entretiens')
+  const initial = await ouvrir()
+  initial.noter('e1', { contenu: publie, blobId: versions.get('e1.json') })
+  initial.terminer({ chemin: 'corpus.crp', contenu: '{}', commitId: 'depart', executable: false }, 1, Buffer.byteLength(publie) + 2)
+  const enCours = await ouvrir(), nouveau = `${publie} `
+  noterEntretienConfirmeGitLab(options, 'e1', nouveau)
+  expect(enCours.retrouver('e1')?.contenu).toBe(publie)
+  const retour = await ouvrir()
+  expect(retour.sourceCorpus).toBeUndefined()
+  expect(retour.retrouver('e1')).toBeUndefined()
+  versions.set('e1.json', empreinteBlobMigration(nouveau))
+  expect((await ouvrir()).retrouver('e1')?.contenu).toBe(nouveau)
+  versions.clear()
+  expect((await ouvrir()).retrouver('e1')).toBeUndefined()
+})
+
+test('GitLab : une publication confirmée ne fait pas dépasser la borne du bilan', async () => {
+  const options = { depot: new DepotMemoire() }
+  const bilan = await ouvrirBilanGitLab(options, 'depart', 'entretiens')
+  bilan.noter('e1', { contenu: publie })
+  bilan.terminer({ chemin: 'corpus.crp', contenu: '{}', commitId: 'depart', executable: false }, 1, MAX_OCTETS_BILAN)
+  noterEntretienConfirmeGitLab(options, 'e1', `${publie} `)
+  expect((await ouvrirBilanGitLab(options, 'depart', 'entretiens')).retrouver('e1')?.contenu).toBe(publie)
 })
 
 test('GitLab : seul le contenu exact confirmé par l’arbre du commit peut remplacer une lecture', async () => {

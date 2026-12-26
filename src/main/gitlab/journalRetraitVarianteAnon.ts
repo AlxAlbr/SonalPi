@@ -1,10 +1,8 @@
-import { existsSync, openSync, closeSync, fsyncSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { FORMAT_VERSION, type CorpusFichier, type EntretienFichier } from '../../shared/format'
 import { preparerRetraitVarianteAnon, type BilanRetraitVarianteAnon, type DemandeRetraitVarianteAnon } from '../../shared/corpus/retraitVarianteAnon'
 import { empreinteCorrespondance } from '../tablesCorrespondance'
-import { synchroniserDossier } from '../synchronisationDossier'
+import { JournalRetraitGitLab, verifierEnvoiRetrait } from './journalRetraitAnon'
 
 export interface CibleRetraitVarianteGitLab {
   id: string; avant: EntretienFichier; apres: EntretienFichier; bilan: BilanRetraitVarianteAnon
@@ -22,7 +20,6 @@ export interface LotRetraitVarianteGitLab {
 }
 export const empreinteDestinationRetraitVarianteGitLab = (id: string, branche: string, racine: string) =>
   createHash('sha256').update(`${id}\0${branche}\0${racine}`).digest('hex')
-const MAX_OCTETS = 128 * 1024 * 1024
 const idSain = (s: unknown): s is string => typeof s === 'string' && !!s.trim() && !/[/\\\0]/.test(s) && s !== '.' && s !== '..'
 const operationSaine = (s: unknown): s is string => typeof s === 'string' && /^retrait-variante-[a-zA-Z0-9_-]{1,160}$/.test(s)
 const egaux = (a: unknown, b: unknown) => a === undefined || b === undefined ? a === b : empreinteCorrespondance(a) === empreinteCorrespondance(b)
@@ -30,27 +27,12 @@ export const barriereRetraitGitLab = (j: LotRetraitVarianteGitLab) => ({ operati
   pseudoRetire: j.demande.pseudoRetire, pseudoConserve: j.demande.pseudoConserve })
 
 /** Conserve le seul remplacement consenti et ses preuves, sans restaurer les choix anciens. */
-export class JournalRetraitVarianteAnonGitLab {
-  private readonly fichier: string
-  constructor(dir: string, private readonly destination: string, private readonly racine: string) { this.fichier = join(dir, '.retrait-variante-anon-gitlab.json') }
-  lire(): LotRetraitVarianteGitLab | null {
-    if (!existsSync(this.fichier)) return null
-    try {
-      if (statSync(this.fichier).size > MAX_OCTETS) throw new Error()
-      const j = JSON.parse(readFileSync(this.fichier, 'utf8')) as LotRetraitVarianteGitLab
-      this.valider(j); return j
-    } catch { throw new Error('Le journal de retrait de variante GitLab est invalide ou illisible. Aucun écrasement autorisé.') }
+export class JournalRetraitVarianteAnonGitLab extends JournalRetraitGitLab<LotRetraitVarianteGitLab> {
+  constructor(dir: string, destination: string, private readonly racine: string) {
+    super(dir, destination, '.retrait-variante-anon-gitlab', 'de retrait de variante')
   }
-  ecrire(j: LotRetraitVarianteGitLab): void {
-    this.valider(j)
-    const contenu = JSON.stringify(j)
-    if (Buffer.byteLength(contenu) > MAX_OCTETS) throw new Error('Le journal de retrait de variante dépasse 128 Mio.')
-    const temporaire = `${this.fichier}.${randomUUID()}.tmp`, fd = openSync(temporaire, 'wx', 0o600)
-    try { writeFileSync(fd, contenu, 'utf8'); fsyncSync(fd) } finally { closeSync(fd) }
-    renameSync(temporaire, this.fichier)
-    synchroniserDossier(dirname(this.fichier))
-  }
-  private valider(j: LotRetraitVarianteGitLab): void {
+  protected termine(j: LotRetraitVarianteGitLab) { return j.varianteRetiree && j.miroirComplet }
+  protected valider(j: LotRetraitVarianteGitLab, verifierCopies: boolean): void {
     if (!j || j.version !== 1 || j.destination !== this.destination || !operationSaine(j.operationId)
       || !idSain(j.demande?.regleAvant?.id) || j.corpusAvant?.formatVersion !== FORMAT_VERSION
       || j.corpusAvant.suppressionAnon !== undefined || j.corpusAvant.dissociationAnon !== undefined || j.corpusAvant.retraitVarianteAnon !== undefined
@@ -60,10 +42,12 @@ export class JournalRetraitVarianteAnonGitLab {
       || !Array.isArray(j.nouvellesCibles) || !j.nouvellesCibles.every(idSain) || new Set(j.nouvellesCibles).size !== j.nouvellesCibles.length
       || (j.motif !== undefined && typeof j.motif !== 'string')) throw new Error()
     if (!Object.keys(j.corpusAvant.membership).every(idSain)) throw new Error()
-    const final = preparerRetraitVarianteAnon({ ...structuredClone(j.corpusAvant), membership: {} }, [], j.demande).corpusApres
+    const final = verifierCopies || j.publication?.phase === 'retrait'
+      ? preparerRetraitVarianteAnon({ ...structuredClone(j.corpusAvant), membership: {} }, [], j.demande).corpusApres : undefined
     for (const c of j.cibles) {
       if (!idSain(c.id) || !Object.hasOwn(j.corpusAvant.membership, c.id) || !['a-faire', 'confirme', 'retire'].includes(c.etat)
         || (c.etat === 'confirme' && !j.barriereConfirmee) || (c.motif !== undefined && typeof c.motif !== 'string')) throw new Error()
+      if (!verifierCopies) continue
       const corpus = { ...structuredClone(j.corpusAvant), membership: { [c.id]: j.corpusAvant.membership[c.id] } }
       const plan = preparerRetraitVarianteAnon(corpus, [{ id: c.id, titre: c.id, data: c.avant }], j.demande), attendu = plan.entretiens[0]?.apres
       if (!attendu || typeof c.apres?.lastModified !== 'string' || !Number.isFinite(Date.parse(c.apres.lastModified))
@@ -80,7 +64,8 @@ export class JournalRetraitVarianteAnonGitLab {
     const data = JSON.parse(p.contenu)
     if (p.phase === 'entretien') {
       const c = j.cibles.find((c) => c.id === p.id)
-      if (!j.barriereConfirmee || !c || c.etat !== 'a-faire' || p.corpusAvant !== undefined || !egaux(data, c.apres)) throw new Error()
+      if (!j.barriereConfirmee || !c || c.etat !== 'a-faire' || p.corpusAvant !== undefined) throw new Error()
+      verifierEnvoiRetrait(c, data)
       return
     }
     if (p.id !== undefined || p.corpusAvant?.formatVersion !== FORMAT_VERSION || p.corpusAvant.dissociationAnon !== undefined || p.corpusAvant.suppressionAnon !== undefined
@@ -90,7 +75,7 @@ export class JournalRetraitVarianteAnonGitLab {
       if (j.barriereConfirmee || attendu.retraitVarianteAnon !== undefined) throw new Error()
       attendu.retraitVarianteAnon = barriereRetraitGitLab(j)
     } else {
-      if (!j.barriereConfirmee || j.cibles.some((c) => c.etat === 'a-faire') || j.nouvellesCibles.length || !egaux(attendu.retraitVarianteAnon, barriereRetraitGitLab(j))) throw new Error()
+      if (!final || !j.barriereConfirmee || j.cibles.some((c) => c.etat === 'a-faire') || j.nouvellesCibles.length || !egaux(attendu.retraitVarianteAnon, barriereRetraitGitLab(j))) throw new Error()
       attendu.reglesAnon[j.demande.regleAvant.id] = structuredClone(final.reglesAnon[j.demande.regleAvant.id])
       delete attendu.retraitVarianteAnon
     }

@@ -1,5 +1,7 @@
+import { createHash } from 'node:crypto'
 import {
   type ActionCommitGitLab,
+  type GardeFichierGitLab,
   type DepotCommitsGitLab,
   type FichierGitLab,
 } from '../../src/main/gitlab/bailGitLab'
@@ -64,10 +66,10 @@ export class DepotMemoire implements DepotCommitsGitLab {
     return fichier ? { chemin, ...fichier } : null
   }
 
-  async lireGardeFichier(chemin: string, _ref?: string) {
+  async lireGardeFichier(chemin: string, _ref?: string): Promise<GardeFichierGitLab | null> {
     const fichier = this.fichiers.get(chemin)
     return fichier
-      ? { commitId: fichier.commitId, executable: fichier.executable }
+      ? { commitId: fichier.commitId, executable: fichier.executable, sha256: createHash('sha256').update(fichier.contenu).digest('hex') }
       : null
   }
 

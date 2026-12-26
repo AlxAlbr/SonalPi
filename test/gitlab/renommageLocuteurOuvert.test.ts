@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -19,9 +19,10 @@ import type { InventaireIdentitesLocuteurs } from '../../src/shared/corpus/inven
 import { verifierRelectureRenommage } from '../../src/shared/entretien/renommageGlobal'
 import { fixtureLocuteursDistants } from '../fixtures/locuteursDistants'
 import { DepotMemoire } from './depotMemoire'
+import { empreinteBlobMigration } from '../../src/main/gitlab/suiviMigration'
 
 const dossiers: string[] = []
-afterEach(() => { for (const d of dossiers.splice(0)) rmSync(d, { recursive: true, force: true }) })
+afterEach(() => { vi.restoreAllMocks(); for (const d of dossiers.splice(0)) rmSync(d, { recursive: true, force: true }) })
 const reference = { entretienId: 'A', participationId: 'local' }
 const commande = (inventaire: InventaireIdentitesLocuteurs) => ({ type: 'renommerGlobal' as const, locuteurId: 'a', nom: 'Alice renommée', attendu: JSON.stringify(inventaire) })
 
@@ -148,6 +149,98 @@ test('rapprochement en session : une seule publication complète, source conserv
   const suite = b.lire('A'); suite.notes![0].corps = 'Après réunion'
   await b.sauvegarder(suite); expect(await b.contexte.publierEntretien('A')).toEqual({ ok: true })
   expect(JSON.parse((await b.depot.lireFichier('entretiens/A.json'))!.contenu).notes[0].corps).toBe('Après réunion')
+  await b.contexte.fermerEntretien('A')
+})
+
+async function preparerRapprochement(sansIdentiteSource = false) {
+  const b = banc(), { depot, contexte } = b
+  if (sansIdentiteSource) {
+    const source = b.lire('C')
+    source.participations[0].locuteurRef = null
+    depot.modifierHorsProtocole('entretiens/C.json', JSON.stringify(source))
+    writeFileSync(join(b.dir, 'entretiens/C.json'), JSON.stringify(source))
+  }
+  const arbre = vi.fn(async (_dossier: string, _sha: string) => new Map(b.f.entretiens.map(({ id }) =>
+    [`${id}.json`, empreinteBlobMigration(depot.fichiers.get(`entretiens/${id}.json`)!.contenu)])))
+  Object.assign(depot, { inventorierBlobs: arbre })
+  await contexte.ouvrirEntretienPourEdition('A')
+  const inventaire = await contexte.inventaireLocuteursDepuisEntretien(reference)
+  const demande = { ...reference, source: { entretienId: 'C', participationId: 'local' }, attendu: JSON.stringify(inventaire) }
+  const rapprocher = () => contexte.rapprocherLocuteurDepuisEntretien(demande)
+  const lectures = vi.spyOn(depot, 'lireFichier'), gardes = vi.spyOn(depot, 'lireGardeFichier')
+  const textes = () => lectures.mock.calls.filter(([p]) => p.startsWith('entretiens/'))
+  arbre.mockClear()
+  return { ...b, arbre, gardes, textes, rapprocher }
+}
+
+test('rapprochement : relecture directe de la session même sans saisie, autres textes vérifiés au même commit', async () => {
+  const b = await preparerRapprochement(), session = b.sessions.get('entretiens/A.json')!, droit = session.droit()
+  const apres = await b.rapprocher()
+  const sha = b.arbre.mock.calls[0][1]
+  expect(b.textes()).toEqual([['entretiens/A.json', sha], ['entretiens/A.json', 'main']])
+  expect(b.gardes.mock.calls).toEqual([['entretiens/B.json', sha], ['entretiens/C.json', sha]])
+  expect(session.droit()).toBe(droit); expect(b.donnees()).toHaveLength(1)
+  expect(apres.participations[0].locuteurRef).toBe('b'); expect(b.lire('B').participations[0].locuteurRef).toBe('b')
+  expect(b.lire('C')).toEqual(b.f.entretiens[2].data)
+  await b.contexte.fermerEntretien('A')
+})
+
+test('association sans retrait d’identité : seule la source à modifier demande une garde supplémentaire', async () => {
+  const b = await preparerRapprochement(true), avant = b.lire('A')
+  expect(await b.rapprocher()).toEqual(avant)
+  expect(b.gardes.mock.calls).toEqual([['entretiens/C.json', b.arbre.mock.calls[0][1]]])
+  expect(b.lire('C').participations[0].locuteurRef).toBe('a')
+  expect(b.donnees()[0].actions.some(a => a.file_path === 'entretiens/B.json')).toBe(false)
+  await b.contexte.fermerEntretien('A')
+})
+
+test.each(['A', 'B', 'C'])('rapprochement : changement concurrent de %s depuis la confirmation', async id => {
+  const b = await preparerRapprochement(), chemin = `entretiens/${id}.json`
+  const data = b.lire(id); data.participations[0].pseudo = 'Autre poste'
+  b.depot.modifierHorsProtocole(chemin, JSON.stringify(data))
+  await expect(b.rapprocher()).rejects.toThrow(id === 'A' ? 'version publiée' : 'ont changé')
+  expect(b.textes().map(([p]) => p)).toEqual([...new Set(['entretiens/A.json', chemin])])
+  expect(b.donnees()).toEqual([]); expect(b.gardes).not.toHaveBeenCalled()
+  expect(JSON.parse(b.depot.fichiers.get(chemin)!.contenu)).toEqual(data)
+  await b.contexte.fermerEntretien('A')
+})
+
+test('rapprochement : sans arbre, relecture complète et aucune seconde demande de garde', async () => {
+  const b = await preparerRapprochement()
+  b.arbre.mockRejectedValueOnce(new Error('Arbre indisponible'))
+  await b.rapprocher()
+  expect(b.textes().map(([p]) => p)).toEqual(['A', 'B', 'C', 'A'].map(id => `entretiens/${id}.json`))
+  expect(b.gardes).not.toHaveBeenCalled(); expect(b.donnees()).toHaveLength(1)
+  await b.contexte.fermerEntretien('A')
+})
+
+test('rapprochement : une référence ajoutée hors cible après contrôle empêche le retrait', async () => {
+  const b = await preparerRapprochement(), tiers = b.lire('C')
+  tiers.participations[0].rapprochementsRefuses = [{ type: 'locuteur', locuteurId: 'a' }]
+  b.depot.avantCommit = actions => {
+    if (actions.some(a => a.file_path === 'entretiens/A.json')) b.depot.modifierHorsProtocole('entretiens/C.json', JSON.stringify(tiers))
+  }
+  await expect(b.rapprocher()).rejects.toThrow('a changé')
+  expect(b.donnees()).toEqual([]); expect(b.lire('A').participations[0].locuteurRef).toBe('a')
+  expect(JSON.parse(b.depot.fichiers.get('entretiens/C.json')!.contenu)).toEqual(tiers)
+  await b.contexte.fermerEntretien('A')
+})
+
+test('rapprochement accepté sans réponse : reconnaissance à la fermeture sans deuxième publication', async () => {
+  const b = await preparerRapprochement()
+  b.depot.avantCommit = actions => {
+    if (actions.some(a => a.file_path === 'entretiens/A.json')) {
+      b.depot.echouerApresAccepter(new Error('Réponse perdue')); b.depot.rendreCommitsIllisibles()
+    }
+  }
+  await expect(b.rapprocher()).rejects.toThrow('confirmée')
+  expect(b.sessions.get('entretiens/A.json')!.etat().etat).toBe('degrade')
+  expect(b.lire('A').participations[0].locuteurRef).toBe('a')
+  b.depot.avantCommit = () => {}; b.depot.rendreCommits()
+  await expect(b.contexte.fermerEntretien('A')).resolves.toEqual({ fermee: true })
+  const r = await b.contexte.ouvrirEntretienPourEdition('A')
+  expect(r.ok && r.data.participations[0].locuteurRef).toBe('b')
+  expect(b.donnees()).toHaveLength(1); expect(b.journal.lister()).toEqual([])
   await b.contexte.fermerEntretien('A')
 })
 

@@ -12,6 +12,7 @@ import { MARGE_RENOUVELLEMENT_GITLAB_MS } from './parametresSession'
 import { MAX_ACTIONS_PUBLICATION, verifierBornesAnticipees, type ActionPlanGitLab } from './publication'
 import { ReconciliateurPublicationGitLab } from './journalPublication'
 import { verifierReferencesDefinitions } from './referencesDefinitions'
+import { ErreurSuiviRetraitGitLab } from './journalRetraitAnon'
 import { empreinteDestinationSuppressionGitLab, JournalSuppressionAnonGitLab, type LotSuppressionGitLab, type PublicationSuppressionGitLab } from './journalSuppressionAnon'
 
 export interface ApercuSuppressionGitLab extends ApercuSuppressionAnon { lecture: 'gitlab'; ciblesRetirees: string[] }
@@ -123,12 +124,12 @@ export class SuppressionsAnonGitLab {
         if (source && !source.ok) throw new Error('Source acquise indisponible.')
         if (source?.ok) this.options.store.installerEntretienDistant(c.id, source.avant)
       }
-      j.miroirComplet = true; delete j.motif
-      this.journal.ecrire(j); this.miroirIncomplet = false
     } catch {
       j.miroirComplet = false; this.miroirIncomplet = true; this.journal.ecrire(j)
       throw new Error('Le miroir de suppression reste incomplet. Relisez le suivi sans rejouer.')
     }
+    j.miroirComplet = true; delete j.motif
+    this.journal.ecrire(j); this.miroirIncomplet = false
   }
   private corpusDePreparation(corpus: CorpusFichier): CorpusFichier {
     const copie = structuredClone(corpus)
@@ -167,7 +168,7 @@ export class SuppressionsAnonGitLab {
       this.enCours = true
       try {
         await this.avecBail('corpus.crp', async (droit) => {
-          const frais = await this.lecteur.lireInstantane(false)
+          const frais = await this.lecteur.lireControleRetrait(!!p.reprise)
           if (!egaux(frais.corpus, p.instantane.corpus)) throw new Error('Le corpus a changé depuis l’aperçu. Recalculez la suppression.')
           if (j) this.verifierCorpus(j, frais.corpus)
           else exigerAbsenceSuppressionAnon(frais.corpus)
@@ -188,7 +189,7 @@ export class SuppressionsAnonGitLab {
             j.cibles.push({ ...structuredClone(e), bilan: plan.bilan, etat: 'a-faire' })
           }
           j.nouvellesCibles = []; delete j.motif
-          this.journal.ecrire(j)
+          this.journal.ecrire(j, true)
           if (!j.barriereConfirmee) {
             const apres = structuredClone(frais.corpus)
             apres.suppressionAnon = { operationId: j.operationId, regleId: j.demande.regleId }
@@ -207,22 +208,24 @@ export class SuppressionsAnonGitLab {
               if (!Object.hasOwn(corpus.membership, cible.id)) throw new Error('L’entretien ne fait plus partie du corpus. Recalculez la reprise.')
               const source = await this.lire(`entretiens/${cible.id}.json`, sha)
               if (!egaux(JSON.parse(source.contenu), cible.avant)) throw new Error('L’entretien a changé. Recalculez la reprise sans écraser ses modifications.')
-              cible.apres.lastModified = new Date(this.maintenant()).toISOString()
-              verifierReferencesDefinitions(cible.apres, corpus, cible.avant)
+              const apres = { ...cible.apres, lastModified: new Date(this.maintenant()).toISOString() }
+              verifierReferencesDefinitions(apres, corpus, cible.avant)
               await this.maintenir(droitCorpus); this.exigerSansSession(cible.id)
-              await this.publier(j!, { phase: 'entretien', id: cible.id, chemin: source.chemin, contenu: JSON.stringify(cible.apres, null, 2) }, [
-                { action: 'update', chemin: source.chemin, commitId: source.commitId, contenu: JSON.stringify(cible.apres, null, 2) },
+              const contenu = JSON.stringify(apres, null, 2)
+              await this.publier(j!, { phase: 'entretien', id: cible.id, chemin: source.chemin, contenu }, [
+                { action: 'update', chemin: source.chemin, commitId: source.commitId, contenu },
                 { action: 'garde', chemin: corpusSource.chemin, commitId: corpusSource.commitId, executable: corpusSource.executable },
               ], droit, droitCorpus)
             }))
           } catch (e) {
-            if (j!.publication || this.miroirIncomplet) throw e
+            if (e instanceof ErreurSuiviRetraitGitLab || j!.publication || this.miroirIncomplet) throw e
             cible.motif = e instanceof Error ? e.message : 'Entretien indisponible.'
             this.journal.ecrire(j!)
           }
         }
         await this.avecBail('corpus.crp', async (droit) => {
-          const final = await this.lecteur.lireInstantane(false)
+          const acquis = j!.cibles.filter(c => c.etat === 'confirme').map(c => c.id)
+          const final = await this.lecteur.lireControleRetrait(!!p.reprise, acquis)
           this.verifierCorpus(j!, final.corpus); this.verifierAcquis(j!, final)
           const controle = inventorierSuppressionAnon(this.corpusDePreparation(final.corpus), sources(final), j!.demande)
           j!.nouvellesCibles = controle.entretiens.filter((e) => e.annotations && !j!.cibles.some((c) => c.id === e.id && c.etat === 'a-faire')).map((e) => e.id)
@@ -232,18 +235,13 @@ export class SuppressionsAnonGitLab {
           }
           const apres = structuredClone(final.corpus)
           delete apres.reglesAnon[j!.demande.regleId]; delete apres.suppressionAnon
-          const gardes: ActionPlanGitLab[] = []
-          for (const c of j!.cibles.filter((c) => c.etat === 'confirme' && Object.hasOwn(final.corpus.membership, c.id))) {
-            const source = await this.lire(`entretiens/${c.id}.json`, final.sha), attendu = final.entretiens.find((e) => e.id === c.id)
-            if (!attendu?.ok || !egaux(JSON.parse(source.contenu), attendu.avant)) throw new Error('Une source du contrôle final a changé. Aucun retrait de règle autorisé.')
-            gardes.push({ action: 'garde', chemin: source.chemin, commitId: source.commitId, executable: source.executable })
-          }
+          const gardes = final.gardesFinales()
           await this.publier(j!, { phase: 'retrait', chemin: final.sourceCorpus.chemin, corpusAvant: final.corpus, contenu: JSON.stringify(apres, null, 2) },
             [{ action: 'update', chemin: final.sourceCorpus.chemin, commitId: final.sourceCorpus.commitId, contenu: JSON.stringify(apres, null, 2) }, ...gardes], droit)
         })
         return this.bilan(j!)
       } catch (e) {
-        if (!j) throw e
+        if (e instanceof ErreurSuiviRetraitGitLab || !j) throw e
         j.motif = this.miroirIncomplet ? 'Les changements sont enregistrés mais votre copie reste à actualiser.'
           : j.publication ? 'Le serveur n’a pas confirmé le résultat. Relisez le suivi avant de continuer.'
             : e instanceof Error ? e.message : 'La suppression reste incomplète.'
@@ -288,6 +286,7 @@ export class SuppressionsAnonGitLab {
   private exigerDisponible(): void { this.exigerPublicationLibre(); this.exigerMiroirComplet() }
   private exigerLot(id: string): LotSuppressionGitLab {
     const j = this.journal.lire()
+    if (!j && this.journal.operationCloturee === id) throw new Error('La règle est déjà retirée. Aucun nouvel envoi nécessaire.')
     if (!j || j.operationId !== id) throw new Error('La suppression n’existe plus.')
     return j
   }
@@ -317,8 +316,8 @@ export class SuppressionsAnonGitLab {
       if (p.phase === 'entretien') this.options.store.installerEntretienDistant(p.id!, JSON.parse(p.contenu))
       else this.options.store.appliquerTransactionFichiers({ operation: 'remplacement', id: `miroir-${p.operationId}`,
         corpusAvant: this.options.store.ouvrir(), corpusApres: JSON.parse(p.contenu), entretiens: [] })
-      j.miroirComplet = true; this.journal.ecrire(j); this.miroirIncomplet = false
     } catch { throw new Error('Les changements sont enregistrés mais le miroir reste incomplet.') }
+    j.miroirComplet = true; this.journal.ecrire(j); this.miroirIncomplet = false
   }
   private async reconcilier(j: LotSuppressionGitLab): Promise<void> {
     const p = j.publication!, publications = this.options.journal!, entree = publications.lireSiPresent(p.operationId)

@@ -11,6 +11,7 @@ import { MARGE_RENOUVELLEMENT_GITLAB_MS } from './parametresSession'
 import { MAX_ACTIONS_PUBLICATION, verifierBornesAnticipees, type ActionPlanGitLab } from './publication'
 import { ReconciliateurPublicationGitLab } from './journalPublication'
 import { verifierReferencesDefinitions } from './referencesDefinitions'
+import { ErreurSuiviRetraitGitLab } from './journalRetraitAnon'
 import { empreinteDestinationDissociationGitLab, JournalDissociationAnonGitLab, type LotDissociationGitLab, type PublicationDissociationGitLab } from './journalDissociationAnon'
 
 export interface ApercuDissociationGitLab extends ApercuDissociationAnon {
@@ -37,6 +38,7 @@ export class DissociationsAnonGitLab {
     this.racine = normaliserRacineGitLab(options.destination.racine)
     this.destination = empreinteDestinationDissociationGitLab(options.destination.id, options.destination.branche, this.racine)
     this.journal = new JournalDissociationAnonGitLab(options.store.repertoire, this.destination, this.racine)
+    this.miroirIncomplet = this.journal.lire()?.miroirComplet === false
   }
   lireSuivi(): SuiviDissociationAnon | null {
     const j = this.journal.lire()
@@ -70,13 +72,12 @@ export class DissociationsAnonGitLab {
     if (!j || j.operationId !== operationId) throw new Error('Le lot de dissociation n’existe plus.')
     const aReconcilier = !!j.publication
     if (j.publication) await this.reconcilier(j)
-    this.exigerDisponible()
-    if (aReconcilier) {
+    this.exigerDisponible(!j.miroirComplet)
+    if (aReconcilier || !j.miroirComplet) {
       this.miroirIncomplet = true
-      try {
-        this.installerSourcesActuelles(await this.lecteur.lireInstantane(), j)
-        this.miroirIncomplet = false
-      } catch { throw new Error('Le miroir de dissociation reste incomplet. Rouvrez le corpus sans rejouer.') }
+      this.installerSourcesActuelles(await this.lecteur.lireInstantane(), j)
+      if (j.regleRetiree) { j.miroirComplet = true; this.journal.ecrire(j) }
+      this.miroirIncomplet = false
     }
     return this.bilan(j)
   }
@@ -145,7 +146,7 @@ export class DissociationsAnonGitLab {
       this.enCours = true
       try {
         await this.avecBail('corpus.crp', async (droit) => {
-          const frais = await this.lecteur.lireInstantane(false)
+          const frais = await this.lecteur.lireControleRetrait(!!p.reprise)
           if (!egaux(frais.corpus, p.instantane.corpus)) throw new Error('Le corpus a changé depuis l’aperçu. Recalculez la dissociation.')
           if (j) this.verifierCorpus(j, frais.corpus)
           const controle = inventorierDissociationAnon(frais.corpus, sources(frais), p.plan.inventaire.demande)
@@ -155,7 +156,7 @@ export class DissociationsAnonGitLab {
           if (!j) {
             j = { version: 1, destination: this.destination, operationId: `dissociation-${randomUUID()}`,
               demande: structuredClone(p.plan.inventaire.demande), corpusAvant: structuredClone(frais.corpus),
-              barriereConfirmee: false, regleRetiree: false, cibles: [], nouvellesCibles: [] }
+              barriereConfirmee: false, regleRetiree: false, miroirComplet: true, cibles: [], nouvellesCibles: [] }
           }
           for (const c of j.cibles.filter((c) => c.etat === 'a-faire' && !idsConsentis.has(c.id))) c.etat = 'retire'
           for (const e of p.plan.entretiens) {
@@ -166,7 +167,7 @@ export class DissociationsAnonGitLab {
             j.cibles.push({ ...structuredClone(e), bilan: plan.bilan, etat: 'a-faire' })
           }
           j.nouvellesCibles = []; delete j.motif
-          this.journal.ecrire(j)
+          this.journal.ecrire(j, true)
           if (!j.barriereConfirmee) {
             const apres = structuredClone(frais.corpus)
             apres.dissociationAnon = { operationId: j.operationId, regleId: j.demande.regleId }
@@ -186,23 +187,25 @@ export class DissociationsAnonGitLab {
               if (!Object.hasOwn(corpus.membership, cible.id)) throw new Error('La cible ne fait plus partie du corpus. Recalculez la reprise.')
               const source = await this.lire(`entretiens/${cible.id}.json`, sha)
               if (!egaux(JSON.parse(source.contenu), cible.avant)) throw new Error('La cible a changé. Recalculez la reprise, aucun écrasement autorisé.')
-              cible.apres.lastModified = new Date().toISOString()
-              verifierReferencesDefinitions(cible.apres, corpus, cible.avant)
+              const apres = { ...cible.apres, lastModified: new Date().toISOString() }
+              verifierReferencesDefinitions(apres, corpus, cible.avant)
               await this.maintenir(droitCorpus)
               this.exigerSansSession(cible.id)
-              await this.publier(j!, { phase: 'entretien', id: cible.id, chemin: source.chemin, contenu: JSON.stringify(cible.apres, null, 2) }, [
-                { action: 'update', chemin: source.chemin, commitId: source.commitId, contenu: JSON.stringify(cible.apres, null, 2) },
+              const contenu = JSON.stringify(apres, null, 2)
+              await this.publier(j!, { phase: 'entretien', id: cible.id, chemin: source.chemin, contenu }, [
+                { action: 'update', chemin: source.chemin, commitId: source.commitId, contenu },
                 { action: 'garde', chemin: corpusSource.chemin, commitId: corpusSource.commitId, executable: corpusSource.executable },
               ], droit)
             }))
           } catch (e) {
-            if (j!.publication || this.miroirIncomplet) throw e
+            if (e instanceof ErreurSuiviRetraitGitLab || j!.publication || this.miroirIncomplet) throw e
             cible.motif = e instanceof Error ? e.message : 'Cible indisponible.'
             this.journal.ecrire(j!)
           }
         }
         await this.avecBail('corpus.crp', async (droit) => {
-          const final = await this.lecteur.lireInstantane(false)
+          const acquis = j!.cibles.filter(c => c.etat === 'confirme').map(c => c.id)
+          const final = await this.lecteur.lireControleRetrait(!!p.reprise, acquis)
           this.verifierCorpus(j!, final.corpus)
           this.verifierMemoiresAcquises(j!, final)
           const controle = inventorierDissociationAnon(final.corpus, sources(final), j!.demande)
@@ -213,19 +216,13 @@ export class DissociationsAnonGitLab {
           }
           const apres = structuredClone(final.corpus)
           delete apres.reglesAnon[j!.demande.regleId]; delete apres.dissociationAnon
-          const gardes: ActionPlanGitLab[] = []
-          for (const c of j!.cibles.filter((c) => c.etat === 'confirme' && Object.hasOwn(final.corpus.membership, c.id))) {
-            const source = await this.lire(`entretiens/${c.id}.json`, final.sha)
-            const attendu = final.entretiens.find((e) => e.id === c.id)
-            if (!attendu?.ok || !egaux(JSON.parse(source.contenu), attendu.avant)) throw new Error('La source du contrôle final a changé. Aucun retrait de règle autorisé.')
-            gardes.push({ action: 'garde', chemin: source.chemin, commitId: source.commitId, executable: source.executable })
-          }
+          const gardes = final.gardesFinales()
           await this.publier(j!, { phase: 'retrait', chemin: final.sourceCorpus.chemin, corpusAvant: final.corpus, contenu: JSON.stringify(apres, null, 2) },
             [{ action: 'update', chemin: final.sourceCorpus.chemin, commitId: final.sourceCorpus.commitId, contenu: JSON.stringify(apres, null, 2) }, ...gardes], droit)
         })
         return this.bilan(j!)
       } catch (e) {
-        if (!j) throw e
+        if (e instanceof ErreurSuiviRetraitGitLab || !j) throw e
         j.motif = this.miroirIncomplet ? 'Une publication est acquise mais son miroir reste incomplet. Rouvrez le corpus sans rejouer.'
           : j.publication ? 'Une publication reste indéterminée. Aucun rejeu autorisé.'
             : e instanceof Error ? e.message : 'La dissociation reste incomplète.'
@@ -267,8 +264,8 @@ export class DissociationsAnonGitLab {
     }
     return b
   }
-  private exigerDisponible(): void {
-    if (this.enCours || this.miroirIncomplet || !this.options.journal || this.options.journal.lister().length) throw new Error('Une publication ou un miroir reste à réconcilier avant la dissociation.')
+  private exigerDisponible(actualisation = false): void {
+    if (this.enCours || (this.miroirIncomplet && !actualisation) || !this.options.journal || this.options.journal.lister().length) throw new Error('Une publication ou un miroir reste à réconcilier avant la dissociation.')
   }
   private exigerLot(id: string): LotDissociationGitLab {
     const j = this.journal.lire()
@@ -292,7 +289,7 @@ export class DissociationsAnonGitLab {
   private confirmer(j: LotDissociationGitLab, installer = true): void {
     const p = j.publication!
     if (p.phase === 'barriere') j.barriereConfirmee = true
-    else if (p.phase === 'retrait') { j.regleRetiree = true; delete j.motif }
+    else if (p.phase === 'retrait') { j.regleRetiree = true; j.miroirComplet = false; this.miroirIncomplet = true; delete j.motif }
     else { const c = j.cibles.find((c) => c.id === p.id)!; c.etat = 'confirme'; delete c.motif }
     delete j.publication
     this.journal.ecrire(j)
@@ -302,6 +299,11 @@ export class DissociationsAnonGitLab {
       else this.options.store.appliquerTransactionFichiers({ operation: 'remplacement', id: `miroir-${p.operationId}`,
         corpusAvant: this.options.store.ouvrir(), corpusApres: JSON.parse(p.contenu), entretiens: [] })
     } catch { this.miroirIncomplet = true; throw new Error('Le miroir de dissociation reste incomplet.') }
+    if (j.regleRetiree) {
+      j.miroirComplet = true
+      this.journal.ecrire(j)
+      this.miroirIncomplet = false
+    }
   }
   private async reconcilier(j: LotDissociationGitLab): Promise<void> {
     const p = j.publication!, publications = this.options.journal!

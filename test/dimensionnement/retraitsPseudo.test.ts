@@ -3,9 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test, vi } from 'vitest'
-import * as fichiersSuivi from '../../src/main/distant/fichiersSuiviWebDAV'
+import * as fichiersSuivi from '../../src/main/distant/fichiersSuivi'
 import type { EntretienFichier } from '../../src/shared/format'
-import { corpusReference } from '../fixtures/corpusReference'
+import { corpusRetrait } from '../fixtures/corpusRetrait'
 import { gestesRetrait, preparerRetraitWebDAV, type GesteRetrait } from '../fixtures/retraitsPseudoWebDAV'
 import { bancMesurePseudo } from '../fixtures/mesurePseudoWebDAV'
 
@@ -13,16 +13,7 @@ const sortie = 'test-results/dimensionnement'
 const frequent = import.meta.env.MODE === 'dimensionnement-retraits-frequent'
 
 async function mesurer(geste: GesteRetrait, port?: number) {
-  const ref = corpusReference(200), ids = frequent ? ref.manifeste.cibles.enqueteur : ref.manifeste.cibles.temoin
-  const regle = frequent ? ref.corpus.reglesAnon.ville : ref.corpus.reglesAnon.site
-  if (!frequent) regle.pseudos.push('Site B')
-  // Les trois gestes doivent porter sur les mêmes 150 entretiens.
-  else for (const { id, data } of ref.entretiens) {
-    if (ids.includes(id)) continue
-    data.annotations = data.annotations.filter(a => a.regle !== regle.id)
-    ref.fichiers.set(`entretiens/${id}.json`, JSON.stringify(data, null, 2))
-  }
-  ref.fichiers.set('corpus.crp', JSON.stringify(ref.corpus, null, 2))
+  const { ref, ids, regle } = corpusRetrait(200, frequent)
   const dir = mkdtempSync(join(tmpdir(), 'sonal-retrait-'))
   const compteur = () => ({ requetes: 0, lectures: 0, listes: 0, ecrituresVerrouCorpus: 0, ms: 0 })
   const apercu = compteur(), application = compteur(), envois: string[] = []

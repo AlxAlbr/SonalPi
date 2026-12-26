@@ -337,9 +337,9 @@ export class ContexteGitLab {
     return this.renommages.preparerReprise(operationId)
   }
 
-  instantaneCorrespondances() {
+  instantaneCorrespondances(avecEntretiens = true) {
     if (this.termine || !this.correspondances) throw new Error('Lecture publiée des correspondances GitLab indisponible.')
-    return this.correspondances.instantane()
+    return this.correspondances.instantane(avecEntretiens)
   }
 
   async importerCorrespondances(preparation: PreparationImportGitLab) {
@@ -578,7 +578,7 @@ export class ContexteGitLab {
       if (suppression && (suppression.statut === 'indetermine' || suppression.regleRetiree)) await this.suppressionsAnon!.relireSuiviDansFile(suppression.operationId)
       this.suppressionsAnon?.exigerMiroirComplet()
       const suivi = this.dissociations?.lireSuivi()
-      if (suivi?.statut === 'indetermine') await this.dissociations!.relireSuiviDansFile(suivi.operationId)
+      if (suivi && (suivi.statut === 'indetermine' || suivi.regleRetiree)) await this.dissociations!.relireSuiviDansFile(suivi.operationId)
       this.dissociations?.exigerMiroirComplet()
       const tirage = await this.miroir.tirer([
         ...[...this.sessions.values()].filter(({ protege }) => protege).map(({ chemin }) => chemin),

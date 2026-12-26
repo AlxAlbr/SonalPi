@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { CorrespondancesGitLab } from '../../src/main/gitlab/correspondances'
+import { empreinteBlobMigration } from '../../src/main/gitlab/suiviMigration'
 import { SuppressionsAnonGitLab } from '../../src/main/gitlab/suppressionsAnon'
 import { DissociationsAnonGitLab } from '../../src/main/gitlab/dissociationsAnon'
 import { inventorierRenommageAnon } from '../../src/shared/corpus/renommageAnon'
@@ -12,6 +14,7 @@ import { preparerContexteGitLabLectureSeule } from '../../src/main/gitlab/contex
 import { ClientGitLab } from '../../src/main/gitlab/client'
 import { lireBarriereSuppressionAnon } from '../../src/shared/corpus/barriereSuppressionAnon'
 import { exigerAbsenceDissociationWebDAV, verifierBarriereDissociationWebDAV } from '../../src/shared/corpus/barriereDissociationWebDAV'
+import { ancienJournalRetrait } from '../fixtures/journalRetraitGitLab'
 import { fixtureSuppressionAnonGitLab } from '../fixtures/suppressionAnonGitLab'
 const dossiers: string[] = []
 afterEach(() => { vi.restoreAllMocks(); for (const dir of dossiers.splice(0)) rmSync(dir, { recursive: true, force: true }) })
@@ -21,6 +24,53 @@ const commits = (b: Banc) => b.depot.commits.filter((c) => c.message.startsWith(
 const appliquer = async (b: Banc) => b.service.appliquer((await b.preparer()).token, true)
 const reprendre = async (b: Banc, s = b.service) => s.appliquer((await s.preparerReprise(s.lireSuivi()!.operationId)).token, true)
 const fichierJournal = (b: Banc) => join(b.dir, '.suppression-anon-gitlab.json')
+
+function simulerBlobs(b: Banc) {
+  const lire = b.depot.lireFichier.bind(b.depot)
+  const lectures = vi.spyOn(b.depot, 'lireFichier').mockImplementation(async (chemin, sha) => {
+    const fichier = await lire(chemin, sha)
+    return fichier && { ...fichier, blobId: empreinteBlobMigration(fichier.contenu) }
+  })
+  const arbre = vi.fn(async () => new Map(b.sources.map(s => {
+    const nom = `${s.id}.json`
+    return [nom, empreinteBlobMigration(b.depot.fichiers.get(`racine/entretiens/${nom}`)!.contenu)]
+  })))
+  Object.assign(b.depot, { inventorierBlobs: arbre })
+  return { lectures, arbre }
+}
+
+describe('contrôles communs aux retraits GitLab', () => {
+  test('mêmes octets, nouvelle garde : relire la cible une seule fois au commit final', async () => {
+    const b = banc(), { lectures } = simulerBlobs(b)
+    const lecteur = new CorrespondancesGitLab(b.options, () => [])
+    await lecteur.lireBilan()
+    const chemin = 'racine/entretiens/e1.json', fichier = b.depot.fichiers.get(chemin)!
+    const { id } = await b.depot.publierCommit('main', 'Mode modifié', [{ action: 'chmod', file_path: chemin,
+      last_commit_id: fichier.commitId, execute_filemode: true }])
+    lectures.mockClear()
+    const final = await lecteur.lireControleRetrait(false, ['e1'])
+    expect(lectures.mock.calls).toEqual([['racine/corpus.crp', id], [chemin, id]])
+    expect(final.gardesFinales()).toEqual([{ action: 'garde', chemin, commitId: id, executable: true }])
+  })
+  test('un arbre incomplet impose une lecture ; un échec interdit le retrait', async () => {
+    const b = banc(), { arbre, lectures } = simulerBlobs(b)
+    const a = await b.preparer(), versions = await arbre()
+    versions.delete('e3.json'); arbre.mockResolvedValue(versions)
+    const lire = lectures.getMockImplementation()!
+    lectures.mockImplementation(async (chemin, sha) => chemin.endsWith('/e3.json') ? null : lire(chemin, sha))
+    await expect(b.service.appliquer(a.token, true)).rejects.toThrow('obstacles')
+    expect(commits(b)).toHaveLength(0)
+  })
+  test('la reprise relit chaque membre à la préparation et aux deux contrôles sans consulter le cache', async () => {
+    const b = banc(), { arbre } = simulerBlobs(b)
+    b.sessions.push('e2')
+    expect((await appliquer(b)).statut).toBe('partiel')
+    b.sessions.length = 0; arbre.mockClear(); b.depot.lectures.clear()
+    expect((await reprendre(b)).statut).toBe('termine')
+    expect(arbre).not.toHaveBeenCalled()
+    for (const id of ['e1', 'e2', 'e3']) expect(b.depot.lectures.get(`racine/entretiens/${id}.json`)).toBe(id === 'e2' ? 4 : 3)
+  })
+})
 
 describe('suppression GitLab — moteur non activé dans l’application', () => {
   test('un commit inchangé évite les téléchargements ; seul le nouveau fichier est relu au bilan suivant', async () => {
@@ -193,9 +243,8 @@ describe('suppression GitLab — moteur non activé dans l’application', () =>
     const p = await b.service.preparerReprise(b.service.lireSuivi()!.operationId)
     expect(p.entretiens.find((e) => e.id === '__proto__')?.annotations).toBe(4)
     expect(await b.service.appliquer(p.token, true)).toMatchObject({ statut: 'termine', entretiens: 3 })
-    const j = JSON.parse(readFileSync(fichierJournal(b), 'utf8'))
-    expect(Object.hasOwn(j.corpusAvant.membership, '__proto__')).toBe(true)
-    expect(j.cibles.find((c: { id: string }) => c.id === '__proto__').apres.annotations.some((a: { regle?: string }) => a.regle === "personne")).toBe(false)
+    expect(Object.hasOwn(b.cp().membership, '__proto__')).toBe(true)
+    expect(b.lire('__proto__').annotations.some(a => a.regle === 'personne')).toBe(false)
   })
   test('nouveaux liens dans un acquis : aucun second retrait implicite', async () => {
     const b = banc(); b.sessions.push('e2'); await appliquer(b)
@@ -302,9 +351,9 @@ describe('suppression GitLab — moteur non activé dans l’application', () =>
     expect(s.lireSuivi()).not.toBeNull()
     expect(await s.relireSuivi(r.operationId)).toMatchObject({ statut: 'termine' }); expect(s.lireSuivi()).toBeNull(); expect(commits(b)).toHaveLength(4)
   })
-  test.each(['retrait-independant', 'memoire', 'progression', 'miroir', 'destination'])('journal altéré : %s', async (cas) => {
+  test.each(['retrait-independant', 'memoire', 'progression', 'miroir', 'destination'])('ancien journal altéré : %s', async (cas) => {
     const b = banc(); b.sessions.push('e2'); await appliquer(b)
-    const j = JSON.parse(readFileSync(fichierJournal(b), 'utf8'))
+    const j = ancienJournalRetrait(fichierJournal(b))
     if (cas === 'retrait-independant') j.cibles[0].apres.annotations = []
     else if (cas === 'memoire') j.cibles[0].apres.definitionsAnonLocales = []
     else if (cas === 'progression') j.regleRetiree = true

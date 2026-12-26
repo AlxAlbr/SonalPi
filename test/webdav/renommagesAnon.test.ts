@@ -1,6 +1,6 @@
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { JournalRenommageAnonWebDAV, type LotRenommageWebDAV } from '../../src/main/distant/journalRenommageAnonWebDAV'
-import * as fichiersSuivi from '../../src/main/distant/fichiersSuiviWebDAV'
+import * as fichiersSuivi from '../../src/main/distant/fichiersSuivi'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, test, vi } from 'vitest'

@@ -5,7 +5,7 @@ import { preparerContexteGitLabLectureSeule } from '../../src/main/gitlab/contex
 import { TransactionsGitLab } from '../../src/main/gitlab/transactions'
 import { PORTEEES_OVERTES_GITLAB } from '../../src/main/gitlab/politiqueGestes'
 import { fixtureDissociationAnon } from '../fixtures/dissociationAnon'
-import { configuration, configurationPresente, definirPrefixeBanc, creerRacine, pile, nettoyer, ouvrirSession, nouveauDepot, type Pile } from './qualificationBanc'
+import { configuration, configurationPresente, definirPrefixeBanc, creerRacine, pile, lecturesInventaire, nettoyer, ouvrirSession, nouveauDepot, type Pile } from './qualificationBanc'
 const decrire = configurationPresente ? describe : describe.skip
 definirPrefixeBanc('suppression-anon-moteur')
 const donnees = (p: Pile) => p.commitsEnvoyes.filter((c) => c.message.startsWith('Sonal suppression-anon-'))
@@ -30,7 +30,9 @@ decrire('suppression GitLab — qualification préparatoire du moteur à deux co
   it('retraits exacts, exceptions et incluses ; mémoire, texte et non-cible préservés', { timeout: 120_000 }, async () => {
     const { f, p, s, a, lire, corpus } = await banc('nominal')
     try {
+      const debut = p.requetes.length
       expect(await s.appliquer(a.token, true)).toMatchObject({ statut: 'termine', annotations: 8, exceptions: 2, inclusesRetirees: 2, entretiens: 2 })
+      expect(lecturesInventaire(p, debut)).toEqual({ versions: 2, fichiers: ['e1.json', 'e1.json', 'e2.json', 'e2.json'] })
       expect(donnees(p).map((c) => c.actions)).toEqual([2, 4, 4, 4])
       expect((await corpus()).reglesAnon.personne).toBeUndefined(); expect((await corpus()).suppressionAnon).toBeUndefined()
       for (const source of f.sources) {

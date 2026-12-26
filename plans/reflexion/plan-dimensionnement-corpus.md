@@ -1,6 +1,6 @@
 # Dimensionner les opérations sur corpus : 120 au quotidien, 200 en référence
 
-**Statut : en cours.** Première campagne locale et simulée, puis essais réels sur Nextcloud. Les renommages de 3 et 150 entretiens sur 200 ont abouti sur WebDAV ; seul le cas ciblé a été remesuré sur serveur après optimisation des lectures. Les grandes publications GitLab restent bloquées. Voir les [premiers résultats](#6-première-campagne-et-suivi) et les [mesures Nextcloud](#8-nextcloud-réel--200-entretiens).
+**Reprise de session : [import de correspondances GitLab](#32-import-de-correspondances-gitlab) mesuré en simulation et qualifié sur serveur réel (sept scénarios à deux comptes).** [Thématiques GitLab](#31-thématiques-gitlab) mesurées en simulation, deux scénarios qualifiés sur serveur réel. [Corrections depuis le corpus](#29-corrections-de-locuteurs-depuis-le-corpus-gitlab) et [rapprochement en session GitLab](#30-rapprochement-en-session-gitlab) mesurés en simulation. [Catalogue et retrait d’alias GitLab](#28-catalogue-et-retrait-dalias-gitlab) mesurés en simulation. [Lectures des trois retraits GitLab](#26-dissociation-suppression-et-retrait-de-variante-gitlab) et [journaux allégés](#27-journaux-des-trois-retraits-gitlab) vérifiés sur grands lots simulés. Les [lectures](#22-renommage-de-pseudonyme-gitlab) et le [journal de renommage GitLab](#24-journal-du-renommage-gitlab) sont optimisés. [Mesures sur serveur réel](#25-renommage-sur-gitlab-réel) jugées suffisantes pour poursuivre. Réutiliser le [banc existant](#23-reprise-du-banc-gitlab-local). Les grandes publications en un seul commit restent limitées. Sur WebDAV, les renommages de 3 et 150 entretiens sur 200 ont abouti ; seul le cas ciblé a été remesuré sur serveur après optimisation des lectures. Voir les [premiers résultats](#6-première-campagne-et-suivi) et les [mesures Nextcloud](#8-nextcloud-réel--200-entretiens).
 
 **Deux plans complémentaires.** Conserver ici les mesures, les limites, la charge collective et la tenue des réservations. Pour savoir quels gestes restent à examiner, suivre le [plan d’optimisation des opérations sur corpus](plan-optimisation-operations-corpus.md). Il centralise aussi les décisions sur les règles de confirmation.
 
@@ -20,10 +20,10 @@ Pas de cible à 1 000 entretiens, pas de nouveau format de corpus, de moteur de 
 
 | Parcours | Ce qui est déjà ciblé | Ce qui reste coûteux ou bloquant |
 |---|---|---|
-| Locuteurs | Consultation sur la copie locale. Aperçus successifs : réutilisation des textes publiés après vérification des versions. Réservations et modifications des seuls entretiens changés. | Inventaire complet sous protection. Les corrections depuis le corpus WebDAV, le rapprochement et le renommage global en session peuvent réutiliser les versions vérifiées (sections 9, 13 à 16). Sur Nextcloud, la borne de 100 membres a été retirée après séparation du plan et de la progression. Sur GitLab, un seul commit, avec des gardes supplémentaires en cas de retrait d’identité. |
-| Pseudonymisation | Plusieurs bilans partagent déjà les textes vérifiés. Renommage, dissociation, suppression et retrait de variante publient par cible, avec leurs propres règles de reprise. | Ces quatre gestes WebDAV vérifient désormais les versions hors cible (sections 10 et 11). Leurs journaux séparent les copies et la progression. Les grands retraits ont été mesurés en simulation. Le retrait d’alias emprunte la publication des locuteurs et ajoute son propre contrôle final (section 12). Sur GitLab, les deux inventaires du renommage vérifient les contenus en mémoire ; le journal reste coûteux (section 22). |
-| Thématiques | Nom et couleur : catalogue seul, vérifié sur Nextcloud A/B (section 17). Transfert et division : publication par entretien, avec relecture de la cible et de `corpus.crp`. Journal de progression et candidat de la publication en cours, sans recopier la répartition à chaque envoi (section 18). | Au départ, chaque nouvelle analyse distante relisait tous les entretiens. Les aperçus ordinaires réutilisent désormais les textes vérifiés, indépendamment du cache des extraits. Sur GitLab, un retrait de source exige en plus un contrôle final complet. WebDAV ne propose ni fusion ni retrait de source lors des réaffectations. |
-| Correspondances | Aperçu partagé avec les bilans ; publication sur sélection explicite. | Sur WebDAV, les 100 concernent **la sélection**, pas le nombre de membres. Journal avant/après des fichiers sélectionnés. Sur GitLab, un seul commit gardé. |
+| Locuteurs | Consultation sur la copie locale. Aperçus successifs : réutilisation des textes publiés après vérification des versions. Réservations et modifications des seuls entretiens changés. | Inventaire complet sous protection. Les corrections depuis le corpus et le rapprochement en session peuvent réutiliser les versions vérifiées (sections 9, 13 à 16 et 29 à 30). Sur Nextcloud, la borne de 100 membres a été retirée après séparation du plan et de la progression. Sur GitLab, un seul commit de correction, avec des gardes supplémentaires en cas de retrait d’identité. |
+| Pseudonymisation | Plusieurs bilans partagent déjà les textes vérifiés. Renommage, dissociation, suppression et retrait de variante publient par cible, avec leurs propres règles de reprise. | Ces quatre gestes WebDAV vérifient désormais les versions hors cible (sections 10 et 11). Leurs journaux séparent les copies et la progression. Les grands retraits ont été mesurés en simulation. Le retrait d’alias emprunte la publication des locuteurs et ajoute son propre contrôle final (section 12). Sur GitLab, les inventaires du renommage et des trois retraits vérifient les contenus en mémoire et leurs journaux sont allégés (sections 22 à 27). Le retrait d’alias reste atomique (section 28). |
+| Thématiques | Nom et couleur : catalogue seul, vérifié sur Nextcloud A/B (section 17). Transfert et division : publication par entretien, avec relecture de la cible et de `corpus.crp`. Journal de progression et candidat de la publication en cours, sans recopier la répartition à chaque envoi (section 18). | Au départ, chaque nouvelle analyse distante relisait tous les entretiens. Les aperçus ordinaires réutilisent désormais les textes vérifiés, indépendamment du cache des extraits. Sur GitLab, la publication vérifie les textes au commit de chaque garde ; un retrait de source exige en plus un contrôle final complet. Les choix de division sont conservés en mémoire pendant la tentative (section 31). WebDAV ne propose ni fusion ni retrait de source lors des réaffectations. |
+| Correspondances | Aperçu partagé avec les bilans ; publication sur sélection explicite. | Sur WebDAV, les 100 concernent **la sélection**, pas le nombre de membres. Journal avant/après des fichiers sélectionnés. Sur GitLab, catalogue seul sans ligne locale ou de locuteur ; sinon inventaire complet, sélection limitée à 124 entretiens avant contrôle des octets et un seul commit gardé (section 32). |
 | Local | Pas de réseau. Les transactions multi-fichiers enregistrent une intention durable et vérifient les états admis à la reprise. | Mesurer lectures disque, copies en mémoire, taille de `.transaction-fichiers.json` et ouverture après coupure. Ne pas lui appliquer les solutions distantes sans mesure. |
 
 ### Bornes à distinguer
@@ -98,6 +98,7 @@ Repartir du même état avant chaque parcours. Isoler l’ouverture, la synchron
 
 - [x] Réutiliser les mécanismes de [`gitlab/bilanGitLab.ts`](../../src/main/gitlab/bilanGitLab.ts) et [`distant/bilanAnonWebDAV.ts`](../../src/main/distant/bilanAnonWebDAV.ts) pour les nouveaux aperçus ordinaires. Vérifier le branchement du contexte GitLab : `ApercusThemesGitLab` construit son propre lecteur. Pas de cache global par nom de fichier ou par branche.
 - [x] Séparer les textes publiés du cache des extraits, des accords et des choix de division. Recalculer l’aperçu et la disponibilité des cibles ; conserver les règles d’expiration, de changement de contexte, de sélection et d’inventaire partiel. Aucune saisie locale en cache partagé.
+- [x] [Publication thématique GitLab](#31-thématiques-gitlab) : contrôler les cibles et tous les membres avant retrait, même en cas d’ajout ou de disparition depuis l’aperçu. Vérifier le bilan suivant après confirmation.
 - [ ] Vérifier versions, droits, nouveaux membres, suppressions et renommages. Sans preuve, relire la source ; si elle reste indisponible, la signaler selon le geste. Ne pas transformer un bilan incomplet en autorisation de suppression. Ne pas confondre un aperçu avec une autorisation d’écrire. Pour les gestes WebDAV étudiés, les contrôles supplémentaires dépendent de la transformation (sections 9 à 16).
 
 **Sortie :** versions vérifiables et cache disponible : pour `N` membres, `N` téléchargements d’entretiens sans miroir vérifiable ou **0** avec un miroir conforme, **0** au deuxième aperçu inchangé, **1** après un seul changement. Compter à part la consultation des versions, `corpus.crp` et les droits. Aucun verrou ni publication à l’aperçu. Vérifier aussi les locuteurs et la pseudonymisation pour éviter une régression.
@@ -119,6 +120,7 @@ Repartir du même état avant chaque parcours. Isoler l’ouverture, la synchron
 
 ### Étape 4 — Traiter les grosses publications GitLab sans perdre leurs garanties
 
+- [x] [Import ciblé GitLab](#32-import-de-correspondances-gitlab) : calculer un minimum avant la première réservation, puis contrôler le plan complet. Vérifier 124 petits fichiers acceptés et le refus sur le volume à effectif égal.
 - [ ] En parallèle du travail WebDAV, établir le budget du commit avec le vrai sérialiseur, les gardes de non-cibles et le journal associé. Distinguer borne de Sonal, limite qualifiée du banc et limite configurable de l’hébergement. Détecter les dépassements prévisibles avant les réservations inutiles ; conserver le contrôle exact avant envoi.
 - [ ] Garder le commit unique tant qu’il convient. Si un ajustement mesuré des bornes suffit, contrôler aussi le client, le journal et la reconnaissance après réponse perdue. Ne pas déduire d’un succès sur le banc que tous les serveurs accepteront le même volume.
 - [ ] Si 150 modifications ne tiennent pas dans un commit fiable, chiffrer une solution par étapes pour le renommage, en s’appuyant sur les publications courtes déjà disponibles. **Décision produit avant développement** : accepte-t-on que des collaborateurs voient temporairement certains noms anciens et d’autres nouveaux ? Sans accord, ne pas introduire de découpage silencieux. Fusion, retrait et import demandent une analyse séparée des références et de l’atomicité.
@@ -365,7 +367,7 @@ Le grand lot a abouti en 310,83 s, dont 305,16 s dans la phase de publication, m
 | Écritures durables | 304 | 1 plan + 304 progressions |
 | Volume cumulé | 10,74 Gio | 74,65 Mio |
 
-Le premier coût était la **validation répétée de toutes les copies**, pas la seule écriture. Avec le [plan v2](../../src/main/distant/planRenommageAnonWebDAV.ts), on vérifie le résultat métier complet à chaque nouvel accord et à la relecture du suivi. Entre deux accords, le service contrôle la progression, l’intégrité du plan et les octets de l’envoi courant. Il ne recharge plus l’intégralité du journal pour rendre les droits. Les 304 progressions restent durables ; le plan fait 30,12 Mio, la plus grosse progression 0,65 Mio. Le plafond de 128 Mio porte sur leur somme. Sur 3 cibles, le cumul passe de 7,41 à 1,42 Mio.
+Le premier coût était la **validation répétée de toutes les copies**, pas la seule écriture. Avec le [plan v2](../../src/main/distant/planRenommageAnon.ts), on vérifie le résultat métier complet à chaque nouvel accord et à la relecture du suivi. Entre deux accords, le service contrôle la progression, l’intégrité du plan et les octets de l’envoi courant. Il ne recharge plus l’intégralité du journal pour rendre les droits. Les 304 progressions restent durables ; le plan fait 30,12 Mio, la plus grosse progression 0,65 Mio. Le plafond de 128 Mio porte sur leur somme. Sur 3 cibles, le cumul passe de 7,41 à 1,42 Mio.
 
 Ces chiffres ne prédisent pas le temps réseau : les 750 GET d’entretiens et les 2 574 requêtes sont inchangés. [Tests du suivi](../../test/webdav/renommagesAnon.test.ts) : conversion v1, plan absent ou altéré, progression périmée, échec avant et après publication, nouvel accord, préservation des acquis et reconnaissance sans rejeu.
 
@@ -417,7 +419,7 @@ Pour les six applications, 200 téléchargements à l’aperçu sans miroir, pui
 | Suppression | 6,17 s | 1 plan + 457 progressions | 73,38 Mio | 2 725 |
 | Retrait de variante | 7,38 s | 1 plan + 457 progressions | 74,58 Mio | 3 630 |
 
-Les [journaux](../../src/main/distant/journalAvecPlanWebDAV.ts) ne recalculent plus toutes les transformations à chaque écriture ou restitution des droits. Un nouvel accord ou une relecture du suivi valide toutes les copies. Les [tests de reprise](../../test/webdav/inventairesAnon.test.ts) vérifient notamment la conversion v1, les fichiers absents ou altérés et le maintien de l’ancien accord si le nouveau ne peut pas être enregistré. Le plafond de 128 Mio porte sur le plan et la progression courante, pas le cumul écrit.
+Les [journaux](../../src/main/distant/journalAvecPlan.ts) ne recalculent plus toutes les transformations à chaque écriture ou restitution des droits. Un nouvel accord ou une relecture du suivi valide toutes les copies. Les [tests de reprise](../../test/webdav/inventairesAnon.test.ts) vérifient notamment la conversion v1, les fichiers absents ou altérés et le maintien de l’ancien accord si le nouveau ne peut pas être enregistré. Le plafond de 128 Mio porte sur le plan et la progression courante, pas le cumul écrit.
 
 **Reprises sur Nextcloud réel, petits lots.** Les 12 scénarios ciblés de perte de réponse ont réussi sur les bancs A et B (`dissociationsAnon-nextcloud`, `suppressionsAnon-nextcloud`, `retraitsVarianteAnon-nextcloud`, filtre `réponse perdue|barrière et retrait perdus`). Ces essais vérifient la reconnaissance sans double publication, pas les temps des grands lots.
 
@@ -478,6 +480,8 @@ Hors aperçu, deux listes de versions s’ajoutent aux téléchargements indiqu�
 Les [tests simulés](../../test/correctionsLocuteursWebDAV.test.ts) couvrent les deux protections, les changements concurrents, les sources illisibles et la reprise sans double envoi. Les [quatre essais réels sur Nextcloud A et B](../../test/webdav/correctionsLocuteurs-nextcloud.test.ts) ont réussi : reprise après réponse perdue sans renvoyer le premier entretien, réexamen de la distinction sans fusion et copie depuis une source réservée par un tiers. Durée totale de la suite ciblée : 123 s sur de petits corpus, pas une mesure de latence à 200 membres. Commande : `node scripts/vitest.mjs run test/webdav/correctionsLocuteurs-nextcloud.test.ts -t 'distinction réciproque|reprise d’informations'`.
 
 ## 16. Locuteurs en session WebDAV
+
+**Périmètre des mesures historiques.** Le banc appelle directement les quatre services. Dans l’interface actuelle, le champ Nom passe par la sauvegarde ordinaire, pas par la transaction `renommerParticipation` mesurée ici. Le renommage global ne se lance que depuis le corpus. La création et la confirmation du rapprochement restent accessibles depuis l’entretien.
 
 [Simulation depuis une session ouverte](../../test/dimensionnement/locuteursSession.test.ts) : `TMPDIR=/dev/shm node scripts/vitest.mjs run --mode dimensionnement test/dimensionnement/locuteursSession.test.ts --silent=true`. Rapports `test-results/dimensionnement/locuteurs-session-{120,200}.json`. Un corpus neuf par geste, miroir synchronisé, verrous conditionnels et note en cours de saisie. Ouverture exclue. Les suggestions utilisent le miroir local. Pour les deux gestes exigeant un inventaire, l’aperçu a coûté ici une liste et un téléchargement, sans publication, avant comme après.
 
@@ -654,6 +658,211 @@ Le premier aperçu ne télécharge aucun entretien, avant comme après. Les deux
 
 Les lectures du catalogue (`K + 3`), les demandes de droits et les commits métier (`K + 1` chacun) ne changent pas. Les 150 cibles passent parce que ce geste publie déjà par entretien, **pas** parce que les plafonds d’un commit ont changé. Une seule passe par configuration, avec charge locale variable. Ces durées ne démontrent pas un gain de latence réseau.
 
-**Coût distinct du suivi.** Le [journal du renommage](../../src/main/gitlab/journalRenommageAnon.ts) revalide et réécrit les copies du lot à chaque étape. À 150 cibles, 304 écritures cumulent 8,23 Gio, pour un maximum de 27,98 Mio par fichier. Il s’agit du volume logique des remplacements sur un disque en mémoire, hors journal commun de publication, et non de l’espace occupé simultanément. Traiter ce coût séparément.
+**Coût distinct du suivi avant son [allègement](#24-journal-du-renommage-gitlab).** Le [journal du renommage](../../src/main/gitlab/journalRenommageAnon.ts) revalidait et réécrivait les copies du lot à chaque étape. À 150 cibles, 304 écritures cumulent 8,23 Gio, pour un maximum de 27,98 Mio par fichier. Il s’agit du volume logique des remplacements sur un disque en mémoire, hors journal commun de publication, et non de l’espace occupé simultanément. Traiter ce coût séparément.
 
-**Validation.** [Concurrence, sources absentes et reprise](../../test/gitlab/renommagesAnon.test.ts), [séparation du miroir](../../test/bilanMiroir.test.ts) et [réponses HTTP simulées sur deux pages](../../test/gitlab/lecture.test.ts). Les inventaires de reprise restent directs. La [qualification réelle à 130 membres](../../test/gitlab/qualificationRenommageAnon.test.ts) est instrumentée mais non exécutée : `~/TestGitlabLocal/qualification.env` absent sur ce poste. [Configuration du banc](../../docs/dev/distant/gitlab.md#charger-le-banc-de-qualification-local).
+**Validation.** [Concurrence, sources absentes et reprise](../../test/gitlab/renommagesAnon.test.ts), [séparation du miroir](../../test/bilanMiroir.test.ts) et [réponses HTTP simulées sur deux pages](../../test/gitlab/lecture.test.ts). Les inventaires de reprise restent directs. 337 tests fonctionnels réussis sur 13 fichiers, typage de l’application et des tests ciblés réussi. La [qualification réelle à 130 membres](../../test/gitlab/qualificationRenommageAnon.test.ts), ignorée faute de banc à cette étape, a ensuite été [exécutée séparément](#23-reprise-du-banc-gitlab-local).
+
+## 23. Reprise du banc GitLab local
+
+**Résultat du 23 décembre 2026 : banc installé et qualification réussie.** Le poste supporte GitLab CE et cette suite Sonal avec un seul worker, Nextcloud A et B arrêtés. Le swap de WSL s’est rempli : ne pas en déduire que plusieurs campagnes, Electron ou les grands lots tiendront en parallèle. GitLab a été laissé en service à la demande de l’utilisateur. Réutiliser `gitlab-qualification` via `preparer_bancs_docker` ; ne pas réinstaller ni recréer le banc.
+
+### Configuration et mesures réelles
+
+- WSL : 3 800 Mio de RAM, 1 024 Mio de swap, 8 processeurs logiques. Espace libre sur C: passé d’environ 39 à 32 Gio pendant l’installation et les essais. Arrêt simple des applications et bases Nextcloud, sans suppression. Image officielle `gitlab/gitlab-ce:19.7.0-ce.0`, volumes persistants, HTTPS local vérifié. Premier démarrage : 258 s.
+- Premier essai : arrêt préventif des tests à 187 s, 99 Mio de RAM disponible et swap plein. Aucun processus tué par manque de mémoire. Les limites Docker n’étaient pas atteintes : augmenter la RAM du conteneur n’aurait pas résolu le manque de marge de WSL.
+- Réglages persistants dans `/etc/gitlab/gitlab.rb` du volume `sonal-gitlab_config`, en complément du Compose initial. Copie locale : `~/TestGitlabLocal/memoire.rb`. Puma à 2 threads, Sidekiq à 5 tâches simultanées, PostgreSQL à 64 Mio de mémoire partagée, réglages d’allocation Ruby et Gitaly. Limites inchangées : 4 CPU, 2 800 Mio de RAM, 3 200 Mio avec swap. Aucun service de traitement de fond désactivé pour la qualification.
+- Deux comptes non administrateurs, projet synthétique privé avec LFS, publication sur `main` autorisée aux deux comptes. [Charger les variables et le certificat](../../docs/dev/distant/gitlab.md#charger-le-banc-de-qualification-local) depuis `~/TestGitlabLocal/qualification.env` hors dépôt. Redémarrage volontaire vérifié en 82,8 s : réglages, projet et accès des deux comptes conservés.
+- `node scripts/vitest.mjs run test/gitlab/qualificationRenommageAnon.test.ts --maxWorkers=1` : **13/13 réussis, aucun ignoré, 316,72 s**. Pour 130 membres et deux cibles, deux inventaires sur des commits distincts, quatre téléchargements après confirmation (`e1` et `e2` deux fois chacun), aucun au bilan suivant. Il s’agit du temps de la suite, pas de celui d’un renommage. Les chronométrages à 120 et 200 membres sur serveur réel restent à faire.
+- Passe réussie : RAM disponible de WSL au départ 760 Mio, minimum observé 340 Mio ; swap libre au départ 175 Mio, minimum inférieur à 1 Mio (échantillonnage toutes les 250 ms). Pics du conteneur **depuis le premier démarrage**, cache compris : 2 697 Mio de RAM, 2 964 Mio avec swap. Aucun dépassement de limite mémoire, arrêt par manque de mémoire ou redémarrage du conteneur pendant les essais.
+
+### Notes initiales avant installation (historique)
+
+Le code et les mesures de la section 22 sont publiés dans `fa479687` sur `correction-baseV2-Max`. Après ce commit, l’utilisateur a modifié `AGENTS.md` et a explicitement demandé l’installation initiale de GitLab CE.
+
+**État du poste à la fin de la session précédente :**
+
+- Windows : 7,6 Gio de mémoire physique, environ 40 Go libres sur C:. Docker sous WSL : 3,7 Gio de RAM, 1 Gio de swap, 8 processeurs logiques. Revérifier les ressources avant l’installation. Éviter les campagnes lourdes simultanées.
+- Les deux bancs Nextcloud étaient actifs. Préserver leurs images, leurs volumes et leurs données. Si nécessaire, convenir avec l’utilisateur de leur arrêt temporaire avant les mesures GitLab.
+- `~/TestGitlabLocal/` existe sur ce poste uniquement, **hors dépôt**. `compose.yaml` vérifié par `docker compose config --quiet` : `gitlab/gitlab-ce:19.7.0-ce.0`, conteneur attendu `gitlab-qualification`, HTTPS sur `127.0.0.1:8443`, 4 CPU, 2 800 Mio de RAM et 3 200 Mio mémoire et swap compris. Cette limite n’a pas encore été validée en fonctionnement.
+- Le certificat local de `tls/` a été vérifié avec OpenSSL. `qualification.env` contient uniquement `GITLAB_URL` et `GITLAB_CA`. Ne pas publier les fichiers du banc, les clés ou les jetons. Ne pas désactiver la vérification TLS.
+- **Image et conteneur absents** lors du dernier contrôle. Le fichier Compose porte `pull_policy: never` ; il ne récupère donc pas automatiquement une image absente. La dernière préparation a échoué avec `No such container: gitlab-qualification`. L’outil de préparation démarre un conteneur existant, il ne réalise pas l’installation initiale.
+
+**Ordre de reprise initial (étapes réalisées ci-dessus) :**
+
+1. Vérifier l’état du banc et les consignes actives. Si le banc est toujours absent et l’installation autorisée, terminer l’installation initiale depuis la configuration existante. Ne pas recréer les certificats ni les volumes déjà présents.
+2. Dès que le conteneur existe, utiliser `preparer_bancs_docker` avec `gitlab` avant les tests réels. Vérifier la mémoire, le swap, les redémarrages et les éventuels arrêts par manque de mémoire. En cas d’échec, établir la cause avant de modifier les limites.
+3. Vérifier ou créer deux comptes de test distincts et un projet synthétique privé avec branche `main` et accès pour les deux comptes. Compléter localement `GITLAB_USER1_TOKEN`, `GITLAB_USER2_TOKEN` et `GITLAB_LFS_PROJECT_ID`. Suivre la [procédure de chargement du banc et du certificat](../../docs/dev/distant/gitlab.md#charger-le-banc-de-qualification-local).
+4. Depuis le dépôt, avec les variables chargées, lancer `node scripts/vitest.mjs run test/gitlab/qualificationRenommageAnon.test.ts --maxWorkers=1`. Vérifier que les scénarios sont **exécutés**, pas ignorés. Le cas à 130 membres et deux cibles attend deux inventaires sur des commits distincts, quatre téléchargements ciblés après confirmation et aucun au bilan suivant.
+5. Consigner les résultats et les ressources ici. Distinguer cette qualification des chronométrages à 120 et 200 membres, encore à réaliser sur serveur réel. `npm run test:dimensionnement:pseudo:gitlab` reste une **simulation**. Reprendre ensuite le [suivi des opérations](plan-optimisation-operations-corpus.md), notamment le coût du journal de renommage.
+
+## 24. Journal du renommage GitLab
+
+[Mesure reproductible](../../test/dimensionnement/mesures.test.ts) : `TMPDIR=/dev/shm npm run test:dimensionnement:pseudo:gitlab`. Nouvelle passe avant/après avec les lectures déjà optimisées. Le chronomètre du journal couvre les appels synchrones à `ecrire` (validation, préparation des données et persistance), inclus dans le temps de publication. Volumes logiques cumulés du lot, plan compris, hors journal commun de publication. Dépôt simulé, disque en mémoire, une passe par cas, charge variable : les durées ne mesurent pas la latence du serveur.
+
+| Cibles / membres | Journal cumulé avant → après | Temps du journal avant → après | Publication simulée avant → après |
+|---|---:|---:|---:|
+| 3 / 120 | 5,46 → 0,91 Mio | 172 → 38 ms | 2,42 → 1,13 s |
+| 3 / 200 | 5,62 → 0,95 Mio | 149 → 36 ms | 1,63 → 1,70 s |
+| 90 / 120 | 3 072,77 → 30,21 Mio | 97,58 → 2,63 s | 102,10 → 6,03 s |
+| 150 / 200 | 8 429,43 → 51,16 Mio | 337,47 → 3,20 s | 344,01 → 9,34 s |
+
+**150 cibles : 99,39 % d’octets écrits en moins.** Un seul plan de 27,65 Mio et toujours 304 écritures de progression, au plus 0,33 Mio chacune. Le plafond de 128 Mio porte sur le plan et la progression courante. Deux contrôles sur des commits distincts, `2K` lectures après confirmation, aucune au bilan suivant et `K + 1` commits métier comme avant. Sur 3/200, le coût du journal baisse sans gain de temps total démontré.
+
+Le [stockage commun](../../src/main/distant/journalAvecPlan.ts) et le [plan du renommage](../../src/main/distant/planRenommageAnon.ts) servent aux deux fournisseurs. Le [journal GitLab](../../src/main/gitlab/journalRenommageAnon.ts) vérifie toutes les transformations à la relecture et au nouvel accord. Les objets des entretiens sont immuables ; l’intention du commit conserve ses octets exacts, date comprise. En cas de panne d’écriture, interrompre le lot, sans passer à la cible suivante. [Tests](../../test/gitlab/renommagesAnon.test.ts) : suivi ancien avec envoi incertain, plan absent ou altéré, accord précédent préservé sur panne, arrêt après commit et reprise sans rejeu.
+
+**Validation :** 342 tests fonctionnels GitLab et WebDAV sur 5 fichiers, typage de l’application et des tests ciblés réussi. Nouvelle [qualification GitLab réelle](../../test/gitlab/qualificationRenommageAnon.test.ts) à un worker : 13/13 réussis, aucun ignoré, 293,77 s pour la suite. Minima observés sous WSL : 515 Mio de RAM disponible, 512 Mio de swap libre. Aucun arrêt par manque de mémoire ni redémarrage pendant cette passe. Ne pas attribuer les écarts entre deux exécutions de la suite au seul journal. Les mesures réseau sont présentées ci-dessous.
+
+## 25. Renommage sur GitLab réel
+
+[Mesure](../../test/dimensionnement/renommageGitLab.test.ts) sur le banc local avec un seul worker, Nextcloud arrêté, miroir initial conforme. Après préparation de GitLab et [chargement du certificat et des comptes](../../docs/dev/distant/gitlab.md#charger-le-banc-de-qualification-local), `npm run test:dimensionnement:pseudo:gitlab:reel` pour les petites sélections ; `npm run test:dimensionnement:pseudo:gitlab:frequent -- -t '120 membres'` pour le grand lot mesuré. Les données synthétiques sont déposées sous une nouvelle racine, hors chronométrage du geste. Le second compte vérifie le catalogue et les identifiants de contenu de tous les entretiens sur un même commit. Résultats locaux : `test-results/dimensionnement/renommage-gitlab-reel-*.json`.
+
+| Cibles / membres | Aperçu | Publication | Dont journal | Requêtes de publication | Commits métier / total | Bilan suivant |
+|---|---:|---:|---:|---:|---:|---:|
+| 3 / 120 | 1,49 s | 15,55 s | 0,26 s | 37 | 4 / 12 | 0,78 s |
+| 3 / 200 | 1,88 s | 16,24 s | 0,57 s | 37 | 4 / 12 | 0,72 s |
+| 90 / 120 | 4,04 s | 321,10 s | 4,43 s | 733 | 91 / 273 | 0,42 s |
+
+Chaque passe vérifie deux inventaires sur des commits distincts, deux téléchargements par cible, aucun à l’aperçu ni au bilan suivant. Sur 90 cibles, 1 545 annotations modifiées, 91 droits obtenus puis rendus. Les requêtes de commit cumulent 236,85 s jusqu’aux en-têtes de réponse, dont 89,45 s pour les données. Le coût dominant vient désormais des échanges avec le serveur, pas du journal. Une passe par cas, sans extrapolation aux autres serveurs ni modification des garanties de publication.
+
+Les premiers essais à 3 cibles avec les baux de qualification de 2 minutes ont été écartés : la marge de renouvellement de 5 minutes induisait 11 commits supplémentaires. Le tableau utilise la durée applicative de 15 minutes, sans renouvellement observé. Les autres qualifications gardent leur réglage initial.
+
+**150 / 200 :** essai interrompu, sans rapport final. Les mesures disponibles sont jugées suffisantes par l’utilisateur pour poursuivre ; ne pas compter ce cas comme validé sur serveur réel ni le relancer automatiquement.
+
+## 26. Dissociation, suppression et retrait de variante GitLab
+
+[Mesures simulées](../../test/dimensionnement/mesures.test.ts) : `TMPDIR=/dev/shm npm run test:dimensionnement:retraits:gitlab`. Un corpus neuf et un miroir conforme par geste et par taille. La règle `site` comporte deux variantes et trois entretiens liés. La dissociation conserve les définitions locales, la suppression retire les décisions liées, le retrait remplace `Site A` par `Site B`. Vérification indépendante du catalogue, des entretiens, des fichiers hors cible, du miroir et de l’inventaire suivant. Rapports locaux `test-results/dimensionnement/{dissociation,suppression,retrait}-gitlab-{120,200}.json`.
+
+| Geste | Lectures après confirmation sur 120 | Sur 200 | Publication simulée sur 120 | Sur 200 |
+|---|---:|---:|---:|---:|
+| Dissociation | 246 → 6 | 406 → 6 | 1,10 → 1,21 s | 1,76 → 1,84 s |
+| Suppression | 246 → 6 | 406 → 6 | 1,31 → 1,41 s | 2,03 → 2,21 s |
+| Retrait de variante | 246 → 6 | 406 → 6 | 1,45 → 1,38 s | 2,03 → 2,16 s |
+
+**À versions conformes, `2N + 2K` téléchargements deviennent `2K`.** Sur 3/200, baisse de 98,5 %. Le premier aperçu ne télécharge aucun entretien, le suivant passe de 3 à 0. Le [lecteur](../../src/main/gitlab/correspondances.ts) vérifie deux fois les versions sur l’arbre du commit courant. Les cibles sont lues sous leur droit puis directement au contrôle final. Cette dernière réponse fournit aussi la garde de chaque cible encore membre ; un identifiant de contenu seul ne suffit pas. Le catalogue est lu 5 fois, les 8 demandes de droits et les 5 commits métier restent inchangés. Le retrait final reste atomique et limité à 248 cibles avant contrôle des octets. En reprise, les trois inventaires restent directs.
+
+**Interprétation.** Pas de gain de durée démontré en mémoire : les contrôles de versions ont un coût et le dépôt simulé n’impose aucune latence HTTP. Une passe avant/après, sous charge variable. Après un premier arrêt du worker par manque de mémoire WSL, les comparaisons ont été faites par cas isolé. Les compteurs ne retiennent plus tous les résultats des inventaires ; la commande complète passe désormais en une fois avec un seul worker et un tas JavaScript limité à 448 Mio. Ce plafond ne s’applique pas à l’application.
+
+**Validation.** [Contrôle des métadonnées, arbre incomplet, reprise directe](../../test/gitlab/suppressionsAnon.test.ts) et tests métier des trois gestes. Sept scénarios réels sélectionnés et réussis : cas nominal et usage concurrent pour chacun des trois retraits, plus le renommage à 130 membres. Pour chaque retrait nominal réel à deux cibles, deux inventaires sur des commits distincts et quatre téléchargements ciblés. Ces essais ne mesurent pas la durée réelle à 120 ou 200 membres. Les [journaux sur grandes sélections](#27-journaux-des-trois-retraits-gitlab) ont été étudiés ensuite.
+
+## 27. Journaux des trois retraits GitLab
+
+[Mesure](../../test/dimensionnement/mesures.test.ts) après allègement : `TMPDIR=/dev/shm npm run test:dimensionnement:retraits:gitlab:frequent`. Dépôt simulé, un worker, 150 cibles sur 200 pour les trois gestes, [même préparation que sur WebDAV](../../test/fixtures/corpusRetrait.ts). Rapports locaux `test-results/dimensionnement/{dissociation,suppression,retrait}-gitlab-200-frequent.json`. Le volume cumulé additionne les remplacements du plan et de la progression, hors journal commun de publication. Les secondes couvrent l’application du lot, pas seulement le journal. Aucune nouvelle passe avec l’ancien format sur grand lot : pas de pourcentage de gain mesuré pour ces trois gestes.
+
+| Geste | Plan unique | Progressions | Plus grosse progression | Cumul écrit | Publication simulée |
+|---|---:|---:|---:|---:|---:|
+| Dissociation | 27,62 Mio | 306 | 0,32 Mio | 50,27 Mio | 7,41 s |
+| Suppression | 27,26 Mio | 457 | 0,31 Mio | 49,99 Mio | 7,59 s |
+| Retrait de variante | 27,65 Mio | 457 | 0,32 Mio | 51,11 Mio | 8,00 s |
+
+Le [journal partagé](../../src/main/gitlab/journalRetraitAnon.ts) ne réécrit plus toutes les copies à chaque étape. Un plan par accord, contrôles métier complets à chaque relecture et à chaque nouvel accord. Une intention conserve les octets exacts envoyés, date comprise. Le plan reste disponible si le dernier commit est acquis mais que le miroir local n’a pas pu être actualisé. Le plafond de 128 Mio porte sur le plan et la progression courante, non sur le cumul. La suppression et le retrait de variante enregistrent aussi l’installation locale après chaque commit ; la dissociation enregistre séparément celle du retrait final.
+
+**Validation.** Pour chaque grand lot : 300 téléchargements ciblés, aucun au bilan suivant, 302 demandes de droits, 152 commits métier. Vérification du contenu publié et du miroir. Les six petites sélections simulées ont aussi réussi, dans une campagne séparée. 441 tests fonctionnels réussis sur 13 fichiers, dont [30 scénarios de journal](../../test/gitlab/journauxRetraitsAnon.test.ts) : migration v1, réponse perdue, panne avant ou après commit, remplacement du plan, altération et réparation du miroir. Typage Node et tests ciblés réussis. Pas de nouvelle campagne sur serveur réel pour cette modification.
+
+## 28. Catalogue et retrait d’alias GitLab
+
+[Mesures avant/après](../../test/dimensionnement/mesures.test.ts) : `TMPDIR=/dev/shm npm run test:dimensionnement:alias:gitlab`. Un worker, dépôt simulé, miroir conforme. Rapports locaux `test-results/dimensionnement/alias-gitlab-*.json`, état initial sous `avant-alias/`. Pour le grand lot, les 150 cibles portent un seul pseudonyme pour que la règle puisse recevoir un alias.
+
+**Ajout de variante ou d’alias : conserver tel quel.** Pour chaque ajout, une lecture et une réservation du catalogue, aucun inventaire ni lecture d’entretien, un commit de deux actions. L’aperçu du retrait vérifie ensuite les versions publiées des entretiens et peut réutiliser le miroir conforme sans téléchargement.
+
+**Retrait après accord.** Décompte des requêtes d’entretien, hors catalogue et coordination. Les temps sont ceux d’un passage simulé et incluent le calcul des empreintes côté dépôt en mémoire. Ils ne mesurent pas la latence ni le débit de GitLab.
+
+| Cibles / membres | Avant : textes | Après : textes + métadonnées | Droits avant → après | Publication simulée avant → après | Bilan suivant : textes avant → après |
+|---|---:|---:|---:|---:|---:|
+| 3 / 120 | 120 | 0 + 120 | 4 → 4 | 309 → 381 ms | 3 → 3 |
+| 3 / 200 | 200 | 0 + 200 | 4 → 4 | 514 → 613 ms | 3 → 3 |
+| 150 / 200, refus | 200 | 0 + 0 | 1 → 0 | 747 → 1 ms | 0 → 0 |
+
+Le [contrôle au même commit](../../src/main/gitlab/bilanGitLab.ts) remplace chaque téléchargement admissible par une lecture des métadonnées, sans diminuer le nombre de requêtes sur les deux lots publiés. Le serveur fournit ensemble l’empreinte du contenu, le dernier commit du fichier et son mode exécutable. La comparaison porte sur les octets en mémoire, jamais sur une saisie locale. Sans preuve, lecture directe. Sur ces lots stables, le bilan suivant ne télécharge que les trois entretiens modifiés. Le corps du commit reste identique en taille : 440 858 et 476 358 octets respectivement.
+
+À la différence des retraits par étapes, le retrait d’alias protège tous les membres dans un seul commit : une action par membre, un droit par cible, le catalogue et son droit. Les deux petits lots utilisent 125 et 205 actions. Le troisième en demanderait 352. Le refus est désormais possible dès l’accord, sans requête ni réservation. Le plafond de 250 et la limite en octets sont toujours contrôlés sur le plan réel, même si le bilan manque ou sous-estime le nombre d’actions. Aucun découpage.
+
+**Validation.** [Tests de retrait d’alias](../../test/gitlab/retraitAliasAnon.test.ts) : deux modes de traitement des décisions, concurrence sur cible et hors cible, mode exécutable modifié, lecture refusée, absence de cache ou d’empreinte, reprise sans second envoi et frontière 250/251 actions. Trois mesures et 359 tests fonctionnels réussis sur 11 fichiers ; typage Node et tests ciblés réussis. Pas de mesure sur serveur réel pour cette étape.
+
+## 29. Corrections de locuteurs depuis le corpus GitLab
+
+[Mesures avant/après](../../test/dimensionnement/mesures.test.ts) : `TMPDIR=/dev/shm npm run test:dimensionnement:locuteurs:gitlab`. Dépôt simulé, un worker, miroir conforme, corpus neuf par geste, sans modification concurrente pendant le chronométrage. Rapports locaux `test-results/dimensionnement/locuteurs-gitlab-*.json`, mesures initiales sous `avant-locuteurs/`. Les aperçus consultent le catalogue et l’arbre du dépôt sans télécharger d’entretien.
+
+**Après confirmation.** Avant : téléchargement des 120 ou 200 entretiens. Après : une consultation de l’arbre au commit du catalogue et **aucun téléchargement d’entretien** dans les treize cas stables. L’arbre peut être paginé sur un serveur réel. Les métadonnées ci-dessous sont les requêtes individuelles supplémentaires pour protéger le commit. Les durées incluent le calcul des empreintes côté dépôt simulé et la vérification des octets côté client, sans latence réseau. Le temps simulé augmente : aucune accélération sur serveur réel n’est déduite de la baisse des téléchargements.
+
+| Geste | Cibles / membres | Métadonnées après | Droits | Actions publiées | Application avant → après | Textes au bilan suivant |
+|---|---:|---:|---:|---:|---:|---:|
+| Renommer | 3 / 120 | 3 | 4 | 8 | 425 → 485 ms | 3 |
+| Renommer | 3 / 200 | 3 | 4 | 8 | 723 → 807 ms | 3 |
+| Regrouper | 3 / 200 | 200 | 4 | 205 | 693 → 975 ms | 3 |
+| Supprimer une identité vide | 0 / 200 | 200 | 1 | 202 | 639 → 928 ms | 0 |
+| Dissocier une participation | 3 / 200 | 3 | 4 | 8 | 674 → 775 ms | 3 |
+| Individualiser | 3 / 200 | 3 | 4 | 8 | 680 → 764 ms | 3 |
+| Écarter un rapprochement | 2 / 200 | 2 | 3 | 6 | 680 → 772 ms | 2 |
+| Rétablir un rapprochement | 2 / 200 | 2 | 3 | 6 | 688 → 765 ms | 2 |
+| Reprendre des informations | 1 / 200 | 1 | 2 | 4 | 660 → 743 ms | 1 |
+| Renommer, refus en octets | 90 / 120 | 0 | 1 | 0 | 514 → 572 ms | 0 |
+| Renommer, refus en actions | 150 / 200 | 0 | 1 | 0 | 635 → 727 ms | 0 |
+| Regrouper, refus en actions | 150 / 200 | 0 | 1 | 0 | 637 → 734 ms | 0 |
+| Rétablir entre groupes, refus en actions | 150 / 200 | 0 | 1 | 0 | 644 → 743 ms | 0 |
+
+**Pourquoi ces différences ?** La [transaction](../../src/main/gitlab/transactions.ts) vérifie toutes les versions et recalcule les modifications sur l’inventaire complet. Une seule dissociation peut créer des refus réciproques dans plusieurs entretiens. La reprise d’informations n’écrit pas sa source. Un regroupement ou une suppression d’identité doit protéger les références possibles de tous les membres dans le commit, même si les entretiens non modifiés restent éditables. Dans ces deux cas, le volume transféré baisse mais le nombre de requêtes ne baisse pas. Les gardes proviennent des lectures directes ou des métadonnées du même commit, jamais de l’arbre seul.
+
+**Limites inchangées.** Le nombre réel de cibles et le volume minimal des actions peuvent suffire à refuser avant les lectures de métadonnées. Le catalogue est alors le seul fichier réservé. La vérification complète du plan avant les réservations d’entretiens et celle du corps exact avant l’envoi restent actives. Aucun découpage du commit. Le bilan suivant télécharge encore les seuls entretiens modifiés.
+
+**Validation.** [Tests de concurrence et de reprise](../../test/gitlab/correctionsLocuteurs.test.ts) : participation ajoutée ou retirée, arbre incomplet ou absent, garde indisponible ou contradictoire, mode exécutable, référence concurrente hors cible et réponse perdue sans rejeu. 204 tests fonctionnels réussis sur neuf fichiers, treize simulations de locuteurs et trois de non-régression du retrait d’alias. Typage Node et tests ciblés réussis. Pas de nouvelle qualification sur serveur réel. Le rapprochement depuis un entretien ouvert a été traité séparément ci-dessous.
+
+## 30. Rapprochement en session GitLab
+
+**Parcours actuel.** Dans l’éditeur, le [champ Nom](../../src/renderer/composables/entretien/useLocuteursEntretien.ts) modifie cet entretien uniquement, par une sauvegarde ordinaire. « + Locuteur » crée une identité distincte sans lire les autres entretiens sur GitLab. Les propositions et leur refus utilisent la copie locale. La confirmation « Oui, c’est le même » (ou « Valider » en cas de choix) demande un inventaire publié, puis le rapprochement. Le renommage global reste dans [Locuteurs du corpus](../../src/renderer/components/traiter/corpus/CorrectionsLocuteursCorpus.vue). Son service depuis un entretien ouvert reste hors interface et n’a pas été optimisé.
+
+**Mesures.** `TMPDIR=/dev/shm npm run test:dimensionnement:locuteurs:gitlab -- -t 'rapprochement en session'`. [Dépôt simulé](../../test/dimensionnement/mesures.test.ts), un worker, miroir conforme, session ouverte sur `e001`, note en cours et nom local « Lou » saisi. La proposition correspond à une identité existante ; seule la participation de `e001` change de référence. Rapports `test-results/dimensionnement/rapprochement-session-gitlab-{120,200}.json`, état initial sous `avant-locuteurs/`. Ouverture et rendu Electron exclus.
+
+| Étape | Textes téléchargés sur 120, avant → après | Sur 200, avant → après |
+|---|---:|---:|
+| Nom local et calcul des propositions | 0 → 0 | 0 → 0 |
+| Inventaire demandé au clic de confirmation | 1 → 1 | 1 → 1 |
+| Publication des saisies et rapprochement | 121 → 2 | 201 → 2 |
+| Inventaire suivant | 1 → 1 | 1 → 1 |
+
+Pendant la publication, la [transaction](../../src/main/gitlab/transactions.ts) relit la base de l’entretien courant puis le résultat confirmé. Pour les autres, contrôle de l’arbre à un même commit et téléchargement de toute source non prouvée. Le retrait d’une identité impose ici 119 ou 199 lectures individuelles de métadonnées, même sur les non-cibles. Il s’agit d’une économie de contenu, pas de requêtes ni d’un gain de durée démontré. Une seule nouvelle réservation, celle du catalogue. Deux commits métier comme avant : les saisies en attente, puis le rapprochement atomique. Le droit de l’entretien reste actif.
+
+**Validation.** [Tests de session](../../test/gitlab/renommageLocuteurOuvert.test.ts) : autres cibles, association sans suppression, modification concurrente sur les trois rôles, arbre indisponible, référence tardive et reconnaissance sans second envoi après une réponse perdue. [Tests du parcours de nommage](../../test/nommageLocuteursRenderer.test.ts). 340 tests sur 15 fichiers et deux simulations réussis, typage Node et tests ciblés réussis. Aucun essai sur serveur réel pour cette étape.
+
+## 31. Thématiques GitLab
+
+**Interface.** [Édition des thèmes](../../src/renderer/components/traiter/partages/themes/EditionThemes.vue) : le nom, la couleur d’un thème ou une couleur appliquée aux 30 thèmes passent par le catalogue seul. Sur 200 entretiens simulés, chaque changement demande une lecture du catalogue, une réservation et un commit de deux actions. Aucun entretien consulté ni modifié ; le titre publié par un autre poste est préservé. Conserver ce parcours. L’[atelier du corpus](../../src/renderer/components/traiter/corpus/ThemesOpsCorpus.vue) propose aussi le transfert et la division avec ou sans retrait de la source, et la fusion. Les cinq parcours sont accessibles sur GitLab.
+
+**Simulation.** `TMPDIR=/dev/shm npm run test:dimensionnement:themes:gitlab` : [mesures par phase](../../test/dimensionnement/mesures.test.ts), un worker, 200 membres, miroir conforme, destinations existantes. Rapports `test-results/dimensionnement/{catalogue-themes-gitlab-200,themes-gitlab-*}.json`, état initial sous `avant-themes/`. Le premier aperçu vérifie l’arbre et lit le catalogue sans télécharger d’entretien. Les extraits et la révision des choix de division au même commit ne téléchargent pas de texte. Observation simulée sans conflit, hors rendu Electron. Les contrôles indépendants comparent le catalogue, les documents entiers, les fichiers hors cible et le miroir.
+
+| Geste | Cibles | Textes téléchargés pendant la publication, avant → après | Métadonnées après | Réservations | Commits métier | Textes à l’aperçu suivant, avant → après |
+|---|---:|---:|---:|---:|---:|---:|
+| Transfert ou division, source conservée | 3 | 3 → 0 | 3 | 4 | 3 | 3 → 0 |
+| Transfert ou division avec retrait, ou fusion | 3 | 203 → 0 | 203 | 5 | 4 | 3 → 0 |
+| Division avec retrait, 3 156 passages | 150 | 350 → 0 | 350 | 152 | 151 | 150 → 0 |
+
+**Contrôles.** Les [réaffectations](../../src/main/gitlab/operationsThemes.ts) conservent les publications par entretien et le retrait final séparé. Pour chaque cible réservée, lecture directe du catalogue et vérification du texte au même commit par l’empreinte SHA-256 de GitLab. Avant retrait, nouveau contrôle de tous les membres au commit final, références recalculées et une garde par membre, même hors cible. Sans texte vérifiable ou si l’empreinte manque ou diffère, lecture directe. Un accès refusé ne peut autoriser l’écriture. Limite inchangée de 248 membres pour le retrait. À 200, le dernier commit contient 202 actions ; le total de 652 actions du grand lot couvre 151 commits, pas une publication atomique unique.
+
+Le [bilan partagé](../../src/main/gitlab/bilanGitLab.ts) ne remplace un texte qu’après confirmation et enregistrement du succès. Il ne valide pas pour autant l’ensemble du corpus : l’aperçu suivant relit le catalogue et vérifie l’arbre. Une autre modification oblige à télécharger la version courante. La reprise et la réconciliation restent indépendantes du bilan.
+
+**Journal de division.** La tentative conserve ses choix en mémoire. La reprise redemande les choix restants, comme auparavant. Les destinations et le contenu exact de l’envoi à vérifier restent sur disque. Sur 150 cibles, `.themes-gitlab.json` passe de **181,89 à 43,21 Mio cumulés (−76,24 %)**, maximum de 892 949 à 416 177 octets, toujours 305 écritures. Un passage simulé avant puis après donne 5,40 → 3,32 s pour la publication du grand lot, mais 0,51 → 0,63 s pour la petite fusion. Les contrôles de métadonnées remplacent les téléchargements sans réduire le nombre de requêtes dans ces cas. Aucun gain de délai sur serveur déduit de ces durées.
+
+**GitLab réel.** [Deux essais à deux comptes](../../test/gitlab/qualificationThemes.test.ts) réussis sur deux entretiens. Transfert : l’entretien tenu est différé et l’autre est publié sans téléchargement ; la reprise relit directement les deux membres. Fusion : quatre vérifications de métadonnées sur commits précis, aucun téléchargement de texte pendant la première tentative. Une référence ajoutée juste avant le commit final provoque une vérification supplémentaire sur la branche et bloque le retrait sans annuler les succès. La reprise recalcule et termine. Pas de campagne réelle sur 200 membres. [Tests simulés](../../test/gitlab/operationsThemes.test.ts) : changements avant et après contrôle, mode exécutable, lecture refusée, journaux anciens et réponse perdue sans rejeu.
+
+## 32. Import de correspondances GitLab
+
+**Interface.** Depuis [Pseudonymisation → Import règles](../../src/renderer/components/traiter/corpus/PseudonymisationCorpus.vue), le [dialogue](../../src/renderer/components/traiter/corpus/EchangesCorrespondances.vue) permet de sélectionner des règles communes, des définitions locales et des pseudonymes de locuteurs. Aucune cible locale n’est cochée au départ. Un changement de choix annule la confirmation. Le plafond de 124 porte sur les entretiens distincts, pas sur les lignes. Le [test du dialogue](../../test/echangesCorrespondancesRenderer.test.ts) vérifie que seules les décisions confirmées sont envoyées.
+
+**Simulation.** `TMPDIR=/dev/shm npm run test:dimensionnement:correspondances:gitlab` : [mesures](../../test/dimensionnement/mesures.test.ts) sur 200 entretiens, miroir conforme, un worker. Rapports `test-results/dimensionnement/import-correspondances-gitlab-{0,3,20,124,125}.json`, état initial sous `avant-correspondances/`. Le cas 0 ajoute une règle commune ; les autres proposent un pseudonyme par entretien, puis ne retiennent que les entretiens choisis. Le contrôle compare les fichiers publiés et le miroir, y compris les octets hors sélection.
+
+| Sélection | Résultat inchangé | Textes téléchargés après accord, avant → après | Vérifications individuelles après | Réservations avant → après | Textes à l’aperçu suivant, avant → après |
+|---|---|---:|---:|---:|---:|
+| Règle commune seule | 1 commit de 2 actions | 0 → 0 | 0 | 1 → 1 | 0 → 0 |
+| 3 entretiens | 1 commit de 8 actions | 3 → 0 | 3 | 4 → 4 | 3 → 0 |
+| 20 entretiens | Refus en octets | 20 → 0 | 0 | 21 → 0 | 0 → 0 |
+| 124 entretiens | Refus en octets | 124 → 0 | 0 | 125 → 0 | 0 → 0 |
+| 125 entretiens | Refus en nombre | 0 → 0 | 0 | 0 → 0 | 0 → 0 |
+
+Le [décodage](../../src/main/tablesCorrespondance.ts) précède désormais la lecture GitLab. Une table de règles communes V1 ou V2 ne consulte ni l’arbre ni les entretiens. L’aperçu du cas 0 passe de 971 à 4 ms sur un passage simulé ; auparavant, l’arbre et les copies locales conformes évitaient déjà tout téléchargement. Dès qu’une ligne demande des choix par entretien, l’inventaire reste complet, limité à 64 Mio. Les fichiers indisponibles sont signalés et ne fournissent aucune cible.
+
+**Limites.** Le [service](../../src/main/gitlab/correspondances.ts) estime le minimum à envoyer à partir des textes en mémoire conformes à l’aperçu et des décisions confirmées. Seuls les documents qui changeraient comptent pour leur contenu. Si ce minimum dépasse le budget avec la réserve des droits, aucun appel GitLab après accord. Sans bilan exploitable, le plan réel reste contrôlé sous réservation. Les 20 et 124 entretiens de référence ne tiennent toujours pas dans les 2 Mio ; ce sont des refus plus précoces, pas des imports réussis. Un [test distinct](../../test/gitlab/correspondances.test.ts) publie 124 petits entretiens en un commit de 250 actions. Le cas 125 exerce le refus du moteur, déjà bloqué dans l’interface.
+
+**Garanties.** Le catalogue et les seules cibles confirmées sont réservés. Au même commit, lecture du catalogue et comparaison des textes à l’empreinte SHA-256 fournie par GitLab. Sans preuve, lecture directe ; un refus d’accès ou une cible modifiée bloque le groupe. Une cible inchangée reste gardée. L’envoi des trois entretiens mesure toujours 351 349 octets. Les trois contrôles de métadonnées remplacent trois téléchargements, sans gain de requêtes démontré sur ce succès. Seuls les textes confirmés et installés alimentent l’aperçu suivant, qui vérifie à nouveau l’arbre. Aucun découpage, aucune modification des plafonds ni des confirmations.
+
+**Validation.** 594 tests fonctionnels sur 21 fichiers et cinq simulations réussis. Typage Node et ciblé réussis.
+
+**GitLab réel.** Les sept scénarios de la [qualification à deux comptes](../../test/gitlab/qualificationCorrespondances.test.ts) ont réussi en 49,47 s au total, avec un seul worker. Sur deux entretiens, l’import nominal a publié un seul commit de six actions avec trois réservations. Deux vérifications de métadonnées au même commit, aucun texte d’entretien téléchargé pendant la publication ni à l’aperçu suivant. Lorsqu’un autre poste a modifié une cible après l’aperçu, seul ce fichier a été téléchargé et le groupe entier a été refusé. Un entretien occupé, un retrait d’autorisation ou une modification juste avant l’envoi n’ont laissé aucune écriture partielle. Les deux scénarios de réponse perdue, dont une reprise après redémarrage, ont confirmé l’absence de double envoi. Ce sont des contrôles fonctionnels, pas une mesure de délai sur 200 entretiens.

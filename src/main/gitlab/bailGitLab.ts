@@ -45,6 +45,7 @@ export interface FichierGitLab {
 export interface GardeFichierGitLab {
   commitId: string
   executable: boolean
+  sha256?: string
 }
 
 export interface DepotCommitsGitLab {
@@ -233,7 +234,8 @@ export class DepotCommitsGitLabClient implements DepotCommitsGitLab {
       if (!commitId || !/^[a-f0-9]{40,64}$/.test(commitId) || (mode !== 'true' && mode !== 'false')) {
         throw new Error('Métadonnées de fichier GitLab invalides.')
       }
-      return { commitId, executable: mode === 'true' }
+      const sha256 = entetes.get('x-gitlab-content-sha256')
+      return { commitId, executable: mode === 'true', ...(sha256 && /^[a-f0-9]{64}$/.test(sha256) ? { sha256 } : {}) }
     } catch (erreur) {
       if (erreur instanceof ErreurGitLab && erreur.statut === 404) return null
       throw erreur

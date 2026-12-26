@@ -1,6 +1,6 @@
 import { existsSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { ecrirePrive, empreinte, lirePrive, MAX_OCTETS_JOURNAL, versionFichier } from './fichiersSuiviWebDAV'
+import { ecrirePrive, empreinte, lirePrive, MAX_OCTETS_JOURNAL, versionFichier } from './fichiersSuivi'
 import { construirePlanLocuteurs, progressionLocuteurs, referencesLocuteurs, restaurerPlanLocuteurs,
   type PlanLocuteurs, type ProgressionLocuteurs, type TemoinLocuteurs } from './planCorrectionsLocuteursWebDAV'
 import { validerCorpusNatif, validerEntretienNatif } from '../../shared/natif/validation'

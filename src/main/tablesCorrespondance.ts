@@ -22,6 +22,14 @@ export function empreinteDefinitionsCorrespondance(regles: Record<string, RegleA
   return createHash('sha256').update(JSON.stringify(Object.entries(regles).sort(([a], [b]) => a.localeCompare(b)))).digest('hex')
 }
 export const empreinteCorrespondance = (valeur: unknown): string => createHash('sha256').update(JSON.stringify(valeur)).digest('hex')
+export function lireTableImport(documents: DocumentCorrespondance[]) {
+  if (!Array.isArray(documents) || !documents.length || documents.length > 20 || documents.some((d) => !d || typeof d.nom !== 'string' || typeof d.texte !== 'string') ||
+    documents.reduce((n, d) => n + Buffer.byteLength(d.texte), 0) > 8 * 1024 * 1024) throw new Error('Choisissez de 1 à 20 JSON, pour 8 Mio maximum.')
+  const entrees = decoderCorrespondances(documents)
+  if (entrees.length > 10_000) throw new Error('La table dépasse la limite de 10 000 lignes.')
+  return { entrees, ciblage: entrees.some(e => e.nature === 'locuteur' || e.portee === 'texte-local') }
+}
+
 type Cache = { store: CorpusStore; expire: number } & (
   { type: 'export'; apercu: ApercuExportCorrespondance } |
   { type: 'import'; empreinte: string; empreinteCorpus: string; empreintesEntretiens: Record<string, string>; apercu: ApercuImportCorrespondance }
@@ -78,22 +86,19 @@ export class TablesCorrespondance {
     }
   }
   preparerImport(documents: DocumentCorrespondance[], corrections: CorrectionCorrespondance[] = []): ApercuImportCorrespondance {
-    return this.preparerImportInterne(documents, corrections)
+    return this.preparerImportInterne(lireTableImport(documents), corrections)
   }
-  preparerImportGitLab(documents: DocumentCorrespondance[], corrections: CorrectionCorrespondance[], instantane: InstantaneOperationTheme): ApercuImportCorrespondance {
-    return this.preparerImportInterne(documents, corrections, instantane, 'gitlab')
+  preparerImportGitLab(table: ReturnType<typeof lireTableImport>, corrections: CorrectionCorrespondance[], instantane: InstantaneOperationTheme): ApercuImportCorrespondance {
+    return this.preparerImportInterne(table, corrections, instantane, 'gitlab')
   }
   preparerImportWebDAV(documents: DocumentCorrespondance[], corrections: CorrectionCorrespondance[], instantane: InstantaneOperationTheme): ApercuImportCorrespondance {
-    return this.preparerImportInterne(documents, corrections, instantane, 'webdav')
+    return this.preparerImportInterne(lireTableImport(documents), corrections, instantane, 'webdav')
   }
-  private preparerImportInterne(documents: DocumentCorrespondance[], corrections: CorrectionCorrespondance[], publie?: InstantaneOperationTheme,
+  private preparerImportInterne(table: ReturnType<typeof lireTableImport>, corrections: CorrectionCorrespondance[], publie?: InstantaneOperationTheme,
     fournisseurPublie?: 'gitlab' | 'webdav'): ApercuImportCorrespondance {
-    if (!Array.isArray(documents) || !documents.length || documents.length > 20 || documents.some((d) => !d || typeof d.nom !== 'string' || typeof d.texte !== 'string') ||
-      documents.reduce((n, d) => n + Buffer.byteLength(d.texte), 0) > 8 * 1024 * 1024) throw new Error('Choisissez de 1 à 20 JSON, pour 8 Mio maximum.')
-    const entrees = decoderCorrespondances(documents)
-    if (entrees.length > 10_000) throw new Error('La table dépasse la limite de 10 000 lignes.')
+    const { entrees } = table
     const store = this.options.store()
-    const ciblage = (!!publie || this.options.lecture() === 'local') && entrees.some((e) => e.nature === 'locuteur' || e.portee === 'texte-local')
+    const ciblage = (!!publie || this.options.lecture() === 'local') && table.ciblage
     const instantane = publie ?? store.instantaneCorrespondances(ciblage)
     const regles = instantane.corpus.reglesAnon
     verifierRegles(regles)

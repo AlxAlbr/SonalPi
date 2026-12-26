@@ -10,7 +10,7 @@ import { inventorierRenommageAnon, preparerRenommageAnon, type BilanRenommageAno
 import type { CorpusFichier, EntretienFichier, RegleAnon } from '../../shared/format'
 import { verifierBornesAnticipees, type ActionPlanGitLab } from './publication'
 import { MARGE_RENOUVELLEMENT_GITLAB_MS } from './parametresSession'
-import { JournalRenommageAnonGitLab, type LotRenommageGitLab, type PublicationRenommageGitLab } from './journalRenommageAnon'
+import { ErreurSuiviRenommageGitLab, JournalRenommageAnonGitLab, type LotRenommageGitLab, type PublicationRenommageGitLab } from './journalRenommageAnon'
 import { ReconciliateurPublicationGitLab } from './journalPublication'
 import { cheminBailDepuisEmpreinteGitLab } from './bailGitLab'
 import { exigerAbsenceDissociationGitLab, verifierReferencesDefinitions } from './referencesDefinitions'
@@ -92,11 +92,11 @@ export class RenommagesAnonGitLab {
       this.exigerReconcilie()
       if (this.enCours) throw new Error('Un lot de renommage est déjà en cours.')
       if (preparation.store !== this.options.store) throw new Error('Le corpus a changé. Recalculez le renommage.')
-      const precedent = this.journal.lire()
-      if (!preparation.reprise && precedent && !precedent.termine) throw new Error('Un lot de renommage reste à reprendre.')
+      if (!preparation.reprise && this.lireSuivi()) throw new Error('Un lot de renommage reste à reprendre.')
       let j: LotRenommageGitLab | null = preparation.reprise ? this.exigerLot(preparation.reprise) : null
       if (j && empreinteCorrespondance(j.demande) !== empreinteCorrespondance(preparation.demande)) throw new Error('La reprise ne correspond pas au lot.')
       const inventorier = () => preparation.reprise ? this.lecteur.lireInstantane(false) : this.lecteur.lireControle()
+      let accordEnregistre = false
       this.enCours = true
       try {
         await this.avecBail('corpus.crp', async (droit) => {
@@ -138,7 +138,8 @@ export class RenommagesAnonGitLab {
           }
           j.motif = undefined
           j.nouvellesCibles = []
-          this.journal.ecrire(j)
+          this.journal.ecrire(j, true)
+          accordEnregistre = true
           if (!j.definitionConfirmee) {
             const source = await this.lire('corpus.crp', this.options.destination.branche)
             const corpus = JSON.parse(source.contenu) as CorpusFichier
@@ -162,17 +163,18 @@ export class RenommagesAnonGitLab {
               const source = await this.lire(`entretiens/${cible.id}.json`, sha)
               const avant = JSON.parse(source.contenu) as EntretienFichier
               if (empreinteCorrespondance(avant) !== empreinteCorrespondance(cible.avant)) throw new Error('La cible a changé depuis l’inventaire. Recalculez la reprise, aucun écrasement autorisé.')
-              cible.apres.lastModified = new Date().toISOString()
-              verifierReferencesDefinitions(cible.apres, corpus, avant)
+              const apres = { ...cible.apres, lastModified: new Date().toISOString() }
+              verifierReferencesDefinitions(apres, corpus, avant)
               await this.maintenir(droit)
               this.exigerSansSession(cible.id)
-              await this.publier(j!, { phase: 'entretien', id: cible.id, chemin: source.chemin, contenu: JSON.stringify(cible.apres, null, 2) }, [
-                { action: 'update', chemin: source.chemin, commitId: source.commitId, contenu: JSON.stringify(cible.apres, null, 2) },
+              const contenu = JSON.stringify(apres, null, 2)
+              await this.publier(j!, { phase: 'entretien', id: cible.id, chemin: source.chemin, contenu }, [
+                { action: 'update', chemin: source.chemin, commitId: source.commitId, contenu },
                 { action: 'garde', chemin: corpusSource.chemin, commitId: corpusSource.commitId, executable: corpusSource.executable },
               ], droit)
             })
           } catch (e) {
-            if (j.publication || this.miroirIncomplet) throw e
+            if (e instanceof ErreurSuiviRenommageGitLab || j.publication || this.miroirIncomplet) throw e
             cible.motif = e instanceof Error ? e.message : 'Cible indisponible.'
             this.journal.ecrire(j)
           }
@@ -187,7 +189,7 @@ export class RenommagesAnonGitLab {
         this.journal.ecrire(j)
         return this.bilan(j)
       } catch (e) {
-        if (!j) throw e
+        if (e instanceof ErreurSuiviRenommageGitLab || !j || !accordEnregistre) throw e
         j.motif = this.miroirIncomplet ? 'Une publication est acquise mais le miroir reste incomplet. Rouvrez le corpus, sans rejouer.'
           : j.publication ? 'Une publication reste à réconcilier. Recalculez la reprise sans rejouer le commit.'
             : 'Le lot reste incomplet. Relisez les versions, droits et cibles avant de reprendre.'

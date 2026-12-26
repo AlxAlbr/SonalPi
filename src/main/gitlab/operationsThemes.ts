@@ -17,7 +17,8 @@ import {
   type ReferenceCodage,
   type ResultatOperationTheme,
 } from '../../shared/corpus/themes'
-import { decoderCorpusTheme, empreinteTheme, validerEntretienTheme, verifierReferencesThemes } from '../operationsThemes'
+import { decoderCorpusTheme, demandePourReprise, empreinteTheme, signatureLotTheme, validerEntretienTheme, verifierReferencesThemes } from '../operationsThemes'
+import { noterEntretienConfirmeGitLab, relireAvecGardeGitLab } from './bilanGitLab'
 import { exigerAbsenceDissociationGitLab } from './referencesDefinitions'
 import { normaliserRacineGitLab } from '../distant/coffre'
 import {
@@ -42,8 +43,7 @@ interface Dependances {
   dirLocal: string
   branche: string
   racine?: string
-  store: CorpusStore
-  depot: DepotCommitsGitLab
+  sources: { store: CorpusStore; depot: DepotCommitsGitLab }
   coordination: BailGitLab
   publication: PublieurGitLab
   journalPublication?: JournalPublicationGitLab
@@ -55,11 +55,6 @@ interface Dependances {
 
 class PublicationInconnue extends Error {}
 function message(e: unknown): string { return e instanceof Error ? e.message : String(e) }
-function signature(demande: DemandeOperationTheme): string {
-  const copie = structuredClone(demande)
-  if (copie.type === 'division') copie.choix = []
-  return empreinteTheme(copie)
-}
 const destructive = operationThemeRetireThemes
 
 /** Exécute un lot GitLab par baux courts et protège la suppression finale par tout le membership. */
@@ -96,7 +91,7 @@ export class OperationsThemesGitLab {
     this.exigerLibre()
     const j = this.journal.lire()
     if (j?.publication) throw new RefusOperationTheme('Une publication GitLab doit être réconciliée avant un nouvel aperçu.')
-    if (j && !j.termine && !j.abandonne && signature(j.demande) !== signature(demande)) {
+    if (j && !j.termine && !j.abandonne && signatureLotTheme(j.demande) !== signatureLotTheme(demande)) {
       throw new RefusOperationTheme('Un lot thématique GitLab est incomplet : reprenez-le avant une autre opération.')
     }
     return this.deps.apercus.analyser(demande, precedent,
@@ -108,8 +103,7 @@ export class OperationsThemesGitLab {
     const j = this.exigerJournal(operationId)
     if (j.publication) throw new RefusOperationTheme('Réconciliez la publication inconnue avant de reprendre.')
     if (j.termine || j.abandonne) throw new RefusOperationTheme('Ce lot est déjà terminé ou son suivi a été abandonné.')
-    const demande = structuredClone(j.demande)
-    if (demande.type === 'division') demande.choix = []
+    const demande = demandePourReprise(j.demande)
     return { demande, apercu: await this.analyser(demande) }
   }
 
@@ -121,7 +115,7 @@ export class OperationsThemesGitLab {
     this.journal.ecrire(j)
   }
 
-  async executer(operationId: string, demande: DemandeOperationTheme, options: OptionsExecutionOperationTheme,
+  async executer(operationId: string, requete: DemandeOperationTheme, options: OptionsExecutionOperationTheme,
     progression?: (etat: ProgressionOperationTheme) => void): Promise<ResultatOperationTheme> {
     if (this.enCours) return { statut: 'non-appliquee', motif: 'Une opération sur les thématiques est déjà en cours.' }
     this.enCours = true
@@ -133,7 +127,10 @@ export class OperationsThemesGitLab {
       j = this.journal.lire()
       if (j?.publication) throw new RefusOperationTheme('Une publication inconnue doit être réconciliée avant tout envoi.')
       if (j?.termine || j?.abandonne) j = null
-      if (j && signature(j.demande) !== signature(demande)) {
+      const reprise = !!j
+      // Les choix confirmés restent fixes pendant les envois de cette tentative.
+      const demande = structuredClone(requete)
+      if (j && signatureLotTheme(j.demande) !== signatureLotTheme(demande)) {
         throw new RefusOperationTheme('La demande ne correspond pas au lot GitLab à reprendre.')
       }
       const manifeste = this.deps.apercus.consommer(operationId, demande)
@@ -166,7 +163,7 @@ export class OperationsThemesGitLab {
       for (const id of selectionnes) {
         try {
           this.exigerSansSession(id)
-          await this.modifierEntretien(j, id, demande, manifeste.entretiens.get(id))
+          await this.modifierEntretien(j, id, demande, manifeste.entretiens.get(id), reprise)
           reussis++
         } catch (e) {
           if (j.publication || e instanceof PublicationInconnue) throw e
@@ -185,7 +182,7 @@ export class OperationsThemesGitLab {
           j.bilan.motifFinalisation = 'Les thématiques à retirer restent présentes tant que des entretiens sont en échec ou différés.'
         } else {
           signaler('finalisation', termines, reussis, j.bilan.echecs.length)
-          await this.finaliser(j, demande)
+          await this.finaliser(j, demande, reprise)
         }
       }
       j.termine = j.bilan.echecs.length === 0 && j.differes.length === 0
@@ -231,13 +228,13 @@ export class OperationsThemesGitLab {
       if (!p) return this.resultat(j)
       if (this.deps.journalPublication) {
         await reprendreOperationsGitLab({
-          depot: this.deps.depot,
+          depot: this.deps.sources.depot,
           coordination: this.deps.coordination,
           journal: this.deps.journalPublication,
           dirMiroir: this.deps.dirLocal,
         })
       }
-      const commits = await this.deps.depot.rechercherCommits(this.deps.branche, `Sonal ${p.operationId}`)
+      const commits = await this.deps.sources.depot.rechercherCommits(this.deps.branche, `Sonal ${p.operationId}`)
       const retrouve = commits.find((commit) => commit.title === `Sonal ${p.operationId}`)
       if (!retrouve) {
         delete j.publication
@@ -249,7 +246,7 @@ export class OperationsThemesGitLab {
         this.journal.ecrire(j)
         return this.resultat(j)
       }
-      const fichier = await this.deps.depot.lireFichier(p.chemin, retrouve.id)
+      const fichier = await this.deps.sources.depot.lireFichier(p.chemin, retrouve.id)
       if (!fichier || fichier.contenu !== p.contenu) {
         throw new PublicationInconnue('Le commit retrouvé ne prouve pas le contenu attendu ; aucun rejeu automatique.')
       }
@@ -284,7 +281,7 @@ export class OperationsThemesGitLab {
           destination: this.destinationDuJournal(),
           operationId,
           tentatives: [operationId],
-          demande: structuredClone(demande),
+          demande: demandePourReprise(demande),
           cibles: definitions.ciblesCreees,
           definitionsConfirmees: false,
           selectionnes: [...selectionnes],
@@ -298,7 +295,7 @@ export class OperationsThemesGitLab {
         }
       } else {
         j.tentatives = [...new Set([...j.tentatives, operationId])]
-        j.demande = structuredClone(demande)
+        j.demande = demandePourReprise(demande)
         j.selectionnes = [...selectionnes]
         j.differes = differes
         j.bilan.echecs = echecs
@@ -331,23 +328,23 @@ export class OperationsThemesGitLab {
   }
 
   private async modifierEntretien(j: JournalThemesGitLab, id: string, demande: DemandeOperationTheme,
-    empreinteAttendue: string | undefined): Promise<void> {
+    empreinteAttendue: string | undefined, reprise: boolean): Promise<void> {
     if (!empreinteAttendue) throw new RefusOperationTheme('Le manifeste de cet entretien est absent.')
     const droit = await this.acquerir(this.ressource(`entretiens/${id}.json`), `L’entretien « ${id} »`)
     try {
       this.exigerSansSession(id)
-      const sha = await this.deps.depot.resoudreTete(this.deps.branche)
+      const sha = await this.deps.sources.depot.resoudreTete(this.deps.branche)
       const corpusFichier = await this.lire('corpus.crp', sha)
       const corpus = decoderCorpusTheme(corpusFichier.contenu)
       exigerAbsenceDissociationGitLab(corpus)
       this.verifierDestinations(corpus, j)
       if (!Object.hasOwn(corpus.membership, id)) throw new RefusOperationTheme('L’entretien ne fait plus partie du corpus.')
-      const source = await this.lire(`entretiens/${id}.json`, sha)
+      const source = await this.lireEntretien(id, sha, reprise)
       const avant = JSON.parse(source.contenu) as EntretienFichier
       if (empreinteTheme(avant) !== empreinteAttendue) {
         throw new RefusOperationTheme('L’entretien a changé depuis l’aperçu ; ses choix doivent être recalculés.')
       }
-      const data = this.deps.store.adapterEntretienOperationTheme(structuredClone(avant))
+      const data = this.deps.sources.store.adapterEntretienOperationTheme(structuredClone(avant))
       validerEntretienTheme(data)
       const mutation = appliquerReaffectationsTheme(data, construirePlanEntretienTheme(data, id, demande, j.cibles))
       verifierReferencesThemes(corpus, [mutation.entretien])
@@ -369,10 +366,10 @@ export class OperationsThemesGitLab {
     } finally { await this.liberer(droit) }
   }
 
-  private async finaliser(j: JournalThemesGitLab, demande: DemandeOperationTheme): Promise<void> {
+  private async finaliser(j: JournalThemesGitLab, demande: DemandeOperationTheme, reprise: boolean): Promise<void> {
     const droit = await this.acquerir(this.ressource('corpus.crp'), 'Le corpus GitLab')
     try {
-      const sha = await this.deps.depot.resoudreTete(this.deps.branche)
+      const sha = await this.deps.sources.depot.resoudreTete(this.deps.branche)
       const fichier = await this.lire('corpus.crp', sha)
       const corpus = decoderCorpusTheme(fichier.contenu)
       exigerAbsenceDissociationGitLab(corpus)
@@ -386,8 +383,8 @@ export class OperationsThemesGitLab {
       const entretiens: EntretienFichier[] = []
       const sourcesSupprimees = sourcesSupprimeesOperationTheme(demande)
       for (const id of ids) {
-        const source = await this.lire(`entretiens/${id}.json`, sha)
-        const entretien = this.deps.store.adapterEntretienOperationTheme(JSON.parse(source.contenu) as EntretienFichier)
+        const source = await this.lireEntretien(id, sha, reprise)
+        const entretien = this.deps.sources.store.adapterEntretienOperationTheme(JSON.parse(source.contenu) as EntretienFichier)
         validerEntretienTheme(entretien)
         entretiens.push(entretien)
         restants.push(...inventorierCodagesThemes(entretien, sourcesSupprimees).codages
@@ -448,7 +445,7 @@ export class OperationsThemesGitLab {
     const confirme = structuredClone(j)
     if (p.phase === 'entretien' && p.entretien) {
       const entretien = JSON.parse(p.contenu) as EntretienFichier
-      this.deps.store.installerEntretienDistant(p.entretien.id, entretien)
+      this.deps.sources.store.installerEntretienDistant(p.entretien.id, entretien)
       confirme.selectionnes = confirme.selectionnes.filter((id) => id !== p.entretien!.id)
       const ancien = confirme.bilan.reussis.find((e) => e.id === p.entretien!.id)
       if (ancien) {
@@ -472,6 +469,7 @@ export class OperationsThemesGitLab {
     this.journal.ecrire(confirme)
     Object.assign(j, confirme)
     delete j.publication
+    if (p.phase === 'entretien' && p.entretien) noterEntretienConfirmeGitLab(this.deps.sources, p.entretien.id, p.contenu)
   }
 
   private bilan(j: JournalThemesGitLab) {
@@ -493,17 +491,21 @@ export class OperationsThemesGitLab {
   }
 
   private verifierDestinations(corpus: CorpusFichier, j: JournalThemesGitLab): void {
-    const demande = structuredClone(j.demande)
-    if (demande.type === 'division') demande.choix = []
-    verifierDemandeOperationTheme(corpus, demande)
+    verifierDemandeOperationTheme(corpus, demandePourReprise(j.demande))
     verifierReferencesThemes(corpus, [])
     if (j.definitionsConfirmees && j.cibles.some((c) => !Object.hasOwn(corpus.codebook, c.id))) {
       throw new RefusOperationTheme('Une destination créée a disparu ; le lot ne peut pas continuer.')
     }
   }
 
+  private async lireEntretien(id: string, sha: string, reprise: boolean): Promise<FichierGitLab> {
+    const relatif = `entretiens/${id}.json`
+    const verifie = reprise ? undefined : await relireAvecGardeGitLab(this.deps.sources, id, this.chemin(relatif), sha)
+    return verifie ?? this.lire(relatif, sha)
+  }
+
   private async lire(relatif: string, ref: string): Promise<FichierGitLab> {
-    const fichier = await this.deps.depot.lireFichier(this.chemin(relatif), ref)
+    const fichier = await this.deps.sources.depot.lireFichier(this.chemin(relatif), ref)
     if (!fichier) throw new RefusOperationTheme(`Le fichier ${relatif} est absent de GitLab.`)
     return fichier
   }
@@ -523,9 +525,10 @@ export class OperationsThemesGitLab {
   }
 
   private installerCorpus(id: string, corpus: CorpusFichier): void {
-    this.deps.store.appliquerTransactionFichiers({
+    const { store } = this.deps.sources
+    store.appliquerTransactionFichiers({
       operation: 'remplacement', id,
-      corpusAvant: this.deps.store.ouvrir(), corpusApres: corpus, entretiens: [],
+      corpusAvant: store.ouvrir(), corpusApres: corpus, entretiens: [],
     })
   }
 

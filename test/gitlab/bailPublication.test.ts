@@ -208,6 +208,7 @@ describe('publication GitLab sous droit', () => {
           headers: {
             'x-gitlab-last-commit-id': 'a'.repeat(40),
             'x-gitlab-execute-filemode': 'true',
+            'x-gitlab-content-sha256': 'c'.repeat(64),
           },
         })
       }
@@ -234,6 +235,7 @@ describe('publication GitLab sous droit', () => {
     })
     await expect(depot.lireGardeFichier('entretiens/e1.json', 'main')).resolves.toEqual({
       commitId: 'a'.repeat(40),
+      sha256: 'c'.repeat(64),
       executable: true,
     })
     expect(methodes).toEqual(['GET', 'HEAD'])
@@ -853,6 +855,7 @@ describe('publication GitLab sous droit', () => {
 
     await expect(publieur.publierSousDroit({
       operationId: 'ancienne-generation',
+      nature: 'session-entretien',
       actions: [{ action: 'create', chemin: 'entretiens/e1.json', contenu: '{}' }],
     }, ancien.droit)).resolves.toEqual({ statut: 'refuse', raison: 'droit-perdu' })
     expect(depot.fichiers.has('entretiens/e1.json')).toBe(false)
@@ -868,6 +871,7 @@ describe('publication GitLab sous droit', () => {
 
     await expect(publieur.publierSousDroit({
       operationId: 'operation-indeterminee',
+      nature: 'session-entretien',
       actions: [{ action: 'create', chemin: 'entretiens/e1.json', contenu: '{}' }],
     }, droit.droit)).resolves.toEqual({
       statut: 'indetermine',
@@ -887,6 +891,7 @@ describe('publication GitLab sous droit', () => {
 
     await expect(publieur.publierSousDroit({
       operationId: 'operation-limitee',
+      nature: 'session-entretien',
       actions: [{ action: 'create', chemin: 'entretiens/e1.json', contenu: '{}' }],
     }, droit.droit)).resolves.toEqual({ statut: 'refuse', raison: 'limite' })
     expect(depot.commits).toHaveLength(1)

@@ -14,6 +14,11 @@ l’identifiant du thème. `useThemesCorpus.modifierTheme` transmet le changemen
 à `corpus:modifierCategorie` et actualise l’affichage avec le catalogue renvoyé.
 Une couleur appliquée à plusieurs thèmes est transmise en une seule demande.
 
+Sur GitLab, `theme.modifier` passe par `TransactionsGitLab.executerDefinitions`.
+La transaction relit le seul `corpus.crp` sous réservation, puis publie le
+catalogue modifié en un commit. Pas de lecture des entretiens, même pour
+une couleur appliquée à plusieurs thèmes.
+
 Sur WebDAV, `theme.modifier` passe par `TransactionsCorpus.executer` et non par
 le service de transfert. Sous la réservation du corpus, le service relit
 `corpus.crp`, applique la modification aux définitions à jour, vérifie qu’aucune
@@ -84,7 +89,9 @@ du miroir dont [les octets et la version publiée sont vérifiés](../locuteurs/
 et des choix. Son dépassement ne bloque pas l’analyse. Les codages, obstacles et
 détails sont recalculés. Une lecture partielle ne constitue pas un nouveau cache
 complet. La reprise d’un lot relit tous les membres, même si les destinations
-ne sont pas encore confirmées. La publication n’utilise pas ce cache.
+ne sont pas encore confirmées. Sur WebDAV, la publication relit directement
+les cibles. Sur GitLab, hors reprise, elle peut vérifier les textes publiés
+avec les métadonnées du fichier au commit contrôlé.
 
 Sur WebDAV, renommer un thème ne périme pas les textes déjà lus. Après un
 transfert, l’[aperçu d’import de correspondances](../pseudonymisation/fournisseurs.md#import-ciblé-de-correspondances)
@@ -158,13 +165,32 @@ disponibilité est vérifiée à nouveau pendant l’exécution.
 - garde légère du codebook dans chaque commit d’entretien ;
 - finalisation séparée pour retirer les sources.
 
-Le journal `.themes-gitlab.json` fixe l’opération, les destinations créées, les
-succès et la phase courante. Une reprise réutilise les mêmes identifiants. Une
-réponse de commit perdue est recherchée dans l’historique puis vérifiée au SHA
-retrouvé ; aucun commit de données n’est rejoué automatiquement.
+Sous la réservation de chaque cible, le catalogue est relu et le texte de
+l’entretien est contrôlé au même commit. Le [lecteur partagé](../../../../src/main/gitlab/bilanGitLab.ts)
+compare les octets en mémoire à l’empreinte SHA-256 fournie par GitLab avec le
+dernier commit du fichier et son mode exécutable. Sans texte vérifiable
+(au-delà de 1 Mio notamment) ou si l’empreinte manque ou diffère, téléchargement
+direct à ce commit. Un refus d’accès bloque le traitement du fichier. La
+comparaison avec l’aperçu confirmé reste obligatoire.
 
-Une opération destructive ne retire les sources qu’après relecture du membership
-complet et de tous ses membres à un même SHA. La finalisation publie le codebook
+Seul un envoi confirmé et enregistré peut remplacer le texte correspondant
+dans un bilan existant, dans la limite de 64 Mio. Ce remplacement ne valide
+pas les autres fichiers : le prochain aperçu revérifie l’arbre et relit le
+catalogue. Un bilan déjà ouvert conserve ses propres versions.
+
+Le journal `.themes-gitlab.json` fixe l’opération, les destinations créées, les
+succès, la phase et le contenu exact d’un éventuel envoi à vérifier. Les choix
+de division restent en mémoire pendant la tentative. La reprise conserve les
+identifiants des destinations, mais redemande la répartition des passages
+restants, même pour un ancien suivi contenant les choix. Elle lit directement
+les fichiers, sans dépendre du bilan. Une réponse de commit perdue est
+recherchée dans l’historique puis vérifiée au SHA retrouvé ; aucun commit de
+données n’est rejoué automatiquement.
+
+Une opération destructive ne retire les sources qu’après relecture du catalogue
+et contrôle de tous les membres à un même SHA, y compris les nouveaux membres
+et les entretiens déjà réaffectés. Chaque texte est vérifié comme pour une
+cible, puis les références sont recalculées. La finalisation publie le codebook
 final avec une garde par entretien. Elle est limitée à 248 membres. Une nouvelle
 référence ou une garde périmée bloque seulement cette finalisation : les
 réaffectations déjà confirmées restent acquises.

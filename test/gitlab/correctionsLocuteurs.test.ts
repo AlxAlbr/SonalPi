@@ -8,6 +8,7 @@ import { FileOperationsContexte } from '../../src/main/gitlab/fileOperations'
 import { JournalPublicationGitLab } from '../../src/main/gitlab/journalPublication'
 import { PublieurGitLab } from '../../src/main/gitlab/publication'
 import { TransactionsGitLab } from '../../src/main/gitlab/transactions'
+import { empreinteBlobMigration } from '../../src/main/gitlab/suiviMigration'
 import type { ConfigDestinationGitLab } from '../../src/main/distant/coffre'
 import { squeletteCorpus } from '../../src/shared/corpus/squelette'
 import { fixtureLocuteursDistants } from '../fixtures/locuteursDistants'
@@ -37,6 +38,94 @@ function banc(nombre = 3) {
   const donnees = () => depot.commits.filter((c) => c.actions.some((a) => !a.file_path.startsWith('.sonal/')))
   return { fixture, dir, destination, store, depot, coordination, journal, publication, transactions, commande, donnees }
 }
+
+async function bancAvecBilan() {
+  const b = banc(), { depot, transactions } = b
+  const lire = depot.lireFichier.bind(depot)
+  const lectures = vi.spyOn(depot, 'lireFichier').mockImplementation(async (chemin, sha) => {
+    const fichier = await lire(chemin, sha)
+    return fichier && { ...fichier, blobId: empreinteBlobMigration(fichier.contenu) }
+  })
+  const arbre = vi.fn(async (_dossier: string, _sha: string) => new Map(b.fixture.entretiens.map(({ id }) => {
+    const chemin = `entretiens/${id}.json`
+    return [`${id}.json`, empreinteBlobMigration(depot.fichiers.get(chemin)!.contenu)]
+  })))
+  Object.assign(depot, { inventorierBlobs: arbre })
+  const attendu = JSON.stringify((await transactions.lireDetailsLocuteurs()).inventaire)
+  expect(attendu).toBe(b.fixture.attendu())
+  arbre.mockClear(); lectures.mockClear(); depot.lectures.clear()
+  const gardes = vi.spyOn(depot, 'lireGardeFichier')
+  const textes = () => lectures.mock.calls.filter(([p]) => p.startsWith('entretiens/'))
+  const renommer = () => transactions.corrigerLocuteurs({ ...b.commande(), attendu }, () => {})
+  return { ...b, arbre, gardes, lectures, textes, renommer, attendu }
+}
+
+test('renommage : seuls les fichiers modifiés sont gardés au commit du catalogue', async () => {
+  const b = await bancAvecBilan(), chemin = 'entretiens/A.json'
+  const contenu = b.depot.fichiers.get(chemin)!.contenu
+  b.depot.deposerHorsProtocole(chemin, contenu, true)
+  const dernier = b.depot.fichiers.get(chemin)!.commitId
+  writeFileSync(join(b.dir, 'entretiens/C.json'), 'Brouillon local')
+  await b.renommer()
+  const sha = b.lectures.mock.calls.find(([p]) => p === 'corpus.crp')![1]
+  expect(b.arbre.mock.calls).toEqual([['entretiens', sha]])
+  expect(b.textes()).toEqual([])
+  expect(b.gardes.mock.calls).toEqual([[chemin, sha], ['entretiens/B.json', sha]])
+  expect(b.donnees()[0].actions.find(a => a.file_path === chemin)?.last_commit_id).toBe(dernier)
+  expect(readFileSync(join(b.dir, 'entretiens/C.json'), 'utf8')).toBe('Brouillon local')
+})
+
+test.each(['ajout', 'retrait'])('participation après aperçu : %s, seule la nouvelle version est téléchargée', async cas => {
+  const b = await bancAvecBilan(), e = b.fixture.entretiens[cas === 'ajout' ? 2 : 0]
+  const chemin = `entretiens/${e.id}.json`
+  e.data.participations[0].locuteurRef = cas === 'ajout' ? 'a' : 'b'
+  b.depot.modifierHorsProtocole(chemin, JSON.stringify(e.data))
+  await expect(b.renommer()).rejects.toThrow('ont changé')
+  expect(b.textes()).toEqual([[chemin, b.arbre.mock.calls[0][1]]])
+  expect(b.gardes).not.toHaveBeenCalled(); expect(b.donnees()).toEqual([])
+})
+
+test('arbre incomplet : relire la cible manquante et réutiliser sa garde directe', async () => {
+  const b = await bancAvecBilan(), chemin = 'entretiens/B.json'
+  b.arbre.mockResolvedValueOnce(new Map(b.fixture.sources().filter(s => s.id !== 'B').map(s => [`${s.id}.json`, empreinteBlobMigration(s.contenu)])))
+  await b.renommer()
+  const sha = b.arbre.mock.calls[0][1]
+  expect(b.textes()).toEqual([[chemin, sha]])
+  expect(b.gardes.mock.calls).toEqual([['entretiens/A.json', sha]])
+})
+
+test('arbre inaccessible : contrôle complet par lectures directes, sans seconde demande de garde', async () => {
+  const b = await bancAvecBilan()
+  b.arbre.mockRejectedValueOnce(new Error('Arbre indisponible'))
+  await b.renommer()
+  expect(b.textes()).toHaveLength(3); expect(b.gardes).not.toHaveBeenCalled()
+})
+
+test.each(['absente', 'refusée'])('garde %s après le bilan : aucune réservation de cible', async cas => {
+  const b = await bancAvecBilan(), demander = vi.spyOn(b.coordination, 'acquireRessource')
+  if (cas === 'absente') b.gardes.mockResolvedValueOnce(null)
+  else b.gardes.mockRejectedValueOnce(new Error('Accès refusé'))
+  await expect(b.renommer()).rejects.toThrow(cas === 'absente' ? 'n’existe plus' : 'Accès refusé')
+  expect(demander).toHaveBeenCalledExactlyOnceWith(cleRessourceBailGitLab('main', 'corpus.crp'))
+  expect(b.donnees()).toEqual([])
+})
+
+test('un désaccord entre l’arbre et les métadonnées de la cible interdit l’envoi', async () => {
+  const b = await bancAvecBilan()
+  b.gardes.mockResolvedValueOnce({ commitId: 'a'.repeat(40), executable: false, sha256: '0'.repeat(64) })
+  await expect(b.renommer()).rejects.toThrow('ne correspondent pas')
+  expect(b.donnees()).toEqual([])
+})
+
+test('suppression vide : le mode des non-cibles et leur version sont revérifiés sans les réserver', async () => {
+  const b = await bancAvecBilan(), chemin = 'entretiens/C.json'
+  b.depot.deposerHorsProtocole(chemin, b.depot.fichiers.get(chemin)!.contenu, true)
+  const dernier = b.depot.fichiers.get(chemin)!.commitId, demander = vi.spyOn(b.coordination, 'acquireRessource')
+  await b.transactions.corrigerLocuteurs({ type: 'supprimerVide', locuteurId: 'vide', attendu: b.attendu }, () => {})
+  expect(b.textes()).toEqual([]); expect(b.gardes).toHaveBeenCalledTimes(3)
+  expect(demander).toHaveBeenCalledExactlyOnceWith(cleRessourceBailGitLab('main', 'corpus.crp'))
+  expect(b.donnees()[0].actions).toContainEqual({ action: 'chmod', file_path: chemin, last_commit_id: dernier, execute_filemode: true })
+})
 
 test('sans suivi durable ou au-delà de la borne du commit : aucune correction publiée', async () => {
   const b = banc()
@@ -111,8 +200,9 @@ test('aperçus : aucun téléchargement au même commit, puis seulement le nouve
   expect([...depot.lectures.keys()]).toEqual(['corpus.crp', chemin])
   depot.lectures.clear()
   await expect(transactions.corrigerLocuteurs(perimee, () => {})).rejects.toThrow('ont changé')
+  // Ces identifiants de commit ne prouvent pas le contenu des fichiers.
   expect([...depot.lectures.keys()].filter(p => p.startsWith('entretiens/'))).toEqual(['entretiens/A.json', 'entretiens/B.json', chemin])
-  expect(inventorierBlobs).toHaveBeenCalledTimes(1)
+  expect(inventorierBlobs).toHaveBeenCalledTimes(2)
 })
 
 test('un accès GitLab perdu ne peut pas être remplacé par le dernier aperçu', async () => {
@@ -193,7 +283,7 @@ test('retirer une identité vérifie les autres sources dans le commit, sans pre
 })
 
 test('une nouvelle référence concurrente empêche un retrait sans écraser cette publication', async () => {
-  const b = banc(), data = structuredClone(b.fixture.entretiens[0].data)
+  const b = await bancAvecBilan(), data = structuredClone(b.fixture.entretiens[0].data)
   data.participations[0].rapprochementsRefuses = [{ type: 'locuteur', locuteurId: 'b' }]
   b.depot.avantCommit = (actions) => {
     if (actions.some((a) => a.file_path === 'entretiens/C.json')) b.depot.modifierHorsProtocole('entretiens/A.json', JSON.stringify(data))
@@ -212,7 +302,7 @@ test('la borne porte sur les entretiens modifiés, pas sur la taille totale du c
 })
 
 test('réponse perdue : publication journalisée, aucun miroir candidat et aucune nouvelle tentative aveugle', async () => {
-  const b = banc(), avant = readFileSync(join(b.dir, 'corpus.crp'), 'utf8')
+  const b = await bancAvecBilan(), avant = readFileSync(join(b.dir, 'corpus.crp'), 'utf8')
   b.depot.avantCommit = (actions) => {
     if (actions.some((a) => !a.file_path.startsWith('.sonal/'))) {
       b.depot.echouerApresAccepter(new Error('Réponse perdue')); b.depot.rendreCommitsIllisibles()
@@ -224,8 +314,9 @@ test('réponse perdue : publication journalisée, aucun miroir candidat et aucun
   expect(b.transactions.transactionReconciliee()).toBe(false)
   await expect(b.transactions.corrigerLocuteurs(b.commande(), () => {})).rejects.toThrow('résultat connu')
   expect(b.donnees()).toHaveLength(1)
-  b.depot.rendreCommits()
+  b.depot.rendreCommits(); b.lectures.mockClear()
   await b.transactions.relireCorrectionsLocuteursDansFile()
+  expect(b.textes().map(([p]) => p)).toEqual(['entretiens/A.json', 'entretiens/B.json'])
   expect(b.transactions.transactionReconciliee()).toBe(true)
   expect(b.donnees()).toHaveLength(1)
 })

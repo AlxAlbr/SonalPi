@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { describe, expect, test, vi } from 'vitest'
 import { CorpusStore } from '../../src/main/corpusStore'
 import { BailGitLab } from '../../src/main/gitlab/bailGitLab'
+import { ouvrirBilanGitLab } from '../../src/main/gitlab/bilanGitLab'
 import { JournalPublicationGitLab } from '../../src/main/gitlab/journalPublication'
 import { OperationsThemesGitLab } from '../../src/main/gitlab/operationsThemes'
 import { PublieurGitLab } from '../../src/main/gitlab/publication'
@@ -85,20 +86,162 @@ function banc(demande: DemandeOperationTheme = transfert, etats: Record<string, 
       sources: d.type === 'fusion' ? d.sources : [d.source],
     })),
   }
+  const sources = { store, depot }
   const service = new OperationsThemesGitLab({
     destinationId: 'destination', dirLocal: dir, branche: 'main', racine: RACINE,
-    store, depot, coordination, publication, journalPublication,
+    sources, coordination, publication, journalPublication,
     apercus: apercus as never, sessionsLocales: () => [],
     nouvelleOperation: () => `publication-${++n}`, maintenant: () => Date.parse('2026-06-01T12:00:00.000Z'),
   })
-  return { service, depot, dir, apercus, manifeste, demande, journalPublication }
+  return { service, depot, dir, apercus, manifeste, demande, journalPublication, sources }
 }
 
 function lireDistant<T>(b: ReturnType<typeof banc>, chemin: string): T {
   return JSON.parse(b.depot.fichiers.get(`${RACINE}/${chemin}`)!.contenu) as T
 }
 
+const fusion: DemandeOperationTheme = { type: 'fusion', sources: ['source', 'cible'], cible: 'cible' }
+const chemin = (id: string) => `${RACINE}/entretiens/${id}.json`
+
+async function avecBilan(b: ReturnType<typeof banc>, horsCible = false) {
+  if (horsCible) {
+    const autre = entretien('e2')
+    autre.annotations[0].code = 'resultat'
+    b.depot.deposerHorsProtocole(chemin('e2'), JSON.stringify(autre), true)
+    b.manifeste.apercu.parEntretien[1].aModifier = false
+    b.manifeste.entretiens.set('e2', empreinteTheme(autre))
+  }
+  const sha = await b.depot.resoudreTete('main')
+  const bilan = await ouvrirBilanGitLab(b.sources, sha, `${RACINE}/entretiens`)
+  const catalogue = (await b.depot.lireFichier(`${RACINE}/corpus.crp`, sha))!
+  let octets = Buffer.byteLength(catalogue.contenu)
+  for (const id of ['e1', 'e2']) {
+    const f = (await b.depot.lireFichier(chemin(id), sha))!
+    bilan.noter(id, f)
+    octets += Buffer.byteLength(f.contenu)
+  }
+  bilan.terminer(catalogue, 2, octets)
+  b.depot.lectures.clear()
+  return vi.spyOn(b.depot, 'lireGardeFichier')
+}
+
 describe('lots de thématiques GitLab', () => {
+  test('vérifie la cible puis tous les membres au commit final, mode exécutable compris', async () => {
+    const b = banc(fusion), gardes = await avecBilan(b, true)
+    const e2 = b.depot.fichiers.get(chemin('e2'))!
+    b.depot.modifierHorsProtocole(chemin('e2'), e2.contenu)
+    const commit = b.depot.fichiers.get(chemin('e2'))!.commitId
+    const r = await b.service.executer('apercu-1', fusion, { entretiens: 'tous-prevus' })
+    expect(r).toMatchObject({ statut: 'appliquee', entretiens: 1 })
+    const appels = gardes.mock.calls.filter(([p]) => p.includes('/entretiens/'))
+    expect(appels.map(([p]) => p)).toEqual([chemin('e1'), chemin('e1'), chemin('e2')])
+    expect(appels[1][1]).toBe(appels[2][1]); expect(appels[0][1]).not.toBe(appels[1][1])
+    expect(b.depot.lectures.has(chemin('e1')) || b.depot.lectures.has(chemin('e2'))).toBe(false)
+    expect(b.depot.commits.flatMap(c => c.actions)).toContainEqual(expect.objectContaining({
+      action: 'chmod', file_path: chemin('e2'), execute_filemode: true, last_commit_id: commit,
+    }))
+  })
+
+  test.each(['e1', 'e2'])('un nouveau codage sur %s avant finalisation empêche le retrait, sans annuler les succès', async id => {
+    const b = banc(fusion)
+    await avecBilan(b, true)
+    const r = await b.service.executer('apercu-1', fusion, { entretiens: 'tous-prevus' }, etat => {
+      if (etat.phase === 'finalisation') b.depot.modifierHorsProtocole(chemin(id), JSON.stringify(entretien(id)))
+    })
+    expect(r).toMatchObject({ statut: 'partielle', bilan: { finalisation: 'bloquee', reussis: [{ id: 'e1' }] } })
+    expect(b.depot.lectures.get(chemin(id))).toBe(1)
+    expect(lireDistant<CorpusFichier>(b, 'corpus.crp').codebook.source).toBeDefined()
+  })
+
+  test('un nouveau membre absent de l’aperçu est téléchargé et ses codages bloquent le retrait', async () => {
+    const b = banc(fusion)
+    await avecBilan(b)
+    const r = await b.service.executer('apercu-1', fusion, { entretiens: 'tous-prevus' }, etat => {
+      if (etat.phase !== 'finalisation') return
+      b.depot.modifierHorsProtocole(`${RACINE}/corpus.crp`, JSON.stringify(corpus(['e1', 'e2', 'e3'])))
+      b.depot.deposerHorsProtocole(chemin('e3'), JSON.stringify(entretien('e3')))
+    })
+    expect(r).toMatchObject({ statut: 'partielle', bilan: { finalisation: 'bloquee', sourceConservee: true } })
+    expect(b.depot.lectures.get(chemin('e3'))).toBe(1)
+    expect(lireDistant<CorpusFichier>(b, 'corpus.crp').codebook.source).toBeDefined()
+  })
+
+  test('un membre disparu du dépôt mais toujours au catalogue interdit le retrait', async () => {
+    const b = banc(fusion)
+    await avecBilan(b, true)
+    b.depot.fichiers.delete(chemin('e2'))
+    const r = await b.service.executer('apercu-1', fusion, { entretiens: 'tous-prevus' })
+    expect(r).toMatchObject({ statut: 'partielle', bilan: { finalisation: 'bloquee', sourceConservee: true } })
+    expect(b.depot.lectures.get(chemin('e2'))).toBe(1)
+    expect(lireDistant<CorpusFichier>(b, 'corpus.crp').codebook.source).toBeDefined()
+  })
+
+  test('une garde hors cible devenue périmée après le contrôle bloque le retrait final', async () => {
+    const b = banc(fusion)
+    await avecBilan(b, true)
+    b.depot.avantCommit = actions => {
+      if (actions.some(a => a.file_path === chemin('e2'))) b.depot.modifierHorsProtocole(chemin('e2'), JSON.stringify(entretien('e2')))
+    }
+    expect(await b.service.executer('apercu-1', fusion, { entretiens: 'tous-prevus' }))
+      .toMatchObject({ statut: 'partielle', bilan: { sourceConservee: true, finalisation: 'bloquee' } })
+    expect(lireDistant<CorpusFichier>(b, 'corpus.crp').codebook.source).toBeDefined()
+  })
+
+  test('sans empreinte, relit la cible au même commit ; un refus de lecture ne permet aucun repli', async () => {
+    const b = banc(), garde = b.depot.lireGardeFichier.bind(b.depot)
+    const gardes = await avecBilan(b), lectures = vi.spyOn(b.depot, 'lireFichier')
+    gardes.mockImplementation(async (p, sha) => {
+      if (p === chemin('e2')) throw new Error('Accès refusé')
+      const g = await garde(p, sha)
+      return g && { ...g, sha256: undefined }
+    })
+    expect(await b.service.executer('apercu-1', transfert, { entretiens: 'tous-prevus' }))
+      .toMatchObject({ statut: 'partielle', bilan: { reussis: [{ id: 'e1' }], echecs: [{ id: 'e2', motif: 'Accès refusé' }] } })
+    const sha = gardes.mock.calls.find(([p]) => p === chemin('e1'))![1]
+    expect(lectures).toHaveBeenCalledWith(chemin('e1'), sha)
+    expect(b.depot.lectures.has(chemin('e2'))).toBe(false)
+  })
+
+  test('division : fige les choix, ne conserve que l’envoi à vérifier et redemande les choix après interruption', async () => {
+    const demande: DemandeOperationTheme = { type: 'division', source: 'source', effacerSource: false,
+      cibles: ['cible', 'resultat'], choix: ['e1', 'e2'].map(id => ({
+        codage: { entretienId: id, annotationId: `a-${id}` }, destination: 'cible',
+      })) }
+    const b = banc(demande), gardes = await avecBilan(b)
+    const depart = await b.depot.resoudreTete('main')
+    b.depot.rendreCommitsIllisibles()
+    b.depot.avantCommit = actions => {
+      if (actions.some(a => a.file_path === chemin('e1'))) b.depot.echouerApresAccepter(new Error('Réponse perdue'))
+    }
+    const r = await b.service.executer('apercu-1', demande, { entretiens: 'tous-prevus' }, () => {
+      demande.choix[0].destination = 'resultat'
+    })
+    expect(r.statut).toBe('indeterminee')
+    const fichier = join(b.dir, '.themes-gitlab.json'), suivi = JSON.parse(readFileSync(fichier, 'utf8'))
+    expect(suivi.demande.choix).toEqual([])
+    expect(suivi.publication.contenu).toBe(b.depot.fichiers.get(chemin('e1'))!.contenu)
+    expect(JSON.parse(suivi.publication.contenu).annotations[0].code).toBe('cible')
+    const bilan = await ouvrirBilanGitLab(b.sources, depart, `${RACINE}/entretiens`)
+    expect(JSON.parse(bilan.retrouver('e1')!.contenu).annotations[0].code).toBe('source')
+    // Un ancien suivi peut encore contenir les choix d’une autre tentative.
+    suivi.demande.choix = demande.choix
+    writeFileSync(fichier, JSON.stringify(suivi))
+    expect(b.service.lireSuivi()?.demande).toMatchObject({ choix: [] })
+    b.depot.rendreCommits()
+    expect(await b.service.reconcilier('apercu-1')).toMatchObject({ statut: 'partielle', bilan: { reussis: [{ id: 'e1' }] } })
+    const reprise = await b.service.preparerReprise('apercu-1')
+    expect(reprise.demande).toMatchObject({ choix: [] })
+    b.manifeste.apercu.parEntretien[0].aModifier = false
+    gardes.mockClear()
+    const nouvelle = { ...demande, choix: [{ ...demande.choix[1], destination: 'resultat' }] }
+    const final = await b.service.executer(reprise.apercu.operationId, nouvelle, { entretiens: 'tous-prevus' })
+    expect(final.statut).toBe('appliquee')
+    expect(lireDistant<EntretienFichier>(b, 'entretiens/e2.json').annotations[0].code).toBe('resultat')
+    expect(gardes.mock.calls.filter(([p]) => p.includes('/entretiens/'))).toHaveLength(0)
+    expect(b.depot.lectures.get(chemin('e2'))).toBe(1)
+    expect(b.depot.commits.filter(c => c.actions.some(a => a.file_path === chemin('e1')))).toHaveLength(1)
+  })
+
   test('transfère chaque entretien dans un commit court avec garde du corpus', async () => {
     const b = banc()
     const resultat = await b.service.executer('apercu-1', transfert, { entretiens: 'tous-prevus' })
@@ -266,8 +409,9 @@ describe('lots de thématiques GitLab', () => {
 
   test('un entretien modifié depuis l’aperçu échoue sans annuler le succès précédent', async () => {
     const b = banc()
+    await avecBilan(b)
     const e2 = lireDistant<EntretienFichier>(b, 'entretiens/e2.json')
-    e2.annotations.push({ id: 'nouveau', type: 'commentaire', from: 0, to: 1, auteur: 'bob', contenu: 'x' })
+    e2.annotations.push({ id: 'nouveau', type: 'commentaire', from: 0, to: 1, auteur: 'bob', texte: 'x' })
     b.depot.modifierHorsProtocole(`${RACINE}/entretiens/e2.json`, JSON.stringify(e2, null, 2))
     const resultat = await b.service.executer('apercu-1', transfert, { entretiens: 'tous-prevus' })
     expect(resultat).toMatchObject({ statut: 'partielle', bilan: { reussis: [{ id: 'e1' }], echecs: [{ id: 'e2' }] } })

@@ -9,6 +9,7 @@ import { JournalPublicationGitLab } from '../../src/main/gitlab/journalPublicati
 import { PublieurGitLab } from '../../src/main/gitlab/publication'
 import { FileOperationsContexte } from '../../src/main/gitlab/fileOperations'
 import { verifierReferencesDefinitions } from '../../src/main/gitlab/referencesDefinitions'
+import { ancienJournalRetrait } from '../fixtures/journalRetraitGitLab'
 import { fixtureDissociationAnon } from '../fixtures/dissociationAnon'
 import { DepotMemoire } from './depotMemoire'
 import type { CorpusFichier, EntretienFichier } from '../../src/shared/format'
@@ -88,7 +89,7 @@ describe('moteur technique de dissociation GitLab', () => {
     await expect(b.service.appliquer(a.token, true)).rejects.toThrow('expiré')
   })
   test('corpus changé avant application : aucun journal ni publication de données', async () => {
-    const b = banc(), a = await b.preparer(); b.changerCorpus((c) => { c.titre = 'Concurrent' })
+    const b = banc(), a = await b.preparer(); b.changerCorpus((c) => { c.nom = 'Concurrent' })
     await expect(b.service.appliquer(a.token, true)).rejects.toThrow('corpus a changé')
     expect(commits(b)).toHaveLength(0)
   })
@@ -188,9 +189,9 @@ describe('moteur technique de dissociation GitLab', () => {
     expect(await reprendre(b, new DissociationsAnonGitLab(b.options, () => []))).toMatchObject({ statut: 'termine', entretiens: 2 })
     expect(commits(b)).toHaveLength(4)
   })
-  test.each(['pseudo', 'memoire', 'corpus-intention'])('journal altéré (%s) : aucune reprise', async (cas) => {
+  test.each(['pseudo', 'memoire', 'corpus-intention'])('ancien journal altéré (%s) : aucune reprise', async (cas) => {
     const b = banc(); b.sessions.push('e2'); await appliquer(b)
-    const chemin = join(b.dir, '.dissociation-anon-gitlab.json'), j = JSON.parse(readFileSync(chemin, 'utf8'))
+    const chemin = join(b.dir, '.dissociation-anon-gitlab.json'), j = ancienJournalRetrait(chemin)
     if (cas === 'pseudo') j.cibles[0].apres.annotations[0].pseudo = 'Forgerie'
     else if (cas === 'memoire') j.cibles[0].apres.definitionsAnonLocales.at(-1).pseudos.pop()
     else { j.regleRetiree = true }
@@ -228,10 +229,10 @@ describe('moteur technique de dissociation GitLab', () => {
   test('corpus changé entre scan final et commit : suppression refusée, succès conservés', async () => {
     const b = banc()
     b.depot.avantCommit = (actions) => {
-      if (actions.some((a) => a.file_path.endsWith('/corpus.crp') && a.content !== undefined && !JSON.parse(a.content).reglesAnon.personne)) b.changerCorpus((c) => { c.titre = 'Concurrent' })
+      if (actions.some((a) => a.file_path.endsWith('/corpus.crp') && a.content !== undefined && !JSON.parse(a.content).reglesAnon.personne)) b.changerCorpus((c) => { c.nom = 'Concurrent' })
     }
     expect(await appliquer(b)).toMatchObject({ statut: 'partiel', entretiens: 2, regleRetiree: false })
-    expect(b.cp().titre).toBe('Concurrent'); expect(b.cp().reglesAnon.personne).toBeDefined()
+    expect(b.cp().nom).toBe('Concurrent'); expect(b.cp().reglesAnon.personne).toBeDefined()
     expect(commits(b)).toHaveLength(3); b.depot.avantCommit = () => {}
     expect(await reprendre(b)).toMatchObject({ statut: 'termine' }); expect(commits(b)).toHaveLength(4)
   })

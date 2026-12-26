@@ -173,7 +173,7 @@ export interface Pile {
   publication: PublieurGitLab
   journal: JournalPublicationGitLab
   transactions: TransactionsGitLab
-  /** Une requête = une ligne « METHOLE /chemin », dans l'ordre. */
+  /** Une requête par ligne, dans l’ordre des départs. */
   requetes: string[]
   /** Début et fin de chaque requête, pour mesurer les phases d'un geste. */
   instants: Array<{ debut: number; fin: number }>
@@ -201,6 +201,16 @@ export interface Pile {
   rendreHistorique(): void
 }
 
+/** Les pages d’un même inventaire portent toutes le même commit. */
+export function lecturesInventaire(p: Pile, debut: number) {
+  const lectures = p.requetes.slice(debut).filter(r => r.startsWith('GET ')).map(r => new URL(r.slice(4), configuration.url))
+  const dossier = `${p.racine}/entretiens`, prefixe = `/repository/files/${dossier}/`
+  const arbres = lectures.filter(u => u.pathname.endsWith('/repository/tree') && u.searchParams.get('path') === dossier)
+  const fichiers = lectures.map(u => decodeURIComponent(u.pathname)).filter(chemin => chemin.includes(prefixe))
+  return { versions: new Set(arbres.map(u => u.searchParams.get('ref'))).size,
+    fichiers: fichiers.map(chemin => chemin.split(prefixe)[1]).sort() }
+}
+
 /** Pile de production sur l'instance réelle, dans un dossier local neuf.
  *  Le miroir est volontairement en retard : il ne doit rien prouver. */
 export function pile(options: {
@@ -220,6 +230,8 @@ export function pile(options: {
   destinationId?: string
   /** Membres du corpus déjà connus, pour un miroir qui ne les ignore pas. */
   corpusLocal?: CorpusFichier
+  /** Le dimensionnement utilise la durée réelle, les scénarios d’expiration gardent un bail court. */
+  dureeBailMs?: number
   /** Identifiant d'opération stable : une collision d'archive se prédit. */
   operation?: string
 }): Pile {
@@ -247,7 +259,7 @@ export function pile(options: {
   const apresAcquisition: Array<(p: Pile) => Promise<void>> = []
   const fetchCompte: typeof fetch = async (entree, init) => {
     const url = new URL(String(entree))
-    requetes.push(`${init?.method ?? 'GET'} ${url.pathname}${url.search}`)
+    const indexRequete = requetes.push(`${init?.method ?? 'GET'} ${url.pathname}${url.search}`) - 1
     const debutRequete = performance.now()
     const corps = String(init?.body ?? '')
     const estCommit = url.pathname.endsWith('/repository/commits')
@@ -261,7 +273,7 @@ export function pile(options: {
           message: commit.commit_message ?? '',
           actions: actionsCommit.length,
           octets: Buffer.byteLength(corps),
-          indexRequete: requetes.length - 1,
+          indexRequete,
         })
       } catch {
         /* Un corps de commit illisible n'est pas une mesure à conserver. */
@@ -296,7 +308,7 @@ export function pile(options: {
       }
       return reponse
     } finally {
-      instants.push({ debut: debutRequete, fin: performance.now() })
+      instants[indexRequete] = { debut: debutRequete, fin: performance.now() }
     }
   }
   const pieges = { pile: null as Pile | null }
@@ -332,7 +344,7 @@ export function pile(options: {
       machineId: `poste-${options.sessionId}`,
       sessionId: options.sessionId,
     }),
-    dureeBailMs: 120_000,
+    dureeBailMs: options.dureeBailMs ?? 120_000,
   })
   const publication = new PublieurGitLab({ branche: 'main', depot, coordination, journal })
   const transactions = new TransactionsGitLab({

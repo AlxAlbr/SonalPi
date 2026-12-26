@@ -8,6 +8,7 @@ import { lireBarriereRetraitVarianteAnon } from '../../src/shared/corpus/barrier
 import { PublieurGitLab } from '../../src/main/gitlab/publication'
 import { reprendreOperationsGitLab } from '../../src/main/gitlab/reprise'
 import { preparerContexteGitLabLectureSeule } from '../../src/main/gitlab/contexte'
+import { ancienJournalRetrait } from '../fixtures/journalRetraitGitLab'
 import { fixtureRetraitVarianteAnonGitLab } from '../fixtures/retraitVarianteAnonGitLab'
 
 const dossiers: string[] = []
@@ -69,7 +70,7 @@ describe('retrait de variante GitLab, moteur séparé du parcours produit', () =
   test.each(['categorie', 'corpus', 'nouvelle-cible'])('périmé avant premier envoi : %s', async (cas) => {
     const b = banc(), p = await b.preparer()
     if (cas === 'categorie') b.changerCorpus((c) => { c.reglesAnon.personne.categorie = 'Autre' })
-    if (cas === 'corpus') b.changerCorpus((c) => { c.titre = 'Concurrent' })
+    if (cas === 'corpus') b.changerCorpus((c) => { c.nom = 'Concurrent' })
     if (cas === 'nouvelle-cible') b.changer('e3', (e) => { e.annotations[0].pseudo = 'Claire' })
     await expect(b.service.appliquer(p.token, true)).rejects.toThrow(); expect(commits(b)).toHaveLength(0)
   })
@@ -102,7 +103,7 @@ describe('retrait de variante GitLab, moteur séparé du parcours produit', () =
   })
   test('cible retirée du corpus : retrait explicite dans le nouvel aperçu', async () => {
     const b = banc(); b.sessions.push('e2'); await appliquer(b); b.sessions.length = 0
-    b.changerCorpus((c) => { delete c.membership.e2; c.ordreEntretiens = c.ordreEntretiens.filter((id) => id !== 'e2') })
+    b.changerCorpus((c) => { delete c.membership.e2; c.ordreEntretiens = c.ordreEntretiens?.filter((id) => id !== 'e2') })
     const p = await b.service.preparerReprise(b.service.lireSuivi()!.operationId); expect(p.ciblesRetirees).toEqual(['e2'])
     expect(await b.service.appliquer(p.token, true)).toMatchObject({ statut: 'termine', entretiens: 1 }); expect(b.lire('e2')).toEqual(b.sources[1].data)
   })
@@ -167,12 +168,13 @@ describe('retrait de variante GitLab, moteur séparé du parcours produit', () =
   })
   test('nouveau membre __proto__ explicitement consenti, sans modification du prototype', async () => {
     const b = banc(); b.sessions.push('e2'); await appliquer(b); b.sessions.length = 0
-    b.changerCorpus((c) => { Object.defineProperty(c.membership, '__proto__', { value: structuredClone(c.membership.e1), enumerable: true }); c.ordreEntretiens.push('__proto__') })
+    b.changerCorpus((c) => { Object.defineProperty(c.membership, '__proto__', { value: structuredClone(c.membership.e1), enumerable: true }); c.ordreEntretiens = [...(c.ordreEntretiens ?? []), '__proto__'] })
     b.depot.deposerHorsProtocole('racine/entretiens/__proto__.json', JSON.stringify(b.sources[0].data))
     const p = await b.service.preparerReprise(b.service.lireSuivi()!.operationId)
     expect(p.entretiens.find((e) => e.id === '__proto__')?.annotations).toBe(3)
     expect(await b.service.appliquer(p.token, true)).toMatchObject({ statut: 'termine', annotations: 9, entretiens: 3 })
-    const j = JSON.parse(readFileSync(fichier(b), 'utf8')); expect(Object.hasOwn(j.corpusAvant.membership, '__proto__')).toBe(true)
+    expect(Object.hasOwn(b.cp().membership, '__proto__')).toBe(true)
+    expect(b.lire('__proto__').annotations.some(a => a.regle === 'personne' && a.pseudo === 'Claire')).toBe(false)
   })
   test('échec miroir : acquis durable, source actuelle installée, aucun candidat historique', async () => {
     const b = banc(), installer = vi.spyOn(b.store, 'installerEntretienDistant').mockImplementation(() => { throw new Error('Disque') })
@@ -188,8 +190,8 @@ describe('retrait de variante GitLab, moteur séparé du parcours produit', () =
     const s = new RetraitsVarianteAnonGitLab(b.options, () => []); expect(s.lireSuivi()).not.toBeNull()
     expect(await s.relireSuivi(r.operationId)).toMatchObject({ statut: 'termine' }); expect(s.lireSuivi()).toBeNull(); expect(commits(b)).toHaveLength(4)
   })
-  test.each(['etat', 'memoire', 'repli', 'definition', 'progression', 'destination', 'miroir'])('journal altéré : %s', async (cas) => {
-    const b = banc(); b.sessions.push('e2'); await appliquer(b); const j = JSON.parse(readFileSync(fichier(b), 'utf8'))
+  test.each(['etat', 'memoire', 'repli', 'definition', 'progression', 'destination', 'miroir'])('ancien journal altéré : %s', async (cas) => {
+    const b = banc(); b.sessions.push('e2'); await appliquer(b); const j = ancienJournalRetrait(fichier(b))
     if (cas === 'etat') j.cibles[0].apres.annotations[2].etat = 'anonymise'
     if (cas === 'memoire') j.cibles[0].apres.definitionsAnonLocales = []
     if (cas === 'repli') j.demande.pseudoConserve = 'Autre'

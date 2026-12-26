@@ -85,9 +85,10 @@ Services principaux :
 ## GitLab
 
 GitLab lit le corpus et ses membres publiés, jamais le miroir comme autorité de
-préparation. Les opérations qui touchent plusieurs entretiens utilisent des
-commits courts : définition ou barrière, puis une cible à la fois, puis contrôle
-et finalisation.
+préparation. Le renommage, la dissociation, la suppression d’une règle et le
+retrait de variante utilisent des commits courts : définition ou barrière,
+puis une cible à la fois, puis contrôle et finalisation. Le retrait d’alias
+reste une publication atomique.
 
 Les sessions non ciblées peuvent rester ouvertes. Une cible ouverte, tenue,
 modifiée ou devenue inaccessible est différée plutôt que fermée de force.
@@ -99,6 +100,25 @@ Les gardes principales sont :
 - `last_commit_id` et contenu attendu ;
 - barrière publiée pour dissociation, suppression ou retrait de variante ;
 - contrôle final de tout le membership.
+
+**Ajout de variante ou d’alias.** `executerDefinitions` lit et réserve le seul
+catalogue. Aucun inventaire des entretiens n’est nécessaire.
+
+**Retrait d’alias.** L’[aperçu](../../../../src/main/retraitAliasDistant.ts)
+s’appuie sur les correspondances. La taille du bilan permet de refuser un lot
+forcément trop grand avant de prendre un droit. Elle ne remplace jamais le
+contrôle du nombre d’actions et des octets du plan calculé sur GitLab.
+
+Sous le droit du catalogue, [la transaction](../../../../src/main/gitlab/transactions.ts)
+relit `corpus.crp` et vérifie chaque membre au même commit. Pour les petits
+textes publiés déjà en mémoire, une requête `HEAD` donne l’empreinte SHA-256,
+le dernier commit du fichier et son mode exécutable. Si l’empreinte manque ou
+diffère, le fichier est téléchargé sur ce commit. Sans copie ou au-delà de
+1 Mio, le téléchargement est direct. Un refus d’accès bloque l’opération.
+Le recalcul compare l’ensemble des textes et le catalogue à l’accord initial.
+Le commit protège aussi les non-cibles, mais seuls les entretiens modifiés et
+le catalogue sont réservés. La vérification d’un envoi incertain reste séparée
+et n’utilise pas le cache. [Tests des gardes, limites et reprises](../../../../test/gitlab/retraitAliasAnon.test.ts).
 
 **Renommage d’un pseudonyme.** Avant la définition puis après le lot,
 `CorrespondancesGitLab.lireControle()` résout la tête de branche et lit directement
@@ -115,12 +135,48 @@ ne lit les fichiers de travail. En reprise, la préparation, le contrôle avant
 poursuite et le contrôle final relisent directement tous les membres.
 [Tests des contrôles et reprises](../../../../test/gitlab/renommagesAnon.test.ts).
 
+**Dissociation, suppression et retrait de variante.** Avant la protection du catalogue
+puis avant son retrait, [le lecteur commun](../../../../src/main/gitlab/correspondances.ts)
+réexamine tous les membres au commit courant. Hors reprise, il peut réutiliser les
+textes publiés après les mêmes vérifications que pour le renommage. Une cible reste
+relue directement sous son droit. Au contrôle final, toute cible confirmée encore
+membre est téléchargée directement, même si son contenu semble inchangé : son
+`last_commit_id` et son mode exécutable servent à protéger le commit final.
+Ces métadonnées ne viennent ni du cache ni d’une seconde lecture du même fichier.
+En reprise, la préparation et les deux contrôles lisent tous les textes directement.
+Une source manquante ou un nouvel usage ne permettent pas de conclure au retrait.
+[Tests des contrôles et des gardes](../../../../test/gitlab/suppressionsAnon.test.ts).
+
 Chaque opération longue possède un journal spécialisé, par exemple :
 
 - `.renommage-anon-gitlab.json` ;
 - `.dissociation-anon-gitlab.json` ;
 - `.suppression-anon-gitlab.json` ;
 - `.retrait-variante-anon-gitlab.json`.
+
+Le [journal de renommage GitLab](../../../../src/main/gitlab/journalRenommageAnon.ts)
+conserve les copies avant et après dans `.renommage-anon-gitlab.plan-<empreinte>.json`.
+La progression contient les résultats et les octets exacts de l’envoi à vérifier,
+date comprise. Le plan et la progression courante ne peuvent dépasser 128 Mio ensemble.
+Les copies sont recalculées à la lecture et à chaque nouvel accord. Entre les envois,
+les textes restent immuables et la version des deux fichiers est contrôlée.
+Les suivis monolithiques restent lisibles. Un changement d’accord ou une clôture
+ne supprime l’ancien plan qu’après remplacement durable de la progression.
+Une panne d’écriture interrompt le lot ; la reprise vérifie tout envoi en attente.
+
+Les [trois retraits GitLab](../../../../src/main/gitlab/journalRetraitAnon.ts)
+utilisent aussi le stockage en deux fichiers. Le plan privé garde la demande,
+le catalogue initial, les copies immuables des cibles et leurs bilans.
+Le fichier principal conserve la progression, les cibles différées ou retirées,
+l’état de la protection du catalogue et l’intention exacte du commit en attente.
+Chaque geste vérifie sa transformation à la lecture et au nouvel accord.
+La progression contrôle les choix, les versions des fichiers et l’envoi courant.
+Une écriture impossible interrompt tout le lot. Un nouvel accord ne remplace
+l’ancien plan qu’une fois la nouvelle progression enregistrée. La confirmation
+du retrait final ne suffit pas pour supprimer le plan : le miroir doit aussi
+être à jour. La relecture récupère les sources actuelles sans republier les acquis.
+Les [tests de migration et de panne](../../../../test/gitlab/journauxRetraitsAnon.test.ts)
+couvrent les anciens suivis monolithiques et les intentions non résolues.
 
 Le journal de publication commun apporte séparément la preuve d’un commit. Une
 réponse perdue est reconnue par l’identifiant de publication, les actions et les
@@ -275,15 +331,35 @@ sessions ciblées doivent être fermées. Toutes les copies sont préparées ava
 le journal durable de remplacement. La reprise accepte uniquement les états
 avant ou après connus, sans écraser une modification extérieure.
 
-Sur GitLab, l’aperçu lit les données publiées à un même SHA. L’import acquiert
-le bail corpus puis ceux des entretiens ciblés, triés par identifiant, relit les
-versions et publie définitions et cibles dans **un seul commit gardé**.
-Les sessions locales ou récupérables des cibles sont refusées et les entretiens
-doivent déjà être au format natif courant. Le nombre de cibles, le volume de
-l’inventaire et la taille de publication sont bornés ; les limites font foi dans
-`src/main/gitlab/correspondances.ts` et `src/main/gitlab/publication.ts`.
-Une issue inconnue exige la réconciliation avant un nouvel import ; une panne
-d’installation du miroir après confirmation exige un tirage, pas un second commit.
+Sur GitLab, « Import règles » distingue deux parcours dès le décodage de la table :
+
+- des règles communes seules (V1 ou V2) demandent uniquement le catalogue publié ;
+- la présence d’une définition locale ou d’un locuteur déclenche l’inventaire
+  des entretiens au même commit que le catalogue. Le bilan signale les membres
+  indisponibles. L’utilisateur doit choisir et confirmer ses seules cibles.
+
+La limite de **124 entretiens distincts** ne dépend pas du nombre de lignes.
+L’inventaire ciblé est limité à 64 Mio, l’envoi à 250 actions et 2 Mio. Avant
+réservation, les textes en mémoire conformes aux empreintes de l’aperçu servent
+à calculer un minimum pour les seuls documents à modifier. Ce calcul peut
+écarter un lot trop gros, jamais autoriser l’écriture. Sans preuve suffisante,
+les contrôles complets restent décisifs.
+
+L’[import ciblé](../../../../src/main/gitlab/correspondances.ts) réserve le
+catalogue puis les cibles triées par identifiant. Les sessions locales ou
+récupérables des cibles sont refusées. Le catalogue est relu et chaque cible
+est contrôlée au même commit. Le [lecteur](../../../../src/main/gitlab/bilanGitLab.ts)
+vérifie les octets en mémoire avec l’empreinte SHA-256 fournie par GitLab.
+Sans preuve, lecture directe ; en cas de refus d’accès, arrêt du groupe.
+Le format natif et la conformité à l’aperçu sont toujours vérifiés.
+
+Définitions et cibles sont publiées dans **un seul commit gardé** après
+[contrôle des limites](../../../../src/main/gitlab/publication.ts). Un entretien
+sélectionné mais inchangé reste protégé sans être réécrit. Seuls les contenus
+confirmés et installés remplacent les textes du bilan ; le prochain aperçu
+vérifie à nouveau les versions. Une issue inconnue exige la réconciliation
+avant un nouvel import ; une panne d’installation du miroir après confirmation
+exige un tirage, pas un second commit.
 
 Sur WebDAV :
 
@@ -314,7 +390,7 @@ ni les copies avant/après ni la table d’origine ; celles-ci restent privées.
 L’import ciblé reste distinct des opérations globales sur les règles.
 
 Le [journal v2](../../../../src/main/distant/journalCorrespondancesWebDAV.ts)
-utilise le même [stockage privé](../../../../src/main/distant/journalAvecPlanWebDAV.ts)
+utilise le même [stockage privé](../../../../src/main/distant/journalAvecPlan.ts)
 que les retraits de pseudonymes, mais conserve les règles de l’import :
 
 - `.correspondances-webdav.plan-<empreinte>.json` contient le bilan prévu, les

@@ -12,6 +12,7 @@ import { MARGE_RENOUVELLEMENT_GITLAB_MS } from './parametresSession'
 import { MAX_ACTIONS_PUBLICATION, verifierBornesAnticipees, type ActionPlanGitLab } from './publication'
 import { ReconciliateurPublicationGitLab } from './journalPublication'
 import { verifierReferencesDefinitions } from './referencesDefinitions'
+import { ErreurSuiviRetraitGitLab } from './journalRetraitAnon'
 import { empreinteDestinationRetraitVarianteGitLab, JournalRetraitVarianteAnonGitLab, barriereRetraitGitLab, type LotRetraitVarianteGitLab, type PublicationRetraitVarianteGitLab } from './journalRetraitVarianteAnon'
 
 export type EtapeContexteRetraitVariante = 'preparation' | 'application' | 'suivi'
@@ -117,11 +118,11 @@ export class RetraitsVarianteAnonGitLab {
         if (source && !source.ok) throw new Error('Source acquise indisponible.')
         if (source?.ok) this.options.store.installerEntretienDistant(c.id, source.avant)
       }
-      j.miroirComplet = true; delete j.motif; this.journal.ecrire(j); this.miroirIncomplet = false
     } catch {
       j.miroirComplet = false; this.miroirIncomplet = true; this.journal.ecrire(j)
       throw new Error('Le miroir du retrait reste incomplet. Relisez le suivi sans rejouer.')
     }
+    j.miroirComplet = true; delete j.motif; this.journal.ecrire(j); this.miroirIncomplet = false
   }
   private corpusDePreparation(corpus: CorpusFichier): CorpusFichier { const copie = structuredClone(corpus); delete copie.retraitVarianteAnon; return copie }
   private memoriser(s: Instantane, demande: DemandeRetraitVarianteAnon, reprise?: string): ApercuRetraitVarianteAnon {
@@ -154,7 +155,7 @@ export class RetraitsVarianteAnonGitLab {
       this.enCours = true
       try {
         await this.avecBail('corpus.crp', async (droit) => {
-          const frais = await this.lecteur.lireInstantane(false)
+          const frais = await this.lecteur.lireControleRetrait(!!p.reprise)
           this.exigerExpiration(p.expire)
           this.verifierContexte('application')
           if (!egaux(frais.corpus, p.instantane.corpus)) throw new Error('Le corpus a changé depuis le bilan. Recalculez le retrait.')
@@ -174,7 +175,7 @@ export class RetraitsVarianteAnonGitLab {
             const plan = preparerRetraitVarianteAnon(corpus, [{ id: e.id, titre: e.id, data: e.avant }], j.demande)
             j.cibles.push({ ...structuredClone(e), bilan: plan.bilan, etat: 'a-faire' })
           }
-          j.nouvellesCibles = []; delete j.motif; this.journal.ecrire(j)
+          j.nouvellesCibles = []; delete j.motif; this.journal.ecrire(j, true)
           if (!j.barriereConfirmee) {
             this.exigerExpiration(p.expire)
             const apres = structuredClone(frais.corpus); apres.retraitVarianteAnon = barriereRetraitGitLab(j)
@@ -192,21 +193,23 @@ export class RetraitsVarianteAnonGitLab {
               if (!Object.hasOwn(corpus.membership, cible.id)) throw new Error('L’entretien ne fait plus partie du corpus. Recalculez la reprise.')
               const source = await this.lire(`entretiens/${cible.id}.json`, sha)
               if (!egaux(JSON.parse(source.contenu), cible.avant)) throw new Error('L’entretien a changé. Recalculez sans écraser ses modifications.')
-              cible.apres.lastModified = new Date(this.maintenant()).toISOString()
-              verifierReferencesDefinitions(cible.apres, corpus, cible.avant)
+              const apres = { ...cible.apres, lastModified: new Date(this.maintenant()).toISOString() }
+              verifierReferencesDefinitions(apres, corpus, cible.avant)
               await this.maintenir(droitCorpus); this.exigerSansSession(cible.id)
-              await this.publier(j!, { phase: 'entretien', id: cible.id, chemin: source.chemin, contenu: JSON.stringify(cible.apres, null, 2) }, [
-                { action: 'update', chemin: source.chemin, commitId: source.commitId, contenu: JSON.stringify(cible.apres, null, 2) },
+              const contenu = JSON.stringify(apres, null, 2)
+              await this.publier(j!, { phase: 'entretien', id: cible.id, chemin: source.chemin, contenu }, [
+                { action: 'update', chemin: source.chemin, commitId: source.commitId, contenu },
                 { action: 'garde', chemin: corpusSource.chemin, commitId: corpusSource.commitId, executable: corpusSource.executable },
               ], droit, droitCorpus)
             }))
           } catch (e) {
-            if (j!.publication || this.miroirIncomplet) throw e
+            if (e instanceof ErreurSuiviRetraitGitLab || j!.publication || this.miroirIncomplet) throw e
             cible.motif = e instanceof Error ? e.message : 'Entretien indisponible.'; this.journal.ecrire(j!)
           }
         }
         await this.avecBail('corpus.crp', async (droit) => {
-          const final = await this.lecteur.lireInstantane(false)
+          const acquis = j!.cibles.filter(c => c.etat === 'confirme').map(c => c.id)
+          const final = await this.lecteur.lireControleRetrait(!!p.reprise, acquis)
           this.verifierCorpus(j!, final.corpus); this.verifierAcquis(j!, final)
           const controle = inventorierRetraitVarianteAnon(this.corpusDePreparation(final.corpus), sources(final), j!.demande)
           j!.nouvellesCibles = controle.entretiens.filter((e) => e.annotations && !j!.cibles.some((c) => c.id === e.id && c.etat === 'a-faire')).map((e) => e.id)
@@ -216,18 +219,13 @@ export class RetraitsVarianteAnonGitLab {
           const apres = structuredClone(final.corpus)
           apres.reglesAnon[j!.demande.regleAvant.id] = structuredClone(preparerRetraitVarianteAnon({ ...this.corpusDePreparation(final.corpus), membership: {} }, [], j!.demande).inventaire.apres)
           delete apres.retraitVarianteAnon
-          const gardes: ActionPlanGitLab[] = []
-          for (const c of j!.cibles.filter((c) => c.etat === 'confirme' && Object.hasOwn(final.corpus.membership, c.id))) {
-            const source = await this.lire(`entretiens/${c.id}.json`, final.sha), attendu = final.entretiens.find((e) => e.id === c.id)
-            if (!attendu?.ok || !egaux(JSON.parse(source.contenu), attendu.avant)) throw new Error('Une source du contrôle final a changé. Aucun retrait de variante autorisé.')
-            gardes.push({ action: 'garde', chemin: source.chemin, commitId: source.commitId, executable: source.executable })
-          }
+          const gardes = final.gardesFinales()
           await this.publier(j!, { phase: 'retrait', chemin: final.sourceCorpus.chemin, corpusAvant: final.corpus, contenu: JSON.stringify(apres, null, 2) },
             [{ action: 'update', chemin: final.sourceCorpus.chemin, commitId: final.sourceCorpus.commitId, contenu: JSON.stringify(apres, null, 2) }, ...gardes], droit)
         })
         return this.bilan(j!)
       } catch (e) {
-        if (!j) throw e
+        if (e instanceof ErreurSuiviRetraitGitLab || !j) throw e
         j.motif = this.miroirIncomplet ? 'Les changements sont enregistrés mais votre copie reste à actualiser.'
           : j.publication ? 'Le serveur n’a pas confirmé le résultat. Relisez le suivi avant de continuer.' : e instanceof Error ? e.message : 'Le retrait reste incomplet.'
         this.journal.ecrire(j); return this.bilan(j)
@@ -261,7 +259,12 @@ export class RetraitsVarianteAnonGitLab {
   private exigerExpiration(expire: number) { if (expire <= this.maintenant()) throw new Error('Le bilan de retrait a expiré. Recalculez-le.') }
   private exigerPublicationLibre(): void { if (this.enCours || !this.options.journal || this.options.journal.lister().length) throw new Error('Une publication reste à réconcilier avant le retrait.') }
   private exigerDisponible(): void { this.exigerPublicationLibre(); this.exigerMiroirComplet() }
-  private exigerLot(id: string): LotRetraitVarianteGitLab { const j = this.journal.lire(); if (!j || j.operationId !== id) throw new Error('Le retrait n’existe plus.'); return j }
+  private exigerLot(id: string): LotRetraitVarianteGitLab {
+    const j = this.journal.lire()
+    if (!j && this.journal.operationCloturee === id) throw new Error('La variante est déjà retirée. Aucun nouvel envoi nécessaire.')
+    if (!j || j.operationId !== id) throw new Error('Le retrait n’existe plus.')
+    return j
+  }
   private async publier(j: LotRetraitVarianteGitLab, intention: Omit<PublicationRetraitVarianteGitLab, 'operationId'>, actions: ActionPlanGitLab[], droit: DroitsEditionGitLab, droitCorpus?: DroitsEditionGitLab): Promise<void> {
     const operationId = `retrait-variante-${randomUUID()}`, droits = droitCorpus ? [droitCorpus, droit] : [droit]
     verifierBornesAnticipees(this.options.destination.branche, `Sonal ${operationId}`, actions, droits.length)
@@ -287,8 +290,8 @@ export class RetraitsVarianteAnonGitLab {
     try {
       if (p.phase === 'entretien') this.options.store.installerEntretienDistant(p.id!, JSON.parse(p.contenu))
       else this.options.store.appliquerTransactionFichiers({ operation: 'remplacement', id: `miroir-${p.operationId}`, corpusAvant: this.options.store.ouvrir(), corpusApres: JSON.parse(p.contenu), entretiens: [] })
-      j.miroirComplet = true; this.journal.ecrire(j); this.miroirIncomplet = false
     } catch { throw new Error('Les changements sont enregistrés mais le miroir reste incomplet.') }
+    j.miroirComplet = true; this.journal.ecrire(j); this.miroirIncomplet = false
   }
   private async reconcilier(j: LotRetraitVarianteGitLab): Promise<void> {
     const p = j.publication!, publications = this.options.journal!, entree = publications.lireSiPresent(p.operationId)

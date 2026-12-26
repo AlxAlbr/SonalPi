@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { validerOperationNommageLocuteurs, type OperationNommageLocuteurs, type CommandeCorrectionLocuteurs } from '../../shared/corpus/contratsLocuteurs'
 import type { CorrectionLocuteursSessionGitLab } from './session'
 import { planRetraitAliasDistant, type CommandeRetraitAliasDistant } from '../retraitAliasDistant'
@@ -37,14 +37,15 @@ import {
   type DepotCommitsGitLab,
   type DroitsEditionGitLab,
   type FichierGitLab,
+  type GardeFichierGitLab,
 } from './bailGitLab'
 import type { FileOperationsContexte } from './fileOperations'
-import { ErreurReponseTropVolumineuseGitLab } from './client'
+import { ErreurReponseTropVolumineuseGitLab, TAILLE_MAX_DOCUMENT_GITLAB } from './client'
 import type { JournalPublicationGitLab } from './journalPublication'
 import type { ApercusThemesGitLab } from './apercusThemes'
 import { OperationsThemesGitLab } from './operationsThemes'
 import { CorrespondancesGitLab } from './correspondances'
-import { ouvrirBilanGitLab } from './bilanGitLab'
+import { ouvrirBilanGitLab, relireAvecGardeGitLab } from './bilanGitLab'
 import { RenommagesAnonGitLab } from './renommagesAnon'
 import { DissociationsAnonGitLab } from './dissociationsAnon'
 import { SuppressionsAnonGitLab } from './suppressionsAnon'
@@ -111,6 +112,8 @@ export interface ResultatTransactionDefinitions<T> {
   corpus: CorpusFichier
 }
 
+type LectureCorrection = 'inventaire' | 'directe' | 'alias'
+
 /** Base fraîche et sa garde, lues à un même instantané du dépôt. */
 interface BaseFraiche {
   readonly fichier: FichierGitLab
@@ -175,8 +178,7 @@ export class TransactionsGitLab {
       dirLocal,
       branche: this.branche,
       racine: this.racine,
-      store: this.options.store,
-      depot: this.options.depot,
+      sources: this.options,
       coordination: this.options.coordination,
       publication: this.options.publication,
       journalPublication: this.options.journal,
@@ -382,22 +384,51 @@ export class TransactionsGitLab {
   /** Protège les seuls entretiens modifiés et conserve le droit de la session fournie. */
   corrigerLocuteurs(commande: CommandeCorrectionLocuteurs, verifierSessionsFermees: (cibles?: readonly string[]) => void,
     session?: CorrectionLocuteursSessionGitLab & { entretienId: string }): Promise<string> {
-    return this.publierCorrectionLocuteurs((corpus, sources) => preparerCorrectionLocuteurs(corpus, sources, commande), verifierSessionsFermees, session)
+    return this.publierCorrectionLocuteurs((corpus, sources) => preparerCorrectionLocuteurs(corpus, sources, commande),
+      verifierSessionsFermees, session ? 'directe' : 'inventaire', session)
   }
 
   nommerLocuteurDepuisEntretien(operation: OperationNommageLocuteurs, verifierSession: (cibles?: readonly string[]) => void, session: CorrectionLocuteursSessionGitLab & { entretienId: string }): Promise<string> {
     validerOperationNommageLocuteurs(operation)
     if (operation.demande.entretienId !== session.entretienId) throw new Error('La demande ne correspond pas à cet entretien.')
-    return this.publierCorrectionLocuteurs((corpus, sources) => preparerNommageLocuteurs(corpus, sources, operation), verifierSession, session,
-      operation.type !== 'rapprocherAuNommage' ? session.entretienId : undefined)
+    const rapprochement = operation.type === 'rapprocherAuNommage'
+    return this.publierCorrectionLocuteurs((corpus, sources) => preparerNommageLocuteurs(corpus, sources, operation),
+      verifierSession, rapprochement ? 'inventaire' : 'directe', session, rapprochement ? undefined : session.entretienId)
   }
 
-  retirerAlias(commande: CommandeRetraitAliasDistant, verifier: (cibles?: readonly string[]) => void) {
-    return this.publierCorrectionLocuteurs((corpus, sources) => ({ ...planRetraitAliasDistant(corpus, sources, commande), locuteurId: '' }), verifier, undefined, undefined, true)
+  async retirerAlias(commande: CommandeRetraitAliasDistant, verifier: (cibles?: readonly string[]) => void) {
+    // Une action par membre, un droit par cible, le catalogue et son droit.
+    // Le bilan peut exclure un lot trop grand, jamais autoriser sa publication.
+    const taille = commande.tailleBilan
+    if (taille && taille.membres + taille.cibles + 2 > MAX_ACTIONS_PUBLICATION) {
+      throw new Error('Ce retrait concerne trop d’entretiens pour un seul envoi. L’alias et les entretiens restent inchangés.')
+    }
+    return this.publierCorrectionLocuteurs((corpus, sources) => ({ ...planRetraitAliasDistant(corpus, sources, commande), locuteurId: '' }), verifier, 'alias')
+  }
+
+  /** Le calcul a besoin de tous les textes, mais seules certaines sources entreront dans le commit. */
+  private async lireSourcesCorrection(ids: string[], sha: string, corpus: CorpusFichier,
+    mode: LectureCorrection, entretienOuvert?: string) {
+    const bilan = mode === 'inventaire' ? await ouvrirBilanGitLab(this.options, sha, this.cheminDistant('entretiens'), 'controle') : undefined
+    const sources = new Map<string, SourceCorrectionLocuteurs & { garde?: GardeFichierGitLab }>()
+    for (const id of ids) {
+      // Après publication des saisies, la base de la session doit être relue directement.
+      const copie = id === entretienOuvert ? undefined : bilan?.retrouver(id)
+      if (copie && Buffer.byteLength(copie.contenu) <= TAILLE_MAX_DOCUMENT_GITLAB / 2) {
+        this.verifierEntretien(copie.contenu, corpus, id)
+        sources.set(id, { id, contenu: copie.contenu })
+      } else {
+        const fichier = await this.lireSource(id, sha, corpus, mode === 'alias')
+        sources.set(id, { id, contenu: fichier.contenu, garde: fichier })
+      }
+    }
+    return sources
   }
 
   private publierCorrectionLocuteurs(preparer: (corpus: string, sources: SourceCorrectionLocuteurs[]) => PlanCorrectionLocuteurs,
-    verifierSessionsFermees: (cibles?: readonly string[]) => void, session?: CorrectionLocuteursSessionGitLab & { entretienId: string }, entretienUnique?: string, retraitAlias = false): Promise<string> {
+    verifierSessionsFermees: (cibles?: readonly string[]) => void, mode: LectureCorrection,
+    session?: CorrectionLocuteursSessionGitLab & { entretienId: string }, entretienUnique?: string): Promise<string> {
+    const retraitAlias = mode === 'alias'
     return this.options.file.executer(async () => {
       this.verifierTransactionReconciliee()
       if (!this.options.journal) throw new Error('Le suivi de la correction est indisponible. Aucun locuteur modifié.')
@@ -411,9 +442,9 @@ export class TransactionsGitLab {
         exigerAbsenceDissociationGitLab(frais.corpus)
         const ids = entretienUnique === undefined ? Object.keys(frais.corpus.membership).sort() : [entretienUnique]
         if (session && !Object.hasOwn(frais.corpus.membership, session.entretienId)) throw new Error('Cet entretien ne fait plus partie du corpus.')
-        const sources = await this.lireSources(ids, sha, frais.corpus)
-        if (session && sources.find((s) => s.id === session.entretienId)?.contenu !== session.avant) throw new Error('La version publiée de cet entretien a changé. Aucun nom modifié.')
-        const plan = preparer(frais.fichier.contenu, sources)
+        const sources = await this.lireSourcesCorrection(ids, sha, frais.corpus, mode, session?.entretienId)
+        if (session && sources.get(session.entretienId)?.contenu !== session.avant) throw new Error('La version publiée de cet entretien a changé. Aucun nom modifié.')
+        const plan = preparer(frais.fichier.contenu, [...sources.values()])
         const modifies = new Map(plan.entretiens.map((e) => [e.id, e.apres]))
         const cibles = [...modifies.keys()].sort()
         if (2 * cibles.length + 2 > MAX_ACTIONS_PUBLICATION) {
@@ -427,12 +458,26 @@ export class TransactionsGitLab {
         if (corpusModifie || modifies.size) {
           const actions: ActionPlanGitLab[] = [corpusModifie ? this.actionCorpus(frais, plan) : {
             action: 'garde', chemin: this.cheminCorpus, commitId: frais.fichier.commitId, executable: frais.fichier.executable,
-          }, ...sources.filter((s) => modifies.has(s.id)).map((s): ActionPlanGitLab => ({
-            action: 'update', chemin: this.cheminDistant(`entretiens/${s.id}.json`),
-            contenu: JSON.stringify(modifies.get(s.id), null, 2), commitId: s.commitId,
-          })), ...sources.filter((s) => (retraitIdentite || retraitAlias) && !modifies.has(s.id)).map((s): ActionPlanGitLab => ({
-            action: 'garde', chemin: this.cheminDistant(`entretiens/${s.id}.json`), commitId: s.commitId, executable: s.executable,
-          }))]
+          }]
+          const autres = retraitIdentite || retraitAlias ? ids.filter(id => !modifies.has(id)) : []
+          const fichiers = [...cibles, ...autres].map(id => ({ id, chemin: this.cheminDistant(`entretiens/${id}.json`),
+            contenu: modifies.has(id) ? JSON.stringify(modifies.get(id), null, 2) : undefined }))
+          if (fichiers.some(f => !sources.get(f.id)?.garde)) {
+            // Même sans les gardes, le nombre d’actions ou les textes seuls peuvent dépasser la limite.
+            const minimum = fichiers.map(({ chemin, contenu }) => ({ chemin, contenu }))
+            verifierBornesAnticipees(this.branche, `Sonal ${operationId}`, [...actions, ...minimum], cibles.length + 1)
+          }
+          for (const { id, chemin, contenu } of fichiers) {
+            const source = sources.get(id)
+            if (!source) throw this.entretienIntrouvable(id, frais.corpus)
+            const garde = source.garde ?? await this.options.depot.lireGardeFichier(chemin, sha)
+            if (!garde) throw this.entretienIntrouvable(id, frais.corpus)
+            if (!source.garde && garde.sha256 && garde.sha256 !== createHash('sha256').update(source.contenu).digest('hex')) {
+              throw new Error('Les versions de cet entretien ne correspondent pas. Actualisez le corpus avant de réessayer.')
+            }
+            actions.push(contenu !== undefined ? { action: 'update', chemin, contenu, commitId: garde.commitId }
+              : { action: 'garde', chemin, commitId: garde.commitId, executable: garde.executable })
+          }
           // Compter aussi les gardes et les droits avant de réserver le premier entretien.
           this.verifierBornes(operationId, actions, cibles.length + 1)
           for (const id of cibles) {
@@ -960,7 +1005,7 @@ export class TransactionsGitLab {
     return [...retenues]
   }
 
-  /** Une lecture de contenu par source, à l'instantané du corpus. */
+  /** Chaque source doit être vérifiée sur le même commit que le catalogue. */
   private async lireSources(
     ids: readonly string[],
     sha: string,
@@ -991,10 +1036,12 @@ export class TransactionsGitLab {
     id: string,
     sha: string,
     corpus: CorpusFichier,
+    reutiliserBilan = false,
   ): Promise<FichierGitLab> {
     const chemin = this.cheminDistant(`entretiens/${id}.json`)
     try {
-      const fichier = await this.options.depot.lireFichier(chemin, sha)
+      const copie = reutiliserBilan ? await relireAvecGardeGitLab(this.options, id, chemin, sha) : undefined
+      const fichier = copie ?? await this.options.depot.lireFichier(chemin, sha)
       if (!fichier) throw this.entretienIntrouvable(id, corpus)
       this.verifierEntretien(fichier.contenu, corpus, id)
       return fichier

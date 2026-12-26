@@ -94,6 +94,13 @@ test('la limite du bilan porte sur les entretiens distincts, pas sur les lignes'
   expect(accord.checked).toBe(false)
   expect(bouton('Confirmer l’import ciblé').disabled).toBe(true)
   expect(b.api.importerCorrespondances).not.toHaveBeenCalled()
+  trois.click(); await rendu()
+  expect(bouton('Confirmer l’import ciblé').disabled).toBe(true)
+  b.api.importerCorrespondances.mockResolvedValueOnce(lot().bilanPrevu)
+  accord.click(); await rendu(); bouton('Confirmer l’import ciblé').click(); await rendu()
+  expect(b.api.importerCorrespondances).toHaveBeenCalledExactlyOnceWith('t', {}, [
+    { cibleId: '0', action: 'ajouter' }, { cibleId: '1', action: 'ajouter' },
+  ], true)
 })
 
 test('la lecture seule interdit la reprise, même si le suivi est connu', async () => {

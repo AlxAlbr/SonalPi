@@ -10,7 +10,7 @@ import { FileOperationsContexte } from '../../src/main/gitlab/fileOperations'
 import { BailGitLab, cleRessourceBailGitLab, cheminBailRessourceGitLab } from '../../src/main/gitlab/bailGitLab'
 import { reprendreOperationsGitLab } from '../../src/main/gitlab/reprise'
 import { fixtureRetraitVarianteAnon } from '../fixtures/retraitVarianteAnon'
-import { configuration, configurationPresente, definirPrefixeBanc, creerRacine, pile, nettoyer, ouvrirSession, nouveauDepot, type Pile } from './qualificationBanc'
+import { configuration, configurationPresente, definirPrefixeBanc, creerRacine, pile, lecturesInventaire, nettoyer, ouvrirSession, nouveauDepot, type Pile } from './qualificationBanc'
 const decrire = configurationPresente && configuration.token2 ? describe : describe.skip
 definirPrefixeBanc('retrait-variante-moteur')
 const donnees = (p: Pile) => p.commitsEnvoyes.filter((c) => c.message.startsWith('Sonal retrait-variante-'))
@@ -45,7 +45,9 @@ decrire('retrait de variante GitLab, qualification moteur à deux comptes', () =
   it('repli exact, exceptions en clair et masquées ; non-cible liée, mémoire et texte conservés', { timeout: 120_000 }, async () => {
     const b = await banc('nominal')
     try {
+      const debut = b.p.requetes.length
       expect(await b.s.appliquer(b.a.token, true)).toMatchObject({ statut: 'termine', annotations: 6, exceptions: 3, incluses: 2, entretiens: 2, varianteRetiree: true })
+      expect(lecturesInventaire(b.p, debut)).toEqual({ versions: 2, fichiers: ['e1.json', 'e1.json', 'e2.json', 'e2.json'] })
       expect(donnees(b.p).map((c) => c.actions)).toEqual([2, 4, 4, 4]); expect((await b.corpus()).reglesAnon.personne.pseudos).toEqual(['Rebecca'])
       expect((await b.corpus()).retraitVarianteAnon).toBeUndefined()
       for (const source of b.f.sources) {

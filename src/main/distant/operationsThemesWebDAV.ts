@@ -11,7 +11,7 @@ import {
   type DemandeOperationTheme, type OptionsExecutionOperationTheme, type ProgressionOperationTheme,
   type ResultatOperationTheme,
 } from '../../shared/corpus/themes'
-import { decoderCorpusTheme, empreinteTheme, verifierReferencesThemes } from '../operationsThemes'
+import { decoderCorpusTheme, demandePourReprise, empreinteTheme, signatureLotTheme, verifierReferencesThemes } from '../operationsThemes'
 import { ApercusThemesWebDAV } from './apercusThemesWebDAV'
 import { JournalLocalThemesWebDAV, type JournalThemesWebDAV, type PublicationThemeEnAttente } from './journalThemesWebDAV'
 
@@ -30,13 +30,6 @@ interface Dependances {
 
 class PublicationInconnue extends Error {}
 function message(e: unknown): string { return e instanceof Error ? e.message : String(e) }
-// La reprise conserve les destinations mais demande de nouveaux choix sur les passages restants.
-function demandePourReprise(demande: DemandeOperationTheme): DemandeOperationTheme {
-  return demande.type === 'division' ? { ...demande, choix: [] } : demande
-}
-function signature(demande: DemandeOperationTheme): string {
-  return empreinteTheme(demandePourReprise(demande))
-}
 
 /** Publie séquentiellement les réaffectations ; une réponse inconnue arrête le lot sans rejeu. */
 export class OperationsThemesWebDAV {
@@ -69,7 +62,7 @@ export class OperationsThemesWebDAV {
     this.exigerLibre()
     const j = this.journal.lire()
     if (j?.publication) throw new RefusOperationTheme('Une publication doit être réconciliée avant un nouvel aperçu.')
-    if (j && !j.termine && !j.abandonne && signature(j.demande) !== signature(demande)) {
+    if (j && !j.termine && !j.abandonne && signatureLotTheme(j.demande) !== signatureLotTheme(demande)) {
       throw new RefusOperationTheme('Un lot thématique est incomplet : reprenez-le avant une autre opération.')
     }
     const apercu = await this.deps.apercus.analyser(demande, precedent,
@@ -107,7 +100,7 @@ export class OperationsThemesWebDAV {
       j = this.journal.lire()
       if (j?.publication) throw new RefusOperationTheme('Une publication inconnue doit être réconciliée avant tout envoi.')
       if (j?.termine || j?.abandonne) j = null
-      if (j && signature(j.demande) !== signature(demande)) throw new RefusOperationTheme('La demande ne correspond pas au lot à reprendre.')
+      if (j && signatureLotTheme(j.demande) !== signatureLotTheme(demande)) throw new RefusOperationTheme('La demande ne correspond pas au lot à reprendre.')
       const manifeste = this.deps.apercus.consommer(operationId, demande)
       const echecs = manifeste.apercu.obstacles.flatMap((o) => o.entretienId ? [{ id: o.entretienId, motif: o.motif }] : [])
       const bloques = new Set(echecs.map((e) => e.id))

@@ -2,13 +2,13 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { TablesCorrespondance } from '../../src/main/tablesCorrespondance'
+import { lireTableImport, TablesCorrespondance } from '../../src/main/tablesCorrespondance'
 import { CorrespondancesGitLab } from '../../src/main/gitlab/correspondances'
 import { FileOperationsContexte } from '../../src/main/gitlab/fileOperations'
 import { reprendreOperationsGitLab } from '../../src/main/gitlab/reprise'
 import { MiroirDistant } from '../../src/main/distant/miroir'
 import { InstantaneLectureGitLab } from '../../src/main/gitlab/lecture'
-import { configuration, configurationPresente, creerRacine, definirPrefixeBanc, corpusAvecEntretiens, entretienPublie, nouveauDepot, nettoyer, ouvrirSession, pile, type Pile } from './qualificationBanc'
+import { configuration, configurationPresente, creerRacine, definirPrefixeBanc, corpusAvecEntretiens, entretienPublie, lecturesInventaire, nouveauDepot, nettoyer, ouvrirSession, pile, type Pile } from './qualificationBanc'
 
 const decrire = configurationPresente ? describe : describe.skip
 definirPrefixeBanc('correspondances')
@@ -34,7 +34,8 @@ async function banc(suffixe: string, fetchImpl?: typeof fetch) {
   await p.depot.publierCommit('main', 'qualification correspondances : entretiens', ['e1', 'e2'].map((id) => ({ action: 'create', file_path: `${racine}/entretiens/${id}.json`, content: JSON.stringify(entretien) })))
   const s = service(p)
   const tables = new TablesCorrespondance({ store: () => p.store, lecture: () => 'miroir' })
-  const apercu = tables.preparerImportGitLab(documents, [], await s.instantane())
+  const table = lireTableImport(documents)
+  const apercu = tables.preparerImportGitLab(table, [], await s.instantane(table.ciblage))
   const preparation = tables.consommerImport(apercu.token, {}, apercu.cibles!.map((c) => ({ cibleId: c.id, action: c.actionsPossibles[0], ...(c.nature === 'locuteur' ? { etat: 'confirme' as const } : {}) })), true)
   return { p, s, preparation, entretien }
 }
@@ -45,7 +46,16 @@ decrire('correspondances GitLab — qualification à deux comptes', () => {
   it('publie les deux cibles dans un seul commit, avec leurs trois baux', { timeout: 120_000 }, async () => {
     const { p, s, preparation, entretien } = await banc('nominal')
     try {
+      const debut = p.requetes.length
       const bilan = await s.appliquer(preparation)
+      expect(lecturesInventaire(p, debut).fichiers).toEqual([])
+      const gardes = p.requetes.slice(debut).filter(r => r.startsWith('HEAD ') && decodeURIComponent(r).includes(`/files/${p.racine}/entretiens/`))
+      expect(gardes).toHaveLength(2)
+      expect(new Set(gardes.map(r => new URL(r.slice(5), configuration.url).searchParams.get('ref'))).size).toBe(1)
+      const fin = p.requetes.length
+      const suivant = await s.instantane()
+      expect(lecturesInventaire(p, fin)).toEqual({ versions: 1, fichiers: [] })
+      expect(suivant.entretiens.every(e => e.ok && e.data.participations[0].pseudo === 'Claire')).toBe(true)
       expect(bilan.entretiens).toEqual({ definitionsLocales: 2, locuteurs: 2, entretiens: 2 })
       expect(donnees(p)).toHaveLength(1); expect(donnees(p)[0].actions).toBe(6)
       for (const id of ['e1', 'e2']) {
@@ -93,7 +103,9 @@ decrire('correspondances GitLab — qualification à deux comptes', () => {
       const chemin = `${p.racine}/entretiens/e2.json`
       const source = await p.depot.lireFichier(chemin, 'main')
       await nouveauDepot(configuration.token2!).publierCommit('main', 'qualification : version modifiée', [{ action: 'update', file_path: chemin, last_commit_id: source!.commitId, content: JSON.stringify({ ...entretien, lastModified: '2026-11-01T00:00:00.000Z' }) }])
+      const debut = p.requetes.length
       await expect(s.appliquer(preparation)).rejects.toThrow('a changé depuis l’aperçu')
+      expect(lecturesInventaire(p, debut).fichiers).toEqual(['e2.json'])
       expect(donnees(p)).toHaveLength(0)
     } finally { nettoyer(p) }
   })

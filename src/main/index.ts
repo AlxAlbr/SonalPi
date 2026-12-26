@@ -96,7 +96,7 @@ import {
 } from './gitlab/politiqueGestes'
 import { detecterInstanceGitLab } from './gitlab/detectionInstance'
 import { INTERVALLE_VERIFICATION_GITLAB_MS } from './gitlab/parametresSession'
-import { TablesCorrespondance } from './tablesCorrespondance'
+import { lireTableImport, TablesCorrespondance } from './tablesCorrespondance'
 import { MAX_ENTRETIENS_IMPORT_GITLAB } from './gitlab/correspondances'
 import { MAX_ENTRETIENS_IMPORT_WEBDAV } from './distant/correspondancesWebDAV'
 import { BilanRenommagePerime, RenommagesAnon } from './renommagesAnon'
@@ -1722,10 +1722,11 @@ function enregistrerIpcCorpus(): () => Promise<void> {
   ipcMain.handle('corpus:apercuImportCorrespondances', async (_e, documents: DocumentCorrespondance[], corrections: CorrectionCorrespondance[] = []) => {
     const contexte = contextesDistants.actuel
     if (!contexte) return tablesCorrespondance.preparerImport(documents, corrections)
-    const instantane = await contexte.instantaneCorrespondances()
+    const table = contexte instanceof ContexteGitLab ? lireTableImport(documents) : undefined
+    const instantane = await contexte.instantaneCorrespondances(table?.ciblage)
     if (contextesDistants.actuel !== contexte) throw new Error('Le corpus a changé pendant l’aperçu. Recalculez-le.')
-    return contexte instanceof ContexteGitLab
-      ? { ...tablesCorrespondance.preparerImportGitLab(documents, corrections, instantane), limiteEntretiens: MAX_ENTRETIENS_IMPORT_GITLAB }
+    return table
+      ? { ...tablesCorrespondance.preparerImportGitLab(table, corrections, instantane), limiteEntretiens: MAX_ENTRETIENS_IMPORT_GITLAB }
       : { ...tablesCorrespondance.preparerImportWebDAV(documents, corrections, instantane), limiteEntretiens: MAX_ENTRETIENS_IMPORT_WEBDAV }
   })
   ipcMain.handle('corpus:importerCorrespondances', (_e, token: string, choix: Record<string, ChoixImportCorrespondance>, cibles: import('../shared/corpus/importCorrespondancesEntretiens').ChoixCibleCorrespondance[] = [], confirmees = false) => {

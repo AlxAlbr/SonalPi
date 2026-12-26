@@ -98,6 +98,8 @@ export class JournalLocalThemesGitLab {
       throw new RefusOperationTheme('L’intention de publication des thématiques GitLab est invalide.')
     }
     this.verifierDocuments(j)
+    // Les anciens journaux contenaient aussi les choix de la tentative précédente.
+    if (j.demande.type === 'division') j.demande.choix = []
     return j
   }
 

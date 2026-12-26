@@ -6,7 +6,7 @@ import { ClientWebDAV, type ImplementationFetch } from '../../src/main/webdav/cl
 import { ProviderPutConditionnel } from '../../src/main/verrous/providerPutConditionnel'
 import { ProviderFilesLock } from '../../src/main/verrous/providerFilesLock'
 import { JournalCorrespondancesWebDAV, MAX_OCTETS_JOURNAL_CORRESPONDANCES } from '../../src/main/distant/journalCorrespondancesWebDAV'
-import * as fichiersSuivi from '../../src/main/distant/fichiersSuiviWebDAV'
+import * as fichiersSuivi from '../../src/main/distant/fichiersSuivi'
 import { ServeurWebDAVMemoire } from './serveurWebdavMemoire'
 import { corpusDistantValide } from './fixturesCorpusDistant'
 import { corpusImportWebDAV, entretienImportWebDAV, serviceImportWebDAV, preparationImportWebDAV, documentsImportWebDAV } from '../fixtures/correspondancesWebDAV'

@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test, vi } from 'vitest'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import * as fichiersSuivi from '../../src/main/distant/fichiersSuivi'
+import { JournalRenommageAnonGitLab } from '../../src/main/gitlab/journalRenommageAnon'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CorpusStore } from '../../src/main/corpusStore'
@@ -406,12 +408,103 @@ describe('renommage GitLab par lot ciblé', () => {
     expect(() => b.service.exigerMiroirComplet('e3')).not.toThrow()
     await expect(b.service.preparerReprise(r.operationId!)).rejects.toThrow('miroir')
   })
-  test('journal altéré : ni nouvelle écriture ni reprise', async () => {
+  test.each(['absent', 'altéré', 'progression', 'copie recalculée'])('suivi inutilisable (%s) : ni nouvelle écriture ni reprise', async cause => {
     const b = banc(); b.sessions.push('e2'); await b.service.appliquer((await b.preparer()).preparation)
     const chemin = join(b.dir, '.renommage-anon-gitlab.json'), j = JSON.parse(readFileSync(chemin, 'utf8'))
-    j.cibles[1].apres.corpsTexte.content[0].content[0].text = 'Texte forgé'
-    writeFileSync(chemin, JSON.stringify(j))
-    expect(() => b.service.lireSuivi()).toThrow('journal'); expect(donnees(b)).toHaveLength(2)
+    const plan = join(b.dir, `.renommage-anon-gitlab.plan-${j.plan}.json`)
+    expect(j.version).toBe(2); expect(j.cibles[1]).not.toHaveProperty('apres')
+    if (process.platform !== 'win32') expect(statSync(plan).mode & 0o777).toBe(0o600)
+    if (cause === 'absent') rmSync(plan)
+    else if (cause === 'progression') {
+      j.cibles[1].etat = 'confirme'
+      writeFileSync(chemin, JSON.stringify(j))
+    } else {
+      const choix = JSON.parse(readFileSync(plan, 'utf8'))
+      choix.cibles[1].apres.corpsTexte.content[0].content[0].text = 'Texte forgé'
+      const contenu = JSON.stringify(choix)
+      if (cause === 'altéré') writeFileSync(plan, contenu)
+      else {
+        j.plan = fichiersSuivi.empreinte(contenu)
+        writeFileSync(join(b.dir, `.renommage-anon-gitlab.plan-${j.plan}.json`), contenu)
+        delete j.controle
+        j.controle = fichiersSuivi.empreinte(JSON.stringify(j))
+        writeFileSync(chemin, JSON.stringify(j))
+      }
+    }
+    expect(() => b.service.lireSuivi()).toThrow('journal')
+    await expect(b.preparer()).rejects.toThrow('journal'); expect(donnees(b)).toHaveLength(2)
+  })
+  test('ancien suivi avec envoi incertain : date vérifiée et reprise sans republier le succès', async () => {
+    const b = banc(), preparation = (await b.preparer()).preparation
+    const publier = b.publication.publierSousDroit.bind(b.publication)
+    const panne = vi.spyOn(b.publication, 'publierSousDroit').mockImplementation(async (plan, droit) => {
+      const resultat = await publier(plan, droit)
+      if (plan.actions.some(a => a.chemin.endsWith('/e1.json'))) throw new Error('Arrêt après envoi')
+      return resultat
+    })
+    expect((await b.service.appliquer(preparation)).statut).toBe('indetermine')
+    panne.mockRestore()
+    const chemin = join(b.dir, '.renommage-anon-gitlab.json'), etat = JSON.parse(readFileSync(chemin, 'utf8'))
+    const ancien = new JournalRenommageAnonGitLab(b.dir, etat.destination, 'racine').lire()!
+    ancien.cibles[0].apres = JSON.parse(ancien.publication!.contenu)
+    rmSync(join(b.dir, `.renommage-anon-gitlab.plan-${etat.plan}.json`))
+    writeFileSync(chemin, JSON.stringify(ancien))
+    const relance = new RenommagesAnonGitLab(b.options, () => [])
+    expect(relance.lireSuivi()?.indeterminee).toBe(true)
+    ancien.cibles[0].apres.lastModified = 'incohérent'
+    writeFileSync(chemin, JSON.stringify(ancien))
+    expect(() => relance.lireSuivi()).toThrow('journal')
+    ancien.cibles[0].apres = JSON.parse(ancien.publication!.contenu)
+    writeFileSync(chemin, JSON.stringify(ancien))
+    const reprise = await b.reprise(relance)
+    expect(JSON.parse(readFileSync(chemin, 'utf8')).version).toBe(2)
+    expect((await relance.appliquer(reprise.preparation)).statut).toBe('termine')
+    expect(donnees(b)).toHaveLength(3)
+    expect(readdirSync(b.dir).some(n => n.includes('.plan-'))).toBe(false)
+  })
+  test('panne au changement de plan : ancien accord intact, reprise avec la version concurrente', async () => {
+    const b = banc(); b.sessions.push('e2'); await b.service.appliquer((await b.preparer()).preparation)
+    b.sessions.length = 0
+    b.changer('e2', e => { e.lastModified = 'tiers' })
+    const chemin = join(b.dir, '.renommage-anon-gitlab.json'), avant = readFileSync(chemin, 'utf8')
+    const reprise = await b.reprise(), ecrire = fichiersSuivi.ecrirePrive
+    const panne = vi.spyOn(fichiersSuivi, 'ecrirePrive').mockImplementation((fichier, contenu) => {
+      if (fichier === chemin) throw new Error('Disque plein')
+      ecrire(fichier, contenu)
+    })
+    await expect(b.service.appliquer(reprise.preparation)).rejects.toThrow('conserver le suivi')
+    panne.mockRestore()
+    expect(readFileSync(chemin, 'utf8')).toBe(avant)
+    expect(readdirSync(b.dir).filter(n => n.includes('.plan-'))).toHaveLength(1)
+    expect(donnees(b)).toHaveLength(2)
+    const relance = new RenommagesAnonGitLab(b.options, () => [])
+    expect((await relance.appliquer((await b.reprise(relance)).preparation)).statut).toBe('termine')
+    expect(donnees(b)).toHaveLength(3)
+  })
+  test('panne après acceptation : aucune cible suivante avant preuve du premier commit', async () => {
+    const b = banc(), preparation = (await b.preparer()).preparation, ecrire = fichiersSuivi.ecrirePrive
+    const panne = vi.spyOn(fichiersSuivi, 'ecrirePrive').mockImplementation((chemin, contenu) => {
+      if (chemin.endsWith('.renommage-anon-gitlab.json') && donnees(b).length === 2) {
+        panne.mockRestore()
+        throw new Error('Disque plein')
+      }
+      ecrire(chemin, contenu)
+    })
+    await expect(b.service.appliquer(preparation)).rejects.toThrow('conserver le suivi')
+    expect(donnees(b)).toHaveLength(2)
+    const relance = new RenommagesAnonGitLab(b.options, () => [])
+    expect(relance.lireSuivi()?.indeterminee).toBe(true)
+    expect((await relance.appliquer((await b.reprise(relance)).preparation)).statut).toBe('termine')
+    expect(donnees(b)).toHaveLength(3)
+  })
+  test('les copies acceptées restent immuables entre deux écritures de progression', async () => {
+    const b = banc(); b.sessions.push('e2'); await b.service.appliquer((await b.preparer()).preparation)
+    const chemin = join(b.dir, '.renommage-anon-gitlab.json'), etat = JSON.parse(readFileSync(chemin, 'utf8'))
+    const journal = new JournalRenommageAnonGitLab(b.dir, etat.destination, 'racine'), lot = journal.lire()!
+    expect(() => { lot.cibles[1].apres.annotations[0].pseudo = 'Autre' }).toThrow()
+    lot.cibles[1].apres = structuredClone(lot.cibles[1].avant)
+    expect(() => journal.ecrire(lot)).toThrow('conserver le suivi')
+    expect(b.service.lireSuivi()?.bilan.annotations).toBe(2)
   })
   test('contexte : file commune, seules les ouvertures ciblées refusées, tirage sérialisé', async () => {
     const b = banc(), { c, ouvrir } = contexte(b, ['entretiens/e3.json'])

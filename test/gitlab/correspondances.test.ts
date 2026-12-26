@@ -3,12 +3,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { CorpusStore } from '../../src/main/corpusStore'
-import { TablesCorrespondance } from '../../src/main/tablesCorrespondance'
+import { lireTableImport, TablesCorrespondance } from '../../src/main/tablesCorrespondance'
 import { BailGitLab, cleRessourceBailGitLab } from '../../src/main/gitlab/bailGitLab'
 import { CorrespondancesGitLab, MAX_ENTRETIENS_IMPORT_GITLAB } from '../../src/main/gitlab/correspondances'
 import { FileOperationsContexte } from '../../src/main/gitlab/fileOperations'
+import { sourcesEstimationGitLab } from '../../src/main/gitlab/bilanGitLab'
 import { JournalPublicationGitLab } from '../../src/main/gitlab/journalPublication'
-import { PublieurGitLab } from '../../src/main/gitlab/publication'
+import { PublieurGitLab, RefusLimitePublicationGitLab } from '../../src/main/gitlab/publication'
 import { reprendreOperationsGitLab } from '../../src/main/gitlab/reprise'
 import { ContexteGitLab } from '../../src/main/gitlab/contexte'
 import { ClientGitLab } from '../../src/main/gitlab/client'
@@ -16,6 +17,7 @@ import { TransactionsGitLab } from '../../src/main/gitlab/transactions'
 import { DepotMemoire } from './depotMemoire'
 import { corpusAvecEntretiens, entretienPublie } from './qualificationBanc'
 import type { EntretienFichier } from '../../src/shared/format'
+import type { CibleImportCorrespondance } from '../../src/shared/corpus/importCorrespondancesEntretiens'
 
 const dossiers: string[] = []
 afterEach(() => { for (const dossier of dossiers.splice(0)) rmSync(dossier, { recursive: true, force: true }) })
@@ -26,15 +28,16 @@ export function documentsCibles() {
     { nature: 'locuteur', nom: 'Karine', pseudo: 'Claire', origines: [{ entretienId: 'etranger', locuteurIndex: 99, pseudoEtat: 'confirme' }] },
   ] }) }]
 }
-function banc() {
+function banc(nombre = 2) {
   const dir = mkdtempSync(join(tmpdir(), 'sonal-correspondances-gitlab-')); dossiers.push(dir)
-  const corpus = corpusAvecEntretiens({ e1: 'Un', e2: 'Deux' })
+  const ids = Array.from({ length: nombre }, (_, i) => `e${i + 1}`)
+  const corpus = corpusAvecEntretiens(Object.fromEntries(ids.map(id => [id, id])))
   const entretien = JSON.parse(entretienPublie('Texte intact')) as EntretienFichier
   entretien.participations = [{ id: "loc-1", index: 1, nom: 'Karine', valeursLoc: {}, locuteurRef: 'personne-1' }]
   writeFileSync(join(dir, 'corpus.crp'), JSON.stringify(corpus))
   const store = new CorpusStore(dir); store.lectureSeule = true
   const depot = new DepotMemoire()
-  depot.charger(new Map([['racine/corpus.crp', JSON.stringify(corpus)], ...['e1', 'e2'].map((id) => [`racine/entretiens/${id}.json`, JSON.stringify(entretien)] as [string, string])]))
+  depot.charger(new Map([['racine/corpus.crp', JSON.stringify(corpus)], ...ids.map((id) => [`racine/entretiens/${id}.json`, JSON.stringify(entretien)] as [string, string])]))
   const coordination = new BailGitLab({ branche: 'main', depot, identite: () => ({ userId: 'alice', machineId: 'poste', sessionId: 's1' }) })
   const journal = new JournalPublicationGitLab('destination', join(dir, 'operations'))
   const publication = new PublieurGitLab({ branche: 'main', depot, coordination, journal, attendre: async () => {} })
@@ -43,16 +46,126 @@ function banc() {
   const service = new CorrespondancesGitLab(options, () => sessions)
   return { dir, store, corpus, entretien, depot, coordination, journal, options, service, sessions }
 }
-async function preparer(b: ReturnType<typeof banc>, documents = documentsCibles()) {
-  const instantane = await b.service.instantane()
+async function preparer(b: ReturnType<typeof banc>, documents = documentsCibles(), inclure: (c: CibleImportCorrespondance) => boolean = () => true) {
+  const table = lireTableImport(documents)
+  const instantane = await b.service.instantane(table.ciblage)
   const tables = new TablesCorrespondance({ store: () => b.store, lecture: () => 'miroir' })
-  const apercu = tables.preparerImportGitLab(documents, [], instantane)
-  const selection = apercu.cibles!.map((c) => ({ cibleId: c.id, action: c.actionsPossibles[0], ...(c.nature === 'locuteur' ? { etat: 'confirme' as const } : {}) }))
+  const apercu = tables.preparerImportGitLab(table, [], instantane)
+  const selection = (apercu.cibles ?? []).filter(inclure).map((c) => ({ cibleId: c.id, action: c.actionsPossibles[0], ...(c.nature === 'locuteur' ? { etat: 'confirme' as const } : {}) }))
   return { tables, apercu, preparation: tables.consommerImport(apercu.token, {}, selection, true) }
 }
 function commitsDonnees(b: ReturnType<typeof banc>) { return b.depot.commits.filter((c) => c.message === 'Sonal import-cible') }
 
+const fichier = (id: string) => `racine/entretiens/${id}.json`
+const seulementLocuteur = (c: CibleImportCorrespondance) => c.nature === 'locuteur'
+
+function agrandir(b: ReturnType<typeof banc>, id: string, taille: number, dejaConforme = false) {
+  const data = structuredClone(b.entretien)
+  data.corpsTexte = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'a'.repeat(taille) }] }] }
+  if (dejaConforme) Object.assign(data.participations[0], { pseudo: 'Claire', pseudoEtat: 'confirme' })
+  b.depot.deposerHorsProtocole(fichier(id), JSON.stringify(data), true)
+}
+
 describe('import ciblé GitLab gardé', () => {
+  test.each([
+    ['V1', [{ entite_init: 'Vienne', entite_pseudo: 'Lieu' }]],
+    ['V2', { format: 'sonalpi-correspondances', version: 2, correspondances: [{ nature: 'texte', portee: 'corpus', entite: ['Vienne'], pseudos: ['Lieu'] }] }],
+  ] as const)('une table %s de règles communes ne lit que le catalogue publié', async (_version, contenu) => {
+    const b = banc()
+    const texte = JSON.stringify(contenu)
+    const { apercu } = await preparer(b, [{ nom: 'communes.json', texte }])
+    expect(apercu.cibles).toBeUndefined()
+    expect(apercu.lignes).toMatchObject([{ etat: 'ajout' }])
+    expect([...b.depot.lectures]).toEqual([['racine/corpus.crp', 1]])
+    expect(b.depot.commits).toHaveLength(0)
+  })
+
+  test('ne vérifie que la sélection confirmée, même si les choix ou les autres entretiens changent ensuite', async () => {
+    const b = banc(), { preparation } = await preparer(b, documentsCibles(), c => c.entretienId === 'e1' && seulementLocuteur(c))
+    const autre = JSON.stringify({ ...b.entretien, lastModified: 'ailleurs' })
+    b.depot.modifierHorsProtocole(fichier('e2'), autre)
+    b.sessions.push('e2')
+    b.depot.lectures.clear()
+    const gardes = vi.spyOn(b.depot, 'lireGardeFichier'), lectures = vi.spyOn(b.depot, 'lireFichier')
+    const resultat = b.service.appliquer(preparation)
+    preparation.choixCibles[0].etat = 'refuse'
+    preparation.choixCibles.push({ cibleId: preparation.cibles.find(c => c.nature === 'texte')!.id, action: 'ajouter' })
+    expect((await resultat).entretiens).toEqual({ locuteurs: 1, definitionsLocales: 0, entretiens: 1 })
+    const sha = lectures.mock.calls.find(([p]) => p.endsWith('/corpus.crp'))![1]
+    expect(gardes.mock.calls).toEqual([[fichier('e1'), sha]])
+    expect([...b.depot.lectures.keys()].filter(p => p.includes('/entretiens/'))).toEqual([])
+    expect(JSON.parse(b.depot.fichiers.get(fichier('e1'))!.contenu).participations[0].pseudoEtat).toBe('confirme')
+    expect(b.depot.fichiers.get(fichier('e2'))!.contenu).toBe(autre)
+    expect(commitsDonnees(b)[0].actions).toHaveLength(4)
+  })
+
+  test('sans empreinte, télécharge seulement la cible non vérifiable au même commit', async () => {
+    const b = banc(), { preparation } = await preparer(b)
+    const garde = b.depot.lireGardeFichier.bind(b.depot)
+    const gardes = vi.spyOn(b.depot, 'lireGardeFichier').mockImplementation(async (p, sha) => {
+      const g = await garde(p, sha)
+      return g && p === fichier('e1') ? { ...g, sha256: undefined } : g
+    })
+    const lectures = vi.spyOn(b.depot, 'lireFichier')
+    await b.service.appliquer(preparation)
+    expect(lectures.mock.calls.filter(([p]) => p.includes('/entretiens/'))).toEqual([[fichier('e1'), gardes.mock.calls[0][1]]])
+    expect(commitsDonnees(b)).toHaveLength(1)
+  })
+
+  test('un refus de métadonnées bloque tout le groupe sans repli sur la copie locale', async () => {
+    const b = banc(), { preparation } = await preparer(b)
+    b.depot.lectures.clear()
+    vi.spyOn(b.depot, 'lireGardeFichier').mockRejectedValueOnce(new Error('Accès refusé'))
+    await expect(b.service.appliquer(preparation)).rejects.toThrow('Accès refusé')
+    expect(b.depot.lectures.has(fichier('e1'))).toBe(false)
+    expect(commitsDonnees(b)).toHaveLength(0)
+    expect([...b.depot.fichiers.keys()].some(p => p.startsWith('.sonal/'))).toBe(false)
+  })
+
+  test('écarte un volume impossible sans réservation ni lecture', async () => {
+    const b = banc()
+    for (const id of ['e1', 'e2']) agrandir(b, id, 1_040_000)
+    const { preparation } = await preparer(b, documentsCibles(), seulementLocuteur)
+    b.depot.lectures.clear()
+    const gardes = vi.spyOn(b.depot, 'lireGardeFichier')
+    await expect(b.service.appliquer(preparation)).rejects.toBeInstanceOf(RefusLimitePublicationGitLab)
+    expect(b.depot.lectures.size).toBe(0); expect(gardes).not.toHaveBeenCalled(); expect(b.depot.commits).toHaveLength(0)
+  })
+
+  test('une cible déjà conforme reste protégée sans compter son contenu dans le volume à envoyer', async () => {
+    const b = banc()
+    agrandir(b, 'e1', 1_040_000)
+    agrandir(b, 'e2', 1_040_000, true)
+    const { preparation } = await preparer(b, documentsCibles(), seulementLocuteur)
+    expect((await b.service.appliquer(preparation)).entretiens.entretiens).toBe(1)
+    expect(commitsDonnees(b)[0].actions).toContainEqual(expect.objectContaining({ action: 'chmod', file_path: fichier('e2'), execute_filemode: true }))
+  })
+
+  test('si le bilan manque, le contrôle du plan réel refuse toujours un groupe trop volumineux', async () => {
+    const b = banc()
+    for (const id of ['e1', 'e2']) agrandir(b, id, 1_040_000)
+    const { preparation } = await preparer(b, documentsCibles(), seulementLocuteur)
+    const nouveau = new CorrespondancesGitLab({ ...b.options }, () => [])
+    b.depot.lectures.clear()
+    await expect(nouveau.appliquer(preparation)).rejects.toBeInstanceOf(RefusLimitePublicationGitLab)
+    expect(b.depot.lectures.get(fichier('e1'))).toBe(1); expect(b.depot.lectures.get(fichier('e2'))).toBe(1)
+    expect(commitsDonnees(b)).toHaveLength(0)
+    expect([...b.depot.fichiers.keys()].some(p => p.startsWith('.sonal/'))).toBe(false)
+  })
+
+  test('un aperçu partiel permet de choisir une cible disponible sans faire confiance au miroir', async () => {
+    const b = banc()
+    b.depot.fichiers.delete(fichier('e2'))
+    const { preparation, apercu } = await preparer(b)
+    expect(apercu.indisponibles).toMatchObject([{ id: 'e2' }])
+    expect(sourcesEstimationGitLab(b.options)).toBeUndefined()
+    b.depot.lectures.clear()
+    const bilan = await b.service.appliquer(preparation)
+    expect(bilan.entretiens.entretiens).toBe(1)
+    expect(b.depot.lectures.get(fichier('e1'))).toBe(1)
+    expect(b.depot.lectures.has(fichier('e2'))).toBe(false)
+  })
+
   test('lit le serveur et publie deux entretiens avec trois baux dans un seul commit', async () => {
     const b = banc()
     const { preparation } = await preparer(b)
@@ -89,7 +202,7 @@ describe('import ciblé GitLab gardé', () => {
   })
   test('cache GitLab : confirmation explicite, copie publique sans autorité et cible forgée refusée', async () => {
     const b = banc(); const { tables } = await preparer(b)
-    const suivant = tables.preparerImportGitLab(documentsCibles(), [], await b.service.instantane())
+    const suivant = tables.preparerImportGitLab(lireTableImport(documentsCibles()), [], await b.service.instantane())
     expect(() => tables.consommerImport(suivant.token, {}, [{ cibleId: suivant.cibles![0].id, action: 'ajouter' }], false)).toThrow('Confirmez explicitement')
     const { apercu, preparation } = await preparer(b)
     apercu.lignes[0].pseudos = ['Altération publique']
@@ -145,6 +258,7 @@ describe('import ciblé GitLab gardé', () => {
     b.depot.avantCommit = (actions) => { if (actions.some((a) => a.file_path === 'racine/entretiens/e1.json')) { b.depot.echouerApresAccepter(new Error('réponse perdue')); b.depot.rendreCommitsIllisibles() } }
     await expect(b.service.appliquer(preparation)).rejects.toThrow('indéterminée')
     expect(b.journal.lister()).toHaveLength(1)
+    expect(sourcesEstimationGitLab(b.options)?.entretien('e1')).toBe(JSON.stringify(b.entretien))
     const entree = b.journal.lister()[0]
     expect(entree.version).toBe(5); expect(entree.droits).toHaveLength(3)
     if (process.platform !== 'win32') expect(statSync(join(b.dir, 'operations', 'candidates', entree.candidat)).mode & 0o777).toBe(0o600)
@@ -174,6 +288,14 @@ describe('import ciblé GitLab gardé', () => {
     const suivante = await preparer(b)
     recuperables.push('entretiens/e2.json')
     await expect(contexte.importerCorrespondances(suivante.preparation)).rejects.toThrow('récupérables')
+  })
+  test('124 petits entretiens tiennent dans un seul commit de 250 actions', async () => {
+    const b = banc(124), { preparation } = await preparer(b, documentsCibles(), seulementLocuteur)
+    const resultat = await b.service.appliquer(preparation)
+    expect(resultat.entretiens).toMatchObject({ locuteurs: 124, entretiens: 124 })
+    expect(commitsDonnees(b)).toHaveLength(1)
+    expect(commitsDonnees(b)[0].actions).toHaveLength(250)
+    expect(b.journal.lister()).toEqual([])
   })
   test('limite annoncée refuse avant acquisition', async () => {
     const b = banc(); const { preparation } = await preparer(b)

@@ -38,13 +38,15 @@ de chaque protocole restent applicables ; « ouvert » ne signifie pas « sans g
 - Les documents du projet et le téléversement média général sont proposés sur
   WebDAV, pas GitLab. La désignation d’un média existant est un parcours distinct.
 - Les gestes précis `locuteurs.*` de correction depuis le corpus sont ouverts
-  sur GitLab et WebDAV, avec les éditions fermées. GitLab utilise un commit gardé ;
+  sur GitLab et WebDAV, avec les éditions concernées fermées. GitLab utilise un commit gardé ;
   WebDAV protège tous les membres et publie sous préconditions, avec suivi privé
   et reprise explicite. Voir les [limites par fournisseur](../traiter/locuteurs/fournisseurs.md).
-  Le renommage global, la création au nommage et le rapprochement depuis une session
-  sont ouverts séparément sur les deux fournisseurs, sans second droit sur
-  l’entretien courant. La création ne ferme pas les autres éditions ; le renommage
-  et le rapprochement les exigent fermées. WebDAV conserve le suivi privé du lot en
+  Le renommage global est proposé depuis le corpus seulement. Depuis une session,
+  le nom saisi suit la sauvegarde ordinaire de l’entretien. La création et le
+  rapprochement conservent le droit courant. La création ne ferme pas les autres
+  éditions ; le rapprochement exige la fermeture des autres entretiens à modifier.
+  Le moteur de renommage global en session reste disponible sans commande dans l’interface.
+  WebDAV conserve le suivi privé du lot en
   cas d’interruption : fermeture sans ancien envoi, vérification puis reprise
   explicitement séparées. Un ancien droit natif n’est jamais forcé automatiquement.
 - `note.editer` depuis le corpus, `journal.annuler` et le

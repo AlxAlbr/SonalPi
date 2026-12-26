@@ -73,6 +73,15 @@ function empreinte(valeur: unknown): string {
   return createHash('sha256').update(JSON.stringify(valeur)).digest('hex')
 }
 
+/** La reprise garde les destinations, mais demande de nouveaux choix pour les passages restants. */
+export function demandePourReprise(demande: DemandeOperationTheme): DemandeOperationTheme {
+  return demande.type === 'division' ? { ...demande, choix: [] } : demande
+}
+
+export function signatureLotTheme(demande: DemandeOperationTheme): string {
+  return empreinte(demandePourReprise(demande))
+}
+
 /** Les extraits restent courts ; les codages sans texte gardent leur identité et leurs positions. */
 function detailsCodages(
   entree: Extract<EntretienInstantaneTheme, { ok: true }>,

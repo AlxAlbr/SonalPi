@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { lirePlanRetrait } from '../fixtures/journalRetraitGitLab'
 import { CorpusStore } from '../../src/main/corpusStore'
 import { BailGitLab } from '../../src/main/gitlab/bailGitLab'
 import { ClientGitLab } from '../../src/main/gitlab/client'
@@ -105,7 +106,7 @@ describe('assemblage protégé de dissociation GitLab et refus de politique', ()
   })
   test('la barrière serveur ferme aussi les mutations sans journal local de dissociation', async () => {
     const b = banc(['entretiens/e2.json']); await b.appliquer()
-    await expect(b.transactions.executerDefinitions((s) => s.regleAnonCreer(['Indépendante'], ['Neuve']))).rejects.toThrow('dissociation')
+    await expect(b.transactions.executerDefinitions((s) => s.regleAnonCreer('Indépendante', ['Neuve']))).rejects.toThrow('dissociation')
     const renommages = new RenommagesAnonGitLab(b.options, () => [])
     await expect(renommages.appliquer({ store: b.store, demande: { regleId: "personne", ancienPseudo: 'Claire', nouveauPseudo: 'Neuve' }, empreinteCorpus: '', corpusAvant: b.corpus(), cibles: [] })).rejects.toThrow('dissociation')
     await expect(b.transactions.creerEntretienVide('Vide')).rejects.toThrow('dissociation')
@@ -179,7 +180,7 @@ describe('assemblage protégé de dissociation GitLab et refus de politique', ()
     const b = banc(['entretiens/e2.json']); await b.appliquer()
     const suivi = b.c.lireSuiviDissociationAnon()!
     expect(JSON.stringify(suivi)).not.toContain('corpsTexte'); expect(JSON.stringify(suivi)).not.toContain('definitionsAnonLocales')
-    const journal = JSON.parse(readFileSync(join(b.dir, '.dissociation-anon-gitlab.json'), 'utf8'))
+    const journal = lirePlanRetrait(join(b.dir, '.dissociation-anon-gitlab.json'))
     expect(journal.cibles[0].apres.definitionsAnonLocales.at(-1).pseudos).toEqual(['Claire', 'Rebecca'])
   })
 })

@@ -1,10 +1,8 @@
-import { existsSync, openSync, closeSync, fsyncSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash } from 'node:crypto'
 import { FORMAT_VERSION, type CorpusFichier, type EntretienFichier } from '../../shared/format'
 import { preparerDissociationAnon, type BilanDissociationAnon, type DemandeDissociationAnon } from '../../shared/corpus/dissociationAnon'
 import { empreinteCorrespondance } from '../tablesCorrespondance'
-import { synchroniserDossier } from '../synchronisationDossier'
+import { JournalRetraitGitLab, verifierEnvoiRetrait } from './journalRetraitAnon'
 
 export interface CibleDissociationGitLab {
   id: string; avant: EntretienFichier; apres: EntretienFichier; bilan: BilanDissociationAnon
@@ -16,53 +14,38 @@ export interface PublicationDissociationGitLab {
 }
 export interface LotDissociationGitLab {
   version: 1; destination: string; operationId: string; demande: DemandeDissociationAnon
-  corpusAvant: CorpusFichier; barriereConfirmee: boolean; regleRetiree: boolean
+  corpusAvant: CorpusFichier; barriereConfirmee: boolean; regleRetiree: boolean; miroirComplet: boolean
   cibles: CibleDissociationGitLab[]; nouvellesCibles: string[]; motif?: string
   publication?: PublicationDissociationGitLab
 }
 export const empreinteDestinationDissociationGitLab = (id: string, branche: string, racine: string) =>
   createHash('sha256').update(`${id}\0${branche}\0${racine}`).digest('hex')
-const MAX_OCTETS = 128 * 1024 * 1024
 const idSain = (s: unknown): s is string => typeof s === 'string' && !!s.trim() && !/[/\\\0]/.test(s) && s !== '.' && s !== '..'
 const operationSaine = (s: unknown): s is string => typeof s === 'string' && /^dissociation-[a-zA-Z0-9_-]{1,160}$/.test(s)
 const egaux = (a: unknown, b: unknown) => a === undefined || b === undefined ? a === b : empreinteCorrespondance(a) === empreinteCorrespondance(b)
 
 /** Conserve les transferts consentis et chaque intention, sans annuler les publications acquises. */
-export class JournalDissociationAnonGitLab {
-  private readonly fichier: string
-  constructor(dir: string, private readonly destination: string, private readonly racine: string) {
-    this.fichier = join(dir, '.dissociation-anon-gitlab.json')
+export class JournalDissociationAnonGitLab extends JournalRetraitGitLab<LotDissociationGitLab> {
+  constructor(dir: string, destination: string, private readonly racine: string) {
+    super(dir, destination, '.dissociation-anon-gitlab', 'de dissociation')
   }
-  lire(): LotDissociationGitLab | null {
-    if (!existsSync(this.fichier)) return null
-    try {
-      if (statSync(this.fichier).size > MAX_OCTETS) throw new Error()
-      const j = JSON.parse(readFileSync(this.fichier, 'utf8')) as LotDissociationGitLab
-      this.valider(j)
-      return j
-    } catch { throw new Error('Le journal de dissociation GitLab est invalide ou illisible. Aucun écrasement autorisé.') }
+  protected override verifierAncien(j: LotDissociationGitLab) {
+    super.verifierAncien(j)
+    if (j.miroirComplet === undefined) j.miroirComplet = true
   }
-  ecrire(j: LotDissociationGitLab): void {
-    this.valider(j)
-    const contenu = JSON.stringify(j)
-    if (Buffer.byteLength(contenu) > MAX_OCTETS) throw new Error('Le journal de dissociation dépasse 128 Mio.')
-    const temporaire = `${this.fichier}.${randomUUID()}.tmp`
-    const fd = openSync(temporaire, 'wx', 0o600)
-    try { writeFileSync(fd, contenu, 'utf8'); fsyncSync(fd) } finally { closeSync(fd) }
-    renameSync(temporaire, this.fichier)
-    synchroniserDossier(dirname(this.fichier))
-  }
-  private valider(j: LotDissociationGitLab): void {
+  protected termine(j: LotDissociationGitLab) { return j.regleRetiree && j.miroirComplet }
+  protected valider(j: LotDissociationGitLab, verifierCopies: boolean): void {
     if (!j || j.version !== 1 || j.destination !== this.destination || !operationSaine(j.operationId)
       || !idSain(j.demande?.regleId) || j.corpusAvant?.formatVersion !== FORMAT_VERSION || j.corpusAvant.dissociationAnon !== undefined
       || !j.corpusAvant.membership || !Object.hasOwn(j.corpusAvant.reglesAnon ?? {}, j.demande.regleId)
-      || typeof j.barriereConfirmee !== 'boolean' || typeof j.regleRetiree !== 'boolean'
+      || typeof j.barriereConfirmee !== 'boolean' || typeof j.regleRetiree !== 'boolean' || typeof j.miroirComplet !== 'boolean'
       || !Array.isArray(j.cibles) || new Set(j.cibles.map((c) => c?.id)).size !== j.cibles.length
       || !Array.isArray(j.nouvellesCibles) || !j.nouvellesCibles.every(idSain) || new Set(j.nouvellesCibles).size !== j.nouvellesCibles.length
       || (j.motif !== undefined && typeof j.motif !== 'string')) throw new Error()
     for (const c of j.cibles) {
       if (!idSain(c.id) || !Object.hasOwn(j.corpusAvant.membership, c.id) || !['a-faire', 'confirme', 'retire'].includes(c.etat)
         || (c.etat === 'confirme' && !j.barriereConfirmee) || (c.motif !== undefined && typeof c.motif !== 'string')) throw new Error()
+      if (!verifierCopies) continue
       const corpus = { ...structuredClone(j.corpusAvant), membership: { [c.id]: j.corpusAvant.membership[c.id] } }
       const plan = preparerDissociationAnon(corpus, [{ id: c.id, titre: c.id, data: c.avant }], j.demande)
       const attendu = plan.entretiens[0]?.apres
@@ -79,7 +62,8 @@ export class JournalDissociationAnonGitLab {
     const data = JSON.parse(p.contenu)
     if (p.phase === 'entretien') {
       const c = j.cibles.find((c) => c.id === p.id)
-      if (!j.barriereConfirmee || !c || c.etat !== 'a-faire' || p.corpusAvant !== undefined || !egaux(data, c.apres)) throw new Error()
+      if (!j.barriereConfirmee || !c || c.etat !== 'a-faire' || p.corpusAvant !== undefined) throw new Error()
+      verifierEnvoiRetrait(c, data)
       return
     }
     if (p.id !== undefined || p.corpusAvant?.formatVersion !== FORMAT_VERSION

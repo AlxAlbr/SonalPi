@@ -1,31 +1,22 @@
 import { JournalPseudosAvecPlanWebDAV } from './journalAvecPlanWebDAV'
 import { planRenommage, progressionRenommage, restaurerRenommage, verifierChoixRenommage,
-  type PlanRenommage, type ProgressionRenommage } from './planRenommageAnonWebDAV'
-import type { CorpusFichier, RegleAnon } from '../../shared/format'
+  type CibleRenommage, type LotRenommage, type PlanRenommage, type ProgressionRenommage } from './planRenommageAnon'
+import type { CorpusFichier } from '../../shared/format'
 import { FORMAT_VERSION } from '../../shared/format'
-import { preparerRenommageAnon, type DemandeRenommageAnon } from '../../shared/corpus/renommageAnon'
+import { preparerRenommageAnon } from '../../shared/corpus/renommageAnon'
 import { empreinteCorrespondance } from '../tablesCorrespondance'
 import { idImportWebDAVSain, etagImportWebDAVFort } from './journalCorrespondancesWebDAV'
 
-export interface CibleRenommageWebDAV {
-  id: string; avant: string; apres: string; annotations: number; incluses: number
-  etat: 'a-faire' | 'confirme'; motif?: string
-}
+export type CibleRenommageWebDAV = CibleRenommage<string>
 export interface EnvoiRenommageWebDAV {
   chemin: string; avant: string; apres: string; etagAvant: string
 }
-export interface LotRenommageWebDAV {
-  version: 1; destination: string; operationId: string; demande: DemandeRenommageAnon
-  corpusAvant: CorpusFichier; regleApres: RegleAnon; definitionConfirmee: boolean
-  cibles: CibleRenommageWebDAV[]; nouvellesCibles: string[]; retirees: string[]
-  acquis: Array<{ id: string; annotations: number; incluses: number }>
-  termine: boolean; motif?: string; envoi?: EnvoiRenommageWebDAV
-}
+export type LotRenommageWebDAV = LotRenommage<string, EnvoiRenommageWebDAV>
 const compte = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0
 const idSain = (v: unknown): v is string => typeof v === 'string' && idImportWebDAVSain(v)
 
 /** Conserve les copies consenties et l’intention avant chaque PUT, hors du renderer. */
-export class JournalRenommageAnonWebDAV extends JournalPseudosAvecPlanWebDAV<LotRenommageWebDAV, PlanRenommage, ProgressionRenommage> {
+export class JournalRenommageAnonWebDAV extends JournalPseudosAvecPlanWebDAV<LotRenommageWebDAV, PlanRenommage<string>, ProgressionRenommage<EnvoiRenommageWebDAV>> {
   constructor(dir: string, destination: string) { super(dir, destination, '.renommage-anon-webdav', 'du renommage') }
   protected termine(j: LotRenommageWebDAV) { return j.termine }
   protected creerPlan = planRenommage

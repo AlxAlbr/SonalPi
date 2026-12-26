@@ -10,8 +10,8 @@ locuteurs.
 |---|---|---|---|
 | Liste, interventions, statistiques et détails | Disponible. | Vue commune, parcours Electron réel vérifié. | Vue commune, parcours Electron réel vérifié sur A et B. |
 | Corrections depuis le corpus | Disponible. | Commit gardé, seules les éditions concernées doivent être fermées. | Écritures conditionnelles, suivi privé et reprise explicite ; seules les éditions concernées doivent être fermées. |
-| Renommage global depuis l’entretien ouvert | Disponible. | Disponible sous le droit de la session courante. | Disponible sous le droit courant, avec suivi privé et reprise explicite. |
-| Renommage dans le seul entretien ouvert | Disponible. | Même droit courant ; aucune réservation des autres entretiens. | Même droit courant et suivi privé ; aucune réservation des autres entretiens. |
+| Renommage global depuis l’entretien ouvert | Moteur seulement. | Moteur seulement. | Moteur seulement. |
+| Renommage dans le seul entretien ouvert | Disponible. | Sauvegarde ordinaire de la session. | Sauvegarde ordinaire de la session. |
 | Création au nommage depuis l’entretien ouvert | Disponible. | Disponible, sans fermer les autres éditions. | Disponible, sans fermer les autres éditions. |
 | Rapprochement depuis l’entretien ouvert | Disponible. | Disponible ; les éditions sans modification restent ouvertes. | Disponible avec reprise explicite ; les éditions sans modification restent ouvertes. |
 
@@ -22,18 +22,17 @@ WebDAV, sont supprimés. Les capacités ne conservent pas l’ancien drapeau gé
 
 ## Renommage local et identité commune
 
-`renommerParticipationDepuisEntretien` valide la participation, son identité et
-son nom attendu avant publication. La préparation lit uniquement cette source ;
-elle ne change que son nom local et la date de modification correspondante.
-Le nom de l’identité corpus reste inchangé. Les autres éditions peuvent rester
-ouvertes, même lorsqu’elles concernent cette identité.
+Dans [Modifier les locuteurs](../../../../src/renderer/components/traiter/entretien/PanneauLocuteursEntretien.vue),
+le nom saisi concerne uniquement l’entretien ouvert. Le [canal de renommage local](../../../../src/main/index.ts)
+appelle `CorpusStore.renommerParticipationLocale`, puis marque la session distante
+comme modifiée. Il ne lance pas la transaction distante `renommerParticipation`.
+La publication suit la sauvegarde ordinaire. Le nom de l’identité du corpus et les
+autres entretiens restent inchangés. Le moteur conserve ses méthodes de transaction
+et ses contrôles de reprise, sans que cela indique la présence d’un bouton.
 
-GitLab utilise le geste `locuteurs.renommer-participation` et le journal général
-de publication. WebDAV reconnaît `renommerParticipation` dans son journal privé,
-y compris pour vérifier, reprendre ou arrêter après une réponse inconnue.
-Les deux fournisseurs gardent le droit courant, protègent les anciennes sauvegardes
-et adoptent la version confirmée comme base de session. Une répétition reconnue
-ne publie pas de nouveau changement.
+Pour renommer dans tous les entretiens, passer par [Locuteurs du corpus](../../../../src/renderer/components/traiter/corpus/CorrectionsLocuteursCorpus.vue) :
+« Renommer… » puis « Renommer dans tous les entretiens ». Le service de renommage
+global depuis une session n’est appelé par aucun écran actuel.
 
 Ce parcours est couvert par `test/renommageParticipation.test.ts`, les tests de
 session GitLab/WebDAV simulés, `test/webdav/locuteursSession-nextcloud.test.ts`
@@ -76,9 +75,10 @@ en une seule mise à jour après relecture du manifeste courant.
 Les aperçus suivants utilisent la mémoire sans relire ni contrôler les fichiers
 locaux tant que le cache reste disponible. Sans preuve, le service télécharge
 le fichier sans écraser la copie de travail. Une source distante manquante
-ou invalide bloque l’aperçu, sans repli local. Sur WebDAV, les corrections depuis
-le corpus, le rapprochement et le renommage global depuis un entretien peuvent
-réutiliser les textes vérifiés. La base de l’entretien ouvert reste lue directement.
+ou invalide bloque l’aperçu, sans repli local. Sur les deux fournisseurs, les
+corrections depuis le corpus et le rapprochement depuis un entretien peuvent
+réutiliser les textes vérifiés. La base de l’entretien ouvert reste lue directement
+lors de la publication du rapprochement.
 Les [renommages et retraits de pseudonymisation](../pseudonymisation/fournisseurs.md#webdav) partagent
 le contrôle des versions, mais pas la sélection des fichiers à relire.
 Les reprises conservent leurs contrôles propres.
@@ -96,6 +96,21 @@ modifiés, dans un ordre stable. Les modifications d’autres postes restent pro
 droits et par les gardes des fichiers ; une session n’est pas publiée pour faire
 passer la correction.
 
+Pour les huit corrections depuis le corpus, [la transaction GitLab](../../../../src/main/gitlab/transactions.ts)
+relit directement le catalogue et vérifie chaque membre sur le même commit.
+Le [lecteur de bilan](../../../../src/main/gitlab/bilanGitLab.ts) confronte à l’arbre du dépôt
+l’identifiant du fichier en mémoire et celui recalculé sur son contenu. Sans preuve,
+si le fichier dépasse 1 Mio ou si l’arbre manque, le service télécharge les sources
+concernées à ce commit. Il ne consulte pas les fichiers de travail.
+
+Après le calcul, une requête `HEAD` par fichier à protéger fournit le dernier
+commit et le mode exécutable, sauf si la lecture directe les a déjà fournis.
+Si GitLab fournit aussi une empreinte SHA-256, elle doit correspondre au texte
+vérifié. Une garde manquante ou contradictoire empêche la publication.
+Les [tests de concurrence](../../../../test/gitlab/correctionsLocuteurs.test.ts)
+couvrent les changements de participation, les gardes des non-cibles et la reprise.
+Le [rapprochement depuis une session](#création-et-rapprochement-depuis-une-session-gitlab) réutilise ce contrôle pour les autres entretiens.
+
 `preparerCorrectionLocuteurs()` applique le métier existant à des copies des seules
 sources serveur fournies. L’inventaire doit être complet et correspondre à la
 confirmation. Les entretiens réellement modifiés portent leur nouvelle date ;
@@ -107,8 +122,9 @@ ajoute toutefois leurs gardes au même commit : ils ne peuvent pas publier une
 nouvelle référence vers l’identité retirée entre lecture et confirmation.
 Sans retrait, ils ne figurent pas dans le commit.
 La borne est de 124 entretiens modifiés, complétée par la limite totale d’actions
-si un retrait exige ces gardes supplémentaires. Avant de réserver les entretiens,
-le service vérifie le nombre d’actions et le volume prévu, droits et gardes compris.
+si un retrait exige ces gardes supplémentaires. Le service peut refuser un lot
+déjà trop grand avant de demander les métadonnées manquantes. Avant de réserver
+les entretiens, il vérifie le nombre d’actions et le volume prévu, droits et gardes compris.
 Le publieur contrôle encore le corps exact avant l’envoi. Un dépassement est refusé,
 pas transformé en lot partiel.
 
@@ -256,6 +272,9 @@ Ces résultats recouvrent les qualifications précédentes.
 
 ## Renommage depuis une session GitLab
 
+**Renommage global : service conservé, hors interface.** Les garanties ci-dessous
+décrivent le moteur, pas le champ Nom de la transcription.
+
 Le geste `locuteurs.renommer-depuis-entretien` et la capacité
 `renommageLocuteurOuvert` sont distincts des corrections corpus et du nommage.
 La création et le rapprochement possèdent leurs propres gestes et leur capacité
@@ -263,7 +282,7 @@ La création et le rapprochement possèdent leurs propres gestes et leur capacit
 
 L’aperçu relit toutes les sources publiées à un SHA et remplace uniquement la source
 de la session autorisée par son candidat sauvegardé. Sa base publiée doit correspondre
-au serveur. Il ne publie aucune saisie. La confirmation attend le gel de l’éditeur,
+au serveur. Il ne publie aucune saisie. Si ce service est appelé, la confirmation
 publie seulement les saisies de notre session, puis prépare la correction complète.
 Un inventaire périmé reste refusé, même si le nom ne concerne que cet entretien.
 
@@ -272,8 +291,7 @@ pour contourner la session. Le corpus et les autres entretiens modifiés sont pr
 l’ordre existant ; une édition tierce ou locale ne bloque que si elle concerne
 l’un de ces entretiens.
 La correction confirmée devient la nouvelle base de la session avant toute sauvegarde
-suivante. Le store refuse les anciens noms d’une sauvegarde retardée. Le renderer
-ne remplace que les noms attendus, pas le document ni l’historique de frappe.
+suivante. Le store refuse les anciens noms d’une sauvegarde retardée.
 
 Avant envoi, le journal de session conserve l’id de l’opération et l’empreinte du
 contenu attendu, sans changer le format natif. Une réponse inconnue conserve la copie
@@ -284,10 +302,8 @@ n’est jamais remplacée par l’ancien candidat.
 
 Deux scénarios backend GitLab réels couvrent les autres comptes, le même compte
 sur un autre poste, le maintien du droit, la publication suivante et la réponse perdue
-reconnue à la fermeture. Le parcours Electron OAuth vérifie également l’absence
-de publication pendant l’aperçu annulé, la conservation des saisies, la confirmation
-et la publication suivante sur la nouvelle base. Onze parcours Electron locaux
-passent après la séparation des permissions de renommage et de création.
+reconnue à la fermeture. Le [parcours Electron GitLab](../../../../e2e/gitlab-consultation.e2e.ts)
+distingue le renommage global depuis le corpus et le nom local depuis l’entretien.
 
 ## Création et rapprochement depuis une session GitLab
 
@@ -308,12 +324,23 @@ tiers et retire l’identité absorbée dans le même commit. Deux voix d’un m
 entretien ne sont pas réunies. Seules les données choisies sont copiées ; les
 variables doivent toujours appartenir aux participations.
 
-`inventaireLocuteursDepuisEntretien` relit les sources publiées et le candidat
-courant autorisé, sans publication. Les suggestions commencent seulement à la validation du nom, après vérification
-de l’identité indépendante. Le clic « + Locuteur » crée cette identité sans
-notification ni suggestions. Les imports préparent leurs identités avec l’entretien ;
-WebDAV autorise ces nouvelles références uniquement dans cette publication d’ajout. Une source indisponible diffère les
-propositions sans présenter la création déjà confirmée comme un échec.
+Le clic « + Locuteur » crée une identité indépendante, sans suggestions. À la
+validation du nom, les [propositions et leur refus](../../../../src/renderer/composables/entretien/useLocuteursEntretien.ts)
+utilisent la copie locale. Seule la confirmation (« Oui, c’est le même » ou
+« Valider ») demande un inventaire publié par `inventaireLocuteursDepuisEntretien`.
+Il y substitue la saisie autorisée sans la publier ni la mémoriser dans le cache.
+Une source indisponible diffère les propositions sans remettre en cause la création.
+
+La session publie ensuite ses saisies en attente sous son droit courant. Pour la
+réunion, la transaction relit directement cet entretien au commit du catalogue
+et compare ses octets à la nouvelle base de session. Seuls les autres textes
+peuvent être réutilisés après vérification dans l’arbre. Une identité supprimée
+impose une garde sur chaque membre, sinon seuls les fichiers modifiés sont gardés
+en plus du catalogue. La session relit sa version après le commit avant de poursuivre.
+[Tests des saisies, de la concurrence et de la reprise](../../../../test/gitlab/renommageLocuteurOuvert.test.ts).
+
+Les imports préparent leurs identités avec l’entretien ; WebDAV autorise ces
+nouvelles références uniquement dans cette publication d’ajout.
 
 La publication et la reprise utilisent le journal GitLab général et l’intention
 privée de session, avec les mêmes candidats. Les protections d’autosauvegarde portent
@@ -380,7 +407,8 @@ Les propositions de rapprochement viennent de la copie locale, sans requête ré
 La création indépendante et le changement de nom local ne lisent ni ne réservent
 les autres entretiens, même si d’autres éditions sont ouvertes.
 
-Le rapprochement explicite et le renommage global exigent un inventaire complet.
+Le rapprochement explicite exige un inventaire complet. Le service de renommage
+global depuis la session suit aussi ce contrôle, mais reste hors interface.
 L’aperçu y substitue la saisie autorisée de l’entretien ouvert sans la publier ni
 la placer dans le cache partagé. Après publication ordinaire de cette saisie,
 la correction relit directement l’entretien et compare son contenu et son ETag

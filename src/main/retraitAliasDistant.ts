@@ -7,6 +7,7 @@ import type { InstantaneOperationTheme } from './operationsThemes'
 /** Le serveur reste la source du bilan et des écritures. */
 export interface CommandeRetraitAliasDistant {
   type: 'retirerAlias'; demande: DemandeRetraitAliasAnon; empreinte: string; date: string
+  tailleBilan?: { membres: number; cibles: number }
 }
 const empreinte = (corpus: unknown, sources: { id: string; data?: unknown }[]) => empreinteCorrespondance([
   corpus, sources.map(({ id, data }) => [id, empreinteCorrespondance(data ?? null)]).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0),
@@ -21,6 +22,7 @@ export class ApercusRetraitAliasDistants<C> {
       while (this.cache.size >= 3) this.cache.delete(this.cache.keys().next().value!)
       this.cache.set(token, { contexte, expire: Date.now() + 300_000, bilan: structuredClone(inventaire.bilan), commande: {
         type: 'retirerAlias', demande: structuredClone(inventaire.demande), empreinte: empreinte(s.corpus, sources), date: new Date().toISOString(),
+        tailleBilan: { membres: sources.length, cibles: inventaire.entretiens.length },
       } })
     }
     return { ...inventaire, token, applicationDisponible: inventaire.faisable }

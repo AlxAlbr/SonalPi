@@ -15,6 +15,7 @@ import {
   contenuDe,
   creerRacine,
   definirPrefixeBanc,
+  lecturesInventaire,
   lireFichier,
   nettoyer,
   pile,
@@ -70,6 +71,7 @@ async function banc(suffixe: string) {
     bailTenuLocalement: () => false,
   })
   const apercus = new ApercusThemesGitLab({ client: initial.client, branche: 'main', racine,
+    ouvrirBilan: sha => initial.transactions.ouvrirBilanEntretiens(sha),
     adapter: (avant) => initial.store.adapterEntretienOperationTheme(avant),
     observer: (ids, lecteur) => observation.observerCibles(ids, lecteur), sessionsLocales: () => [] })
   const operations = initial.transactions.creerOperationsThemes(apercus, initial.dossier, () => [])
@@ -96,11 +98,15 @@ suite('qualification réelle des lots de thématiques GitLab', () => {
       expect.objectContaining({ id: 'e1', etat: 'libre-observe' }),
       expect.objectContaining({ id: 'e2', etat: 'tenu-autrui', detenteur: 'user2' }),
     ]))
+    const debut = b.initial.requetes.length
     const premier = await b.operations.executer(apercu.operationId, demande, { entretiens: 'observes-libres' })
+    expect(lecturesInventaire(b.initial, debut).fichiers).toEqual([])
     expect(premier).toMatchObject({ statut: 'partielle', bilan: { reussis: [{ id: 'e1' }], differes: [{ id: 'e2' }] } })
     if (droit.ok) await b.tiers.coordination.liberer(droit.droit)
 
+    const avantReprise = b.initial.requetes.length
     const reprise = await b.operations.preparerReprise(apercu.operationId)
+    expect(lecturesInventaire(b.initial, avantReprise).fichiers).toEqual(['e1.json', 'e2.json'])
     const second = await b.operations.executer(reprise.apercu.operationId, reprise.demande, { entretiens: 'tous-prevus' })
     expect(second).toMatchObject({ statut: 'appliquee', entretiens: 2, reaffectes: 2 })
     expect((await distant<EntretienFichier>(b.racine, 'entretiens/e1.json')).annotations[0].code).toBe('cible')
@@ -124,7 +130,17 @@ suite('qualification réelle des lots de thématiques GitLab', () => {
       (actions) => actions.filter((action) => action.action === 'chmod').length === 2,
       concurrencerFinalisation,
     )
+    const debut = b.initial.requetes.length
     const partiel = await b.operations.executer(apercu.operationId, demande, { entretiens: 'tous-prevus' })
+    expect(lecturesInventaire(b.initial, debut).fichiers).toEqual([])
+    // Le diagnostic du conflit relit ensuite la garde périmée sur la branche.
+    const controles = b.initial.requetes.slice(debut).filter(r => r.startsWith('HEAD ')
+      && decodeURIComponent(r).includes(`/files/${b.racine}/entretiens/`))
+      .map(r => new URL(r.slice(5), configuration.url).searchParams.get('ref'))
+    const commits = controles.filter(ref => ref !== 'main')
+    expect(commits).toHaveLength(4)
+    expect(commits[2]).toBe(commits[3])
+    expect(controles).toContain('main')
     expect(partiel).toMatchObject({ statut: 'partielle', bilan: { sourceConservee: true, finalisation: 'bloquee' } })
     expect((await distant<CorpusFichier>(b.racine, 'corpus.crp')).codebook.source).toBeDefined()
 

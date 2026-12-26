@@ -5,7 +5,7 @@ import { strict as assert } from 'node:assert'
 import { test, vi } from 'vitest'
 import { CorpusStore } from '../../src/main/corpusStore'
 import { RenommagesAnon } from '../../src/main/renommagesAnon'
-import { TablesCorrespondance } from '../../src/main/tablesCorrespondance'
+import { lireTableImport, TablesCorrespondance } from '../../src/main/tablesCorrespondance'
 import { ApercusRetraitAliasDistants } from '../../src/main/retraitAliasDistant'
 import { MiroirWebDAV } from '../../src/main/distant/miroirWebDAV'
 import * as copies from '../../src/main/distant/copieBilan'
@@ -18,7 +18,17 @@ import { ClientWebDAV } from '../../src/main/webdav/client'
 import { ProviderPutConditionnel } from '../../src/main/verrous/providerPutConditionnel'
 import { BailGitLab, cleRessourceBailGitLab } from '../../src/main/gitlab/bailGitLab'
 import { FileOperationsContexte } from '../../src/main/gitlab/fileOperations'
-import { JournalPublicationGitLab } from '../../src/main/gitlab/journalPublication'
+import { JournalPublicationGitLab, ReconciliateurPublicationGitLab } from '../../src/main/gitlab/journalPublication'
+import { JournalSessionsGitLab } from '../../src/main/gitlab/journalSession'
+import { SessionGitLab } from '../../src/main/gitlab/session'
+import { StockageLocalEntretienGitLab } from '../../src/main/gitlab/stockageSession'
+import { ContexteGitLab } from '../../src/main/gitlab/contexte'
+import { ApercusThemesGitLab } from '../../src/main/gitlab/apercusThemes'
+import { ClientGitLab } from '../../src/main/gitlab/client'
+import { verifierContenusReferencesDefinitions } from '../../src/main/gitlab/referencesDefinitions'
+import type { MiroirDistant } from '../../src/main/distant/miroir'
+import { suggestionsLocuteurs } from '../../src/shared/corpus/rapprochementsLocuteurs'
+import { JournalRenommageAnonGitLab } from '../../src/main/gitlab/journalRenommageAnon'
 import { mesurerCorpsPublication, PublieurGitLab, RefusLimitePublicationGitLab } from '../../src/main/gitlab/publication'
 import { TransactionsGitLab } from '../../src/main/gitlab/transactions'
 import type { EntretienFichier } from '../../src/shared/format'
@@ -26,6 +36,7 @@ import { DepotMemoire } from '../gitlab/depotMemoire'
 import { ServeurWebDAVMemoire } from '../webdav/serveurWebdavMemoire'
 import { corpusReference, type CorpusReference } from '../fixtures/corpusReference'
 import { bancMesurePseudo } from '../fixtures/mesurePseudoWebDAV'
+import { corpusRetrait } from '../fixtures/corpusRetrait'
 import { simulerVersionsWebDAV } from '../fixtures/versionsWebDAV'
 
 // Compter les remplacements réels, même si le journal est effacé à la fin de la transaction.
@@ -52,18 +63,20 @@ function bancGitLab(dir: string, store: CorpusStore, ref: CorpusReference) {
   const depot = new DepotMemoire()
   depot.charger(ref.fichiers)
   const coordination = new BailGitLab({ branche: 'main', depot, identite })
-  const droits = vi.spyOn(coordination, 'acquireRessource')
+  let demandesDroits = 0
+  const acquerir = coordination.acquireRessource.bind(coordination)
+  coordination.acquireRessource = (...args) => { demandesDroits++; return acquerir(...args) }
   const journal = new JournalPublicationGitLab('reference', join(dir, 'journal'), undefined,
     { chemin: 'corpus.crp', resourceHash: cleRessourceBailGitLab('main', 'corpus.crp') })
   const publication = new PublieurGitLab({ branche: 'main', depot, coordination, journal })
   const tx = new TransactionsGitLab({ store, depot, coordination, publication, journal, file: new FileOperationsContexte(),
     destination: { fournisseur: 'gitlab', id: 'reference', projetId: 1, compteId: 'test', nomProjet: 'Mesure', branche: 'main', racine: '' } })
-  return { tx, depot, lire: (chemin: string) => depot.fichiers.get(chemin)?.contenu,
+  return { tx, depot, coordination, journal, publication, lire: (chemin: string) => depot.fichiers.get(chemin)?.contenu,
     cheminsLus: () => [...depot.lectures.keys()].filter(p => p.startsWith('entretiens/')),
     compteurs() {
       const commits = depot.commits.filter(c => c.actions.some(a => !a.file_path.startsWith('.sonal/')))
       return { lecturesEntretiens: [...depot.lectures].reduce((n, [p, count]) => n + (p.startsWith('entretiens/') ? count : 0), 0),
-        demandesDroits: droits.mock.calls.length, commitsMetier: commits.length,
+        demandesDroits, commitsMetier: commits.length,
         actions: commits.reduce((n, c) => n + c.actions.length, 0),
         octetsCommits: commits.reduce((n, c) => n + mesurerCorpsPublication('main', c.message, c.actions), 0) }
     } }
@@ -240,7 +253,7 @@ test.runIf(import.meta.env.MODE === 'dimensionnement').each([120, 200])('retrait
   writeFileSync(join(sortie, `identites-${nombre}.json`), JSON.stringify(mesures, null, 2))
 })
 
-async function mesurerCreationIdentites(ref: CorpusReference, locuteurId: Cible, geste: 'dissocierSelection' | 'individualiserSelection') {
+function scenarioCreation(ref: CorpusReference, locuteurId: Cible, geste: 'dissocierSelection' | 'individualiserSelection') {
   const ids = ref.manifeste.cibles[locuteurId], dissocier = geste === 'dissocierSelection'
   const index = locuteurId === 'temoin' ? 1 : 0
   const participations = (dissocier ? ids.slice(0, 1) : ids).map(entretienId => ({ entretienId, participationId: `voix-${index}` }))
@@ -252,12 +265,18 @@ async function mesurerCreationIdentites(ref: CorpusReference, locuteurId: Cible,
       ref.fichiers.set(`entretiens/${id}.json`, JSON.stringify(data, null, 2))
     }
   }
+  const commande = (attendu: string): CommandeCorrectionLocuteurs => dissocier ? { type: 'dissocierSelection', locuteurId, participations, attendu }
+    : { type: 'individualiserSelection', participations, attendu }
+  return { ids, index, dissocier, participations, commande }
+}
+
+async function mesurerCreationIdentites(ref: CorpusReference, locuteurId: Cible, geste: 'dissocierSelection' | 'individualiserSelection') {
+  const { ids, index, dissocier, participations, commande } = scenarioCreation(ref, locuteurId, geste)
   return enDossier(ref, async (dir, _store, ouvrir) => {
     const b = bancWebDAV(ref, ouvrir)
     const attendu = JSON.stringify((await b.tx.lireDetailsLocuteursCorrection()).inventaire)
     const avant = b.compteurs(), debut = performance.now()
-    const selection = await b.tx.corrigerLocuteurs(dissocier ? { type: 'dissocierSelection', locuteurId, participations, attendu }
-      : { type: 'individualiserSelection', participations, attendu })
+    const selection = await b.tx.corrigerLocuteurs(commande(attendu))
     const ms = Math.round(performance.now() - debut), apres = b.compteurs()
     const lectures = apres.lecturesEntretiens - avant.lecturesEntretiens, listes = apres.listesVersions - avant.listesVersions
     assert.equal(b.tx.lireSuiviCorrectionLocuteurs(), null)
@@ -301,7 +320,7 @@ test.runIf(import.meta.env.MODE === 'dimensionnement').each([120, 200])('créati
 })
 
 const gestesDetails = ['ecarter', 'retablir', 'retablir-groupe', 'reprendre'] as const
-async function mesurerDetailsLocuteurs(ref: CorpusReference, geste: typeof gestesDetails[number]) {
+function scenarioDetails(ref: CorpusReference, geste: typeof gestesDetails[number]) {
   const groupe = geste === 'retablir-groupe', index = groupe ? 0 : 1
   const reference = { entretienId: groupe ? 'e001' : 'e002', participationId: `voix-${index}` }
   const autre = { entretienId: groupe ? 'e004' : 'e001', participationId: reference.participationId }
@@ -324,15 +343,20 @@ async function mesurerDetailsLocuteurs(ref: CorpusReference, geste: typeof geste
     }
     ref.fichiers.set(`entretiens/${id}.json`, JSON.stringify(data, null, 2))
   }
+  const commande = (attendu: string): CommandeCorrectionLocuteurs => geste === 'reprendre'
+    ? { type: 'reprendreInformations', reference, source, choix: { pseudo: true, variables: ['equipe'], remplacer: true }, attendu }
+    : geste === 'ecarter' ? { type: 'ecarterRapprochement', reference, cible: autre, attendu }
+      : { type: 'retablirRapprochement', reference, cible, attendu }
+  return { cibles, index, autre, origine, cible, tiers, commande }
+}
+
+async function mesurerDetailsLocuteurs(ref: CorpusReference, geste: typeof gestesDetails[number]) {
+  const { cibles, index, autre, origine, cible, tiers, commande } = scenarioDetails(ref, geste)
   return enDossier(ref, async (dir, _store, ouvrir) => {
     const b = bancWebDAV(ref, ouvrir)
     const attendu = JSON.stringify((await b.tx.lireDetailsLocuteursCorrection()).inventaire)
-    const commande: CommandeCorrectionLocuteurs = geste === 'reprendre'
-      ? { type: 'reprendreInformations', reference, source, choix: { pseudo: true, variables: ['equipe'], remplacer: true }, attendu }
-      : geste === 'ecarter' ? { type: 'ecarterRapprochement', reference, cible: autre, attendu }
-        : { type: 'retablirRapprochement', reference, cible, attendu }
     const avant = b.compteurs(), debut = performance.now()
-    await b.tx.corrigerLocuteurs(commande)
+    await b.tx.corrigerLocuteurs(commande(attendu))
     const ms = Math.round(performance.now() - debut), apres = b.compteurs()
     const lectures = apres.lecturesEntretiens - avant.lecturesEntretiens, listes = apres.listesVersions - avant.listesVersions
     assert.equal(b.tx.lireSuiviCorrectionLocuteurs(), null)
@@ -431,33 +455,53 @@ async function mesurerMiroir(ref: CorpusReference, fournisseur: 'webdav' | 'gitl
   })
 }
 
+function simulerArbreGitLab(git: ReturnType<typeof bancGitLab>, ref: CorpusReference) {
+  // Ne pas conserver les résultats de tous les inventaires dans les espions de test.
+  let consultations = 0
+  Object.assign(git.depot, { async inventorierBlobs() {
+    consultations++
+    return new Map(ref.entretiens.map(({ id }) =>
+      [`${id}.json`, empreinteBlobMigration(git.lire(`entretiens/${id}.json`)!)]))
+  } })
+  const lire = git.depot.lireFichier.bind(git.depot)
+  git.depot.lireFichier = async (chemin, sha) => {
+    const fichier = await lire(chemin, sha)
+    return fichier && chemin.startsWith('entretiens/') ? { ...fichier, blobId: empreinteBlobMigration(fichier.contenu) } : fichier
+  }
+  return () => consultations
+}
+
 async function mesurerPseudoGitLab(ref: CorpusReference, frequent = false) {
   return enDossier(ref, async (dir, store) => {
     const git = bancGitLab(dir, store, ref), service = git.tx.creerRenommagesAnon(() => [])
     const apercus = new RenommagesAnon({ store: () => store })
     const demande = { regleId: frequent ? 'ville' : 'site', ancienPseudo: frequent ? 'Ville A' : 'Site A', nouveauPseudo: 'Lieu corrigé' }
     const ids = frequent ? ref.manifeste.cibles.enqueteur : ref.manifeste.cibles.temoin
-    const arbre = vi.fn(async () => new Map(ref.entretiens.map(({ id }) =>
-      [`${id}.json`, empreinteBlobMigration(git.lire(`entretiens/${id}.json`)!)])))
-    Object.assign(git.depot, { inventorierBlobs: arbre })
-    const lire = git.depot.lireFichier.bind(git.depot)
-    let lecturesCorpus = 0
-    git.depot.lireFichier = async (chemin, sha) => {
-      if (chemin === 'corpus.crp') lecturesCorpus++
-      const fichier = await lire(chemin, sha)
-      return fichier && chemin.startsWith('entretiens/') ? { ...fichier, blobId: empreinteBlobMigration(fichier.contenu) } : fichier
-    }
+    const arbre = simulerArbreGitLab(git, ref)
+    const lecturesCorpus = () => git.depot.lectures.get('corpus.crp') ?? 0
     const journal = join(dir, '.renommage-anon-gitlab.json'), tailles: number[] = []
+    const plan = join(dir, '.renommage-anon-gitlab.plan.json'), plans: number[] = []
     const debutApercu = performance.now()
     const apercu = apercus.preparerGitLab(demande, await service.instantane(), service.disponible(), service)
     const msApercu = Math.round(performance.now() - debutApercu)
     assert.deepEqual(apercu.entretiens.filter(e => e.renommages).map(e => e.id), ids)
     const lecturesApercu = git.compteurs().lecturesEntretiens, debut = performance.now()
-    const corpusAvant = lecturesCorpus, listesAvant = arbre.mock.calls.length
+    const corpusAvant = lecturesCorpus(), listesAvant = arbre()
     journauxParChemin.set(journal, tailles)
-    const bilan = await service.appliquer(apercus.consommerGitLab(apercu.token, true, service)).finally(() => journauxParChemin.delete(journal))
+    journauxParChemin.set(plan, plans)
+    let msEcriture = 0
+    const proto = JournalRenommageAnonGitLab.prototype, ecrire = proto.ecrire
+    const suivi = vi.spyOn(proto, 'ecrire').mockImplementation(function (this: JournalRenommageAnonGitLab, ...args) {
+      const debut = performance.now()
+      try { ecrire.apply(this, args) } finally { msEcriture += performance.now() - debut }
+    })
+    const bilan = await service.appliquer(apercus.consommerGitLab(apercu.token, true, service)).finally(() => {
+      suivi.mockRestore()
+      journauxParChemin.delete(journal)
+      journauxParChemin.delete(plan)
+    })
     const msTotal = Math.round(performance.now() - debut), publication = git.compteurs()
-    const corpusPublication = lecturesCorpus - corpusAvant, listesPublication = arbre.mock.calls.length - listesAvant
+    const corpusPublication = lecturesCorpus() - corpusAvant, listesPublication = arbre() - listesAvant
     assert.equal(bilan.statut, 'termine'); assert.equal(bilan.entretiens, ids.length)
     assert.equal(service.lireSuivi(), null)
     assert.equal(publication.commitsMetier, ids.length + 1)
@@ -484,11 +528,15 @@ async function mesurerPseudoGitLab(ref: CorpusReference, frequent = false) {
     assert.equal(corpusPublication, ids.length + 3)
     assert.equal(publication.lecturesEntretiens, ids.length * 2)
     assert.equal(git.compteurs().lecturesEntretiens, publication.lecturesEntretiens)
+    assert.equal(plans.length, 1)
+    assert.equal(tailles.length, 2 * ids.length + 4)
+    if (frequent) assert.ok(Math.max(...tailles) < plans[0] / 10)
     return { fournisseur: 'gitlab', geste: frequent ? 'pseudonyme fréquent' : 'pseudonyme rare', cibles: ids.length,
       msApercu, msTotal, msApres, lecturesApercu, corpusPublication, listesPublication,
       ...publication, lecturesEntretiens: publication.lecturesEntretiens - lecturesApercu,
-      lecturesApres: git.compteurs().lecturesEntretiens - publication.lecturesEntretiens, listesVersions: arbre.mock.calls.length,
-      journal: { ecritures: tailles.length, cumul: tailles.reduce((a, b) => a + b, 0), maximum: Math.max(...tailles) } }
+      lecturesApres: git.compteurs().lecturesEntretiens - publication.lecturesEntretiens, listesVersions: arbre(),
+      journal: { msEcriture: Math.round(msEcriture), plans: plans.length, octetsPlan: plans.reduce((a, b) => a + b, 0),
+        ecritures: tailles.length, cumul: [...plans, ...tailles].reduce((a, b) => a + b, 0), maximumProgression: Math.max(...tailles) } }
   })
 }
 
@@ -500,6 +548,308 @@ test.runIf(import.meta.env.MODE === 'dimensionnement-pseudo-gitlab').each([120, 
       writeFileSync(join(sortie, `renommage-gitlab-${nombre}-${frequent ? 'frequent' : 'rare'}.json`), JSON.stringify(mesure, null, 2))
     }
   })
+
+const retraitFrequent = import.meta.env.MODE === 'dimensionnement-retraits-gitlab-frequent'
+const retraitsGitLab = (retraitFrequent ? [200] : [120, 200]).flatMap(nombre =>
+  (['dissociation', 'suppression', 'retrait'] as const).map(geste => ({ geste, nombre })))
+
+test.runIf(retraitFrequent || import.meta.env.MODE === 'dimensionnement-retraits-gitlab').each(retraitsGitLab)(
+    '$geste GitLab sur $nombre membres', { timeout: 120_000 }, async ({ geste, nombre }) => {
+      mkdirSync(sortie, { recursive: true })
+      const { ref, ids, regle } = corpusRetrait(nombre, retraitFrequent)
+      await enDossier(ref, async (dir, store) => {
+        const git = bancGitLab(dir, store, ref), arbre = simulerArbreGitLab(git, ref)
+        const operation = () => {
+          if (geste === 'retrait') {
+            const service = git.tx.creerRetraitsVarianteAnon(() => [])
+            return { service, preparer: () => service.preparer({ regleAvant: regle, pseudoRetire: regle.pseudos[0], pseudoConserve: regle.pseudos[1] }) }
+          }
+          const service = geste === 'dissociation' ? git.tx.creerDissociationsAnon(() => []) : git.tx.creerSuppressionsAnon(() => [])
+          return { service, preparer: () => service.preparer({ regleId: regle.id }) }
+        }
+        const { service, preparer } = operation(), debut = performance.now()
+        const apercu = await preparer()
+        const msApercu = Math.round(performance.now() - debut)
+        assert.deepEqual(apercu.entretiens.filter(e => e.annotations).map(e => e.id), ids)
+        assert.equal(git.compteurs().lecturesEntretiens, 0)
+        const listesAvant = arbre()
+        git.depot.lectures.clear()
+        const base = join(dir, `.${geste === 'retrait' ? 'retrait-variante' : geste}-anon-gitlab`)
+        const plans: number[] = [], etats: number[] = []
+        journauxParChemin.set(`${base}.plan.json`, plans); journauxParChemin.set(`${base}.json`, etats)
+        const confirmation = performance.now()
+        const bilan = await service.appliquer(apercu.token, true).finally(() => {
+          journauxParChemin.delete(`${base}.plan.json`); journauxParChemin.delete(`${base}.json`)
+        })
+        const msPublication = Math.round(performance.now() - confirmation), publication = git.compteurs()
+        assert.equal(plans.length, 1)
+        assert.equal(etats.length, geste === 'dissociation' ? 2 * ids.length + 6 : 3 * ids.length + 7)
+        const journal = { octetsPlan: plans[0], progressions: etats.length, maximumProgression: Math.max(...etats),
+          cumul: etats.reduce((total, taille) => total + taille, plans[0]) }
+        if (retraitFrequent) assert.ok(journal.maximumProgression < plans[0] / 10)
+        assert.equal(bilan.statut, 'termine', bilan.motif); assert.equal(bilan.entretiens, ids.length)
+        assert.equal(publication.commitsMetier, ids.length + 2)
+        assert.equal(publication.demandesDroits, ids.length * 2 + 2)
+        const inventaires = arbre() - listesAvant, lecturesCorpus = git.depot.lectures.get('corpus.crp')
+        const catalogue = structuredClone(ref.corpus)
+        if (geste === 'retrait') catalogue.reglesAnon[regle.id].pseudos = [regle.pseudos[1]]
+        else delete catalogue.reglesAnon[regle.id]
+        assert.deepEqual(JSON.parse(git.lire('corpus.crp')!), catalogue)
+        const suivant = await git.tx.creerRenommagesAnon(() => []).instantane()
+        const lecturesApres = git.compteurs().lecturesEntretiens - publication.lecturesEntretiens
+        assert.equal(inventaires, 2); assert.equal(lecturesCorpus, ids.length + 2)
+        assert.equal(publication.lecturesEntretiens, 2 * ids.length); assert.equal(lecturesApres, 0)
+        for (const id of ids) assert.equal(git.depot.lectures.get(`entretiens/${id}.json`), 2)
+        assert.deepEqual(suivant.corpus, catalogue); assert.equal(suivant.entretiens.length, nombre)
+        for (const e of suivant.entretiens) {
+          assert.ok(e.ok)
+          const chemin = `entretiens/${e.id}.json`, avant = ref.fichiers.get(chemin)!, distant = git.lire(chemin)!
+          if (!ids.includes(e.id)) assert.ok(avant === distant, chemin)
+          else {
+            const attendu: EntretienFichier = JSON.parse(avant)
+            if (geste === 'suppression') attendu.annotations = attendu.annotations.filter(a => a.regle !== regle.id)
+            if (geste === 'dissociation') attendu.definitionsAnonLocales = [{ entite: regle.entite, pseudos: regle.pseudos, etat: 'declaration' }]
+            for (const a of attendu.annotations.filter(a => a.regle === regle.id)) {
+              if (geste === 'dissociation') delete a.regle
+              else a.pseudo = regle.pseudos[1]
+            }
+            attendu.lastModified = e.avant.lastModified
+            assert.deepEqual(e.avant, attendu)
+          }
+          assert.deepEqual(e.avant, JSON.parse(distant))
+          assert.deepEqual(e.avant, JSON.parse(readFileSync(join(dir, chemin), 'utf8')))
+        }
+        const mesure = { geste, membres: nombre, cibles: ids.length, msApercu, msPublication,
+          ...publication, inventaires, lecturesCorpus, lecturesApres, journal }
+        const suffixe = retraitFrequent ? '-frequent' : ''
+        writeFileSync(join(sortie, `${geste}-gitlab-${nombre}${suffixe}.json`), JSON.stringify(mesure, null, 2))
+      })
+    })
+
+function suivrePhasesGitLab(git: ReturnType<typeof bancGitLab>, ref: CorpusReference) {
+  const arbre = simulerArbreGitLab(git, ref), garde = git.depot.lireGardeFichier.bind(git.depot)
+  let metadonnees = 0
+  git.depot.lireGardeFichier = async (chemin, sha) => {
+    if (chemin.startsWith('entretiens/')) metadonnees++
+    return garde(chemin, sha)
+  }
+  const compteurs = () => ({ ...git.compteurs(), metadonnees, arbres: arbre(), corpus: git.depot.lectures.get('corpus.crp') ?? 0 })
+  let avant = compteurs(), debut = performance.now()
+  return () => {
+    const ms = Math.round(performance.now() - debut), apres = compteurs()
+    const delta = { ...apres }
+    for (const k of Object.keys(delta) as (keyof typeof delta)[]) delta[k] -= avant[k]
+    avant = apres; debut = performance.now()
+    return { ...delta, ms }
+  }
+}
+
+test.runIf(import.meta.env.MODE === 'dimensionnement-locuteurs-gitlab').each([120, 200])(
+  'rapprochement en session GitLab sur %i membres', { timeout: 90_000 }, async nombre => {
+    const ref = corpusReference(nombre), entretienId = 'e001', courant = `entretiens/${entretienId}.json`
+    const reference = { entretienId, participationId: 'voix-1' }
+    await enDossier(ref, async (dir, store) => {
+      store.lectureSeule = true
+      const git = bancGitLab(dir, store, ref), { depot, coordination, publication, journal } = git
+      const phase = suivrePhasesGitLab(git, ref)
+      const contexte = new ContexteGitLab('reference', store, { dirLocal: dir } as MiroirDistant, (ressource, cheminRelatif) =>
+        new SessionGitLab({ id: 'reference', ressource, ressourcePartagee: cleRessourceBailGitLab('main', cheminRelatif),
+          cheminRelatif, cheminDistant: cheminRelatif, branche: 'main', depot, coordination, publication, journal,
+          journalSessions: new JournalSessionsGitLab('reference', join(dir, 'journal')),
+          reconciliateur: new ReconciliateurPublicationGitLab(depot, journal), stockageLocal: new StockageLocalEntretienGitLab(dir, cheminRelatif),
+          preparerGardeDefinitions: async (contenu, avant) => {
+            const base = (await depot.lireFichier('corpus.crp', 'main'))!
+            verifierContenusReferencesDefinitions(contenu, base.contenu, avant)
+            return { action: 'update', chemin: 'corpus.crp', contenu: base.contenu, commitId: base.commitId }
+          },
+        }), git.tx)
+      try {
+        const ouvert = await contexte.ouvrirEntretienPourEdition(entretienId)
+        assert.ok(ouvert.ok && ouvert.acces === 'edition')
+        const ressource = contexte.ressourceEntretien(entretienId)
+        depot.lectures.clear(); phase()
+        const saisie = structuredClone(ouvert.data)
+        saisie.notes![0].corps = 'Note en cours'
+        store.ecrireEntretien(entretienId, saisie)
+        const avant = store.renommerParticipationLocale({ ...reference, locuteurId: 'personne-e001', nomAvant: saisie.participations[1].nom, nom: 'Lou' })
+        await contexte.marquerSessionSale(ressource)
+        const local = store.inventaireIdentitesLocuteurs()
+        const candidats = suggestionsLocuteurs({ entretienId, participation: avant.participations[1] },
+          local.participations.map(p => ({ entretienId: p.entretienId, participation: { ...p, id: p.participationId } })))
+        assert.equal(candidats.length, 1); assert.equal(candidats[0].participation.locuteurRef, 'temoin')
+        const source = { entretienId: candidats[0].entretienId, participationId: candidats[0].participation.id! }
+        const proposition = phase()
+        assert.equal(proposition.lecturesEntretiens + proposition.metadonnees + proposition.arbres + proposition.corpus + proposition.commitsMetier, 0)
+        const inventaire = await contexte.inventaireLocuteursDepuisEntretien(reference), bilan = phase()
+        assert.equal(bilan.commitsMetier, 0); assert.equal(bilan.lecturesEntretiens, 1); assert.equal(bilan.arbres, 1)
+        assert.equal(git.lire(courant), ref.fichiers.get(courant))
+        assert.equal(depot.lectures.get(courant), 1)
+        const apres = await contexte.rapprocherLocuteurDepuisEntretien({ ...reference, source, attendu: JSON.stringify(inventaire) })
+        const rapprochement = phase()
+        assert.equal(rapprochement.lecturesEntretiens, 2); assert.equal(rapprochement.metadonnees, nombre - 1)
+        assert.equal(rapprochement.arbres, 1); assert.equal(rapprochement.actions, nombre + 6)
+        assert.deepEqual(git.cheminsLus(), [courant])
+        assert.equal(depot.lectures.get(courant), 3)
+        assert.equal(rapprochement.demandesDroits, 1); assert.equal(rapprochement.commitsMetier, 2)
+        assert.equal(contexte.etatSession(ressource).etat, 'edition')
+        const attendu = structuredClone(avant), corpus = structuredClone(ref.corpus)
+        attendu.participations[1].locuteurRef = 'temoin'; attendu.lastModified = corpus.membership[entretienId].lastModified = apres.lastModified
+        delete corpus.locuteurs['personne-e001']
+        assert.deepEqual(apres, attendu); assert.deepEqual(JSON.parse(git.lire(courant)!), attendu)
+        assert.deepEqual(JSON.parse(git.lire('corpus.crp')!), corpus)
+        for (const { id } of ref.entretiens) {
+          const chemin = `entretiens/${id}.json`
+          if (id !== entretienId) assert.ok(git.lire(chemin) === ref.fichiers.get(chemin), chemin)
+        }
+        const suite = await contexte.inventaireLocuteursDepuisEntretien(reference), suivant = phase()
+        assert.equal(suivant.lecturesEntretiens, 1)
+        assert.equal(suite.participations.find(p => p.entretienId === entretienId && p.participationId === reference.participationId)?.locuteurRef, 'temoin')
+        mkdirSync(sortie, { recursive: true })
+        writeFileSync(join(sortie, `rapprochement-session-gitlab-${nombre}.json`), JSON.stringify({ nombre, proposition, bilan, rapprochement, suivant }, null, 2))
+      } finally { await contexte.fermerEntretien(entretienId) }
+    })
+  })
+
+const gestesLocuteurs = ['renommer', 'regrouper', 'supprimerVide', 'dissocierSelection', 'individualiserSelection', ...gestesDetails] as const
+function scenarioLocuteursGitLab(ref: CorpusReference, geste: typeof gestesLocuteurs[number], locuteurId: Cible) {
+  const ids = ref.manifeste.cibles[locuteurId]
+  if (geste === 'dissocierSelection' || geste === 'individualiserSelection') return scenarioCreation(ref, locuteurId, geste)
+  if (geste === 'supprimerVide') {
+    ref.corpus.locuteurs.vide = { id: 'vide', nom: 'Sans entretien' }
+    ref.fichiers.set('corpus.crp', JSON.stringify(ref.corpus, null, 2))
+    return { ids: [], commande: (attendu: string): CommandeCorrectionLocuteurs => ({ type: 'supprimerVide', locuteurId: 'vide', attendu }) }
+  }
+  if (geste === 'renommer') return { ids, commande: (attendu: string): CommandeCorrectionLocuteurs => ({ type: 'renommerGlobal', locuteurId, nom, attendu }) }
+  if (geste === 'regrouper') {
+    const conserverId = locuteurId === 'enqueteur' ? 'second' : 'personne-e001'
+    return { ids, commande: (attendu: string): CommandeCorrectionLocuteurs => ({ type: 'regrouperSelection', locuteurIds: [conserverId, locuteurId], conserverId, nom, uniformiserNoms: false, attendu }) }
+  }
+  const details = scenarioDetails(ref, geste)
+  return { ids: [...details.cibles], commande: details.commande }
+}
+
+const casLocuteursGitLab = [
+  ...gestesLocuteurs.map(geste => ({ geste, nombre: 200, locuteurId: 'temoin' as const })),
+  { geste: 'renommer', nombre: 120, locuteurId: 'temoin' },
+  { geste: 'renommer', nombre: 120, locuteurId: 'enqueteur' },
+  { geste: 'renommer', nombre: 200, locuteurId: 'enqueteur' },
+  { geste: 'regrouper', nombre: 200, locuteurId: 'enqueteur' },
+] as const
+
+test.runIf(import.meta.env.MODE === 'dimensionnement-locuteurs-gitlab').each(casLocuteursGitLab)(
+  'locuteurs GitLab : $geste, $locuteurId, $nombre membres', { timeout: 90_000 }, async ({ geste, nombre, locuteurId }) => {
+    const ref = corpusReference(nombre), { ids, commande } = scenarioLocuteursGitLab(ref, geste, locuteurId)
+    const retrait = geste === 'regrouper' || geste === 'supprimerVide'
+    const refus = locuteurId === 'enqueteur' || geste === 'retablir-groupe'
+    await enDossier(ref, async (dir, store) => {
+      const git = bancGitLab(dir, store, ref), phase = suivrePhasesGitLab(git, ref)
+      const details = await git.tx.lireDetailsLocuteurs(), bilan = phase()
+      const cmd = commande(JSON.stringify(details.inventaire))
+      const appliquer = git.tx.corrigerLocuteurs(cmd, () => {})
+      if (refus) await assert.rejects(appliquer, nombre === 120 ? RefusLimitePublicationGitLab : /trop d’entretiens/)
+      else await appliquer
+      const publication = phase(), suivant = await git.tx.lireDetailsLocuteurs(), apres = phase()
+      assert.equal(bilan.lecturesEntretiens, 0); assert.equal(bilan.arbres, 1)
+      assert.equal(publication.lecturesEntretiens, 0)
+      assert.equal(publication.metadonnees, refus ? 0 : retrait ? nombre : ids.length)
+      assert.equal(publication.arbres, 1); assert.equal(publication.corpus, 1)
+      assert.equal(publication.demandesDroits, refus ? 1 : ids.length + 1)
+      assert.equal(publication.commitsMetier, refus ? 0 : 1)
+      assert.equal(publication.actions, refus ? 0 : (retrait ? nombre : ids.length) + ids.length + 2)
+      assert.equal(apres.lecturesEntretiens, refus ? 0 : ids.length)
+      const corpus = JSON.parse(git.lire('corpus.crp')!)
+      if (refus) assert.deepEqual(corpus, ref.corpus)
+      else if (geste === 'renommer') assert.equal(corpus.locuteurs[locuteurId].nom, nom)
+      else if (retrait) assert.ok(!Object.hasOwn(corpus.locuteurs, geste === 'supprimerVide' ? 'vide' : locuteurId))
+      assert.deepEqual(JSON.parse(readFileSync(join(dir, 'corpus.crp'), 'utf8')), corpus)
+      const entretiens = ref.entretiens.map(({ id, data, titre }) => {
+        const chemin = `entretiens/${id}.json`, texte = git.lire(chemin)!
+        if (refus || !ids.includes(id)) assert.ok(texte === ref.fichiers.get(chemin), chemin)
+        else {
+          const recu: EntretienFichier = JSON.parse(texte), p = recu.participations[1]
+          assert.deepEqual(JSON.parse(readFileSync(join(dir, chemin), 'utf8')), recu)
+          assert.equal(recu.lastModified, corpus.membership[id].lastModified)
+          assert.deepEqual({ ...recu, participations: data.participations, lastModified: data.lastModified }, data)
+          if (geste === 'renommer') assert.equal(p.nom, nom)
+          if (geste === 'regrouper') assert.equal(p.locuteurRef, 'personne-e001')
+          if (geste === 'reprendre') assert.equal(p.pseudo, 'Pseudonyme source')
+          if (geste === 'ecarter' || geste === 'retablir') assert.equal(p.rapprochementsRefuses?.length, geste === 'ecarter' ? 2 : 1)
+          if (geste === 'individualiserSelection' || geste === 'dissocierSelection') {
+            assert.ok(p.locuteurRef && Object.hasOwn(corpus.locuteurs, p.locuteurRef))
+            if (geste === 'individualiserSelection' || id === ids[0]) assert.ok(!Object.hasOwn(ref.corpus.locuteurs, p.locuteurRef))
+            if (geste === 'dissocierSelection') assert.equal(p.rapprochementsRefuses?.length, 1)
+          }
+          return { id, titre, data: recu }
+        }
+        return { id, titre, data }
+      })
+      assert.deepEqual(suivant.inventaire, { ...inventorierLocuteurs(corpus, entretiens), indisponibles: [] })
+      mkdirSync(sortie, { recursive: true })
+      const mesure = { geste, membres: nombre, cibles: ids.length, refus, bilan, publication, apres }
+      writeFileSync(join(sortie, `locuteurs-gitlab-${geste}-${nombre}-${locuteurId}.json`), JSON.stringify(mesure, null, 2))
+    })
+  })
+
+test.runIf(import.meta.env.MODE === 'dimensionnement-alias-gitlab').each([
+  { nombre: 120, frequent: false }, { nombre: 200, frequent: false }, { nombre: 200, frequent: true },
+])('alias GitLab sur $nombre membres, fréquent : $frequent', { timeout: 90_000 }, async ({ nombre, frequent }) => {
+  const ref = frequent ? corpusRetrait(nombre, true).ref : corpusReference(nombre)
+  const ids = frequent ? ref.manifeste.cibles.enqueteur : ref.manifeste.cibles.temoin
+  const cle = frequent ? 'ville' : 'site', alias = frequent ? 'Val-Mont' : 'Belle-Cour'
+  if (frequent) {
+    ref.corpus.reglesAnon.ville.pseudos = ['Ville A']
+    ref.fichiers.set('corpus.crp', JSON.stringify(ref.corpus, null, 2))
+  }
+  await enDossier(ref, async (dir, store) => {
+    const git = bancGitLab(dir, store, ref), tx = git.tx, phase = suivrePhasesGitLab(git, ref)
+    const lecteur = tx.creerCorrespondances(() => []), apercus = new ApercusRetraitAliasDistants<TransactionsGitLab>()
+    const corpus = structuredClone(ref.corpus)
+    const { valeur } = await tx.executerDefinitions(s => s.regleAnonAjouterVariante({ regleAvant: corpus.reglesAnon[cle], alias }), true)
+    const ajout = phase()
+    corpus.reglesAnon[cle].entite.push(alias)
+    const apercu = apercus.preparer(tx, await lecteur.instantane(), { regleAvant: valeur.regle, alias: valeur.regle.entite[0], mode: 'retirer' })
+    const bilan = phase()
+    assert.deepEqual(apercu.obstacles, []); assert.deepEqual(apercu.entretiens.map(e => e.id), ids)
+    assert.equal(bilan.lecturesEntretiens, 0)
+    const commande = apercus.consommer(tx, apercu.token, true).commande
+    const publier = tx.retirerAlias(commande, () => {})
+    if (frequent) await assert.rejects(publier, /trop d’entretiens pour un seul envoi/)
+    else await publier
+    const retrait = phase()
+    assert.equal(retrait.lecturesEntretiens, 0); assert.equal(retrait.metadonnees, frequent ? 0 : nombre)
+    assert.equal(retrait.arbres, 0); assert.equal(retrait.corpus, frequent ? 0 : 1)
+    assert.equal(retrait.demandesDroits, frequent ? 0 : ids.length + 1)
+    assert.equal(retrait.commitsMetier, frequent ? 0 : 1)
+    assert.equal(retrait.actions, frequent ? 0 : nombre + ids.length + 2)
+    if (!frequent) corpus.reglesAnon[cle].entite = [alias]
+    const suivant = await lecteur.instantane(), apres = phase()
+    assert.equal(apres.lecturesEntretiens, frequent ? 0 : ids.length)
+    for (const e of suivant.entretiens) {
+      assert.ok(e.ok)
+      const chemin = `entretiens/${e.id}.json`, original = ref.fichiers.get(chemin)!, attendu: EntretienFichier = JSON.parse(original)
+      if (!frequent && ids.includes(e.id)) {
+        attendu.annotations = attendu.annotations.filter(a => a.regle !== cle)
+        attendu.lastModified = corpus.membership[e.id].lastModified = commande.date
+      } else assert.ok(git.lire(chemin) === original, chemin)
+      assert.deepEqual(e.avant, attendu); assert.deepEqual(JSON.parse(git.lire(chemin)!), attendu)
+      assert.deepEqual(JSON.parse(readFileSync(join(dir, chemin), 'utf8')), attendu)
+    }
+    assert.deepEqual(suivant.corpus, corpus); assert.deepEqual(JSON.parse(git.lire('corpus.crp')!), corpus)
+    phase()
+    await tx.executerDefinitions(s => s.regleAnonAjouterVariante({ regleAvant: corpus.reglesAnon.site, pseudo: 'Site B' }), true)
+    const variante = phase()
+    corpus.reglesAnon.site.pseudos.push('Site B')
+    for (const geste of [ajout, variante]) {
+      assert.equal(geste.lecturesEntretiens + geste.metadonnees + geste.arbres, 0)
+      assert.equal(geste.demandesDroits, 1); assert.equal(geste.commitsMetier, 1); assert.equal(geste.actions, 2)
+    }
+    assert.deepEqual(JSON.parse(git.lire('corpus.crp')!), corpus)
+    assert.deepEqual(JSON.parse(readFileSync(join(dir, 'corpus.crp'), 'utf8')), corpus)
+    const mesure = { membres: nombre, cibles: ids.length, variante, ajout, bilan, retrait, apres }
+    mkdirSync(sortie, { recursive: true })
+    writeFileSync(join(sortie, `alias-gitlab-${nombre}${frequent ? '-frequent' : ''}.json`), JSON.stringify(mesure, null, 2))
+  })
+})
 
 async function mesurerCatalogueEtAlias(ref: CorpusReference, port?: number) {
   return enDossier(ref, async (dir, _store, ouvrir) => {
@@ -566,6 +916,134 @@ test.runIf(import.meta.env.MODE === 'dimensionnement-alias-nextcloud').each([808
     writeFileSync(join(sortie, `alias-${port}.json`), JSON.stringify(mesures, null, 2))
   })
 
+const themesGitLab = import.meta.env.MODE === 'dimensionnement-themes-gitlab'
+
+test.runIf(themesGitLab)('catalogue des thèmes GitLab sur 200 entretiens', { timeout: 60_000 }, async () => {
+  const ref = corpusReference(200)
+  await enDossier(ref, async (dir, store) => {
+    const git = bancGitLab(dir, store, ref), phase = suivrePhasesGitLab(git, ref)
+    const attendu = structuredClone(ref.corpus), mesures = []
+    attendu.nom = 'Titre publié par un autre poste'
+    git.depot.modifierHorsProtocole('corpus.crp', JSON.stringify(attendu))
+    store.lectureSeule = true
+    for (const [geste, ids, patch] of modificationsThemes()) {
+      phase()
+      await git.tx.executerDefinitions(cible => cible.modifierCategorie(ids, patch))
+      const publication = phase(), selection = typeof ids === 'string' ? [ids] : ids
+      for (const id of selection) Object.assign(attendu.codebook[id], patch)
+      assert.deepEqual(JSON.parse(git.lire('corpus.crp')!), attendu)
+      assert.deepEqual(store.ouvrir(), attendu)
+      assert.equal(publication.lecturesEntretiens + publication.metadonnees + publication.arbres, 0)
+      assert.equal(publication.demandesDroits, 1); assert.equal(publication.commitsMetier, 1); assert.equal(publication.actions, 2)
+      mesures.push({ geste, themes: selection.length, patch, publication })
+    }
+    for (const { id } of ref.entretiens) {
+      const chemin = `entretiens/${id}.json`
+      assert.ok(git.lire(chemin) === ref.fichiers.get(chemin) && readFileSync(join(dir, chemin), 'utf8') === git.lire(chemin))
+    }
+    mkdirSync(sortie, { recursive: true })
+    writeFileSync(join(sortie, 'catalogue-themes-gitlab-200.json'), JSON.stringify(mesures, null, 2))
+  })
+})
+
+function modificationsThemes() {
+  return [
+    ['renommer', 'theme1', { nom: 'Nouveau libellé' }],
+    ['recolorer', 'theme2', { couleur: '#102030' }],
+    ['recolorer en lot', Array.from({ length: 30 }, (_, i) => `theme${i + 1}`), { couleur: '#abcdef' }],
+  ] as const
+}
+
+function apercusThemesGitLab(git: ReturnType<typeof bancGitLab>, store: CorpusStore) {
+  const client = new ClientGitLab({ urlInstance: 'https://gitlab.example.org', projetId: 1,
+    autorisation: { type: 'jeton-prive', jeton: 'test' } }, async input => {
+    const url = new URL(String(input)), chemin = decodeURIComponent(url.pathname).split('/repository/')[1]
+    const sha = await git.depot.resoudreTete('main')
+    if (chemin === 'branches/main') return Response.json({ commit: { id: sha } })
+    assert.equal(url.searchParams.get('ref'), sha); assert.ok(chemin.startsWith('files/'))
+    const f = await git.depot.lireFichier(chemin.slice(6), sha)
+    assert.ok(f)
+    return Response.json({ file_path: f.chemin, content: Buffer.from(f.contenu).toString('base64'), encoding: 'base64',
+      last_commit_id: f.commitId, execute_filemode: f.executable, blob_id: f.blobId })
+  })
+  return new ApercusThemesGitLab({ client, branche: 'main', ouvrirBilan: sha => git.tx.ouvrirBilanEntretiens(sha),
+    adapter: avant => store.adapterEntretienOperationTheme(avant), sessionsLocales: () => [],
+    observer: async () => ({ entrees: [], indisponible: false }) })
+}
+
+const casThemesGitLab = [
+  ['transfert', false, 'theme1'], ['division', false, 'theme1'], ['transfert', true, 'theme1'],
+  ['division', true, 'theme1'], ['fusion', true, 'theme1'], ['division', true, 'theme2'],
+] as const
+
+test.runIf(themesGitLab).each(casThemesGitLab)(
+  'thèmes GitLab : %s, retrait %s, %s sur 200', { timeout: 120_000 }, async (geste, retrait, source) => {
+    const ref = corpusReference(200), ids = source === 'theme1' ? ref.manifeste.cibles.temoin : ref.manifeste.cibles.enqueteur
+    await enDossier(ref, async (dir, store) => {
+      store.lectureSeule = true
+      const git = bancGitLab(dir, store, ref), phase = suivrePhasesGitLab(git, ref)
+      const apercus = apercusThemesGitLab(git, store), service = git.tx.creerOperationsThemes(apercus, dir, () => [])
+      const demande: DemandeOperationTheme = geste === 'fusion' ? { type: 'fusion', sources: [source, 'theme3'], cible: 'theme3' }
+        : geste === 'transfert' ? { type: 'transfert', source, conserverSource: !retrait, cible: { type: 'existante', id: 'theme3' } }
+        : { type: 'division', source, effacerSource: retrait, cibles: ['theme3', 'theme30'], choix: [] }
+      let a = await service.analyser(demande)
+      const apercu = phase(), destinations = new Map<string, string>()
+      assert.equal(apercu.lecturesEntretiens, 0); assert.equal(apercu.arbres, 1)
+      assert.deepEqual(a.parEntretien.filter(e => e.passages).map(e => e.id), ids)
+      if (demande.type === 'division') {
+        for (const id of ids) for (const { codage } of apercus.details(a.operationId, id).codages) {
+          const destination = demande.choix.length % 2 ? 'theme30' : 'theme3'
+          demande.choix.push({ codage, destination })
+          destinations.set(`${id}:${codage.annotationId}`, destination)
+        }
+        a = await service.analyser(demande, a.operationId)
+      }
+      const repartition = phase()
+      assert.equal(repartition.lecturesEntretiens, 0); assert.deepEqual(a.obstacles, [])
+      assert.deepEqual(a.parEntretien.filter(e => e.aModifier).map(e => e.id), ids)
+      const tailles: number[] = [], cheminJournal = join(dir, '.themes-gitlab.json')
+      journauxParChemin.set(cheminJournal, tailles)
+      const resultat = await service.executer(a.operationId, demande, { entretiens: 'tous-prevus' })
+        .finally(() => journauxParChemin.delete(cheminJournal))
+      const publication = phase()
+      if (resultat.statut !== 'appliquee') assert.fail(JSON.stringify(resultat).slice(-600))
+      assert.equal(resultat.entretiens, ids.length); assert.equal(resultat.reaffectes, a.totaux.passages)
+      assert.equal(publication.lecturesEntretiens, 0)
+      assert.equal(publication.metadonnees, ids.length + (retrait ? ref.manifeste.nombre : 0))
+      assert.equal(publication.demandesDroits, ids.length + 1 + Number(retrait))
+      assert.equal(publication.commitsMetier, ids.length + Number(retrait))
+      assert.equal(publication.actions, ids.length * 3 + (retrait ? ref.manifeste.nombre + 2 : 0))
+      assert.equal(service.lireSuivi(), null)
+      const autre = await service.analyser({ type: 'transfert', source: 'theme3', conserverSource: true, cible: { type: 'existante', id: 'theme4' } })
+      const suivant = phase()
+      assert.equal(suivant.arbres, 1); assert.equal(suivant.lecturesEntretiens, 0)
+      assert.deepEqual(autre.obstacles, []); assert.equal(autre.totaux.passages, geste === 'division' ? Math.ceil(a.totaux.passages / 2) : a.totaux.passages)
+      const attendu = structuredClone(ref.corpus)
+      if (retrait) {
+        delete attendu.codebook[source]
+        for (const c of Object.values(attendu.codebook)) if (c.parent === source) c.parent = geste === 'fusion' ? 'theme3' : null
+      }
+      assert.deepEqual(JSON.parse(git.lire('corpus.crp')!), attendu); assert.deepEqual(store.ouvrir(), attendu)
+      for (const { id, data } of ref.entretiens) {
+        const chemin = `entretiens/${id}.json`, texte = git.lire(chemin)!
+        assert.ok(readFileSync(join(dir, chemin), 'utf8') === texte, chemin)
+        if (!ids.includes(id)) { assert.ok(texte === ref.fichiers.get(chemin)); continue }
+        const copie = structuredClone(data), publie = JSON.parse(texte)
+        for (const annotation of copie.annotations) if (annotation.type === 'codage' && annotation.code === source) {
+          annotation.code = geste === 'division' ? destinations.get(`${id}:${annotation.id}`) : 'theme3'
+        }
+        copie.lastModified = publie.lastModified
+        assert.deepEqual(publie, copie)
+      }
+      const journal = { ecritures: tailles.length, maximum: Math.max(...tailles), cumul: tailles.reduce((a, b) => a + b, 0) }
+      assert.equal(journal.ecritures, 3 + 2 * publication.commitsMetier)
+      if (source === 'theme2') assert.ok(journal.cumul < 50 * 1024 * 1024, JSON.stringify(journal))
+      mkdirSync(sortie, { recursive: true })
+      writeFileSync(join(sortie, `themes-gitlab-${geste}-${retrait ? 'retrait' : 'conserve'}-${source}.json`),
+        JSON.stringify({ geste, retrait, cibles: ids.length, passages: a.totaux.passages, apercu, repartition, publication, suivant, journal }, null, 2))
+    })
+  })
+
 async function mesurerCatalogueThemes(nombre: number, port?: number) {
   const ref = corpusReference(nombre)
   return enDossier(ref, async (dir, store, ouvrir) => {
@@ -580,12 +1058,7 @@ async function mesurerCatalogueThemes(nombre: number, port?: number) {
       attendu.nom = 'Titre publié par un autre poste'
       const version = await sonde.getTexteAvecEtag('corpus.crp')
       await sonde.putTexte('corpus.crp', JSON.stringify(attendu), { ifMatch: version.etag! })
-      const tous = Array.from({ length: 30 }, (_, i) => `theme${i + 1}`)
-      for (const [geste, ids, patch] of [
-        ['renommer', 'theme1', { nom: 'Nouveau libellé' }],
-        ['recolorer', 'theme2', { couleur: '#102030' }],
-        ['recolorer en lot', tous, { couleur: '#abcdef' }],
-      ] as const) {
+      for (const [geste, ids, patch] of modificationsThemes()) {
         const selection = typeof ids === 'string' ? [ids] : ids
         const entretiensCodes = ref.entretiens.filter(e => e.data.annotations.some(a =>
           a.type === 'codage' && a.code && selection.includes(a.code))).length
@@ -621,6 +1094,76 @@ test.runIf(import.meta.env.MODE === 'dimensionnement').each([120, 200])(
 test.runIf(import.meta.env.MODE === 'dimensionnement-themes-nextcloud').each([8080, 8081])(
   'catalogue des thèmes sur Nextcloud réel :%i', { concurrent: true, timeout: 900_000 }, port => mesurerCatalogueThemes(200, port))
 
+function tableLocuteurs() {
+  return [{ nom: 'voix.json', texte: JSON.stringify({ format: 'sonalpi-correspondances', version: 2,
+    correspondances: ['Camille', 'Claude', 'Enquête'].map(nom => ({ nature: 'locuteur', nom, pseudo: 'Intervenant' })) }) }]
+}
+
+const correspondancesGitLab = import.meta.env.MODE === 'dimensionnement-correspondances-gitlab'
+
+test.runIf(correspondancesGitLab).each([0, 3, 20, 124, 125])(
+  'import de correspondances GitLab : %i entretiens sélectionnés sur 200', { timeout: 120_000 }, async nombre => {
+    const ref = corpusReference(200)
+    await enDossier(ref, async (dir, store) => {
+      store.lectureSeule = true
+      const git = bancGitLab(dir, store, ref), phase = suivrePhasesGitLab(git, ref)
+      const service = git.tx.creerCorrespondances(() => [])
+      const tables = new TablesCorrespondance({ store: () => store, lecture: () => 'miroir' })
+      const documents = nombre ? tableLocuteurs() : [{ nom: 'regles.json', texte: JSON.stringify([
+        { entite_init: 'Commune témoin', entite_pseudo: 'Lieu témoin' },
+      ]) }]
+      const apercevoir = async () => {
+        const table = lireTableImport(documents)
+        return tables.preparerImportGitLab(table, [], await service.instantane(table.ciblage))
+      }
+      const a = await apercevoir(), apercu = phase()
+      assert.equal(a.cibles?.length ?? 0, nombre ? 200 : 0)
+      assert.equal(apercu.arbres, nombre ? 1 : 0); assert.equal(apercu.lecturesEntretiens, 0)
+      const ids = new Set(ref.entretiens.slice(0, nombre).map(e => e.id))
+      const choix = (a.cibles ?? []).filter(c => ids.has(c.entretienId))
+        .map(c => ({ cibleId: c.id, action: 'remplacer' as const, etat: 'confirme' as const }))
+      assert.equal(choix.length, nombre)
+      const selection = tables.consommerImport(a.token, {}, choix, !!nombre)
+      const refus = nombre > 124 ? 'sélection' : nombre >= 20 ? 'octets' : undefined
+      phase()
+      if (refus) {
+        await assert.rejects(service.appliquer(selection), refus === 'sélection' ? /limité à 124/ : RefusLimitePublicationGitLab)
+      } else if (nombre) {
+        const bilan = await service.appliquer(selection)
+        assert.deepEqual(bilan.entretiens, { definitionsLocales: 0, locuteurs: nombre, entretiens: nombre })
+      } else {
+        const bilan = await git.tx.executerDefinitions(cible => cible.importerDefinitionsAnon(selection.lignes, selection.choix, selection.empreinte))
+        assert.equal(bilan.valeur.ajouts, 1)
+      }
+      const publication = phase()
+      assert.equal(publication.commitsMetier, refus ? 0 : 1)
+      assert.equal(publication.actions, refus ? 0 : 2 * nombre + 2)
+      assert.equal(publication.demandesDroits, refus ? 0 : nombre + 1)
+      assert.equal(publication.corpus, refus ? 0 : 1)
+      assert.equal(publication.lecturesEntretiens, 0); assert.equal(publication.metadonnees, refus ? 0 : nombre)
+      const second = await apercevoir(), suivant = phase()
+      assert.equal(suivant.lecturesEntretiens, 0); assert.equal(suivant.arbres, nombre && !refus ? 1 : 0)
+      assert.equal(git.journal.lister().length, 0)
+      assert.equal([...git.depot.fichiers.keys()].some(p => p.startsWith('.sonal/verrous/')), false)
+      if (nombre) {
+        assert.ok(git.lire('corpus.crp') === ref.fichiers.get('corpus.crp'))
+        assert.deepEqual(second.cibles!.filter(c => c.pseudosAvant.includes('Intervenant')).map(c => c.entretienId).sort(), refus ? [] : [...ids])
+      } else assert.equal(second.lignes[0].etat, 'identique')
+      assert.deepEqual(store.ouvrir(), JSON.parse(git.lire('corpus.crp')!))
+      for (const { id, data } of ref.entretiens) {
+        const chemin = `entretiens/${id}.json`, texte = git.lire(chemin)!
+        assert.ok(readFileSync(join(dir, chemin), 'utf8') === texte, chemin)
+        if (refus || !ids.has(id)) { assert.ok(texte === ref.fichiers.get(chemin)); continue }
+        const attendu = structuredClone(data), publie = JSON.parse(texte)
+        Object.assign(attendu.participations[0], { pseudo: 'Intervenant', pseudoEtat: 'confirme' })
+        attendu.lastModified = publie.lastModified
+        assert.deepEqual(publie, attendu)
+      }
+      mkdirSync(sortie, { recursive: true })
+      writeFileSync(join(sortie, `import-correspondances-gitlab-${nombre}.json`), JSON.stringify({ nombre, refus, apercu, publication, suivant }, null, 2))
+    })
+  })
+
 async function mesurerImport(ref: CorpusReference, nombre: number, interruption = false, port?: number) {
   return enDossier(ref, async (dir, store, ouvrir) => {
     const compteur = () => ({ entretiens: 0, corpus: 0, listes: 0, verrous: 0, envois: 0, ms: 0 })
@@ -642,8 +1185,7 @@ async function mesurerImport(ref: CorpusReference, nombre: number, interruption 
       store.lectureSeule = true
       const poste = { ...identite(), userId: client.config.identifiants.utilisateur }
       const tx = ouvrir(client, poste, port === 8080), tables = new TablesCorrespondance({ store: () => store, lecture: () => 'miroir' })
-      const documents = [{ nom: 'voix.json', texte: JSON.stringify({ format: 'sonalpi-correspondances', version: 2,
-        correspondances: ['Camille', 'Claude', 'Enquête'].map(nom => ({ nature: 'locuteur', nom, pseudo: 'Intervenant' })) }) }]
+      const documents = tableLocuteurs()
       let debut = performance.now()
       const a = tables.preparerImportWebDAV(documents, [], await tx.instantaneCorrespondances())
       apercu.ms = Math.round(performance.now() - debut)
