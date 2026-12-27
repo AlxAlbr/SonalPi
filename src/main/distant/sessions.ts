@@ -15,8 +15,9 @@
  *  s'abonne) ; le renderer reste par ailleurs libre de consulter `etat()`.
  */
 
-import { mkdirSync, readFileSync, readdirSync, statSync, unlinkSync } from 'node:fs'
-import { etagImportWebDAVFort, idImportWebDAVSain } from './journalCorrespondancesWebDAV'
+import { mkdirSync, readFileSync } from 'node:fs'
+import { CopiesDivergenceWebDAV } from './copiesDivergenceWebDAV'
+import { etagWebDAVFort, idWebDAVSain } from '../webdav/validation'
 import { validerCorpusNatif, validerEntretienNatif } from '../../shared/natif/validation'
 import { JournalSessionsWebDAV, empreinteEdition } from './journalSessionsWebDAV'
 import { randomUUID } from 'node:crypto'
@@ -35,14 +36,13 @@ import {
 import { ProviderPutConditionnel, abandonneParCePoste, analyserContenu, editionReprenable, rendreVerrouLibre } from '../verrous/providerPutConditionnel'
 import { ecrireFichierDurable } from '../synchronisationDossier'
 import { ProviderFilesLock } from '../verrous/providerFilesLock'
-import { RefusAvantEnvoiPseudos, type GardePseudosWebDAV } from './gardePseudosWebDAV'
+import { RefusAvantEnvoiWebDAV, type GardePublicationWebDAV } from './gardePublicationWebDAV'
 import type { VerrouProvider } from '../verrous/types'
 import type { SessionCorrectionLocuteursWebDAV, IdentiteCorrectionSession } from './sessionCorrectionLocuteurs'
 import { signaturePayloadEntretien } from '../../shared/entretien/renommageGlobal'
 import { verifierPayloadRelecture } from '../../shared/entretien/identificationLocuteurs'
-import type { ResultatObservationVerrous } from './coordination'
+import { ObservationVerrousWebDAV } from './observationVerrousWebDAV'
 import type {
-  EntreeVerrouPublic,
   EtatSessionPublic,
   RaisonDegradationSession,
   ResultatFermetureSession,
@@ -78,6 +78,12 @@ export interface ControleSuppression {
   verifier(): void
 }
 
+/** Le contenu envoyé et sa révision restent associés jusqu’à confirmation. */
+interface CandidatPublication {
+  readonly contenu: string
+  readonly revision: number
+}
+
 interface SessionInterne {
   /** Le provider DE CETTE session : le protocole ne connaît que le contrat
    *  `VerrouProvider`, jamais la variante concrète. */
@@ -86,7 +92,7 @@ interface SessionInterne {
   cheminVerrou: string
   etagServeur: string | null // ETag du FICHIER entretien côté serveur (garde de publication)
   contenuPublie: string | null
-  envoiIncertain?: { contenu: string; revision: number }
+  envoiIncertain?: CandidatPublication
   /** Révisions monotones : une écriture arrivée pendant un PUT reste sale. */
   revision: number
   revisionPubliee: number
@@ -149,13 +155,14 @@ export interface OptionsSessions {
   identifierCompte?: () => Promise<string>
   /** Horloge injectable pour vérifier les échéances sans attendre en test. */
   maintenant?: () => number
-  /** Validation des nouveaux choix liés contre la base publiée, sous verrou corpus. */
-  gardePseudos?: GardePseudosWebDAV
+  /** Protection commune aux publications d’entretien de ce contexte. */
+  gardePublication?: GardePublicationWebDAV
 }
 
 export class SessionsDEntretien {
   private readonly sessions = new Map<string, SessionInterne>()
   private readonly journal: JournalSessionsWebDAV
+  private readonly copies: CopiesDivergenceWebDAV
   private proposition?: { id: string; cle: string; observation: ObservationReservation }
   /** Une rétrogradation reste visible jusqu'à la fermeture de l'entretien. */
   private readonly sessionsDegradees = new Set<string>()
@@ -166,8 +173,7 @@ export class SessionsDEntretien {
   /** File par entretien : acquisition, battement, publication et fermeture ne
    *  se chevauchent jamais. */
   private readonly operations = new Map<string, Promise<void>>()
-  /** Dernier contenu lu de chaque fichier de réservation, par version, pour les badges. */
-  private readonly verrousPublicsLus = new Map<string, { etag: string; texte: string }>()
+  readonly observationVerrous: ObservationVerrousWebDAV
   private envoiSuppression?: Promise<void>
   private minuteur: ReturnType<typeof setInterval> | null = null
   private fermetureGlobale = false
@@ -183,6 +189,10 @@ export class SessionsDEntretien {
     private readonly options: OptionsSessions = {},
   ) {
     this.journal = new JournalSessionsWebDAV(miroir.dirLocal, client.config.baseUrl)
+    this.copies = new CopiesDivergenceWebDAV(miroir.dirLocal)
+    this.observationVerrous = new ObservationVerrousWebDAV(client, {
+      identite, idsTenus: () => this.idsTenus(), verrouNatif: options.verrouNatif, maintenant: options.maintenant,
+    })
   }
 
   /** Chemin VERROUILLÉ pour un entretien — le seul point où les variantes
@@ -292,7 +302,7 @@ export class SessionsDEntretien {
     if (!observee || !editionReprenable(observee, moi, heureServeur)) {
       throw new Error('La réservation n’a pas encore expiré selon Nextcloud. Attendez avant de rouvrir l’entretien.')
     }
-    this.options.gardePseudos?.exigerDisponible()
+    this.options.gardePublication?.exigerDisponible()
     const identiteGarde = { ...moi, sessionId: `garde-${randomUUID()}` }
     const garde = new ProviderPutConditionnel(this.client, () => identiteGarde)
     const corpus = 'verrous/corpus.lock.json'
@@ -304,11 +314,11 @@ export class SessionsDEntretien {
       const donnees = JSON.parse(source.contenu)
       validerCorpusNatif(donnees)
       validerEntretienNatif(JSON.parse(base.contenu))
-      if (!Object.hasOwn(donnees.membership, id) || !etagImportWebDAVFort(base.etag) || version !== base.etag
+      if (!Object.hasOwn(donnees.membership, id) || !etagWebDAVFort(base.etag) || version !== base.etag
         || this.maintenant() < debut || this.maintenant() + 60_000 >= this.echeance(debut, prise.dureeGarantieMs)) {
         throw new Error('L’entretien a changé ou n’est plus disponible. Actualisez le corpus.')
       }
-      this.options.gardePseudos?.exigerDisponible()
+      this.options.gardePublication?.exigerDisponible()
       return await this.ouvrirInterne(id, true, { observation, base: { contenu: base.contenu, etag: base.etag } })
     } finally { await garde.liberer(corpus).catch(() => {}) }
   }
@@ -339,9 +349,9 @@ export class SessionsDEntretien {
       : await provider.acquerir(chemin)
     if (!acquisition.ok) {
       const { tenuPar, observation } = acquisition
-      if (edition && this.options.identifierCompte && !this.options.verrouNatif && idImportWebDAVSain(id) && id !== 'corpus'
+      if (edition && this.options.identifierCompte && !this.options.verrouNatif && idWebDAVSain(id) && id !== 'corpus'
         && tenuPar && editionReprenable(tenuPar, this.identite(), this.maintenant()) && observation
-        && etagImportWebDAVFort(observation.etag) && !estVerrouLibre(observation.brut)) {
+        && etagWebDAVFort(observation.etag) && !estVerrouLibre(observation.brut)) {
         const cle = randomUUID()
         this.proposition = { id, cle, observation }
         return { etat: 'tenu-par-autrui', tenuPar, reprise: cle }
@@ -369,7 +379,7 @@ export class SessionsDEntretien {
     try {
       const cheminFichier = CHEMIN_ENTRETIEN(id)
       const { contenu, etag } = await this.client.getTexteAvecEtag(cheminFichier)
-      if (!etagImportWebDAVFort(etag) || this.maintenant() < debut || this.maintenant() >= session.droitValideJusqua) throw new Error('Impossible de confirmer la version de l’entretien. Réessayez.')
+      if (!etagWebDAVFort(etag) || this.maintenant() < debut || this.maintenant() >= session.droitValideJusqua) throw new Error('Impossible de confirmer la version de l’entretien. Réessayez.')
       if (reprise && (reprise.base.contenu !== contenu || reprise.base.etag !== etag)) {
         throw new Error('Une modification est arrivée pendant la reprise. Fermez puis rouvrez cet entretien.')
       }
@@ -631,10 +641,11 @@ export class SessionsDEntretien {
     return this.serialiser(id, () => this.publierInterne(id, provider))
   }
 
+  /** Publication manuelle, périodique ou à la fermeture, dans la file de cet entretien. */
   private async publierInterne(id: string, providerCorpus?: ProviderPutConditionnel, apresBattement = false): Promise<{ ok: boolean; raison?: string }> {
     const s = this.sessions.get(id)
     if (!s) return { ok: false, raison: 'aucune session' }
-    await this.options.gardePseudos?.reconcilier()
+    await this.options.gardePublication?.reconcilier()
     if (s.degrade) return { ok: false, raison: 'divergence' }
     // Entretien modifié ailleurs : rien n'est envoyé avant le choix de l'utilisateur.
     if (s.conflitDistant) return { ok: false, raison: 'conflit-distant' }
@@ -643,7 +654,7 @@ export class SessionsDEntretien {
       return { ok: false, raison: 'droit-expire' }
     }
     if (s.revision <= s.revisionPubliee) return { ok: true }
-    const revisionPubliee = s.revision
+    const revision = s.revision
     const cheminFichier = CHEMIN_ENTRETIEN(id)
     let contenu = readFileSync(join(this.miroir.dirLocal, cheminFichier), 'utf8')
     // Revenir exactement à la base publiée ne remet aucun ancien lien sur le serveur.
@@ -654,63 +665,57 @@ export class SessionsDEntretien {
         return { ok: false, raison: 'divergence' }
       }
       if (s.degrade || this.droitExpire(s)) return { ok: false, raison: 'droit-expire' }
-      s.revisionPubliee = Math.max(s.revisionPubliee, revisionPubliee)
+      s.revisionPubliee = Math.max(s.revisionPubliee, revision)
       return { ok: true }
     }
-    if (s.contenuPublie !== null && contenu !== s.contenuPublie && Buffer.byteLength(contenu) === Buffer.byteLength(s.contenuPublie)) contenu += '\n'
+    // À taille égale, Nextcloud peut conserver la même version pour deux écritures rapprochées.
+    if (s.contenuPublie !== null && Buffer.byteLength(contenu) === Buffer.byteLength(s.contenuPublie)) contenu += '\n'
+    const candidat: CandidatPublication = { contenu, revision }
     // Le battement périodique vient de vérifier la réservation. Pour un envoi à la demande,
     // la relire en parallèle de la vérification des définitions, sans la réécrire.
-    const preuve = !apresBattement && this.options.gardePseudos && s.provider instanceof ProviderPutConditionnel
+    const preuve = !apresBattement && this.options.gardePublication && s.provider instanceof ProviderPutConditionnel
       ? s.provider.verifierDetention(s.cheminVerrou).catch(() => null) : true
     const envoi = async (garantir: () => void) => {
       const confirme = await preuve
-      if (confirme === null) throw new RefusAvantEnvoiPseudos('Impossible de vérifier l’accès à l’entretien. Réessayez.')
+      if (confirme === null) throw new RefusAvantEnvoiWebDAV('Impossible de vérifier l’accès à l’entretien. Réessayez.')
       if (!confirme) {
         await this.degraderInterne(id, true)
         return { ok: false, raison: 'divergence' }
       }
-      return this.publierContenu(id, s, contenu, revisionPubliee, garantir)
+      return this.publierContenu(id, s, candidat, garantir)
     }
-    if (this.options.gardePseudos) {
+    if (this.options.gardePublication) {
       if (s.contenuPublie === null) throw new Error('La base publiée de l’entretien est indisponible. Aucun PUT envoyé.')
       return providerCorpus
-        ? this.options.gardePseudos.publierSousVerrou(contenu, s.contenuPublie, envoi, providerCorpus, cheminFichier)
-        : this.options.gardePseudos.publier(contenu, s.contenuPublie, envoi, cheminFichier, s.editionCooperative)
+        ? this.options.gardePublication.publierSousVerrou(contenu, s.contenuPublie, envoi, providerCorpus, cheminFichier)
+        : this.options.gardePublication.publier(contenu, s.contenuPublie, envoi, cheminFichier, s.editionCooperative)
     }
     return envoi(() => {})
   }
 
-  private async publierContenu(id: string, s: SessionInterne, contenu: string, revisionPubliee: number, garantir: () => void,
+  private async publierContenu(id: string, s: SessionInterne, candidat: CandidatPublication, garantir: () => void,
     nouvelleVersion = false): Promise<{ ok: boolean; raison?: string }> {
     const cheminFichier = CHEMIN_ENTRETIEN(id)
+    const { contenu } = candidat
     if (this.droitExpire(s)) {
       await this.degraderInterne(id)
       return { ok: false, raison: 'droit-expire' }
     }
-    if (this.options.gardePseudos && this.maintenant() + 60_000 >= s.droitValideJusqua) {
+    if (this.options.gardePublication && this.maintenant() + 60_000 >= s.droitValideJusqua) {
       return { ok: false, raison: 'La réservation va expirer. Réessayez dans un instant.' }
     }
-    if (!etagImportWebDAVFort(s.etagServeur)) throw new RefusAvantEnvoiPseudos('Impossible de vérifier la version en ligne. Rouvrez l’entretien.')
+    if (!etagWebDAVFort(s.etagServeur)) throw new RefusAvantEnvoiWebDAV('Impossible de vérifier la version en ligne. Rouvrez l’entretien.')
     garantir()
     try {
-      s.envoiIncertain = { contenu, revision: revisionPubliee }
+      s.envoiIncertain = candidat
       const nouveauEtag = await this.client.putTexte(
         cheminFichier,
         contenu,
         { ifMatch: s.etagServeur },
       )
       const etagFinal = nouveauEtag ?? await this.confirmerPublicationIncertaine(cheminFichier, contenu, s.etagServeur)
-      if (!etagImportWebDAVFort(etagFinal)) throw new Error('La publication reste à vérifier. Actualisez le corpus.')
-      this.miroir.noterEtagPublie(cheminFichier, etagFinal)
-      this.journal.noterBase(id, contenu, etagFinal)
-      s.etagServeur = etagFinal || null
-      s.contenuPublie = contenu
-      delete s.envoiIncertain
-      // Une écriture arrivée pendant le PUT porte une révision supérieure et
-      // reste donc sale pour la publication suivante.
-      s.revisionPubliee = Math.max(s.revisionPubliee, revisionPubliee)
-      s.dernierPubli = new Date().toISOString()
-      this.onPublication?.(id, s.dernierPubli)
+      if (!etagWebDAVFort(etagFinal)) throw new Error('La publication reste à vérifier. Actualisez le corpus.')
+      this.confirmerCandidat(id, s, candidat, etagFinal)
       return { ok: true }
     } catch (e) {
       if (e instanceof ErreurHttp && e.statut === 412) {
@@ -718,7 +723,7 @@ export class SessionsDEntretien {
         // Certains serveurs changent la version annoncée sans que le contenu change :
         // si le serveur porte toujours notre dernière publication, on renvoie sur sa version actuelle.
         const memeContenu = await this.comparerVersionServeur(id, s).catch(() => false)
-        if (memeContenu && !nouvelleVersion) return this.publierContenu(id, s, contenu, revisionPubliee, garantir, true)
+        if (memeContenu && !nouvelleVersion) return this.publierContenu(id, s, candidat, garantir, true)
         // Modifié ailleurs : la version locale est gardée et l'utilisateur choisira.
         if (s.conflitDistant) return { ok: false, raison: 'conflit-distant' }
         await this.degraderInterne(id, false, 'conflit')
@@ -731,16 +736,21 @@ export class SessionsDEntretien {
         s.etagServeur,
       )
       if (!etagConfirme) throw e
-      this.miroir.noterEtagPublie(cheminFichier, etagConfirme)
-      this.journal.noterBase(id, contenu, etagConfirme)
-      s.etagServeur = etagConfirme
-      s.contenuPublie = contenu
-      delete s.envoiIncertain
-      s.revisionPubliee = Math.max(s.revisionPubliee, revisionPubliee)
-      s.dernierPubli = new Date().toISOString()
-      this.onPublication?.(id, s.dernierPubli)
+      this.confirmerCandidat(id, s, candidat, etagConfirme)
       return { ok: true }
     }
+  }
+
+  /** Toute saisie arrivée pendant l’envoi reste à publier. */
+  private confirmerCandidat(id: string, s: SessionInterne, candidat: CandidatPublication, etag: string): void {
+    this.miroir.noterEtagPublie(CHEMIN_ENTRETIEN(id), etag)
+    this.journal.noterBase(id, candidat.contenu, etag)
+    s.etagServeur = etag
+    s.contenuPublie = candidat.contenu
+    delete s.envoiIncertain
+    s.revisionPubliee = Math.max(s.revisionPubliee, candidat.revision)
+    s.dernierPubli = new Date().toISOString()
+    this.onPublication?.(id, s.dernierPubli)
   }
 
   private async confirmerPublicationIncertaine(
@@ -750,7 +760,7 @@ export class SessionsDEntretien {
   ): Promise<string | null> {
     try {
       const { contenu, etag } = await this.client.getTexteAvecEtag(chemin)
-      return etagImportWebDAVFort(etag) && etag !== etagAvant && contenu === contenuTente ? etag : null
+      return etagWebDAVFort(etag) && etag !== etagAvant && contenu === contenuTente ? etag : null
     } catch {
       return null
     }
@@ -1086,20 +1096,7 @@ export class SessionsDEntretien {
   }
 
   private ecrireCopieRecuperation(id: string, brut: string): boolean {
-    try {
-      const fichier = join(this.miroir.dirLocal, 'sessions', `${id}.divergence-${this.identite().sessionId}.copie-${randomUUID()}.json`)
-      this.ecrireLocalFichier(fichier, brut)
-      return readFileSync(fichier, 'utf8') === brut
-    } catch { return false }
-  }
-
-  /** Une interruption entre la copie et le remplacement du miroir peut laisser les deux fichiers identiques. */
-  private copieDejaProtegee(id: string, brut: string): boolean {
-    return this.listerDivergences().some(copie => {
-      if (copie.id !== id) return false
-      try { return readFileSync(join(this.miroir.dirLocal, copie.chemin), 'utf8') === brut }
-      catch { return false }
-    })
+    return this.copies.proteger(id, this.identite().sessionId, brut)
   }
 
   /** Au démarrage, une réservation disparue ne doit pas faire disparaître le brouillon. */
@@ -1131,10 +1128,10 @@ export class SessionsDEntretien {
       const chemin = CHEMIN_ENTRETIEN(id)
       const fichier = join(this.miroir.dirLocal, chemin)
       const source = await this.client.getTexteAvecEtag(chemin)
-      if (!etagImportWebDAVFort(source.etag)) throw new Error('Impossible de vérifier l’entretien en ligne. Votre copie reste sur ce poste.')
+      if (!etagWebDAVFort(source.etag)) throw new Error('Impossible de vérifier l’entretien en ligne. Votre copie reste sur ce poste.')
       const brut = readFileSync(fichier, 'utf8')
       if (empreinteEdition(brut) !== trace.empreinte && !this.identiqueA(brut, source.contenu)
-        && !this.copieDejaProtegee(id, brut) && !this.ecrireCopieRecuperation(id, brut)) {
+        && !this.copies.contient(id, brut) && !this.ecrireCopieRecuperation(id, brut)) {
         throw new Error('Impossible de protéger la copie locale. Vérifiez l’espace disponible sur ce poste et réessayez.')
       }
       this.ecrireLocalFichier(fichier, source.contenu)
@@ -1154,94 +1151,13 @@ export class SessionsDEntretien {
     return [...this.sessions.keys()]
   }
 
-  /* ── Copies de DIVERGENCE (fusion assistée) ─────────────────────────────
-   *  Une rétrogradation (publication 412) met la copie locale de côté hors
-   *  serveur. Un id propre préserve les divergences successives d'une session.
-   *  Les anciens noms restent acceptés.
-   *  ───────────────────────────────────────────────────────────────────────*/
+  listerDivergences() { return this.copies.lister() }
+  lireDivergence(chemin: string) { return this.copies.lire(chemin) }
+  supprimerDivergence(chemin: string) { this.copies.supprimer(chemin) }
 
-  private readonly REGEX_DIVERGENCE =
-    /^sessions\/([^/]+)\.divergence-([^/]+?)(?:\.copie-([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}))?\.json$/i
-
-  /** Les copies de divergence de CE POSTE (toutes sessions confondues). */
-  listerDivergences(): { chemin: string; id: string; sessionId: string; date: string }[] {
-    const dossier = join(this.miroir.dirLocal, 'sessions')
-    try {
-      return readdirSync(dossier)
-        .map((nom) => this.REGEX_DIVERGENCE.exec(`sessions/${nom}`))
-        .filter((m): m is RegExpExecArray => !!m)
-        .map((m) => ({
-          chemin: m[0],
-          id: m[1],
-          sessionId: m[2],
-          date: statSync(join(this.miroir.dirLocal, m[0])).mtime.toISOString(),
-        }))
-        .sort((a, b) => (a.date < b.date ? -1 : 1))
-    } catch {
-      return [] // pas encore de dossier sessions : aucune divergence
-    }
-  }
-
-  /** Contenu d'une copie de divergence (null = absente/corrompue). Le chemin
-   *  est validé contre la convention ci-dessus — jamais de traversal. */
-  lireDivergence(chemin: string): EntretienFichier | null {
-    if (!this.REGEX_DIVERGENCE.test(chemin)) return null
-    try {
-      return JSON.parse(readFileSync(join(this.miroir.dirLocal, chemin), 'utf8')) as EntretienFichier
-    } catch {
-      return null
-    }
-  }
-
-  /** Jette une copie (choix explicite du dialogue — jamais automatique). */
-  supprimerDivergence(chemin: string): void {
-    if (!this.REGEX_DIVERGENCE.test(chemin)) return
-    try {
-      unlinkSync(join(this.miroir.dirLocal, chemin))
-    } catch (e) {
-      // Déjà partie : idempotent. Tout autre échec est signalé, pour que la copie ne revienne pas sans explication.
-      if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
-    }
-  }
-
-  /** Liste des verrous orphelins (crash sans libération) — matière du dialogue
-   *  « reprendre / abandonner ».
-   *  Variante B : un orphelin = verrou de NOTRE machine mais d'une AUTRE
-   *  session (sessionId aléatoire par lancement : un verrou n'est jamais
-   *  hérité) — détection par lecture des fichiers `verrous/`.
-   *  Variante A : le serveur n'enregistre ni machine ni session → détection
-   *  par le JOURNAL LOCAL des verrous tenus (tenu à jour à ouvrir/fermer),
-   *  croisé avec l'état réel du serveur (encore verrouillé ?).
-   */
+  /** Une édition interrompue est proposée à l’utilisateur, jamais héritée automatiquement. */
   async orphelins(): Promise<{ cheminVerrou: string; id: string; verrou: ContenuVerrou }[]> {
-    if (this.options.verrouNatif) return await this.orphelinsNatifs()
-    const out: { cheminVerrou: string; id: string; verrou: ContenuVerrou }[] = []
-    try {
-      const liste = await this.client.propfind('verrous')
-      for (const e of liste.filter((x) => !x.dossier && x.chemin.endsWith('.lock.json'))) {
-        try {
-          const chemin = `verrous/${e.chemin}`
-          const { contenu: brut, etag } = await this.client.getTexteAvecEtag(chemin)
-          // La prochaine actualisation des badges peut réutiliser cette lecture, jamais l’inverse.
-          if (etag) this.verrousPublicsLus.set(chemin, { etag, texte: brut })
-          if (estVerrouLibre(brut)) continue
-          const v = analyserContenu(brut)
-          if (!v) {
-            console.warn('[verrou] illisible, ignoré dans la liste des sessions interrompues :', e.chemin)
-            continue
-          }
-          if (v.nature === 'edition' && v.machineId === this.identite().machineId && v.sessionId !== this.identite().sessionId) {
-            const m = /^verrous\/(.+)\.lock\.json$/.exec(`verrous/${e.chemin}`)
-            if (m) out.push({ cheminVerrou: `verrous/${e.chemin}`, id: m[1], verrou: v })
-          }
-        } catch (erreur) {
-          console.warn('[verrou] illisible, ignoré dans la liste des sessions interrompues :', e.chemin, erreur)
-        }
-      }
-    } catch {
-      /* pas de dossier verrous : aucun orphelin */
-    }
-    return out
+    return this.options.verrouNatif ? this.orphelinsNatifs() : this.observationVerrous.editionsCooperativesInterrompues()
   }
 
   /** Relit une seule réservation proposée dans le dialogue de reprise.
@@ -1302,7 +1218,7 @@ export class SessionsDEntretien {
       const source = await this.client.getTexteAvecEtag(chemin)
       if (estVerrouLibre(source.contenu)) return null
       const verrou = analyserContenu(source.contenu)
-      if (!verrou || !etagImportWebDAVFort(source.etag)) throw new Error('Impossible de vérifier la réservation. Votre copie locale est conservée.')
+      if (!verrou || !etagWebDAVFort(source.etag)) throw new Error('Impossible de vérifier la réservation. Votre copie locale est conservée.')
       return { verrou, etag: source.etag }
     } catch (e) {
       if (e instanceof ErreurHttp && e.statut === 404) return null
@@ -1381,13 +1297,13 @@ export class SessionsDEntretien {
     const debut = this.maintenant()
     const source = await this.client.getTexteAvecEtag(chemin)
     const v = analyserContenu(source.contenu)
-    if (!etagImportWebDAVFort(source.etag) || v?.nature !== 'edition' || v.sessionId !== sessionId
+    if (!etagWebDAVFort(source.etag) || v?.nature !== 'edition' || v.sessionId !== sessionId
       || v.machineId !== this.identite().machineId || v.sessionId === this.identite().sessionId) {
       throw new Error('La réservation a changé. La copie locale reste sur ce poste.')
     }
     const texte = JSON.stringify({ ...v, refreshedAt: new Date(debut).toISOString() }, null, 2)
     const etag = await this.client.putTexte(chemin, texte, { ifMatch: source.etag })
-    if (!etagImportWebDAVFort(etag) || etag === source.etag || this.maintenant() < debut || this.maintenant() + 60_000 >= debut + v.ttl * 1000) {
+    if (!etagWebDAVFort(etag) || etag === source.etag || this.maintenant() < debut || this.maintenant() + 60_000 >= debut + v.ttl * 1000) {
       throw new Error('La réservation n’a pas pu être confirmée.')
     }
   }
@@ -1408,7 +1324,7 @@ export class SessionsDEntretien {
     if (edition?.repriseEnCours) return { ok: false, raison: 'Rouvrez le corpus pour vérifier la reprise interrompue.' }
     const base = await this.client.getTexteAvecEtag(cheminFichier)
     const etagActuel = base.etag
-    if (!etagImportWebDAVFort(etagActuel) || etagActuel !== this.miroir.etagDistant(cheminFichier)
+    if (!etagWebDAVFort(etagActuel) || etagActuel !== this.miroir.etagDistant(cheminFichier)
       || (!this.options.verrouNatif && (!edition || etagActuel !== edition.etag || empreinteEdition(base.contenu) !== edition.empreinte))) {
       return { ok: false, raison: 'divergence' }
     }
@@ -1417,13 +1333,13 @@ export class SessionsDEntretien {
       const envoi = async (garantir: () => void) => {
         if (edition && !this.options.verrouNatif) {
           try { await this.renouvelerOrphelin(cheminVerrou, edition.sessionId) }
-          catch { throw new RefusAvantEnvoiPseudos('Impossible de confirmer la réservation. Votre copie reste sur ce poste.') }
+          catch { throw new RefusAvantEnvoiWebDAV('Impossible de confirmer la réservation. Votre copie reste sur ce poste.') }
         }
         garantir()
         return this.client.putTexte(cheminFichier, contenu, { ifMatch: etagActuel })
       }
-      const nouveauEtag = this.options.gardePseudos
-        ? await this.options.gardePseudos.publier(contenu, base.contenu, envoi, cheminFichier)
+      const nouveauEtag = this.options.gardePublication
+        ? await this.options.gardePublication.publier(contenu, base.contenu, envoi, cheminFichier)
         : await envoi(() => {})
       const etagFinal = nouveauEtag ?? (await this.etagServeurDe(cheminFichier)) ?? ''
       if (etagFinal) this.miroir.noterEtagPublie(cheminFichier, etagFinal)
@@ -1460,7 +1376,7 @@ export class SessionsDEntretien {
       const lu = await this.client.getTexteAvecEtag(cheminVerrou)
       const verrou = analyserContenu(lu.contenu)
       const trace = this.journal.lire()[idDe(cheminVerrou) ?? '']
-      if (!etagImportWebDAVFort(lu.etag) || verrou?.nature !== 'edition' || verrou.machineId !== this.identite().machineId
+      if (!etagWebDAVFort(lu.etag) || verrou?.nature !== 'edition' || verrou.machineId !== this.identite().machineId
         || verrou.sessionId === this.identite().sessionId || !trace || typeof trace === 'string' || trace.sessionId !== verrou.sessionId) {
         throw new Error('La réservation ne peut plus être libérée par ce poste. Actualisez le corpus pour vérifier sa situation.')
       }
@@ -1481,70 +1397,6 @@ export class SessionsDEntretien {
     const nom = cheminRelatif.slice(cheminRelatif.lastIndexOf('/') + 1)
     const entree = (await this.client.propfind(dossier)).find((e) => e.chemin === nom)
     return entree?.etag ?? null
-  }
-
-  /** État PUBLIC des fichiers verrou vus au pull (badges fiables) :
-   *  chaque verrou est lu et décodé ; ceux de NOTRE propre session sont omis
-   *  (on édite ces entretiens soi-même — un badge n'apporte rien). Un fichier
-   *  illisible → contenu null (badge omis, jamais deviné).
-   */
-  async etatVerrousPublics(
-    chemins: { chemin: string; etag: string | null }[],
-  ): Promise<EntreeVerrouPublic[]> {
-    const notreSession = this.identite().sessionId
-    const out: EntreeVerrouPublic[] = []
-    for (const { chemin, etag } of chemins) {
-      let contenu: EntreeVerrouPublic['contenu'] = null
-      // Les fichiers de réservation restent en place une fois libres : une version déjà lue n'est pas relue.
-      const connu = etag ? this.verrousPublicsLus.get(chemin) : undefined
-      let texte: string
-      if (connu && connu.etag === etag) texte = connu.texte
-      else {
-        const lu = await this.client.getTexteAvecEtag(chemin)
-        texte = lu.contenu
-        if (lu.etag) this.verrousPublicsLus.set(chemin, { etag: lu.etag, texte })
-        else this.verrousPublicsLus.delete(chemin)
-      }
-      if (estVerrouLibre(texte)) continue
-      const v = analyserContenu(texte)
-      if (v && v.sessionId !== notreSession) contenu = this.reservationPublique(v)
-      out.push({ chemin, etag, contenu })
-    }
-    return out
-  }
-
-  /** Badges files_lock : le PROPFIND sur `entretiens/`
-   *  donne l'état « tenu par X » SUR LES FICHIERS DE DONNÉES EUX-MÊMES — pas
-   *  de dossier `verrous/` à scanner. Une seule requête pour tout le corpus.
-   *  Les entretiens dont NOUS tenons la session sont omis (on ne se badge pas
-   *  soi-même) ; les autres verrous du même utilisateur (autre session/poste)
-   *  restent affichés — c'est une information vraie.
-   */
-  async etatVerrousPublicsNatifs(): Promise<ResultatObservationVerrous> {
-    const tenus = new Set(this.idsTenus())
-    let carte: Record<string, import('../webdav/client').EtatVerrouNatif>
-    try {
-      carte = await this.client.etatsVerrouxDossier('entretiens')
-    } catch {
-      // Serveur injoignable : badges absents ce cycle, jamais devinés.
-      return { entrees: [], indisponible: true }
-    }
-    const entrees: EntreeVerrouPublic[] = []
-    for (const [nom, e] of Object.entries(carte)) {
-      if (!e.verrouille) continue
-      const id = nom.replace(/\.json$/, '')
-      if (tenus.has(id)) continue
-      entrees.push({
-        chemin: `entretiens/${nom}`,
-        etag: null,
-        contenu: {
-          userId: e.owner || this.identite().userId,
-          machineId: '',
-          acquiredAt: e.time ? new Date(e.time * 1000).toISOString() : new Date().toISOString(),
-        },
-      })
-    }
-    return { entrees, indisponible: false }
   }
 
   /** Écriture locale atomique d'un contenu serveur fraîchement tiré. */

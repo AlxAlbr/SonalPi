@@ -3,7 +3,7 @@ import { FORMAT_VERSION, type CorpusFichier } from '../../shared/format'
 import { preparerRetraitVarianteAnon, type BilanRetraitVarianteAnon, type DemandeRetraitVarianteAnon } from '../../shared/corpus/retraitVarianteAnon'
 import { lireBarriereRetraitVarianteAnon, type BarriereRetraitVarianteAnon } from '../../shared/corpus/barriereRetraitVarianteAnon'
 import { empreinteCorrespondance } from '../tablesCorrespondance'
-import { etagImportWebDAVFort, idImportWebDAVSain } from './journalCorrespondancesWebDAV'
+import { etagWebDAVFort, idWebDAVSain } from '../webdav/validation'
 
 export interface CibleRetraitVarianteWebDAV {
   id: string; avant: string; apres: string; bilan: BilanRetraitVarianteAnon
@@ -17,7 +17,7 @@ export interface LotRetraitVarianteWebDAV {
   corpusAvant: CorpusFichier; barriereConfirmee: boolean; varianteRetiree: boolean; miroirComplet: boolean
   cibles: CibleRetraitVarianteWebDAV[]; nouvellesCibles: string[]; motif?: string; envoi?: EnvoiRetraitVarianteWebDAV
 }
-const idSain = (s: unknown): s is string => typeof s === 'string' && idImportWebDAVSain(s) && !!s.trim() && !/[\r\n]/.test(s)
+const idSain = (s: unknown): s is string => typeof s === 'string' && idWebDAVSain(s) && !!s.trim() && !/[\r\n]/.test(s)
 const idsSains = (s: unknown): s is string[] => Array.isArray(s) && s.every(idSain) && new Set(s).size === s.length
 export const egauxRetraitVarianteWebDAV = (a: unknown, b: unknown) => a === undefined || b === undefined ? a === b : empreinteCorrespondance(a) === empreinteCorrespondance(b)
 export const barriereRetraitVarianteWebDAV = (j: LotRetraitVarianteWebDAV): BarriereRetraitVarianteAnon => ({
@@ -56,7 +56,7 @@ export class JournalRetraitVarianteAnonWebDAV extends JournalRetraitWebDAV<LotRe
     if (j.varianteRetiree && (!j.barriereConfirmee || j.envoi || j.nouvellesCibles.length || j.cibles.some((c) => c.etat === 'a-faire'))) throw new Error('Clôture de retrait invalide.')
     const e = j.envoi
     if (!e) return
-    if (j.varianteRetiree || !['barriere', 'entretien', 'retrait'].includes(e.phase) || !etagImportWebDAVFort(e.etagAvant)
+    if (j.varianteRetiree || !['barriere', 'entretien', 'retrait'].includes(e.phase) || !etagWebDAVFort(e.etagAvant)
       || typeof e.avant !== 'string' || typeof e.apres !== 'string' || e.avant === e.apres) throw new Error('Intention de retrait invalide.')
     if (e.phase === 'entretien') {
       const c = j.cibles.find((c) => `entretiens/${c.id}.json` === e.chemin)

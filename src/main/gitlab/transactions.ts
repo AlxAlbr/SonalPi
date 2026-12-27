@@ -873,7 +873,7 @@ export class TransactionsGitLab {
         const frais = await this.lireBase(this.branche)
         const operationId = this.nouvelleOperation()
         const plan = preparerDefinitions(frais.fichier.contenu, preparer).valeur
-        verifierReferencesDefinitions(plan.entretien, plan.corpusApres, { ...plan.entretien, annotations: [] })
+        verifierReferencesDefinitions(plan.entretien, plan.corpusApres, { annotations: [] })
         const resultat = await this.options.publication.publierSousDroit({
           operationId,
           nature: 'transaction-corpus',

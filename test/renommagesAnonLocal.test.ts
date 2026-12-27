@@ -6,7 +6,7 @@ import { CorpusStore } from '../src/main/corpusStore'
 import { RenommagesAnon } from '../src/main/renommagesAnon'
 import { fixtureRenommageAnon } from './fixtures/renommageAnon'
 import type { CorpusFichier, EntretienFichier } from '../src/shared/format'
-import { exigerGeste, matriceCapacites } from '../src/main/gitlab/politiqueGestes'
+import { exigerGeste, matriceCapacites } from '../src/main/politiqueGestes'
 
 const injection = vi.hoisted(() => ({ destination: '' }))
 vi.mock('node:fs', async (original) => {

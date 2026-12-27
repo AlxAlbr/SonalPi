@@ -1,5 +1,5 @@
 import { exigerAbsenceDissociationWebDAV } from '../../shared/corpus/barriereDissociationWebDAV'
-import { GardePseudosWebDAV, RefusAvantEnvoiPseudos } from './gardePseudosWebDAV'
+import { GardePublicationWebDAV, RefusAvantEnvoiWebDAV } from './gardePublicationWebDAV'
 import { randomUUID } from 'node:crypto'
 import type { ClientWebDAV } from '../webdav/client'
 import { ErreurHttp } from '../webdav/client'
@@ -20,7 +20,7 @@ interface Dependances {
   client: ClientWebDAV
   apercus: ApercusThemesWebDAV
   dirLocal: string
-  gardePseudos: GardePseudosWebDAV
+  gardePublication: GardePublicationWebDAV
   adapter: (avant: EntretienFichier) => EntretienFichier
   miroir: (chemin: string, contenu: string, etag: string | null) => void
   verrouCorpus: () => VerrouCourt
@@ -52,7 +52,7 @@ export class OperationsThemesWebDAV {
   }
 
   publicationDuLotSeule(operationId: string): boolean {
-    const garde = this.deps.gardePseudos.lireEnvoi()
+    const garde = this.deps.gardePublication.lireEnvoi()
     if (!garde) return true
     const j = this.journal.lire()
     return j?.operationId === operationId && j.publication?.chemin === garde.chemin && j.publication.contenu === garde.contenu
@@ -208,7 +208,7 @@ export class OperationsThemesWebDAV {
       if (!p) return this.resultat(j)
       if (p.entretien) {
         this.exigerSansSession(p.entretien.id)
-        await this.deps.gardePseudos.reconcilier()
+        await this.deps.gardePublication.reconcilier()
       }
       const verrou = p.entretien ? this.deps.verrouEntretien(p.entretien.id) : this.deps.verrouCorpus()
       await this.avecVerrou(verrou, async () => {
@@ -320,7 +320,7 @@ export class OperationsThemesWebDAV {
     }
     let etagFinal: string | null, envoiCommence = false
     const envoyer = (garantirCorpus: () => void = () => {}) => {
-      try { garantirCorpus(); garantir() } catch (e) { throw new RefusAvantEnvoiPseudos(message(e)) }
+      try { garantirCorpus(); garantir() } catch (e) { throw new RefusAvantEnvoiWebDAV(message(e)) }
       envoiCommence = true
       return this.deps.client.putTexte(publication.chemin, publication.contenu, { ifMatch: source.etag })
     }
@@ -329,12 +329,12 @@ export class OperationsThemesWebDAV {
         const avant = await this.lire(publication.chemin)
         // Nextcloud peut conserver la même version pour deux contenus de même taille dans la même seconde.
         if (avant.etag !== source.etag || avant.contenu !== source.contenu) {
-          throw new RefusAvantEnvoiPseudos('L’entretien a changé depuis l’aperçu. Vérifiez à nouveau les passages.')
+          throw new RefusAvantEnvoiWebDAV('L’entretien a changé depuis l’aperçu. Vérifiez à nouveau les passages.')
         }
-        etagFinal = await this.deps.gardePseudos.publier(publication.contenu, avant.contenu, envoyer, publication.chemin)
+        etagFinal = await this.deps.gardePublication.publier(publication.contenu, avant.contenu, envoyer, publication.chemin)
       } else etagFinal = await envoyer()
     } catch (e) {
-      if (!envoiCommence || e instanceof RefusAvantEnvoiPseudos || (e instanceof ErreurHttp && [400, 401, 403, 404, 409, 412, 413, 423].includes(e.statut))) {
+      if (!envoiCommence || e instanceof RefusAvantEnvoiWebDAV || (e instanceof ErreurHttp && [400, 401, 403, 404, 409, 412, 413, 423].includes(e.statut))) {
         delete j.publication
         this.journal.ecrire(j)
         throw e
@@ -343,7 +343,7 @@ export class OperationsThemesWebDAV {
         const relu = await this.lire(publication.chemin)
         if (relu.contenu !== publication.contenu) throw new PublicationInconnue('La réponse du PUT est inconnue.')
         etagFinal = relu.etag
-        if (publication.entretien) await this.deps.gardePseudos.reconcilier()
+        if (publication.entretien) await this.deps.gardePublication.reconcilier()
       } catch {
         throw new PublicationInconnue(`Publication à réconcilier, sans rejeu : ${message(e)}`)
       }

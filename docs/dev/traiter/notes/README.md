@@ -11,7 +11,7 @@ notes sans en devenir propriétaire.
 | Catégorie de note | `corpus.crp.categoriesNote` | Définition partagée : identifiant, nom et couleur. |
 | Note | `EntretienFichier.notes` | Contenu, catégorie, statut, dates et ordre manuel. |
 | Lien vers un commentaire | `data-liens` dans le corps de la note | Références aux annotations de commentaire du même entretien. |
-| Locuteurs concernés | `Note.locuteurIds` | Zéro, un ou plusieurs identifiants stables de locuteurs de cet entretien. |
+| Locuteurs concernés | `Note.participationIds` | Zéro, un ou plusieurs identifiants stables de participations de cet entretien. |
 | Inventaire corpus | Rien | Projection transversale des notes et résolution de leurs commentaires. |
 
 Les catégories de notes sont indépendantes des thèmes du codebook. Les quatre
@@ -27,13 +27,13 @@ un nouvel identifiant.
 - `date`, facultative, distincte des dates techniques ;
 - `statut` : `prive` ou `public` ; une note nouvelle est privée ;
 - `corps` : HTML restreint et nettoyé ;
-- `locuteurIds`, facultatif ; une liste vide désigne une note générale ;
+- `participationIds`, facultatif ; une liste vide désigne une note générale ;
 - `rang` : ordre manuel dans l’entretien ;
 - `creeLe` et `modifieLe`, ce dernier pouvant être nul.
 
 Les anciens fichiers sans notes donnent une liste vide. La normalisation
 complète les champs absents, retient le statut privé sauf mention explicite
-`public` et déduplique les identifiants de locuteurs. Elle ne remplace pas le
+`public` et déduplique les identifiants de participations. Elle ne remplace pas le
 nettoyage HTML, effectué dans le renderer.
 
 ## Ce qui fait foi
@@ -41,7 +41,7 @@ nettoyage HTML, effectué dans le renderer.
 1. Le contenu reste dans l’entretien, jamais dans `corpus.crp`.
 2. Renommer ou recolorer une catégorie ne réécrit pas les notes.
 3. Les commentaires et leurs libellés affichés ne sont pas copiés dans la note.
-4. Les personnes agrègent les notes de leurs locuteurs sans les déplacer.
+4. Les identités communes agrègent les notes des participations associées sans les déplacer.
 5. `statut` règle notamment l’inclusion dans les exports de transcription ; ce
    n’est pas un droit d’accès par utilisateur ni un chiffrement.
 6. Les notes sont des champs libres : la pseudonymisation du texte ne nettoie

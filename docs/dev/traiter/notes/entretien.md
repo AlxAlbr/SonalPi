@@ -63,13 +63,13 @@ pour la résolution des libellés et des temps audio.
 
 ## Désigner les locuteurs concernés
 
-`locuteurIds` contient les identifiants opaques `Locuteur.id`, pas les index
-numériques utilisés par les paragraphes. Une note peut viser plusieurs
-locuteurs, sans dupliquer son corps.
+`participationIds` contient les identifiants `ParticipationLocuteur.id` du même
+entretien, ni les index des paragraphes ni les identifiants communs du corpus.
+Une note peut concerner plusieurs participations sans dupliquer son corps.
 
-Supprimer un locuteur retire son identifiant des notes de l’entretien. Délier
-un locuteur d’une personne ne supprime aucune note : seule leur agrégation dans
-la fiche de personne change.
+Supprimer une participation retire son identifiant des notes de l’entretien.
+La dissocier d’une identité commune conserve ces liens locaux : seule
+l’agrégation des notes dans la fiche de l’identité change.
 
 ## Lecture seule et tests
 

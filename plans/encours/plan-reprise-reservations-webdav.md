@@ -138,7 +138,7 @@ Repères principaux :
 - `src/main/distant/sessions.ts` : droit temporaire, journal local,
   récupération, copies de divergence et publication ;
 - `src/main/distant/contexte.ts` : exclusions du tirage et assemblage ;
-- `src/main/distant/gardePseudosWebDAV.ts` : coordination des publications
+- `src/main/distant/gardePublicationWebDAV.ts` : coordination des publications
   avec les définitions et traitement des envois incertains ;
 - `src/main/webdav/client.ts` : conditions d’écriture, réessais et versions
   identiques après des écritures rapprochées ;
@@ -277,7 +277,7 @@ n’est pas compatible avec la promesse de reprise exclusive.
 Objectifs de qualification pour une éventuelle reprise concurrente, non
 couverte par l’hypothèse d’un seul poste actif :
 
-1. **Coordination des publications.** Étudier en priorité `GardePseudosWebDAV` :
+1. **Coordination des publications.** Étudier en priorité `GardePublicationWebDAV` :
    elle coordonne déjà les envois avec les définitions et conserve une intention
    locale en cas d’incertitude. Vérifier ce que B peut réellement constater
    depuis un autre poste. Étudier une coordination brève entre reprise et

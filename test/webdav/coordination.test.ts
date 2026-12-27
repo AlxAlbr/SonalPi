@@ -1,5 +1,5 @@
-import { describe, expect, test, vi } from 'vitest'
-import { mkdtempSync } from 'node:fs'
+import { describe, expect, onTestFinished, test, vi } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ClientWebDAV } from '../../src/main/webdav/client'
@@ -8,21 +8,17 @@ import { ObservationVerrousWebDAV } from '../../src/main/distant/observationVerr
 import { SessionsDEntretien } from '../../src/main/distant/sessions'
 import { ServeurWebDAVMemoire } from './serveurWebdavMemoire'
 
+const identite = () => ({ userId: 'max', machineId: 'poste-max', sessionId: 'session-max' })
+
 function banc(maintenant = () => Date.parse('2026-01-02T00:00:00Z')) {
   const serveur = new ServeurWebDAVMemoire()
   const client = new ClientWebDAV(
     { baseUrl: serveur.baseUrl, identifiants: serveur.identifiants },
     serveur.fetch,
   )
-  const miroir = new MiroirWebDAV(
-    client,
-    mkdtempSync(join(tmpdir(), 'sonal-observation-verrous-')),
-  )
-  const sessions = new SessionsDEntretien(client, miroir, () => ({
-    userId: 'max',
-    machineId: 'poste-max',
-    sessionId: 'session-max',
-  }), undefined, undefined, { maintenant })
+  const dir = mkdtempSync(join(tmpdir(), 'sonal-observation-verrous-'))
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }))
+  const sessions = new SessionsDEntretien(client, new MiroirWebDAV(client, dir), identite, undefined, undefined, { maintenant })
   return { serveur, client, sessions }
 }
 
@@ -37,9 +33,7 @@ describe('observation de la coordination WebDAV', () => {
       refreshedAt: '2026-01-01T10:00:00.000Z',
       ttl: 3600,
     }))
-    const observation = new ObservationVerrousWebDAV(b.client, b.sessions, false)
-
-    await expect(observation.observerVerrous()).resolves.toEqual({
+    await expect(b.sessions.observationVerrous.observerVerrous()).resolves.toEqual({
       indisponible: false,
       entrees: [{
         chemin: 'verrous/e1.lock.json',
@@ -59,20 +53,38 @@ describe('observation de la coordination WebDAV', () => {
     const b = banc(() => heure)
     const date = new Date(heure).toISOString()
     b.serveur.poser('verrous/e1.lock.json', JSON.stringify({ userId: 'max', machineId: 'autre', sessionId: 'autre', acquiredAt: date, refreshedAt: date, ttl: 300 }))
-    const observation = new ObservationVerrousWebDAV(b.client, b.sessions, false)
+    const observation = b.sessions.observationVerrous
     const get = vi.spyOn(b.client, 'getTexteAvecEtag')
     await b.sessions.orphelins()
     expect((await observation.observerVerrous()).entrees[0].contenu?.perime).toBe(false)
     heure += 420_001
     expect((await observation.observerVerrous()).entrees[0].contenu?.perime).toBe(true)
     expect(get).toHaveBeenCalledTimes(1)
+    // La recherche d’une édition interrompue relit le serveur même si le badge est connu.
+    await b.sessions.orphelins()
+    expect(get).toHaveBeenCalledTimes(2)
+  })
+
+  test('en natif, seule notre édition est masquée, pas les autres postes du même compte', async () => {
+    const client = new ServeurWebDAVMemoire().client()
+    const etat = { verrouille: true, owner: 'max', displayname: 'Max', time: 1000, timeout: 300 }
+    const lire = vi.spyOn(client, 'etatsVerrouxDossier').mockResolvedValue({
+      'ici.json': etat, 'ailleurs.json': etat, 'libre.json': { ...etat, verrouille: false },
+    })
+    const observation = new ObservationVerrousWebDAV(client, { identite, idsTenus: () => ['ici'], verrouNatif: true })
+    expect(await observation.observerVerrous()).toEqual({
+      indisponible: false,
+      entrees: [{ chemin: 'entretiens/ailleurs.json', etag: null,
+        contenu: { userId: 'max', machineId: '', acquiredAt: new Date(1000000).toISOString() } }],
+    })
+    expect(lire).toHaveBeenCalledExactlyOnceWith('entretiens')
+    lire.mockRejectedValueOnce(new Error('Hors ligne'))
+    expect(await observation.observerVerrous()).toEqual({ entrees: [], indisponible: true })
   })
 
   test('un dossier de verrous absent signifie qu’aucun verrou coopératif n’est observé', async () => {
     const b = banc()
-    const observation = new ObservationVerrousWebDAV(b.client, b.sessions, false)
-
-    await expect(observation.observerVerrous()).resolves.toEqual({
+    await expect(b.sessions.observationVerrous.observerVerrous()).resolves.toEqual({
       entrees: [],
       indisponible: false,
     })
@@ -91,9 +103,7 @@ describe('observation de la coordination WebDAV', () => {
           : serveur.fetch(requete, init)
       },
     )
-    const miroir = new MiroirWebDAV(client, mkdtempSync(join(tmpdir(), 'sonal-observation-')))
-    const sessions = new SessionsDEntretien(client, miroir, () => ({ userId: 'max', machineId: 'poste-max', sessionId: 'session-max' }))
-    await expect(new ObservationVerrousWebDAV(client, sessions, false).observerVerrous())
+    await expect(new ObservationVerrousWebDAV(client, { identite, idsTenus: () => [] }).observerVerrous())
       .resolves.toEqual({ entrees: [], indisponible: true })
   })
 
@@ -108,7 +118,7 @@ describe('observation de la coordination WebDAV', () => {
           : serveur.fetch(requete, init)
       },
     )
-    await expect(new ObservationVerrousWebDAV(client, banc().sessions, false).observerVerrous())
+    await expect(new ObservationVerrousWebDAV(client, { identite, idsTenus: () => [] }).observerVerrous())
       .resolves.toEqual({ entrees: [], indisponible: true })
   })
 })

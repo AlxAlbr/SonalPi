@@ -9,7 +9,7 @@ import {
   preparerContexteGitLabLectureSeule,
 } from '../../src/main/gitlab/contexte'
 import { PublieurGitLab } from '../../src/main/gitlab/publication'
-import { PORTEEES_OVERTES_GITLAB } from '../../src/main/gitlab/politiqueGestes'
+import { PORTEEES_OVERTES_GITLAB } from '../../src/main/politiqueGestes'
 import { SessionGitLab } from '../../src/main/gitlab/session'
 import { StockageLocalEntretienGitLab } from '../../src/main/gitlab/stockageSession'
 import { CorpusStore } from '../../src/main/corpusStore'

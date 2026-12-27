@@ -2,7 +2,7 @@
 import { afterEach, expect, test, vi } from 'vitest'
 import { createApp, h, type App } from 'vue'
 import TableReglesAnon from '../src/renderer/components/traiter/corpus/TableReglesAnon.vue'
-import { matriceCapacites } from '../src/main/gitlab/politiqueGestes'
+import { matriceCapacites } from '../src/main/politiqueGestes'
 
 const apps: App[] = []
 afterEach(() => { apps.splice(0).forEach((app) => app.unmount()); document.body.replaceChildren() })

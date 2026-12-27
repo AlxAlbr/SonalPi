@@ -12,7 +12,8 @@ import { appliquerImportCorrespondances, type SuiviImportCorrespondances } from 
 import { appliquerCorrespondancesEntretiens } from '../../shared/corpus/importCorrespondancesEntretiens'
 import type { InstantaneOperationTheme } from '../operationsThemes'
 import { empreinteCorrespondance, type TablesCorrespondance } from '../tablesCorrespondance'
-import { JournalCorrespondancesWebDAV, etagImportWebDAVFort, idImportWebDAVSain, type JournalImportWebDAV, type FichierImportWebDAV } from './journalCorrespondancesWebDAV'
+import { etagWebDAVFort, idWebDAVSain } from '../webdav/validation'
+import { JournalCorrespondancesWebDAV, type JournalImportWebDAV, type FichierImportWebDAV } from './journalCorrespondancesWebDAV'
 
 type Preparation = ReturnType<TablesCorrespondance['consommerImport']>
 type Verrou = { provider: VerrouProvider; chemin: string }
@@ -75,7 +76,7 @@ export class CorrespondancesWebDAV {
     for (const [id, membre] of Object.entries(corpus.membership)) {
       const titre = typeof membre?.titre === 'string' ? membre.titre : id
       try {
-        if (!idImportWebDAVSain(id)) throw new Error('Identifiant d’entretien invalide.')
+        if (!idWebDAVSain(id)) throw new Error('Identifiant d’entretien invalide.')
         const lecture = bilan.retrouver(id) ?? await this.lire(`entretiens/${id}.json`, true)
         octets += Buffer.byteLength(lecture.contenu)
         if (octets > 32 * 1024 * 1024) throw new LimiteInventaire('L’inventaire des correspondances dépasse 32 Mio.')
@@ -100,7 +101,7 @@ export class CorrespondancesWebDAV {
     const cibles = new Map(preparation.cibles.map((c) => [c.id, c]))
     const ids = [...new Set(preparation.choixCibles.map((c) => {
       const cible = cibles.get(c.cibleId)
-      if (!cible || !idImportWebDAVSain(cible.entretienId)) throw new Error('Cible inconnue ou invalide. Recalculez l’aperçu.')
+      if (!cible || !idWebDAVSain(cible.entretienId)) throw new Error('Cible inconnue ou invalide. Recalculez l’aperçu.')
       return cible.entretienId
     }))].sort()
     if (!ids.length || ids.length > MAX_ENTRETIENS_IMPORT_WEBDAV) throw new Error(`Sélectionnez de 1 à ${MAX_ENTRETIENS_IMPORT_WEBDAV} entretiens pour cet import WebDAV.`)
@@ -227,7 +228,7 @@ export class CorrespondancesWebDAV {
           if (relu.contenu !== f.apres) throw new Error('Publication indéterminée ; aucun nouvel envoi.')
           etag = relu.etag
         }
-        if (!etagImportWebDAVFort(etag)) {
+        if (!etagWebDAVFort(etag)) {
           const relu = await this.lire(f.chemin)
           if (relu.contenu !== f.apres) throw new Error('Publication non confirmée.')
           etag = relu.etag
@@ -275,7 +276,7 @@ export class CorrespondancesWebDAV {
   }
   private async lire(chemin: string, dater = false): Promise<SourceBilanWebDAV> {
     const lecture = await this.deps.client.getTexteAvecEtag(chemin, dater)
-    if (!etagImportWebDAVFort(lecture.etag)) throw new Error('Le serveur ne fournit pas d’ETag fort : import refusé.')
+    if (!etagWebDAVFort(lecture.etag)) throw new Error('Le serveur ne fournit pas d’ETag fort : import refusé.')
     return { contenu: lecture.contenu, etag: lecture.etag, dateStable: lecture.dateStable }
   }
   private decoderCorpus(contenu: string): CorpusFichier {

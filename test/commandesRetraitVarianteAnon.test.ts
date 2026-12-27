@@ -2,7 +2,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { CommandesRetraitVarianteAnon } from '../src/main/commandesRetraitVarianteAnon'
 import { ContexteGitLab } from '../src/main/gitlab/contexte'
 import { ContexteCorpusDistant } from '../src/main/distant/contexte'
-import { PORTEEES_OVERTES_GITLAB, PORTEES_OUVERTES_WEBDAV, type FournisseurCorpus } from '../src/main/gitlab/politiqueGestes'
+import { PORTEEES_OVERTES_GITLAB, PORTEES_OUVERTES_WEBDAV, type FournisseurCorpus } from '../src/main/politiqueGestes'
 import { fixtureRetraitVarianteAnon } from './fixtures/retraitVarianteAnon'
 import { inventorierRetraitVarianteAnon, type ApercuRetraitVarianteAnon } from '../src/shared/corpus/retraitVarianteAnon'
 

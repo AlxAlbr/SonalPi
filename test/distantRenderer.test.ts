@@ -4,7 +4,7 @@ import {
   useDistantCorpus,
   verifierTriContenu,
 } from '../src/renderer/composables/corpus/useDistantCorpus'
-import { matriceCapacites } from '../src/main/gitlab/politiqueGestes'
+import { matriceCapacites } from '../src/main/politiqueGestes'
 import { suspendreTirageAutomatique, tirageAutomatiqueSuspendu } from '../src/renderer/tirageAutomatique'
 import type { ProgressionMiroir, ProgressionTransfert, ResultatTiragePublic } from '../src/shared/distant'
 import { avecAttenteOuverture, progressionOuverture } from '../src/renderer/attente'

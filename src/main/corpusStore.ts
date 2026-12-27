@@ -733,9 +733,8 @@ export class CorpusStore {
     return lecture
   }
 
-  /** Écrit un entretien (atomique + rotation `.bak` si 1re écriture de session)
-   *  et met à jour le lastModified du membership.
-   *  Les données à écrire viennent de la classe PayloadEntretien (shared/format.ts). */
+  /** Date et remplace le fichier d’entretien sans réécrire le catalogue.
+   *  La première écriture de la session conserve une sauvegarde. */
   ecrireEntretien(id: string, payload: PayloadEntretien): string {
     return this.enregistrerEntretien(id, payload, this.nomsGlobauxSession.get(id))
   }
@@ -776,10 +775,6 @@ export class CorpusStore {
     // Sécurité : l'invariant « muté uniquement via assignerAudio » est visé.
     this.invaliderRefsAudio()
 
-    // Le membership n'est PAS réécrit ici.
-    // En distant, écrire corpus.crp à chaque autosave imposerait de prendre aussi le verrou corpus à chaque fermeture d'entretien.
-    // Il n'est écrit que par création, import, renommage ou suppression.
-    // Le `lastModified` affiché est dérivé du fichier entretien lui-même.
     return now
   }
 

@@ -6,7 +6,7 @@ import { describe, expect, test } from 'vitest'
 import { ClientWebDAV, type ImplementationFetch } from '../../src/main/webdav/client'
 import { ProviderFilesLock } from '../../src/main/verrous/providerFilesLock'
 import { ProviderPutConditionnel } from '../../src/main/verrous/providerPutConditionnel'
-import { GardePseudosWebDAV } from '../../src/main/distant/gardePseudosWebDAV'
+import { GardePublicationWebDAV } from '../../src/main/distant/gardePublicationWebDAV'
 import { fixtureRetraitVarianteAnon } from '../fixtures/retraitVarianteAnon'
 import { serviceRetraitVarianteWebDAV } from '../fixtures/retraitVarianteAnonWebDAV'
 import type { EntretienFichier } from '../../src/shared/format'
@@ -70,7 +70,7 @@ for (const port of [8080, 8081]) {
         const r = await b.service.appliquer(b.preparation.token, true), acquis = await b.origin.getTexte('entretiens/e1.json')
         expect(r).toMatchObject({ statut: 'partiel', annotations: 3 })
         const identite = { userId: 'olivier', machineId: 'tiers', sessionId: `garde-${randomUUID()}` }
-        const garde = new GardePseudosWebDAV(b.tiers, () => identite, b.dir)
+        const garde = new GardePublicationWebDAV(b.tiers, () => identite, b.dir)
         const ancien = b.f.sources[1].data
         await expect(garde.publier(JSON.stringify(ancien), JSON.stringify(ancien), async () => 'interdit', 'entretiens/e2.json')).rejects.toThrow('en cours de retrait')
         const s = await b.tiers.getTexteAvecEtag('entretiens/e3.json'), e = JSON.parse(s.contenu) as EntretienFichier

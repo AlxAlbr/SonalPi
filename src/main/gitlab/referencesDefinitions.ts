@@ -1,17 +1,17 @@
 import { lireBarriereRetraitVarianteAnon, memeVarianteAnon } from '../../shared/corpus/barriereRetraitVarianteAnon'
 import { verifierReferencesLocuteurs } from '../../shared/corpus/identitesLocuteurs'
-import { normaliserCategoriesNote } from '../../shared/entretien/notes'
+import {
+  ReferencesDefinitionsInvalidesError,
+  type BaseReferences,
+  verifierPseudoMemorise,
+  verifierReferenceRegle,
+  verifierUsagesDefinitions,
+} from '../../shared/corpus/referencesDefinitions'
 import { verifierChoixPseudosAnon } from '../../shared/corpus/choixPseudosAnon'
 import { exigerAbsenceSuppressionAnon, lireBarriereSuppressionAnon } from '../../shared/corpus/barriereSuppressionAnon'
 import { versionSupportee, type CorpusFichier, type EntretienFichier } from '../../shared/format'
 
-/** Refus d’une publication incompatible avec les définitions courantes. */
-export class ReferencesDefinitionsInvalidesError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'ReferencesDefinitionsInvalidesError'
-  }
-}
+export { ReferencesDefinitionsInvalidesError }
 
 /** Les mutations concurrentes du corpus ne peuvent retirer ni altérer une barrière publiée. */
 export function exigerAbsenceDissociationGitLab(corpus: CorpusFichier): void {
@@ -23,7 +23,7 @@ export function exigerAbsenceDissociationGitLab(corpus: CorpusFichier): void {
 export function verifierReferencesDefinitions(
   entretien: EntretienFichier,
   corpus: CorpusFichier,
-  avant?: EntretienFichier,
+  avant?: BaseReferences,
 ): void {
   if (!versionSupportee(entretien.formatVersion)) {
     throw new ReferencesDefinitionsInvalidesError(
@@ -58,34 +58,14 @@ export function verifierReferencesDefinitions(
     if (retrait && annotation.regle === retrait.regleId && typeof annotation.pseudo === 'string' && memeVarianteAnon(annotation.pseudo, retrait.pseudoRetire)) {
       throw new ReferencesDefinitionsInvalidesError('Cette variante est en cours de retrait. Aucun ancien choix lié, même mémorisé dans une exception, ne peut être réintroduit.')
     }
-    if (annotation.type === 'anon' && annotation.regle && annotation.etat === 'exception' && typeof annotation.pseudo === 'string') {
-      const ancienne = avant?.annotations.find((a) => a.id === annotation.id && a.type === 'anon' && a.regle === annotation.regle)
-      const inchange = ancienne && ancienne.pseudo === annotation.pseudo
-      const regle = corpus.reglesAnon[annotation.regle]
-      if (!inchange && (!regle || !regle.pseudos.includes(annotation.pseudo.trim().normalize('NFC')))) {
-        throw new ReferencesDefinitionsInvalidesError('Le pseudonyme mémorisé de cette nouvelle exception n’est plus déclaré. Actualisez les règles avant d’enregistrer.')
-      }
-    }
+    verifierPseudoMemorise(annotation, corpus, avant)
     if (suppression && annotation.regle === suppression.regleId) {
       throw new ReferencesDefinitionsInvalidesError('La règle est en cours de suppression. Relisez l’entretien publié avant de l’enregistrer ; aucun ancien lien ne peut être réintroduit.')
     }
     if (barriere && annotation.regle === barriere.regleId) {
       throw new ReferencesDefinitionsInvalidesError('La règle est en cours de dissociation. Relisez l’entretien publié avant de l’enregistrer ; aucun ancien lien ne peut être réintroduit.')
     }
-    if (
-      annotation.type === 'codage' &&
-      annotation.code &&
-      !corpus.codebook[annotation.code]
-    ) {
-      throw referenceSupprimee('thème', annotation.code, false)
-    }
-    if (
-      annotation.type === 'anon' &&
-      annotation.regle &&
-      !corpus.reglesAnon[annotation.regle]
-    ) {
-      throw referenceSupprimee('règle d’anonymisation', annotation.regle, true)
-    }
+    verifierReferenceRegle(annotation, corpus)
   }
   if (avant) {
     try { verifierChoixPseudosAnon(entretien.annotations, corpus.reglesAnon, avant.annotations) } catch (e) {
@@ -93,19 +73,7 @@ export function verifierReferencesDefinitions(
     }
   }
 
-  const categoriesNotes = new Set(
-    normaliserCategoriesNote(corpus.categoriesNote).map((categorie) => categorie.id),
-  )
-  for (const note of entretien.notes ?? []) {
-    if (!categoriesNotes.has(note.categorieId)) {
-      throw referenceSupprimee('catégorie de note', note.categorieId, true)
-    }
-  }
-
-  verifierValeurs(entretien.meta?.valeursGen ?? {}, corpus)
-  for (const locuteur of entretien.participations) {
-    verifierValeurs(locuteur.valeursLoc ?? {}, corpus)
-  }
+  verifierUsagesDefinitions(entretien, corpus, avant)
 }
 
 /** Parse les deux documents avant de vérifier leurs références. */
@@ -137,28 +105,4 @@ export function verifierContenusReferencesDefinitions(
     if (!Array.isArray(avant?.annotations)) throw new ReferencesDefinitionsInvalidesError('La base publiée de l’entretien est incomplète.')
   }
   verifierReferencesDefinitions(entretien, corpus, avant)
-}
-
-function verifierValeurs(
-  valeurs: Record<string, string>,
-  corpus: CorpusFichier,
-): void {
-  for (const [variableId, modaliteId] of Object.entries(valeurs)) {
-    const variable = corpus.variables[variableId]
-    if (!variable) throw referenceSupprimee('variable', variableId, true)
-    if (modaliteId && !variable.modalites.some((modalite) => modalite.id === modaliteId)) {
-      throw referenceSupprimee('modalité', modaliteId, true)
-    }
-  }
-}
-
-function referenceSupprimee(
-  type: string,
-  id: string,
-  feminin: boolean,
-): ReferencesDefinitionsInvalidesError {
-  return new ReferencesDefinitionsInvalidesError(
-    `La publication référence ${feminin ? 'la' : 'le'} ${type} supprimé${feminin ? 'e' : ''} « ${id} ». `
-    + 'Retirez cette référence de l’entretien, puis publiez de nouveau.',
-  )
 }

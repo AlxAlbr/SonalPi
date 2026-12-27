@@ -59,7 +59,9 @@
 
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { preparerContexteNextcloud } from '../src/main/distant/contexte'
+import { publicationAvecAnomalie } from '../test/fixtures/suppressionDefinitions'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { lancer, attendreAccueil, attendreCorpus, ouvrirPremierCompteDistant } from './util'
@@ -220,6 +222,7 @@ async function connecterEtOuvrir(
   urlDav: string,
   u: string,
   mdp: string,
+  sousDossier = dossier,
 ): Promise<void> {
   await attendreAccueil(page)
   await pause(page, `${qui} est sur l'accueil — il choisit « Corpus distant… »`)
@@ -227,7 +230,7 @@ async function connecterEtOuvrir(
   await pause(page, `${qui} saisit l'URL du corpus, son login et son mot de passe d'application…`)
   // La modale : URL, login, mot de passe d'application, « Se connecter ».
   await page.locator('.modale-distant .lien-saisie').click()
-  await page.locator('.modale-distant input.champ').nth(0).fill(`${urlDav}/${dossier}`)
+  await page.locator('.modale-distant input.champ').nth(0).fill(`${urlDav}/${sousDossier}`)
   await page.locator('.modale-distant input.champ').nth(1).fill(u)
   await page.locator('.modale-distant input[type=password]').fill(mdp)
   await narrer(page, `${qui} se connecte au serveur Nextcloud…`)
@@ -263,6 +266,76 @@ async function taperFin(page: Page, phrase: string): Promise<void> {
   await page.keyboard.press('Control+End')
   await page.keyboard.type(phrase, { delay: DEMO ? 30 : 0 }) // frappe visible en démo
   await page.waitForTimeout(1200) // laisse l'autosave (debounce 600 ms) marquer la session sale
+}
+
+for (const port of [8080, 8081]) {
+  test(`note sur catalogue périmé : correction sans perdre la saisie, Nextcloud :${port}`, async () => {
+    test.setTimeout(180_000)
+    const site = `http://localhost:${port}`
+    const pret = await fetch(`${site}/status.php`, { signal: AbortSignal.timeout(800) }).then(r => r.ok).catch(() => false)
+    test.skip(!pret, 'Banc Nextcloud absent.')
+    const parent = new ClientWebDAV({ baseUrl: `${site}/remote.php/dav/files/max/MonCorpus`, identifiants: MAX })
+    const racine = `sonde/notes-${randomUUID()}`
+    await parent.creerDossier('sonde')
+    await parent.creerDossier(racine)
+    const profil = mkdtempSync(join(tmpdir(), 'sonal-note-distante-'))
+    let app: ElectronApplication | undefined
+    try {
+      const client = new ClientWebDAV({ baseUrl: `${parent.config.baseUrl}/${racine}`, identifiants: MAX })
+      const { corpus, entretien } = publicationAvecAnomalie()
+      const chemin = 'entretiens/e1.json'
+      for (const nom of ['entretiens', 'verrous', 'presence']) await client.creerDossier(nom)
+      await client.putTexte('corpus.crp', JSON.stringify(corpus), { ifNoneMatch: '*' })
+      await client.putTexte(chemin, JSON.stringify(entretien), { ifNoneMatch: '*' })
+      app = await lancer(join(profil, 'max'))
+      const page = await app.firstWindow()
+      await connecterEtOuvrir(page, 'Max', parent.config.baseUrl, MAX.utilisateur, MAX.motDePasse, racine)
+
+      const tiers = new ClientWebDAV({ baseUrl: `${site}/remote.php/dav/files/olivier/MonCorpus/${racine}`, identifiants: OLIVIER })
+      const identite = { userId: 'olivier', machineId: 'poste-b', sessionId: randomUUID() }
+      const { contexte } = await preparerContexteNextcloud({ id: 'tiers', dirLocal: join(profil, 'tiers'), client: tiers,
+        identite: () => identite, verrouNatif: port === 8080 })
+      try {
+        expect((await contexte.executerSuppressionDefinitions(() => contexte.store.supprimerCategorieNote('essai'))).ok).toBe(true)
+      } finally { await contexte.fermer() }
+
+      await ouvrirEntretien(page)
+      await page.locator('.volet-notes button[data-onglet="notes"]').click()
+      const editer = page.locator('.carte-note').getByTitle('Éditer', { exact: true })
+      const modale = page.locator('.modale-note-fenetre')
+      const valider = modale.getByRole('button', { name: 'Valider', exact: true })
+      const publier = page.getByRole('button', { name: 'Publier maintenant' })
+      await editer.click()
+      await modale.locator('.zone-corps-note').fill('Texte corrigé')
+      await modale.getByLabel(/^Catégorie/).selectOption('essai')
+      await valider.click()
+      await publier.click()
+      await expect(page.locator('.statut-session.divergence')).toContainText('catégorie de note supprimée', { timeout: 30_000 })
+      expect(JSON.parse(await tiers.getTexte(chemin))).toEqual(entretien)
+      // Vérifier le droit effectivement conservé par l’application après le refus.
+      if (port === 8080) {
+        expect(await tiers.etatVerrouNatif(chemin)).toMatchObject({ verrouille: true, owner: MAX.utilisateur })
+      } else {
+        expect(JSON.parse(await tiers.getTexte('verrous/e1.lock.json'))).toMatchObject({ nature: 'edition', userId: MAX.utilisateur })
+      }
+      await editer.click()
+      await expect(modale.locator('.zone-corps-note')).toHaveText('Texte corrigé')
+      await modale.getByLabel(/^Catégorie/).selectOption('ncat_generale')
+      await valider.click()
+      await publier.click()
+      await expect.poll(async () => JSON.parse(await tiers.getTexte(chemin)), { timeout: 30_000 }).toMatchObject({
+        notes: [{ corps: 'Texte corrigé', categorieId: 'ncat_generale' }], meta: { valeursGen: { ancienne: 'archive' } },
+      })
+      await retourAuCorpus(page)
+      if (port === 8080) expect((await tiers.etatVerrouNatif(chemin))?.verrouille).not.toBe(true)
+      else expect(JSON.parse(await tiers.getTexte('verrous/e1.lock.json'))).toEqual({ libre: true, libereLe: expect.any(String) })
+    } finally {
+      try { await app?.close() } finally {
+        rmSync(profil, { recursive: true, force: true })
+        await parent.supprimer(racine)
+      }
+    }
+  })
 }
 
 test.describe.configure({ mode: 'serial' })

@@ -2,7 +2,7 @@ import { FORMAT_VERSION, type CorpusFichier, type EntretienFichier } from '../..
 import { exigerAbsenceDissociationWebDAV } from '../../shared/corpus/barriereDissociationWebDAV'
 import type { ClientWebDAV } from '../webdav/client'
 import { ouvrirBilanWebDAV, verifierVersionsPublieesWebDAV, type SourceBilanWebDAV } from './bilanAnonWebDAV'
-import { etagImportWebDAVFort, idImportWebDAVSain } from './journalCorrespondancesWebDAV'
+import { etagWebDAVFort, idWebDAVSain } from '../webdav/validation'
 
 export type ModeInventaire = 'apercu' | 'reprise' | { cibles: ReadonlySet<string> }
 type Retrait = 'dissociation' | 'suppression' | 'retrait'
@@ -33,7 +33,7 @@ export function decoderEntretienAnon(contenu: string): EntretienFichier {
 
 export async function lireSourceAnonWebDAV(client: ClientWebDAV, chemin: string, operation: Operation): Promise<SourceBilanWebDAV> {
   const source = await client.getTexteAvecEtag(chemin, chemin.startsWith('entretiens/'))
-  if (!etagImportWebDAVFort(source.etag)) {
+  if (!etagWebDAVFort(source.etag)) {
     const accord = operation === 'dissociation' || operation === 'suppression' ? 'refusée' : 'refusé'
     throw new Error(`Le serveur ne fournit pas d’ETag fort : ${operation} ${accord}.`)
   }
@@ -63,7 +63,7 @@ export async function lireInventaireAnonWebDAV<T extends { id: string }>(client:
     if (!copie) await maintenir?.()
     const titre = corpus.membership[id].titre ?? id
     try {
-      if (!idImportWebDAVSain(id)) throw new Error()
+      if (!idWebDAVSain(id)) throw new Error()
       const source = copie ?? bilan?.retrouver(id) ?? await lireSourceAnonWebDAV(client, `entretiens/${id}.json`, operation)
       compter(source)
       entretiens[index] = ligne(id, titre, source)

@@ -1,3 +1,4 @@
+import { etagWebDAVFort, idWebDAVSain } from '../webdav/validation'
 import { JournalAvecPlanWebDAV } from './journalAvecPlanWebDAV'
 import { validerCorpusNatif, validerEntretienNatif } from '../../shared/natif/validation'
 import type { BilanImportCorrespondance } from '../../shared/corpus/importCorrespondances'
@@ -18,8 +19,6 @@ export interface JournalImportWebDAV {
   termine: boolean
 }
 export const MAX_OCTETS_JOURNAL_CORRESPONDANCES = 64 * 1024 * 1024
-export const idImportWebDAVSain = (id: string): boolean => !!id && id !== '.' && id !== '..' && !/[/\\\0]/.test(id)
-export const etagImportWebDAVFort = (etag: unknown): etag is string => typeof etag === 'string' && !!etag && !/^W\//i.test(etag) && !/["\r\n]/.test(etag)
 const compte = (v: unknown) => Number.isSafeInteger(v) && (v as number) >= 0
 
 type PlanImport = Pick<JournalImportWebDAV, 'destination' | 'operationId' | 'bilan'> & {
@@ -85,7 +84,7 @@ export class JournalCorrespondancesWebDAV extends JournalAvecPlanWebDAV<JournalI
     let envois = 0
     for (const [index, f] of fichiers.entries()) {
       const id = /^entretiens\/([^/]+)\.json$/.exec(f?.chemin)?.[1]
-      if (!f || (index > 0 && (!id || !idImportWebDAVSain(id))) || !etagImportWebDAVFort(f.etagAvant)
+      if (!f || (index > 0 && (!id || !idWebDAVSain(id))) || !etagWebDAVFort(f.etagAvant)
         || typeof f.avant !== 'string' || typeof f.apres !== 'string' || !['a-faire', 'envoi', 'confirme', 'garde'].includes(f.etat)
         || (f.etat === 'garde' ? f.avant !== f.apres : f.avant === f.apres)) throw new Error('Une intention du journal des correspondances est invalide.')
       if (verifierCopies) {

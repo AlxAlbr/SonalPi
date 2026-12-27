@@ -585,7 +585,7 @@ l’outil `preparer_bancs_docker`, sans téléchargement ni reprovisionnement.
 | Persistance et transactions locales | `src/main/corpusStore.ts` |
 | Statistiques et découpage des tours | `src/shared/entretien/statistiquesLocuteurs.ts` |
 | Bilan actuel d’entretien | `src/renderer/components/traiter/entretien/StatistiquesLocuteurs.vue` |
-| Politique distante | `src/main/gitlab/politiqueGestes.ts` |
+| Politique distante | `src/main/politiqueGestes.ts` |
 | Documentation du fonctionnement actuel | `docs/dev/traiter/locuteurs/personnes.md` |
 
 L’unification technique a activé le format 10 dans le chantier associé. Les

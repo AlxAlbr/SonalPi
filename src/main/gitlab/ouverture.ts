@@ -35,7 +35,7 @@ import { empreinteDestinationRetraitVarianteGitLab, JournalRetraitVarianteAnonGi
 import { JournalSessionsGitLab } from './journalSession'
 import { assemblerSessionGitLab } from './assemblageSession'
 import type { ServiceAuthentificationGitLab } from './authentification'
-import { matriceCapacites } from './politiqueGestes'
+import { matriceCapacites } from '../politiqueGestes'
 import { PublieurGitLab } from './publication'
 import { PreparateurMigrationGitLab } from './preparationMigration'
 import { TransactionsGitLab } from './transactions'

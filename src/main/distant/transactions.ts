@@ -24,8 +24,9 @@
  *  jamais de membership pointant un fichier disparu sans trace.
  */
 
-import { basename, dirname, join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { CorbeilleWebDAV } from './corbeilleWebDAV'
 import { ClientWebDAV, ErreurDelaiWebDAV, ErreurHttp } from '../webdav/client'
 import type { MiroirWebDAV } from './miroirWebDAV'
 import type { CorpusStore } from '../corpusStore'
@@ -68,7 +69,7 @@ import { randomUUID } from 'node:crypto'
 import { CorrespondancesWebDAV } from './correspondancesWebDAV'
 import type { TablesCorrespondance } from '../tablesCorrespondance'
 import { RenommagesAnonWebDAV } from './renommagesAnonWebDAV'
-import { GardePseudosWebDAV } from './gardePseudosWebDAV'
+import { GardePublicationWebDAV } from './gardePublicationWebDAV'
 import { messageRefusDefinitions, reservationPublique } from './messagesVerrou'
 import { AjoutsVarianteAnonWebDAV } from './ajoutsVarianteAnonWebDAV'
 import type { DemandeAjoutVarianteAnon } from '../../shared/corpus/variantesAnon'
@@ -77,7 +78,7 @@ import { DissociationsAnonWebDAV } from './dissociationsAnonWebDAV'
 import { SuppressionsAnonWebDAV } from './suppressionsAnonWebDAV'
 import { RetraitsVarianteAnonWebDAV, type EtapeRetraitVarianteWebDAV } from './retraitsVarianteAnonWebDAV'
 import type { DemandeRetraitVarianteAnon } from '../../shared/corpus/retraitVarianteAnon'
-import { exigerGeste, gesteCorrectionLocuteurs } from '../gitlab/politiqueGestes'
+import { exigerGeste, gesteCorrectionLocuteurs } from '../politiqueGestes'
 import type { DemandeSuppressionAnon } from '../../shared/corpus/suppressionAnon'
 import type { DemandeDissociationAnon } from '../../shared/corpus/dissociationAnon'
 import type { PreparationRenommageDistant } from '../renommagesAnon'
@@ -116,7 +117,7 @@ export interface OptionsTransactions {
    *  ; false/absent = PUT conditionnel sur `verrous/<id>.lock.json`. Le verrou corpus, lui,
    *  reste TOUJOURS en PUT conditionnel. */
   verrouNatif?: boolean
-  gardePseudos?: GardePseudosWebDAV
+  gardePublication?: GardePublicationWebDAV
   sessionsEnCours?: () => string[]
   verifierContexteRetrait?: (etape: EtapeRetraitVarianteWebDAV) => void
   verifierContexteCorrection?: (session?: ContexteSessionLocuteursWebDAV, cibles?: readonly string[]) => void
@@ -135,7 +136,15 @@ export interface OptionsTransactions {
   } | null
 }
 
+function definitionsAjoutees<T>(avant: Record<string, T>, apres: Record<string, T>): Record<string, T> {
+  return Object.fromEntries(Object.entries(apres).filter(([id]) => !Object.hasOwn(avant, id)))
+}
+
+/** Préfixes des réservations déjà inscrites sur les serveurs. */
+type OperationSuivie = 'locuteurs' | 'rename' | 'dissociation' | 'suppression-anon' | 'retrait-variante' | 'import' | 'theme'
+
 export class TransactionsCorpus {
+  private readonly corbeille: CorbeilleWebDAV
   private readonly apercusThemes: ApercusThemesWebDAV
   private readonly operationsThemes: OperationsThemesWebDAV
   private readonly correspondances: CorrespondancesWebDAV
@@ -143,7 +152,7 @@ export class TransactionsCorpus {
   private readonly dissociations: DissociationsAnonWebDAV
   private readonly suppressions: SuppressionsAnonWebDAV
   private readonly retraitsVariante: RetraitsVarianteAnonWebDAV
-  private readonly gardePseudos: GardePseudosWebDAV
+  private readonly gardePublication: GardePublicationWebDAV
   private readonly ajoutsVariante: AjoutsVarianteAnonWebDAV
   private readonly correctionsLocuteurs: CorrectionsLocuteursWebDAV
   private mutationsEnCours = 0
@@ -159,23 +168,28 @@ export class TransactionsCorpus {
     private readonly identite: () => IdentiteSession,
     private readonly options: OptionsTransactions = {},
   ) {
-    const identiteCorrection = () => ({ ...this.identite(), sessionId: `locuteurs-${randomUUID()}` })
+    this.corbeille = new CorbeilleWebDAV(client, miroir.dirLocal, chemin => this.etagServeurDe(chemin))
+    const sessionsLocales = () => {
+      const sessions = options.getSessions?.()
+      return [...(sessions?.idsTenus() ?? []), ...(sessions?.idsRecuperablesLocalement?.() ?? [])]
+    }
+    const sessionsEtOuvertures = () => [...sessionsLocales(), ...(options.sessionsEnCours?.() ?? [])]
+    const installerEntretien = (chemin: string, contenu: string, etag: string) => {
+      this.ecrireEntretienLocal(chemin, contenu)
+      miroir.noterEtagPublie(chemin, etag)
+    }
     this.correctionsLocuteurs = new CorrectionsLocuteursWebDAV({ client, dirLocal: miroir.dirLocal,
       utilisateur: () => this.identite().userId,
       verifierContexte: (session, cibles) => options.verifierContexteCorrection?.(session, cibles),
-      sessionsLocales: () => [...(options.getSessions?.()?.idsTenus() ?? []), ...(options.getSessions?.()?.idsRecuperablesLocalement?.() ?? []), ...(options.sessionsEnCours?.() ?? [])],
+      sessionsLocales: sessionsEtOuvertures,
       miroir: (chemin, contenu, etag) => {
         if (chemin === CHEMIN_CORPUS) this.ecrireCorpusLocal(contenu)
         else this.ecrireEntretienLocal(chemin, contenu)
         miroir.noterEtagPublie(chemin, etag)
       },
-      verrouCorpus: () => { const id = identiteCorrection(); return { provider: new ProviderPutConditionnel(client, () => id), chemin: CHEMIN_VERROU_CORPUS } },
-      verrouEntretien: (id) => {
-        const propre = identiteCorrection()
-        return { provider: options.verrouNatif ? new ProviderFilesLock(client, () => propre) : new ProviderPutConditionnel(client, () => propre), chemin: this.cheminVerrouEntretien(id) }
-      },
+      ...this.reservationsPour('locuteurs'),
     })
-    this.gardePseudos = options.gardePseudos ?? new GardePseudosWebDAV(client, identite, miroir.dirLocal,
+    this.gardePublication = options.gardePublication ?? new GardePublicationWebDAV(client, identite, miroir.dirLocal,
       (chemin, contenu, etag) => {
         const sessions = options.getSessions?.()
         if (sessions?.confirmerSource) return sessions.confirmerSource(chemin, contenu, etag)
@@ -189,125 +203,55 @@ export class TransactionsCorpus {
     this.ajoutsVariante = new AjoutsVarianteAnonWebDAV({ client, dirLocal: miroir.dirLocal, identite,
       miroir: (contenu, etag) => { this.ecrireCorpusLocal(contenu); miroir.noterEtagPublie(CHEMIN_CORPUS, etag) },
     })
-    const identiteRenommage = () => ({ ...this.identite(), sessionId: `rename-${randomUUID()}` })
-    this.renommages = new RenommagesAnonWebDAV({
-      machineId: () => this.identite().machineId,
-      client, store: getStore(), dirLocal: miroir.dirLocal,
-      miroir: (chemin, contenu, etag) => {
-        this.ecrireEntretienLocal(chemin, contenu)
-        miroir.noterEtagPublie(chemin, etag)
-      },
-      sessionsLocales: () => [...(options.getSessions?.()?.idsTenus() ?? []), ...(options.getSessions?.()?.idsRecuperablesLocalement?.() ?? [])],
-      verrouCorpus: () => {
-        const id = identiteRenommage()
-        return { provider: new ProviderPutConditionnel(client, () => id), chemin: CHEMIN_VERROU_CORPUS }
-      },
-      verrouEntretien: (id) => {
-        const identite = identiteRenommage()
-        return { provider: options.verrouNatif ? new ProviderFilesLock(client, () => identite) : new ProviderPutConditionnel(client, () => identite),
-          chemin: this.cheminVerrouEntretien(id) }
-      },
-    })
-    const identiteDissociation = () => ({ ...this.identite(), sessionId: `dissociation-${randomUUID()}` })
-    this.dissociations = new DissociationsAnonWebDAV({
-      machineId: () => this.identite().machineId,
-      client, dirLocal: miroir.dirLocal,
-      miroir: (chemin, contenu, etag) => {
-        this.ecrireEntretienLocal(chemin, contenu)
-        miroir.noterEtagPublie(chemin, etag)
-      },
-      sessionsLocales: () => [...(options.getSessions?.()?.idsTenus() ?? []), ...(options.getSessions?.()?.idsRecuperablesLocalement?.() ?? [])],
-      verrouCorpus: () => {
-        const identite = identiteDissociation()
-        return { provider: new ProviderPutConditionnel(client, () => identite), chemin: CHEMIN_VERROU_CORPUS }
-      },
-      verrouEntretien: (id) => {
-        const identite = identiteDissociation()
-        return { provider: options.verrouNatif ? new ProviderFilesLock(client, () => identite) : new ProviderPutConditionnel(client, () => identite),
-          chemin: this.cheminVerrouEntretien(id) }
-      },
-    })
-    const identiteSuppression = () => ({ ...this.identite(), sessionId: `suppression-anon-${randomUUID()}` })
-    this.suppressions = new SuppressionsAnonWebDAV({
-      machineId: () => this.identite().machineId,
-      client, dirLocal: miroir.dirLocal,
-      miroir: (chemin, contenu, etag) => {
-        this.ecrireEntretienLocal(chemin, contenu)
-        miroir.noterEtagPublie(chemin, etag)
-      },
-      sessionsLocales: () => [...(options.getSessions?.()?.idsTenus() ?? []), ...(options.getSessions?.()?.idsRecuperablesLocalement?.() ?? [])],
-      verrouCorpus: () => {
-        const identite = identiteSuppression()
-        return { provider: new ProviderPutConditionnel(client, () => identite), chemin: CHEMIN_VERROU_CORPUS }
-      },
-      verrouEntretien: (id) => {
-        const identite = identiteSuppression()
-        return { provider: options.verrouNatif ? new ProviderFilesLock(client, () => identite) : new ProviderPutConditionnel(client, () => identite),
-          chemin: this.cheminVerrouEntretien(id) }
-      },
-    })
-    const identiteRetrait = () => ({ ...this.identite(), sessionId: `retrait-variante-${randomUUID()}` })
+    const lotAnon = {
+      client, dirLocal: miroir.dirLocal, machineId: () => this.identite().machineId,
+      miroir: installerEntretien, sessionsLocales,
+    }
+    this.renommages = new RenommagesAnonWebDAV({ ...lotAnon, store: getStore(), ...this.reservationsPour('rename') })
+    this.dissociations = new DissociationsAnonWebDAV({ ...lotAnon, ...this.reservationsPour('dissociation') })
+    this.suppressions = new SuppressionsAnonWebDAV({ ...lotAnon, ...this.reservationsPour('suppression-anon') })
     this.retraitsVariante = new RetraitsVarianteAnonWebDAV({
       machineId: () => this.identite().machineId,
       utilisateur: () => this.identite().userId,
       client, dirLocal: miroir.dirLocal,
       verifierContexte: (etape) => this.verifierRetraitDisponible(etape),
-      sessionsLocales: () => [...(options.getSessions?.()?.idsTenus() ?? []), ...(options.getSessions?.()?.idsRecuperablesLocalement?.() ?? []), ...(options.sessionsEnCours?.() ?? [])],
+      sessionsLocales: sessionsEtOuvertures,
       miroir: (chemin, contenu, etag) => {
         const id = /^entretiens\/([^/]+)\.json$/.exec(chemin)?.[1], sessions = options.getSessions?.()
         if (id && (sessions?.idsTenus().includes(id) || sessions?.idsRecuperablesLocalement?.().includes(id))) throw new Error('Une session garde sa copie indépendante.')
-        this.ecrireEntretienLocal(chemin, contenu); miroir.noterEtagPublie(chemin, etag)
+        installerEntretien(chemin, contenu, etag)
       },
-      verrouCorpus: () => { const id = identiteRetrait(); return { provider: new ProviderPutConditionnel(client, () => id), chemin: CHEMIN_VERROU_CORPUS } },
-      verrouEntretien: (id) => {
-        const identite = identiteRetrait()
-        return { provider: options.verrouNatif ? new ProviderFilesLock(client, () => identite) : new ProviderPutConditionnel(client, () => identite), chemin: this.cheminVerrouEntretien(id) }
-      },
+      ...this.reservationsPour('retrait-variante'),
     })
     this.apercusThemes = new ApercusThemesWebDAV(client, (avant) => this.getStore().adapterEntretienOperationTheme(avant))
-    const identiteCourte = () => ({ ...this.identite(), sessionId: `theme-${randomUUID()}` })
     this.operationsThemes = new OperationsThemesWebDAV({
-      client, apercus: this.apercusThemes, dirLocal: miroir.dirLocal, gardePseudos: this.gardePseudos,
+      client, apercus: this.apercusThemes, dirLocal: miroir.dirLocal, gardePublication: this.gardePublication,
       adapter: (avant) => this.getStore().adapterEntretienOperationTheme(avant),
       miroir: (chemin, contenu, etag) => {
         this.ecrireEntretienLocal(chemin, contenu)
         if (etag) miroir.noterEtagPublie(chemin, etag)
       },
-      verrouCorpus: () => {
-        const identite = identiteCourte()
-        return { provider: new ProviderPutConditionnel(client, () => identite), chemin: CHEMIN_VERROU_CORPUS }
-      },
-      verrouEntretien: (id) => {
-        const identite = identiteCourte()
-        return { provider: options.verrouNatif ? new ProviderFilesLock(client, () => identite)
-          : new ProviderPutConditionnel(client, () => identite), chemin: this.cheminVerrouEntretien(id) }
-      },
-      sessionsLocales: () => {
-        const sessions = options.getSessions?.()
-        return [...(sessions?.idsTenus() ?? []), ...(sessions?.idsRecuperablesLocalement?.() ?? [])]
-      },
+      sessionsLocales, ...this.reservationsPour('theme'),
     })
-    const identiteImport = () => ({ ...this.identite(), sessionId: `import-${randomUUID()}` })
     this.correspondances = new CorrespondancesWebDAV({
       client, store: getStore(), dirLocal: miroir.dirLocal,
-      miroir: (chemin, contenu, etag) => {
-        this.ecrireEntretienLocal(chemin, contenu)
-        miroir.noterEtagPublie(chemin, etag)
-      },
-      verrouCorpus: () => {
-        const identite = identiteImport()
-        return { provider: new ProviderPutConditionnel(client, () => identite), chemin: CHEMIN_VERROU_CORPUS }
-      },
-      verrouEntretien: (id) => {
-        const identite = identiteImport()
-        return { provider: options.verrouNatif ? new ProviderFilesLock(client, () => identite)
-          : new ProviderPutConditionnel(client, () => identite), chemin: this.cheminVerrouEntretien(id) }
-      },
-      sessionsLocales: () => {
-        const sessions = options.getSessions?.()
-        return [...(sessions?.idsTenus() ?? []), ...(sessions?.idsRecuperablesLocalement?.() ?? [])]
-      },
+      miroir: installerEntretien, sessionsLocales, ...this.reservationsPour('import'),
     })
+  }
+
+  /** Chaque réservation reçoit une identité distincte, stable jusqu’à sa libération. */
+  private reservationsPour(operation: OperationSuivie) {
+    const nouvelleIdentite = () => ({ ...this.identite(), sessionId: `${operation}-${randomUUID()}` })
+    return {
+      verrouCorpus: () => {
+        const identite = nouvelleIdentite()
+        return { provider: new ProviderPutConditionnel(this.client, () => identite), chemin: CHEMIN_VERROU_CORPUS }
+      },
+      verrouEntretien: (id: string) => {
+        const identite = nouvelleIdentite()
+        return { provider: this.providerPourEntretien(() => identite), chemin: this.cheminVerrouEntretien(id) }
+      },
+    }
   }
 
   /** Refuse les écritures ordinaires tant qu’un import est actif ou incomplet. */
@@ -326,9 +270,9 @@ export class TransactionsCorpus {
     return this.avecMutation(() => this.ajoutsVariante.appliquer(demande))
   }
 
-  async reconcilierPublicationEntretien() { await this.gardePseudos.reconcilier() }
-  lirePublicationEntretien() { return this.gardePseudos.lireEnvoi() }
-  exigerPublicationDisponible() { this.correctionsLocuteurs.exigerDisponible(); this.exigerSansAjoutVariante(); this.gardePseudos.exigerDisponible() }
+  async reconcilierPublicationEntretien() { await this.gardePublication.reconcilier() }
+  lirePublicationEntretien() { return this.gardePublication.lireEnvoi() }
+  exigerPublicationDisponible() { this.correctionsLocuteurs.exigerDisponible(); this.exigerSansAjoutVariante(); this.gardePublication.exigerDisponible() }
   exigerSansRenommage(): void {
     this.exigerSansDissociation()
     this.exigerPublicationDisponible()
@@ -356,20 +300,28 @@ export class TransactionsCorpus {
   aucuneOperationDefinitionsEnSuspens(): boolean {
     return !this.mutationEnCours && this.repriseVerrouCorpusPerimeAutorisee()
   }
-  /** Vrai si aucune opération longue ne tourne et qu'aucune opération n'est à reprendre sur ce poste.
-   *  Les modifications courtes ne comptent pas : une réservation expirée ne peut pas être la leur. */
+  /** Une opération qui reprend ne doit pas se bloquer sur son propre suivi.
+   *  Les erreurs de lecture remontent à l’appelant qui décide du refus à afficher. */
+  private autreOperationEnSuspens(demandeuse: string | null): boolean {
+    const operations = {
+      locuteurs: this.correctionsLocuteurs,
+      rename: this.renommages,
+      dissociation: this.dissociations,
+      'suppression-anon': this.suppressions,
+      'retrait-variante': this.retraitsVariante,
+      import: this.correspondances,
+      theme: this.operationsThemes,
+    } satisfies Record<OperationSuivie, { readonly occupe: boolean; lireSuivi(): unknown }>
+    return Object.entries(operations).some(([nom, service]) =>
+      nom !== demandeuse && (service.occupe || !!service.lireSuivi()))
+  }
+
+  /** Une réservation expirée ne peut pas appartenir à une modification courte en cours.
+   *  Une publication incertaine ou un suivi illisible interdit en revanche toute reprise. */
   private repriseVerrouCorpusPerimeAutorisee(operationDemandeuse: string | null = null): boolean {
-    // L'opération qui reprend ne se bloque pas elle-même : son propre suivi ne compte pas.
-    const autre = (operation: string, active: () => unknown) => operation !== operationDemandeuse && !!active()
     try {
-      return !autre('locuteurs', () => this.correctionsLocuteurs.occupe || this.lireSuiviCorrectionLocuteurs())
-        && !autre('rename', () => this.renommageEnCours || this.lireSuiviRenommageAnon())
-        && !autre('dissociation', () => this.dissociationEnCours || this.lireSuiviDissociationAnon())
-        && !autre('suppression-anon', () => this.suppressionEnCours || this.lireSuiviSuppressionAnon())
-        && !autre('retrait-variante', () => this.retraitVarianteEnCours || this.lireSuiviRetraitVarianteAnon())
-        && !autre('import', () => this.importCorrespondancesEnCours || this.lireSuiviImportCorrespondances())
-        && !autre('theme', () => this.operationThemeEnCours || this.lireSuiviOperationTheme())
-        && !this.gardePseudos.retientVerrou
+      return !this.autreOperationEnSuspens(operationDemandeuse)
+        && !this.gardePublication.retientVerrou
         && !this.lirePublicationEntretien() && !this.lireAjoutVariante()
     } catch {
       return false
@@ -459,7 +411,7 @@ export class TransactionsCorpus {
   private verifierRetraitDisponible(etape: EtapeRetraitVarianteWebDAV) {
     this.options.verifierContexteRetrait?.(etape)
     if (etape !== 'suivi') exigerGeste('webdav', 'anon.retirer-variante')
-    this.exigerSansImportCorrespondances(); this.exigerSansAjoutVariante(); this.gardePseudos.exigerDisponible()
+    this.exigerSansImportCorrespondances(); this.exigerSansAjoutVariante(); this.gardePublication.exigerDisponible()
     this.exigerJournalDissociationDisponible(); this.exigerJournalRenommageDisponible()
     if (this.suppressions.occupe || this.suppressions.lireSuivi() || this.mutationsEnCours || this.operationsThemes.occupe || this.operationsThemes.lireSuivi()) throw new Error('Terminez les opérations incompatibles avant le retrait de variante WebDAV.')
   }
@@ -477,10 +429,10 @@ export class TransactionsCorpus {
   private exigerAutresOperationsLocuteurs(): void {
     this.renommages.exigerMiroirComplet(); this.dissociations.exigerMiroirComplet()
     this.suppressions.exigerMiroirComplet(); this.retraitsVariante.exigerMiroirComplet()
-    if (this.mutationsEnCours || this.renommages.occupe || this.renommages.lireSuivi() || this.dissociations.occupe || this.dissociations.lireSuivi()
-      || this.suppressions.occupe || this.suppressions.lireSuivi() || this.retraitsVariante.occupe || this.retraitsVariante.lireSuivi()
-      || this.correspondances.occupe || this.correspondances.lireSuivi() || this.operationsThemes.occupe || this.operationsThemes.lireSuivi()
-      || this.ajoutsVariante.lireEnvoi() || this.gardePseudos.lireEnvoi()) throw new Error('Terminez les autres opérations du corpus avant de corriger ses locuteurs.')
+    if (this.mutationsEnCours || this.autreOperationEnSuspens('locuteurs')
+      || this.ajoutsVariante.lireEnvoi() || this.gardePublication.lireEnvoi()) {
+      throw new Error('Terminez les autres opérations du corpus avant de corriger ses locuteurs.')
+    }
   }
 
   retirerAlias(commande: import('../retraitAliasDistant').CommandeRetraitAliasDistant) {
@@ -827,12 +779,16 @@ export class TransactionsCorpus {
       const cheminEntretien = CHEMIN_ENTRETIEN(plan.id)
       const contenuEntretien = JSON.stringify(plan.entretien, null, 2)
       const contenuCorpus = JSON.stringify(plan.corpusApres, null, 2)
-      const nouvellesRegles = Object.fromEntries(Object.entries(plan.corpusApres.reglesAnon ?? {})
-        .filter(([id]) => !Object.hasOwn(plan.corpusAvant.reglesAnon ?? {}, id)))
-      const nouvellesIdentites = Object.fromEntries(Object.entries(plan.corpusApres.locuteurs)
-        .filter(([id]) => !Object.hasOwn(plan.corpusAvant.locuteurs, id)))
-      const etagEntretien = await this.gardePseudos.publierSousVerrou(contenuEntretien, JSON.stringify({ annotations: [] }),
-        () => this.publierNouvelEntretien(cheminEntretien, contenuEntretien), provider, cheminEntretien, nouvellesRegles, nouvellesIdentites)
+      // Seules les définitions créées par cet import peuvent compléter le catalogue relu sous réservation.
+      const { corpusAvant, corpusApres } = plan
+      const ajouts = {
+        reglesAnon: definitionsAjoutees(corpusAvant.reglesAnon ?? {}, corpusApres.reglesAnon ?? {}),
+        locuteurs: definitionsAjoutees(corpusAvant.locuteurs, corpusApres.locuteurs),
+        codebook: definitionsAjoutees(corpusAvant.codebook, corpusApres.codebook),
+        variables: definitionsAjoutees(corpusAvant.variables, corpusApres.variables),
+      }
+      const etagEntretien = await this.gardePublication.publierSousVerrou(contenuEntretien, JSON.stringify({ annotations: [] }),
+        () => this.publierNouvelEntretien(cheminEntretien, contenuEntretien), provider, cheminEntretien, ajouts)
 
       let etagCorpusPublie = ''
       try {
@@ -854,7 +810,7 @@ export class TransactionsCorpus {
     } catch (e) {
       throw classifier(e)
     } finally {
-      if (verrouTenu && !this.gardePseudos.verrouIncertain(provider)) await provider.liberer(CHEMIN_VERROU_CORPUS).catch(() => {})
+      if (verrouTenu && !this.gardePublication.verrouIncertain(provider)) await provider.liberer(CHEMIN_VERROU_CORPUS).catch(() => {})
     }
   }
 
@@ -901,20 +857,14 @@ export class TransactionsCorpus {
         }
 
         await this.client.creerDossier('corbeille')
-        const destination = await this.destinationCorbeilleDistante(id)
-        try {
-          await this.client.deplacer(CHEMIN_ENTRETIEN(id), destination)
-          archive = destination
-        } catch (e) {
-          if (!(e instanceof ErreurHttp && e.statut === 404)
-            && !await this.deplacementConfirme(CHEMIN_ENTRETIEN(id), destination)) {
-            store.appliquerTransactionFichiers(plan)
-            throw new ErreurTransaction(
-              'Le membership a été mis à jour mais le fichier entretien n\u2019a pas pu être archivé sur le serveur — il sera récupéré au prochain passage.',
-            )
-          }
-          if (!(e instanceof ErreurHttp && e.statut === 404)) archive = destination
+        const resultat = await this.corbeille.deplacer(id)
+        if (resultat.etat === 'incertain') {
+          store.appliquerTransactionFichiers(plan)
+          throw new ErreurTransaction(
+            'Le membership a été mis à jour mais le fichier entretien n\u2019a pas pu être archivé sur le serveur — il sera récupéré au prochain passage.',
+          )
         }
+        if (resultat.etat === 'deplace') archive = resultat.destination
         store.appliquerTransactionFichiers(plan)
         if (etagCorpusPublie) this.miroir.noterEtagPublie(CHEMIN_CORPUS, etagCorpusPublie)
         supprime = true
@@ -960,17 +910,10 @@ export class TransactionsCorpus {
           const acqE = await providerEntretien.acquerir(cheminVerrou)
           if (!acqE.ok) continue
           entretienVerrouille = true
-          const source = CHEMIN_ENTRETIEN(id)
-          const destination = await this.destinationCorbeilleDistante(id)
-          try {
-            await this.client.deplacer(source, destination)
-            archive = destination
-          } catch (e) {
-            if (!(e instanceof ErreurHttp && e.statut === 404)
-              && !await this.deplacementConfirme(source, destination)) continue
-            if (!(e instanceof ErreurHttp && e.statut === 404)) archive = destination
-          }
-          this.archiverOrphelinLocal(id, basename(destination))
+          const resultat = await this.corbeille.deplacer(id)
+          if (resultat.etat === 'incertain') continue
+          if (resultat.etat === 'deplace') archive = resultat.destination
+          this.corbeille.archiverOrphelinLocal(id, resultat.destination)
           archives.push(id)
         } finally {
           if (entretienVerrouille) {
@@ -1220,7 +1163,7 @@ export class TransactionsCorpus {
       for (const verrou of [...verrousEntretiens].reverse()) {
         await verrou.provider.liberer(verrou.chemin).catch(() => {})
       }
-      if (verrouCorpusTenu && !this.gardePseudos.verrouIncertain(providerCorpus)) await providerCorpus.liberer(CHEMIN_VERROU_CORPUS).catch(() => {})
+      if (verrouCorpusTenu && !this.gardePublication.verrouIncertain(providerCorpus)) await providerCorpus.liberer(CHEMIN_VERROU_CORPUS).catch(() => {})
     }
   }
 
@@ -1375,7 +1318,7 @@ export class TransactionsCorpus {
       } catch (e) {
         echecs.push({ id, raison: classifier(e).message })
       } finally {
-        if (corpusTenu && !this.gardePseudos.verrouIncertain(providerCorpus)) await providerCorpus.liberer(CHEMIN_VERROU_CORPUS).catch(() => {})
+        if (corpusTenu && !this.gardePublication.verrouIncertain(providerCorpus)) await providerCorpus.liberer(CHEMIN_VERROU_CORPUS).catch(() => {})
       }
     }
     return { succes, echecs }
@@ -1457,39 +1400,6 @@ export class TransactionsCorpus {
     return etatServeur
   }
 
-  private archiverOrphelinLocal(id: string, nomDestination: string): void {
-    const source = join(this.miroir.dirLocal, CHEMIN_ENTRETIEN(id))
-    if (!existsSync(source)) return
-    const dossier = join(this.miroir.dirLocal, 'corbeille-miroir', 'entretiens')
-    mkdirSync(dossier, { recursive: true })
-    let destination = join(dossier, nomDestination)
-    if (existsSync(destination)) {
-      destination = join(
-        dossier,
-        `${nomDestination}.copie-${Math.random().toString(36).slice(2, 10)}`,
-      )
-    }
-    renameSync(source, destination)
-  }
-
-  private async destinationCorbeilleDistante(id: string): Promise<string> {
-    const destination = `corbeille/${id}.json`
-    if (await this.etagServeurDe(destination) === null) return destination
-    return `corbeille/${id}.copie-${Math.random().toString(36).slice(2, 10)}.json`
-  }
-
-  private async deplacementConfirme(source: string, destination: string): Promise<boolean> {
-    try {
-      const [etagSource, etagDestination] = await Promise.all([
-        this.etagServeurDe(source),
-        this.etagServeurDe(destination),
-      ])
-      return etagSource === null && etagDestination !== null
-    } catch {
-      return false
-    }
-  }
-
   /** Confirme un PUT court dont la réponse a pu se perdre après le commit. */
   private async publierEntretienCourt(
     chemin: string,
@@ -1501,8 +1411,8 @@ export class TransactionsCorpus {
     if (contenu !== avant && Buffer.byteLength(contenu) === Buffer.byteLength(avant)) contenu += '\n'
     const envoi = () => this.envoyerEntretienCourt(chemin, contenu, etagAttendu)
     return providerCorpus
-      ? this.gardePseudos.publierSousVerrou(contenu, avant, envoi, providerCorpus, chemin)
-      : this.gardePseudos.publier(contenu, avant, envoi, chemin)
+      ? this.gardePublication.publierSousVerrou(contenu, avant, envoi, providerCorpus, chemin)
+      : this.gardePublication.publier(contenu, avant, envoi, chemin)
   }
 
   private async envoyerEntretienCourt(chemin: string, contenu: string, etagAttendu: string | null): Promise<string> {
@@ -1633,10 +1543,10 @@ export class TransactionsCorpus {
   }
 
   /** Provider du verrou ENTRETIEN selon la variante mesurée à l'ouverture. */
-  private providerPourEntretien(): VerrouProvider {
+  private providerPourEntretien(identite = this.identite): VerrouProvider {
     return this.options.verrouNatif
-      ? new ProviderFilesLock(this.client, this.identite)
-      : new ProviderPutConditionnel(this.client, this.identite)
+      ? new ProviderFilesLock(this.client, identite)
+      : new ProviderPutConditionnel(this.client, identite)
   }
 
   private cheminVerrouEntretien(id: string): string {

@@ -7,7 +7,7 @@ import { ClientWebDAV } from '../../src/main/webdav/client'
 import { SessionsDEntretien } from '../../src/main/distant/sessions'
 import { lireIdentifiantFichiers } from '../../src/main/webdav/connexionNavigateur'
 import { MiroirWebDAV } from '../../src/main/distant/miroirWebDAV'
-import { GardePseudosWebDAV } from '../../src/main/distant/gardePseudosWebDAV'
+import { GardePublicationWebDAV } from '../../src/main/distant/gardePublicationWebDAV'
 import { corpusSuppressionDefinitions, entretienSuppressionDefinitions } from '../fixtures/suppressionDefinitions'
 
 const site = 'http://localhost:8081'
@@ -24,10 +24,10 @@ test.skipIf(!pret)('trafic courant puis reprise sur deux profils isolés sur Nex
   })
   const dir = mkdtempSync(join(tmpdir(), 'sonal-mesure-'))
   const identite = { userId: 'max', machineId: 'mesure', sessionId: randomUUID() }
-  const garde = new GardePseudosWebDAV(client, () => identite, dir, (chemin, contenu, etag) => sessions.confirmerSource(chemin, contenu, etag))
+  const garde = new GardePublicationWebDAV(client, () => identite, dir, (chemin, contenu, etag) => sessions.confirmerSource(chemin, contenu, etag))
   const identifierCompte = () => lireIdentifiantFichiers({ urlServeur: site, identifiantConnexion: client.config.identifiants.utilisateur,
     motDePasseApplication: client.config.identifiants.motDePasse })
-  const sessions = new SessionsDEntretien(client, new MiroirWebDAV(client, dir), () => identite, undefined, undefined, { gardePseudos: garde, identifierCompte })
+  const sessions = new SessionsDEntretien(client, new MiroirWebDAV(client, dir), () => identite, undefined, undefined, { gardePublication: garde, identifierCompte })
   const dirA = mkdtempSync(join(tmpdir(), 'sonal-poste-a-'))
   const identiteA = { userId: 'max', machineId: 'poste-A', sessionId: randomUUID() }
   const posteA = new SessionsDEntretien(client, new MiroirWebDAV(client, dirA), () => identiteA)
@@ -44,7 +44,10 @@ test.skipIf(!pret)('trafic courant puis reprise sur deux profils isolés sur Nex
     const source = entretienSuppressionDefinitions()
     await client.putTexte('entretiens/e1.json', JSON.stringify(source), { ifNoneMatch: '*' })
     await mesurer('ouverture', async () => { expect((await sessions.ouvrir('e1')).etat).toBe('a-nous') })
-    const observer = async () => sessions.etatVerrousPublics((await client.propfind('verrous')).map(e => ({ chemin: `verrous/${e.chemin}`, etag: e.etag })))
+    const observer = async () => {
+      const resultat = await sessions.observationVerrous.observerVerrous()
+      expect(resultat.indisponible).toBe(false)
+    }
     await observer()
     for (let i = 1; i <= 5; i++) {
       await mesurer('badges', observer)

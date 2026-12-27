@@ -1,5 +1,5 @@
 import type { CorpusStore } from './corpusStore'
-import { exigerGeste, RefusGesteError, type FournisseurCorpus } from './gitlab/politiqueGestes'
+import { exigerGeste, RefusGesteError, type FournisseurCorpus } from './politiqueGestes'
 import {
   RefusOperationTheme,
   type ApercuOperationTheme,

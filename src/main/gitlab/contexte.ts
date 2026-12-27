@@ -62,7 +62,7 @@ import {
   porteeGeste,
   RefusGesteError,
   type GesteCorpus,
-} from './politiqueGestes'
+} from '../politiqueGestes'
 import type { ResultatPublicationGitLab } from './publication'
 import { verifierRelectureRenommage, verifierRelectureRenommageParticipation } from '../../shared/entretien/renommageGlobal'
 import type { DemandeRenommageParticipation } from '../../shared/corpus/contratsLocuteurs'

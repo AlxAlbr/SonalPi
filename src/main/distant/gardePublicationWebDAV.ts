@@ -2,30 +2,28 @@ import { randomUUID } from 'node:crypto'
 import { ErreurHttp, type ClientWebDAV } from '../webdav/client'
 import { analyserContenu, ProviderPutConditionnel, rendreVerrouLibre } from '../verrous/providerPutConditionnel'
 import type { IdentiteSession } from './sessions'
-import { FORMAT_VERSION, type CorpusFichier, type EntretienFichier, type RegleAnon, type Locuteur } from '../../shared/format'
-import { verifierBarriereDissociationWebDAV } from '../../shared/corpus/barriereDissociationWebDAV'
-import { verifierReferencesLocuteurs } from '../../shared/corpus/identitesLocuteurs'
-import { verifierChoixPseudosAnon } from '../../shared/corpus/choixPseudosAnon'
-import { etagImportWebDAVFort } from './journalCorrespondancesWebDAV'
-import { JournalGardePseudosWebDAV, type EnvoiGardePseudosWebDAV } from './journalGardePseudosWebDAV'
+import { type AjoutsDefinitionsWebDAV, verifierReferencesWebDAV } from './referencesDefinitionsWebDAV'
+import { etagWebDAVFort } from '../webdav/validation'
+import { JournalGardePublicationWebDAV, type EnvoiGardePublicationWebDAV } from './journalGardePublicationWebDAV'
 import { empreinteCorrespondance } from '../tablesCorrespondance'
 import { messageRefusDefinitions } from './messagesVerrou'
 
-export class RefusAvantEnvoiPseudos extends Error {}
+export class RefusAvantEnvoiWebDAV extends Error {}
 
 const cheminCorpus = 'verrous/corpus.lock.json'
 const droitsIncertains = new WeakSet<ProviderPutConditionnel>()
 
-/** Garde la définition jusqu’à une issue connue du PUT, même si l’entretien est déjà verrouillé. */
-export class GardePseudosWebDAV {
-  private readonly journal: JournalGardePseudosWebDAV
+/** Protège le catalogue pendant la publication d’un entretien.
+ *  Si la réponse est perdue, la réservation reste en place jusqu’à vérification. */
+export class GardePublicationWebDAV {
+  private readonly journal: JournalGardePublicationWebDAV
   private readonly destination: string
-  private retenu?: { provider: ProviderPutConditionnel; envoi: EnvoiGardePseudosWebDAV }
+  private retenu?: { provider: ProviderPutConditionnel; envoi: EnvoiGardePublicationWebDAV }
   private enCours = false
   constructor(private readonly client: ClientWebDAV, private readonly identite: () => IdentiteSession, dirLocal: string,
     private readonly surConfirmation?: (chemin: string, contenu: string, etag: string) => void) {
     this.destination = empreinteCorrespondance(client.config.baseUrl.replace(/\/+$/, ''))
-    this.journal = new JournalGardePseudosWebDAV(dirLocal, this.destination)
+    this.journal = new JournalGardePublicationWebDAV(dirLocal, this.destination)
   }
   verrouIncertain(provider: ProviderPutConditionnel) { return droitsIncertains.has(provider) }
   /** Vrai si une publication incertaine retient volontairement le verrou des définitions. */
@@ -36,13 +34,13 @@ export class GardePseudosWebDAV {
   }
   /** Un arrêt après acceptation laisse la réservation du corpus en place.
    *  Seules sa signature exacte et la version envoyée permettent de conclure sans nouvel envoi. */
-  async reconnaitreEditionInterrompue(j: EnvoiGardePseudosWebDAV): Promise<boolean> {
+  async reconnaitreEditionInterrompue(j: EnvoiGardePublicationWebDAV): Promise<boolean> {
     const garde = j.gardeEdition, moi = this.identite()
     if (!garde || garde.sessionEdition === moi.sessionId || this.retenu || this.enCours) return false
     this.enCours = true
     try {
       const source = await this.client.getTexteAvecEtag(j.chemin)
-      if (!etagImportWebDAVFort(source.etag) || source.contenu !== j.contenu) return false
+      if (!etagWebDAVFort(source.etag) || source.contenu !== j.contenu) return false
       const lu = await this.client.getTexteAvecEtag(cheminCorpus).catch(e => {
         if (e instanceof ErreurHttp && e.statut === 404) return null
         throw e
@@ -74,7 +72,7 @@ export class GardePseudosWebDAV {
     try {
       if (!(await provider.battre(cheminCorpus)).ok) throw new Error('Le droit de la publication incertaine a été perdu.')
       const source = await this.client.getTexteAvecEtag(j.chemin)
-      if (!etagImportWebDAVFort(source.etag) || source.contenu !== j.contenu) throw new Error('La publication reste indéterminée. Aucun rejeu ni libération automatique autorisé.')
+      if (!etagWebDAVFort(source.etag) || source.contenu !== j.contenu) throw new Error('La publication reste indéterminée. Aucun rejeu ni libération automatique autorisé.')
       this.surConfirmation?.(j.chemin, j.contenu, source.etag)
       this.journal.effacer()
       droitsIncertains.delete(provider)
@@ -108,46 +106,29 @@ export class GardePseudosWebDAV {
       throw new Error(messageRefusDefinitions(acquisition.tenuPar, this.identite().machineId))
     }
     // Le verrou vient d'être posé : sa durée garantie suffit, sans le relire tout de suite.
-    const gardeEdition = editionCooperative && etagImportWebDAVFort(acquisition.etag)
+    const gardeEdition = editionCooperative && etagWebDAVFort(acquisition.etag)
       ? { sessionEdition: this.identite().sessionId, sessionGarde, etag: acquisition.etag } : undefined
     const droitFrais = { debut, dureeGarantieMs: acquisition.dureeGarantieMs, gardeEdition }
-    try { return await this.publierSousVerrou(contenu, contenuAvant, envoi, provider, chemin, {}, {}, droitFrais) }
+    try { return await this.publierSousVerrou(contenu, contenuAvant, envoi, provider, chemin, {}, droitFrais) }
     finally { if (!this.verrouIncertain(provider)) await provider.liberer(cheminCorpus).catch(() => {}) }
   }
   /** Réutilise uniquement le provider déjà acquis par une transaction main. */
   async publierSousVerrou<T>(contenu: string, contenuAvant: string, envoi: (garantir: () => void) => Promise<T>, provider: ProviderPutConditionnel,
-    chemin: string, nouvellesRegles: Record<string, RegleAnon> = {}, nouvellesIdentites: Record<string, Locuteur> = {},
-    droitFrais?: { debut: number; dureeGarantieMs: number; gardeEdition?: EnvoiGardePseudosWebDAV['gardeEdition'] }): Promise<T> {
+    chemin: string, ajouts: AjoutsDefinitionsWebDAV = {},
+    droitFrais?: { debut: number; dureeGarantieMs: number; gardeEdition?: EnvoiGardePublicationWebDAV['gardeEdition'] }): Promise<T> {
     this.exigerDisponible()
     const debut = droitFrais?.debut ?? Date.now()
     const preuve = droitFrais ? { ok: true as const, dureeGarantieMs: droitFrais.dureeGarantieMs } : await provider.battre(cheminCorpus)
     if (!preuve.ok) throw new Error('Le verrou des définitions a été perdu. Aucun PUT envoyé.')
     const source = await this.client.getTexteAvecEtag('corpus.crp')
-    if (!etagImportWebDAVFort(source.etag)) throw new Error('Le serveur ne fournit pas d’ETag fort. Aucun PUT envoyé.')
-    let corpus: CorpusFichier; let avant: EntretienFichier; let candidat: EntretienFichier
-    try { corpus = JSON.parse(source.contenu); avant = JSON.parse(contenuAvant); candidat = JSON.parse(contenu) }
-    catch { throw new Error('La base publiée ou le candidat est illisible. Aucun PUT envoyé.') }
-    if (corpus.formatVersion !== FORMAT_VERSION || candidat.formatVersion !== FORMAT_VERSION
-      || !Array.isArray(avant.annotations) || !Array.isArray(candidat.annotations)) throw new Error('La publication n’est pas prise en charge dans ce format.')
-    const id = /^entretiens\/([^/]+)\.json$/.exec(chemin)?.[1]
-    if (!id) throw new Error('La destination de publication d’entretien est invalide.')
-    const locuteurs: Record<string, Locuteur> = Object.assign(Object.create(null), corpus.locuteurs)
-    for (const [id, identite] of Object.entries(nouvellesIdentites)) {
-      if (Object.hasOwn(locuteurs, id)) throw new Error('Un locuteur importé existe déjà. Recalculez l’import.')
-      locuteurs[id] = identite
-    }
-    verifierReferencesLocuteurs(candidat, { locuteurs })
-    verifierBarriereDissociationWebDAV(corpus, candidat, id)
-    const regles: Record<string, RegleAnon> = Object.assign(Object.create(null), corpus.reglesAnon ?? {})
-    for (const [id, regle] of Object.entries(nouvellesRegles)) {
-      if (Object.hasOwn(regles, id)) throw new Error('Une règle importée existe déjà. Recalculez l’import.')
-      regles[id] = regle
-    }
-    verifierChoixPseudosAnon(candidat.annotations, regles, avant.annotations)
+    if (!etagWebDAVFort(source.etag)) throw new Error('Le serveur ne fournit pas d’ETag fort. Aucun PUT envoyé.')
+    verifierReferencesWebDAV({
+      chemin, contenu, contenuAvant, contenuCorpus: source.contenu, ajouts,
+    })
     const frais = await this.client.getTexteAvecEtag('corpus.crp')
     if (frais.etag !== source.etag || frais.contenu !== source.contenu) throw new Error('Les définitions ont changé. Aucun PUT envoyé.')
     if (Date.now() + 60_000 >= debut + preuve.dureeGarantieMs) throw new Error('Le verrou des définitions va expirer. Aucun PUT envoyé.')
-    const intention: EnvoiGardePseudosWebDAV = { version: 1, destination: this.destination, chemin, contenu, gardeEdition: droitFrais?.gardeEdition }
+    const intention: EnvoiGardePublicationWebDAV = { version: 1, destination: this.destination, chemin, contenu, gardeEdition: droitFrais?.gardeEdition }
     try { this.journal.ecrire(intention) } catch (e) {
       try { this.journal.effacer() } catch { this.retenu = { provider, envoi: intention }; droitsIncertains.add(provider) }
       throw e
@@ -159,12 +140,12 @@ export class GardePseudosWebDAV {
     this.enCours = true
     try {
       const resultat = await envoi(() => {
-        if (Date.now() + 60_000 >= debut + preuve.dureeGarantieMs) throw new RefusAvantEnvoiPseudos('Le verrou des définitions va expirer. Aucun PUT envoyé.')
+        if (Date.now() + 60_000 >= debut + preuve.dureeGarantieMs) throw new RefusAvantEnvoiWebDAV('Le verrou des définitions va expirer. Aucun PUT envoyé.')
       })
       this.journal.effacer()
       return resultat
     } catch (e) {
-      if (e instanceof RefusAvantEnvoiPseudos || (e instanceof ErreurHttp && [400, 401, 403, 404, 409, 412, 413, 423].includes(e.statut))) this.journal.effacer()
+      if (e instanceof RefusAvantEnvoiWebDAV || (e instanceof ErreurHttp && [400, 401, 403, 404, 409, 412, 413, 423].includes(e.statut))) this.journal.effacer()
       else { this.retenu = { provider, envoi: intention }; droitsIncertains.add(provider) }
       throw e
     } finally { this.enCours = false }

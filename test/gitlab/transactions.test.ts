@@ -20,7 +20,7 @@ import { DepotMemoire } from './depotMemoire'
 import { decoderCorrespondances, preparerImportCorrespondances } from '../../src/shared/corpus/importCorrespondances'
 import { empreinteDefinitionsCorrespondance } from '../../src/main/tablesCorrespondance'
 import { empreinteAnon } from '../../src/shared/entretien/anon/classification'
-import { gesteAutorise } from '../../src/main/gitlab/politiqueGestes'
+import { gesteAutorise } from '../../src/main/politiqueGestes'
 
 const destination: ConfigDestinationGitLab = {
   fournisseur: 'gitlab',
@@ -376,7 +376,8 @@ describe('définitions du corpus GitLab', () => {
           regles: [],
           rattachements: [{
             id: 'r-1',
-            type: 'manuel',
+            provenance: 'manuel',
+            creeLe: '2026-01-01T00:00:00.000Z',
             source: { entretienId: 'e1', repereId: 'rep-1' },
           }],
         },
@@ -386,6 +387,19 @@ describe('définitions du corpus GitLab', () => {
 })
 
 describe('ajout et import GitLab', () => {
+  test('un fichier importé ne sert jamais de base pour tolérer ses propres références invalides', async () => {
+    const { transactions, depot } = banc()
+    const source = payload('Source')
+    source.meta.valeursGen.v = 'lyon'
+    await expect(transactions.importerEntretien('Import', source)).rejects.toThrow(/variable supprimée/)
+    expect(commitsDeDonnees(depot)).toHaveLength(0)
+    const variable = { id: 'v', portee: 'entretien' as const, lib: 'Ville', priv: false, ordre: 0, vExport: 1,
+      modalites: [{ id: 'lyon', lib: 'Lyon', mExport: 1 }] }
+    const { corpus } = await transactions.importerEntretien('Import', source, [], [variable])
+    expect(corpus.variables.v).toEqual(variable)
+    expect(commitsDeDonnees(depot)).toHaveLength(1)
+  })
+
   test('importe depuis la base serveur fraîche, sans écriture locale avant confirmation', async () => {
     const serveur = corpusAvecTheme()
     serveur.membership.existant = {
@@ -853,7 +867,9 @@ describe('store de préparation', () => {
     expect(() => store.avecEcritureCorpus(async () => 'trop tard'))
       .toThrow(/doit être synchrone/)
     // L'autorisation est révoquée quoi qu'il arrive.
-    expect(() => store.ouvrir().codebook && store.marquerDemo({})).toThrow(/transaction sous droit/)
+    expect(() => store.ouvrir().codebook && store.marquerDemo({
+      id: 'exercice', exemple: 'synth', usage: 'apprentissage', racineSources: dossier, parcours: {},
+    })).toThrow(/transaction sous droit/)
   })
 
   test('le dossier de préparation laisse des dossiers techniques vides', () => {

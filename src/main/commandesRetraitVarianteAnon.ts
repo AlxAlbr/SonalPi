@@ -1,6 +1,6 @@
 import { ContexteGitLab } from './gitlab/contexte'
 import { ContexteCorpusDistant } from './distant/contexte'
-import { exigerGeste, type FournisseurCorpus } from './gitlab/politiqueGestes'
+import { exigerGeste, type FournisseurCorpus } from './politiqueGestes'
 import type { RetraitsVarianteAnon } from './retraitsVarianteAnon'
 import type { ResultatCommandeContexte } from './transitionContexte'
 import type { DemandeRetraitVarianteAnon } from '../shared/corpus/retraitVarianteAnon'

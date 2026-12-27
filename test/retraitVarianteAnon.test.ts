@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import { inventorierRetraitVarianteAnon, preparerRetraitVarianteAnon } from '../src/shared/corpus/retraitVarianteAnon'
 import { fixtureRetraitVarianteAnon } from './fixtures/retraitVarianteAnon'
-import { matriceCapacites, exigerGeste } from '../src/main/gitlab/politiqueGestes'
+import { matriceCapacites, exigerGeste } from '../src/main/politiqueGestes'
 
 describe('retrait de variante : remplacement lié et explicite', () => {
   test('bilan exact, exceptions visibles/masquées ; original, indépendants et non-cible intacts', () => {

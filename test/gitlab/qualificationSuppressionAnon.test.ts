@@ -3,7 +3,7 @@ import { SuppressionsAnonGitLab } from '../../src/main/gitlab/suppressionsAnon'
 import { FileOperationsContexte } from '../../src/main/gitlab/fileOperations'
 import { preparerContexteGitLabLectureSeule } from '../../src/main/gitlab/contexte'
 import { TransactionsGitLab } from '../../src/main/gitlab/transactions'
-import { PORTEEES_OVERTES_GITLAB } from '../../src/main/gitlab/politiqueGestes'
+import { PORTEEES_OVERTES_GITLAB } from '../../src/main/politiqueGestes'
 import { fixtureDissociationAnon } from '../fixtures/dissociationAnon'
 import { configuration, configurationPresente, definirPrefixeBanc, creerRacine, pile, lecturesInventaire, nettoyer, ouvrirSession, nouveauDepot, type Pile } from './qualificationBanc'
 const decrire = configurationPresente ? describe : describe.skip

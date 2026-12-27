@@ -12,7 +12,7 @@ choisit pas une variante selon l’action de l’utilisateur.
 
 | Provider | Protection |
 |---|---|
-| `ProviderPutConditionnel` | Fichier `verrous/<id>.lock.json`, créé une seule fois avec `If-None-Match: *`, puis toujours modifié sous son ETag. Il n'est jamais supprimé : le libérer, c'est le réécrire `{"libre": true}` ; le reprendre, c'est remplacer cette version libre sous `If-Match`. Certains Nextcloud continuent de servir un fichier supprimé et refusent de le recréer (412/423) : sans suppression, ce cas ne se présente plus. Une version de SonalPi antérieure à ce changement ne sait pas reprendre une réservation libre. Coordination entre clients qui respectent ce protocole. |
+| `ProviderPutConditionnel` | Fichier `verrous/<id>.lock.json`, créé une seule fois avec `If-None-Match: *`, puis toujours modifié sous son ETag. Tant que l’entretien existe, le libérer consiste à le réécrire `{"libre": true}` ; le reprendre, c'est remplacer cette version libre sous `If-Match`. Certains Nextcloud continuent de servir un fichier supprimé et refusent de le recréer (412/423) : sans suppression, ce cas ne se présente plus. Une version de SonalPi antérieure à ce changement ne sait pas reprendre une réservation libre. Coordination entre clients qui respectent ce protocole. |
 | `ProviderFilesLock` | Verrou natif du fichier `entretiens/<id>.json` lorsque `files_lock` est disponible ; le serveur refuse les écritures étrangères sous verrou. |
 
 Le verrou réserve l’édition ; **l’ETag du fichier de données** protège sa
@@ -49,7 +49,10 @@ début du dernier échange invalide également le droit local. La publication
 périodique réutilise le battement qui la précède ; pour un envoi à la demande,
 la vérification de signature se fait en parallèle de la coordination avec les
 définitions. Les badges réutilisent les lectures de même ETag et recalculent
-l’expiration localement. Ce cache n’autorise jamais une écriture.
+l’expiration localement. La recherche d’éditions coopératives interrompues alimente
+les badges, jamais l’inverse. En mode natif, les badges omettent les seuls entretiens
+détenus par cette session, pas les autres postes du même compte. La récupération
+native consulte le journal local et vérifie chaque réservation auprès du serveur.
 
 **Reprise inter-postes limitée au même compte et à un seul poste actif.**
 Pour le mode coopératif, le main utilise l’identifiant du chemin DAV et garde
@@ -67,7 +70,8 @@ modifiable. Une tentative interrompue ne rend jamais l’ancien miroir publiable
 Une suppression bloquée reste à redemander séparément.
 
 **Arrêt pendant une publication.** Pour une édition coopérative ordinaire,
-le journal existant de `GardePseudosWebDAV` mémorise aussi les identifiants
+le [journal](../../../src/main/distant/journalGardePublicationWebDAV.ts) de [GardePublicationWebDAV](../../../src/main/distant/gardePublicationWebDAV.ts)
+conserve son nom historique `.publication-pseudos-webdav.json` et mémorise les identifiants
 de session d’édition et de réservation du corpus, ainsi que l’ETag de cette
 dernière. Après relance sur le poste d’origine, une réponse perdue peut être
 confirmée si les octets publiés et la réservation de ce poste correspondent
@@ -99,6 +103,15 @@ Créer ou importer un entretien publie d’abord son fichier exclusivement, puis
 son appartenance au corpus. La suppression protège corpus et entretien dans
 cet ordre et distingue le retrait du membership du déplacement en corbeille.
 Ce n’est pas une transaction multi-fichiers atomique fournie par WebDAV.
+`CorbeilleWebDAV` distingue déplacement confirmé, fichier absent et résultat incertain.
+La transaction conserve la décision de modifier le miroir et libère la réservation
+native au nouvel emplacement uniquement si le déplacement est confirmé.
+
+`reservationsPour` crée une identité par réservation des opérations longues.
+`autreOperationEnSuspens` vérifie les services dans l’ordre et exclut le suivi du
+demandeur lors d’une reprise. Un suivi illisible, une garde retenue ou un envoi à
+vérifier bloquent la reprise d’une réservation périmée. Les vérifications du miroir
+et des cibles restent propres à chaque geste.
 
 Les lots de valeurs ou de décisions textuelles travaillent entretien par
 entretien, en réutilisant une session détenue ou un cycle court : acquisition,
@@ -133,13 +146,16 @@ les identifiants vers une URL reçue sans contrôle.
 |---|---|
 | Requêtes, conditions et transferts | `src/main/webdav/client.ts` |
 | Contrat et deux providers | `src/main/verrous/` |
-| Sessions et récupération | `src/main/distant/sessions.ts` |
-| Transactions et lots | `src/main/distant/transactions.ts` |
+| Sessions et récupération | `src/main/distant/sessions.ts`, `journalSessionsWebDAV.ts`, `copiesDivergenceWebDAV.ts` |
+| Badges et détection coopérative | `src/main/distant/observationVerrousWebDAV.ts` |
+| Candidat et protection de l’envoi | `src/main/distant/referencesDefinitionsWebDAV.ts`, `gardePublicationWebDAV.ts` |
+| Transactions et lots | `src/main/distant/transactions.ts`, `corbeilleWebDAV.ts` |
 | Assemblage et exclusions de tirage | `src/main/distant/contexte.ts` |
 | Présence | `src/main/distant/presence.ts` |
 | Médias distants | `src/main/medias/`, `src/main/webdav/lectureMedia.ts` |
 
 Tests mémoire : `test/webdav/session.test.ts`, `test/webdav/transactions.test.ts`,
+`test/webdav/coordination.test.ts`, `test/webdav/gardePublication.test.ts`, `test/webdav/repriseEdition.test.ts`,
 `test/webdav/verrous.test.ts`, `test/webdav/verrousFilesLock.test.ts` et
 `test/webdav/presence.test.ts`. Tests réels des deux variantes :
 `test/webdav/contrat-nextcloud.test.ts`, `test/webdav/scenario-deux-postes.test.ts`,

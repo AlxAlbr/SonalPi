@@ -6,7 +6,8 @@ import { randomUUID } from 'node:crypto'
 import { ClientWebDAV } from '../../src/main/webdav/client'
 import { SessionsDEntretien } from '../../src/main/distant/sessions'
 import { MiroirWebDAV } from '../../src/main/distant/miroirWebDAV'
-import { GardePseudosWebDAV } from '../../src/main/distant/gardePseudosWebDAV'
+import { GardePublicationWebDAV } from '../../src/main/distant/gardePublicationWebDAV'
+import { empreinteCorrespondance } from '../../src/main/tablesCorrespondance'
 import { preparerContexteNextcloud } from '../../src/main/distant/contexte'
 import { JournalSessionsWebDAV } from '../../src/main/distant/journalSessionsWebDAV'
 import { contenuVerrou, editionReprenable } from '../../src/main/verrous/providerPutConditionnel'
@@ -41,10 +42,10 @@ function banc() {
   function poste(identite = moi, dir = mkdtempSync(join(tmpdir(), 'sonal-reprise-'))) {
     dossiers.push(dir)
     const miroir = new MiroirWebDAV(client, dir, undefined, undefined, { fournisseur: 'webdav', destinationId: 'compte' })
-    const gardePseudos = new GardePseudosWebDAV(client, () => identite, dir, (chemin, contenu, etag) => sessions.confirmerSource(chemin, contenu, etag))
-    const sessions = new SessionsDEntretien(client, miroir, () => identite, undefined, undefined, { identifierCompte, gardePseudos })
+    const gardePublication = new GardePublicationWebDAV(client, () => identite, dir, (chemin, contenu, etag) => sessions.confirmerSource(chemin, contenu, etag))
+    const sessions = new SessionsDEntretien(client, miroir, () => identite, undefined, undefined, { identifierCompte, gardePublication })
     ouvertes.push(sessions)
-    return { sessions, dir, miroir, gardePseudos }
+    return { sessions, dir, miroir, gardePublication }
   }
   const b = poste()
   async function proposer() {
@@ -178,6 +179,27 @@ describe('reprise explicite d’une édition coopérative', () => {
     expect(b.sessions.idsTenus()).toEqual([])
   })
 
+  test('reconnaît le journal historique de publication sans renvoyer le fichier', async () => {
+    const b = banc()
+    const garde = 'verrous/corpus.lock.json'
+    const sessionGarde = `garde-${randomUUID()}`
+    const contenu = base.replace('Texte conservé.', 'Envoyé par A')
+    b.serveur.poser(chemin, contenu)
+    b.serveur.poser(garde, JSON.stringify(contenuVerrou({ ...moi, sessionId: sessionGarde })))
+    // Écrire le format historique indépendamment du service de publication actuel.
+    const fichier = join(b.dir, '.publication-pseudos-webdav.json')
+    writeFileSync(fichier, JSON.stringify({
+      version: 1, destination: empreinteCorrespondance(b.client.config.baseUrl), chemin, contenu,
+      gardeEdition: { sessionEdition: 'ancienne-session', sessionGarde, etag: b.serveur.etagDe(garde) },
+    }))
+    const put = vi.spyOn(b.client, 'putTexte')
+    await b.gardePublication.reconcilier()
+    expect(b.serveur.reservationDe(garde)).toBeUndefined()
+    expect(put.mock.calls.some(([cible]) => cible === chemin)).toBe(false)
+    expect(b.gardePublication.lireEnvoi()).toBeNull()
+    expect(b.serveur.contenuDe(chemin)).toBe(contenu)
+  })
+
   test.each(['garde remplacée', 'envoi non arrivé', 'saisie ultérieure'])('publication interrompue au redémarrage : %s', async cas => {
     const b = banc()
     await b.miroir.tirer()
@@ -188,7 +210,7 @@ describe('reprise explicite d’une édition coopérative', () => {
     journal.ajouter('e1', moi.sessionId, base, b.serveur.etagDe(chemin)!)
     b.serveur.poser(reservation, JSON.stringify({ ...contenuVerrou(moi), nature: 'edition' }))
     writeFileSync(cible, local)
-    await expect(b.gardePseudos.publier(candidat, base, async garantir => {
+    await expect(b.gardePublication.publier(candidat, base, async garantir => {
       garantir()
       if (cas !== 'envoi non arrivé') b.serveur.poser(chemin, candidat)
       throw new Error('Transport interrompu')

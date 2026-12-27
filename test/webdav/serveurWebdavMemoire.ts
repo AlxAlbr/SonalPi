@@ -49,6 +49,8 @@ export interface VariantesServeur {
   plageHorsBornes: boolean
   /** Coupe la réponse au milieu du corps. */
   coupureMilieu: boolean
+  /** Annonce la taille en octets et les droits de lecture et d’écriture avec la version. */
+  proprietesNextcloud?: boolean
   /** Délai avant l'envoi de la réponse. */
   delaiMs: number
 }
@@ -487,9 +489,10 @@ export class ServeurWebDAVMemoire {
 
   private propfind(cheminDossier: string): Response {
     const cible = cheminDossier.replace(/\/+$/, '')
+    const complet = this.variantes.proprietesNextcloud
     const enfants = [...this.entrees.entries()]
       .filter(([p]) => p === cible || p.startsWith(`${cible}/`))
-      .filter(([p]) => p.slice(cible.length + 1).split('/').length <= 2) // Depth: 1
+      .filter(([p]) => p.slice(cible.length + 1).split('/').length <= (complet ? 1 : 2))
       .sort(([a], [b]) => (a < b ? -1 : 1))
 
     const bloc = ([p, e]: [string, Entree]): string => {
@@ -506,11 +509,12 @@ export class ServeurWebDAVMemoire {
   <d:propstat><d:prop>
     ${estDossier ? '<d:resourcetype><d:collection/></d:resourcetype>' : '<d:resourcetype/>'}
     ${!estDossier ? `<d:getetag>"${e.etag}"</d:getetag>` : ''}
-    ${!estDossier ? `<d:getcontentlength>${e.binaire ? e.binaire.length : e.contenu!.length}</d:getcontentlength>` : ''}
+    ${!estDossier ? `<d:getcontentlength>${e.binaire?.length ?? (complet ? Buffer.byteLength(e.contenu!) : e.contenu!.length)}</d:getcontentlength>` : ''}
+    ${complet ? '<oc:permissions xmlns:oc="http://owncloud.org/ns">RW</oc:permissions>' : ''}
     ${!estDossier && e.typeMime ? `<d:getcontenttype>${e.typeMime}</d:getcontenttype>` : ''}
     ${!estDossier && e.modifieLe ? `<d:getlastmodified>${e.modifieLe}</d:getlastmodified>` : ''}
     ${propsVerrou}
-  </d:prop></d:propstat>
+  </d:prop>${complet ? '<d:status>HTTP/1.1 200 OK</d:status>' : ''}</d:propstat>
 </d:response>`
     }
     const xml = `<?xml version="1.0" encoding="utf-8"?>

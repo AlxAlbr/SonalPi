@@ -23,6 +23,22 @@ export function entretienSuppressionDefinitions(usage?: DefinitionSupprimee): En
   }
 }
 
+/** La valeur historique est sans définition, et la catégorie à retirer est encore inutilisée. */
+export function publicationAvecAnomalie() {
+  const corpus = corpusSuppressionDefinitions()
+  delete corpus.membership.e2
+  corpus.ordreEntretiens = ['e1']
+  corpus.categoriesNote = [
+    { id: 'ncat_generale', nom: 'Générale', couleur: '#121212' },
+    { id: 'essai', nom: 'Essai', couleur: '#789abc' },
+  ]
+  const entretien = entretienSuppressionDefinitions()
+  entretien.meta.valeursGen.ancienne = 'archive'
+  entretien.notes = [{ id: 'note', categorieId: 'ncat_generale', titre: 'Observation', date: null, statut: 'prive',
+    corps: 'Texte initial', rang: 0, creeLe: entretien.lastModified, modifieLe: null }]
+  return { corpus, entretien }
+}
+
 export function supprimerDefinitionTest(store: CorpusStore, type: DefinitionSupprimee) {
   if (type === 'thème') return store.supprimerCategorie('theme')
   if (type === 'variable') return store.supprimerVariable('v')

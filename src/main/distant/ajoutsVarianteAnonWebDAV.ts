@@ -4,7 +4,7 @@ import { ProviderPutConditionnel } from '../verrous/providerPutConditionnel'
 import type { IdentiteSession } from './sessions'
 import type { DemandeAjoutVarianteAnon, ResultatAjoutVarianteAnon } from '../../shared/corpus/variantesAnon'
 import { empreinteCorrespondance } from '../tablesCorrespondance'
-import { etagImportWebDAVFort } from './journalCorrespondancesWebDAV'
+import { etagWebDAVFort } from '../webdav/validation'
 import { candidatAjoutVarianteWebDAV, corpusAjoutVarianteWebDAV, JournalAjoutVarianteAnonWebDAV, type EnvoiAjoutVarianteWebDAV } from './journalAjoutVarianteAnonWebDAV'
 
 const CORPUS = 'corpus.crp', VERROU = 'verrous/corpus.lock.json'
@@ -47,7 +47,7 @@ export class AjoutsVarianteAnonWebDAV {
         || detenteur.sessionId !== identite.sessionId) throw new Error('Le droit sur les règles ne peut pas être vérifié.')
       generation = detenteur.acquiredAt
       const source = await this.options.client.getTexteAvecEtag(CORPUS)
-      if (!etagImportWebDAVFort(source.etag)) throw new Error('Le serveur ne fournit pas d’ETag fort. Aucun ajout envoyé.')
+      if (!etagWebDAVFort(source.etag)) throw new Error('Le serveur ne fournit pas d’ETag fort. Aucun ajout envoyé.')
       const candidat = candidatAjoutVarianteWebDAV(source.contenu, demande)
       if (!candidat.resultat.ajoute) { this.options.miroir(source.contenu, source.etag); return candidat.resultat }
       intention = { version: 1, destination: this.destination, operationId, demande, avant: source.contenu,
@@ -88,7 +88,7 @@ export class AjoutsVarianteAnonWebDAV {
   }
   private async installerCourant() {
     const source = await this.options.client.getTexteAvecEtag(CORPUS)
-    if (!etagImportWebDAVFort(source.etag)) throw new Error('La copie du corpus reste à actualiser : son état ne peut pas être vérifié.')
+    if (!etagWebDAVFort(source.etag)) throw new Error('La copie du corpus reste à actualiser : son état ne peut pas être vérifié.')
     corpusAjoutVarianteWebDAV(source.contenu)
     this.options.miroir(source.contenu, source.etag)
   }
@@ -102,7 +102,7 @@ export class AjoutsVarianteAnonWebDAV {
     try {
       if (j.etat === 'envoi') {
         const source = await this.options.client.getTexteAvecEtag(CORPUS)
-        if (!etagImportWebDAVFort(source.etag) || source.contenu !== j.apres) throw new Error('L’ajout reste indéterminé. L’original ne prouve pas un refus ; aucun rejeu autorisé.')
+        if (!etagWebDAVFort(source.etag) || source.contenu !== j.apres) throw new Error('L’ajout reste indéterminé. L’original ne prouve pas un refus ; aucun rejeu autorisé.')
         j.etat = 'confirme'; this.journal.ecrire(j)
       }
       await this.installerCourant()

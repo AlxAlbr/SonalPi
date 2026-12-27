@@ -5,7 +5,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import { ClientWebDAV } from '../../src/main/webdav/client'
 import { SessionsDEntretien } from '../../src/main/distant/sessions'
 import { MiroirWebDAV } from '../../src/main/distant/miroirWebDAV'
-import { GardePseudosWebDAV } from '../../src/main/distant/gardePseudosWebDAV'
+import { GardePublicationWebDAV } from '../../src/main/distant/gardePublicationWebDAV'
 import { ProviderPutConditionnel } from '../../src/main/verrous/providerPutConditionnel'
 import { ServeurWebDAVMemoire } from './serveurWebdavMemoire'
 import { fixtureRenommageAnon } from '../fixtures/renommageAnon'
@@ -28,8 +28,8 @@ for (const natif of [false, true]) describe(`garde des nouveaux choix WebDAV —
     })
     const dir = mkdtempSync(join(tmpdir(), 'sonal-garde-pseudo-')); dossiers.push(dir)
     const identite = () => ({ userId: 'max', machineId: 'garde', sessionId: 'session-test' })
-    const garde = new GardePseudosWebDAV(client, identite, dir, (chemin, contenu, etag) => sessions.confirmerSource(chemin, contenu, etag))
-    const sessions = new SessionsDEntretien(client, new MiroirWebDAV(client, dir), identite, undefined, undefined, { verrouNatif: natif, gardePseudos: garde, maintenant })
+    const garde = new GardePublicationWebDAV(client, identite, dir, (chemin, contenu, etag) => sessions.confirmerSource(chemin, contenu, etag))
+    const sessions = new SessionsDEntretien(client, new MiroirWebDAV(client, dir), identite, undefined, undefined, { verrouNatif: natif, gardePublication: garde, maintenant })
     await sessions.ouvrir('e1')
     const fichier = join(dir, 'entretiens/e1.json')
     nettoyeurs.push(async () => {
@@ -48,7 +48,7 @@ for (const natif of [false, true]) describe(`garde des nouveaux choix WebDAV —
   if (!natif) test('l’envoi périodique réutilise le battement sans relire ni réécrire la réservation', async () => {
     let maintenant = Date.now()
     const b = await banc(() => maintenant)
-    const data = b.ecrire(); data.meta.titre = 'Publication périodique'; b.ecrire(data)
+    const data = b.ecrire(); data.participations[0].nom = 'Publication périodique'; b.ecrire(data)
     const lecture = vi.spyOn(b.client, 'getTexteAvecEtag')
     const ecriture = vi.spyOn(b.client, 'putTexte')
     maintenant = Date.parse((b.sessions.etat('e1') as { dernierPubli: string }).dernierPubli) + 299_000
@@ -57,12 +57,60 @@ for (const natif of [false, true]) describe(`garde des nouveaux choix WebDAV —
     expect(lecture.mock.calls.filter(([chemin]) => chemin === 'verrous/e1.lock.json')).toHaveLength(0)
     expect(ecriture.mock.calls.filter(([chemin]) => chemin === 'verrous/e1.lock.json')).toHaveLength(1)
   })
+  test.each(['normale', 'perdue'])('fermeture pendant un envoi, réponse %s : publie ensuite la saisie suivante une seule fois', async reponse => {
+    const b = await banc()
+    const chemin = 'entretiens/e1.json'
+    const envoyer = b.client.putTexte.bind(b.client)
+    const recus: string[] = []
+    const premierRecu = Promise.withResolvers<void>()
+    const repondre = Promise.withResolvers<void>()
+    const secondRecu = Promise.withResolvers<void>()
+    const terminer = Promise.withResolvers<void>()
+    vi.spyOn(b.client, 'putTexte').mockImplementation(async (destination, contenu, conditions) => {
+      const etag = await envoyer(destination, contenu, conditions)
+      if (destination !== chemin) return etag
+      recus.push(JSON.parse(contenu).participations[0].nom)
+      if (recus.length === 1) {
+        premierRecu.resolve()
+        await repondre.promise
+        if (reponse === 'perdue') throw new TypeError('Réponse perdue')
+      } else {
+        secondRecu.resolve()
+        await terminer.promise
+      }
+      return etag
+    })
+    const copie = structuredClone(b.f.sources[0].data)
+    copie.participations[0].nom = 'Première saisie'
+    b.ecrire(copie)
+    const publication = b.sessions.publier('e1')
+    try {
+      await premierRecu.promise
+      copie.participations[0].nom = 'Nouvelle saisie'
+      b.ecrire(copie)
+      const fermeture = b.sessions.fermer('e1')
+      expect(recus).toEqual(['Première saisie'])
+      repondre.resolve()
+      expect(await publication).toEqual({ ok: true })
+      await Promise.race([secondRecu.promise, fermeture])
+      expect(b.sessions.etat('e1')).toMatchObject({ etat: 'a-nous', sale: true })
+      terminer.resolve()
+      expect(await fermeture).toEqual({ fermee: true })
+      expect(recus).toEqual(['Première saisie', 'Nouvelle saisie'])
+      expect(JSON.parse(b.serveur.contenuDe(chemin)!).participations[0].nom).toBe('Nouvelle saisie')
+      expect(b.sessions.idsTenus()).toEqual([])
+      expect(b.garde.lireEnvoi()).toBeNull()
+    } finally {
+      repondre.resolve()
+      terminer.resolve()
+    }
+  })
   test.each(['expire', 'marge'])('échéance entretien %s atteinte pendant la lecture des définitions : aucun PUT', async (cas) => {
     const depart = Date.now(); let horloge = depart
     const b = await banc(() => horloge)
     const limite = (b.sessions as unknown as { sessions: Map<string, { droitValideJusqua: number }> }).sessions.get('e1')!.droitValideJusqua
     const original = b.serveur.contenuDe('entretiens/e1.json')
-    const data = b.ecrire(); data.meta.titre = 'Champ modifié'; b.ecrire(data)
+    const data = b.ecrire(); data.participations[0].nom = 'Champ modifié'; b.ecrire(data)
     b.pieges.corpus = () => { horloge = limite + (cas === 'expire' ? 1 : -1_000) }
     try {
       expect(await b.sessions.publier('e1')).toMatchObject({ ok: false })
@@ -84,7 +132,7 @@ for (const natif of [false, true]) describe(`garde des nouveaux choix WebDAV —
     } finally { horloge.mockRestore() }
   })
   test('choix anciens inchangés, indépendants et exception restent publiables', async () => {
-    const b = await banc(); const d = b.ecrire(); d.meta.titre = 'Autre champ'; b.ecrire(d)
+    const b = await banc(); const d = b.ecrire(); d.participations[0].nom = 'Autre champ'; b.ecrire(d)
     expect(await b.sessions.publier('e1')).toEqual({ ok: true })
     expect(JSON.parse(b.serveur.contenuDe('entretiens/e1.json')!).annotations).toEqual(b.f.sources[0].data.annotations)
     await b.sessions.fermer('e1')
@@ -124,13 +172,18 @@ for (const natif of [false, true]) describe(`garde des nouveaux choix WebDAV —
   test('deux envois simultanés de ce poste passent l’un après l’autre, sans se refuser', async () => {
     const b = await banc(); const ordre: string[] = []
     const contenu = JSON.stringify(b.f.sources[0].data)
-    let finirPremier!: () => void
-    const premierEnCours = new Promise<void>((resolve) => { finirPremier = resolve })
-    const premier = b.garde.publier(contenu, contenu, async () => { ordre.push('premier-debut'); await premierEnCours; ordre.push('premier-fin') }, 'entretiens/e1.json')
+    const debut = Promise.withResolvers<void>()
+    const fin = Promise.withResolvers<void>()
+    const premier = b.garde.publier(contenu, contenu, async () => {
+      ordre.push('premier-debut')
+      debut.resolve()
+      await fin.promise
+      ordre.push('premier-fin')
+    }, 'entretiens/e1.json')
     const second = b.garde.publier(contenu, contenu, async () => { ordre.push('second') }, 'entretiens/e1.json')
-    await new Promise((r) => setTimeout(r, 50))
+    await debut.promise
     expect(ordre).toEqual(['premier-debut'])
-    finirPremier()
+    fin.resolve()
     await expect(premier).resolves.toBeUndefined()
     await expect(second).resolves.toBeUndefined()
     expect(ordre).toEqual(['premier-debut', 'premier-fin', 'second'])
@@ -145,7 +198,7 @@ for (const natif of [false, true]) describe(`garde des nouveaux choix WebDAV —
       }
       return b.serveur.fetch(url, init)
     })
-    await expect(new GardePseudosWebDAV(client, b.identite, b.dir).publier(JSON.stringify(b.f.sources[0].data), JSON.stringify(b.f.sources[0].data), async () => { envois++ }, 'entretiens/e1.json')).rejects.toThrow('définitions ont changé')
+    await expect(new GardePublicationWebDAV(client, b.identite, b.dir).publier(JSON.stringify(b.f.sources[0].data), JSON.stringify(b.f.sources[0].data), async () => { envois++ }, 'entretiens/e1.json')).rejects.toThrow('définitions ont changé')
     expect(envois).toBe(0)
   })
 })

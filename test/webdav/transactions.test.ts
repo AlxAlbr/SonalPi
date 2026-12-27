@@ -6,7 +6,7 @@
  *  divergence 412, hors ligne.
  */
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -74,9 +74,16 @@ interface Banc {
 /** Banc standard : serveur amorcé (corpus + entretien e1), miroir tiré une fois,
  *  store en LECTURE SEULE (comme à l'ouverture distante), transactions branchées dessus.
  *  Deux clients : max (nous) et olivier (tiers). */
-async function banc(): Promise<Banc> {
+async function banc(porteeVille?: 'entretien' | 'participation'): Promise<Banc> {
   const serveur = new ServeurWebDAVMemoire({ olivier: 'pass-oli' })
-  serveur.poser('corpus.crp', corpusInitial())
+  const corpus: CorpusFichier = JSON.parse(corpusInitial())
+  if (porteeVille) {
+    corpus.variables.var_ville = {
+      id: 'var_ville', lib: 'Ville', portee: porteeVille, priv: false, ordre: 0, vExport: 1,
+      modalites: [{ id: 'mod_lyon', lib: 'Lyon', mExport: 1 }],
+    }
+  }
+  serveur.poser('corpus.crp', JSON.stringify(corpus, null, 2))
   serveur.poser('entretiens/e1.json', entretienE1())
   const clientMax = new ClientWebDAV(
     { baseUrl: serveur.baseUrl, identifiants: serveur.identifiants },
@@ -327,6 +334,24 @@ describe('Création et import d’entretien — transaction multi-fichiers', () 
     expect(serveur.contenuDe(`entretiens/${resultat.id}.json`)).toContain('Importé')
   })
 
+  it('un import ne peut introduire que les thèmes et valeurs couverts par son accord', async () => {
+    const { serveur, clientMax, tx } = await banc()
+    const { formatVersion, lastModified, ...payload } = JSON.parse(entretienE1()) as EntretienFichier
+    const theme = { id: 'accueil', nom: 'Accueil', parent: null, ordre: 1, actif: true, codeExport: 'A' }
+    const variable = { id: 'v', portee: 'entretien' as const, lib: 'Ville', priv: false, ordre: 0, vExport: 1,
+      modalites: [{ id: 'lyon', lib: 'Lyon', mExport: 1 }] }
+    payload.annotations = [{ id: 'a', type: 'codage', code: 'accueil', from: 1, to: 2, auteur: 'test' }]
+    payload.meta.valeursGen.v = 'lyon'
+    const put = vi.spyOn(clientMax, 'putTexte')
+    await expect(tx.importerEntretien('Import', payload)).rejects.toThrow(/thème supprimé/)
+    await expect(tx.importerEntretien('Import', payload, [theme])).rejects.toThrow(/variable supprimée/)
+    expect(put.mock.calls.filter(([chemin]) => !chemin.startsWith('verrous/'))).toHaveLength(0)
+    const { id } = await tx.importerEntretien('Import', payload, [theme], [variable])
+    expect(corpusServeur(serveur).variables.v).toEqual(variable)
+    expect(corpusServeur(serveur).codebook.accueil).toEqual(theme)
+    expect(JSON.parse(serveur.contenuDe(`entretiens/${id}.json`)!)).toMatchObject(payload)
+  })
+
   it('les imports publient leurs identités sans réunir les homonymes et sans nommage supplémentaire', async () => {
     const { serveur, tx, store } = await banc()
     const { formatVersion: _v, lastModified: _d, ...payload } = JSON.parse(entretienE1()) as EntretienFichier
@@ -470,6 +495,38 @@ describe('Commandes de cas distantes', () => {
 })
 
 describe('Réconciliation des fichiers orphelins', () => {
+  it('un suivi de publication illisible interdit de reprendre la réservation du catalogue', async () => {
+    const { miroir, tx } = await banc()
+    expect(tx.aucuneOperationDefinitionsEnSuspens()).toBe(true)
+    writeFileSync(join(miroir.dirLocal, '.publication-pseudos-webdav.json'), '{')
+    expect(tx.aucuneOperationDefinitionsEnSuspens()).toBe(false)
+    expect(() => tx.exigerPublicationDisponible()).toThrow(/illisible/)
+  })
+
+  it.each([true, false])('déplacement interrompu, accepté : %s ; ne déplace la copie locale qu’après confirmation', async accepte => {
+    const { serveur, clientMax, miroir, store } = await banc()
+    const tx = new TransactionsCorpus(clientMax, miroir, () => store, IDENTITE_MAX, { verrouNatif: true })
+    const chemin = 'entretiens/orphelin.json'
+    serveur.poser(chemin, entretienE1())
+    serveur.poser('corbeille/orphelin.json', 'archive précédente')
+    writeFileSync(join(miroir.dirLocal, chemin), 'copie locale')
+    const deplacer = clientMax.deplacer.bind(clientMax)
+    const envois = vi.spyOn(clientMax, 'deplacer').mockImplementation(async (source, destination) => {
+      if (accepte) await deplacer(source, destination)
+      throw new TypeError('Connexion interrompue')
+    })
+    expect(await tx.reconcilierFichiersOrphelins()).toEqual(accepte ? ['orphelin'] : [])
+    expect(envois).toHaveBeenCalledTimes(1)
+    const destination = envois.mock.calls[0][1]
+    expect(destination).toMatch(/^corbeille\/orphelin\.copie-/)
+    expect(serveur.contenuDe('corbeille/orphelin.json')).toBe('archive précédente')
+    expect(serveur.contenuDe(accepte ? destination : chemin)).toBe(entretienE1())
+    expect(serveur.verrouNatifDe(accepte ? destination : chemin)).toBeUndefined()
+    expect(existsSync(join(miroir.dirLocal, chemin))).toBe(!accepte)
+    const local = accepte ? destination.replace('corbeille/', 'corbeille-miroir/entretiens/') : chemin
+    expect(readFileSync(join(miroir.dirLocal, local), 'utf8')).toBe('copie locale')
+  })
+
   it('archive sous verrou un entretien absent du membership', async () => {
     const { serveur, tx } = await banc()
     serveur.poser('entretiens/orphelin.json', entretienE1())
@@ -702,8 +759,19 @@ function lotDeux(): ItemLotValeur[] {
 }
 
 describe('Lot de valeurs — distant (verrou court par entretien)', () => {
+  it('une variable absente du catalogue ne peut pas être introduite par un lot court', async () => {
+    const { serveur, tx, clientMax } = await banc()
+    const publier = vi.spyOn(clientMax, 'putTexte')
+    expect(await tx.poserValeurLot([lotDeux()[0]])).toEqual({
+      succes: [], echecs: [{ id: 'e1', raison: expect.stringContaining('variable supprimée') }],
+    })
+    expect(publier.mock.calls.some(([chemin]) => chemin.startsWith('entretiens/'))).toBe(false)
+    expect(serveur.contenuDe('entretiens/e1.json')).toBe(entretienE1())
+    expect(serveur.reservationDe('verrous/e1.lock.json')).toBeUndefined()
+  })
+
   it('lot de 2 libres → 2 succès, fichiers serveur ET miroir à jour, verrous libérés', async () => {
-    const { serveur, miroir, tx } = await banc()
+    const { serveur, miroir, tx } = await banc('entretien')
     serveur.poser('entretiens/e2.json', entretienE1())
     await miroir.tirer() // le second entretien rejoint le miroir
 
@@ -728,7 +796,7 @@ describe('Lot de valeurs — distant (verrou court par entretien)', () => {
   })
 
   it('lot à UN item de portée LOCUTEUR → serveur ET miroir à jour', async () => {
-    const { serveur, miroir, tx } = await banc()
+    const { serveur, miroir, tx } = await banc('participation')
     // Un entretien AVEC un locuteur, posé sur le serveur APRÈS le tirage du miroir :
     // le GET frais post-verrou fait foi — la valeur partira du contenu SERVEUR,
     // pas de la copie miroir périmée.
@@ -763,7 +831,7 @@ describe('Lot de valeurs — distant (verrou court par entretien)', () => {
   })
 
   it.each([false, true])('une cible disparue ne laisse aucun lot partiel, avec session=%s', async (session) => {
-    const { serveur, clientMax, miroir, store, tx } = await banc()
+    const { serveur, clientMax, miroir, store, tx } = await banc('participation')
     const data = JSON.parse(entretienE1()) as EntretienFichier
     data.participations = [
       { id: 'autre', index: 7, nom: 'Marie', locuteurRef: null, valeursLoc: {} },
@@ -801,7 +869,7 @@ describe('Lot de valeurs — distant (verrou court par entretien)', () => {
   })
 
   it('un entretien tenu par autrui → échec NOMINATIF, l\u2019autre réussit quand même', async () => {
-    const { serveur, clientOlivier, miroir, tx } = await banc()
+    const { serveur, clientOlivier, miroir, tx } = await banc('entretien')
     serveur.poser('entretiens/e2.json', entretienE1())
     await miroir.tirer()
     const pOlivier = new ProviderPutConditionnel(clientOlivier, IDENTITE_OLIVIER)
@@ -826,7 +894,7 @@ describe('Lot de valeurs — distant (verrou court par entretien)', () => {
   })
 
   it('divergence 412 → échec « divergence », miroir NON modifié pour cet item, verrou libéré', async () => {
-    const { serveur, clientMax, miroir, tx } = await banc()
+    const { serveur, clientMax, miroir, tx } = await banc('entretien')
     // Simulation déterministe :
     // notre PUT ENTRETIEN échoue en 412 (le serveur a changé sous nos pieds —
     // contournement du verrou). Les autres PUT (verrous…) passent normalement.
@@ -855,7 +923,7 @@ describe('Lot de valeurs — distant (verrou court par entretien)', () => {
   })
 
   it('réponse perdue après un PUT de valeur : réconcilie serveur et miroir', async () => {
-    const { serveur, miroir, store } = await banc()
+    const { serveur, miroir, store } = await banc('entretien')
     const clientReponsePerdue = new ClientWebDAV(
       { baseUrl: serveur.baseUrl, identifiants: serveur.identifiants },
       async (entree, init) => {
@@ -884,7 +952,7 @@ describe('Lot de valeurs — distant (verrou court par entretien)', () => {
   })
 
   it('session à nous (défense en profondeur) : chemin store + noterSale, pas de verrou parallèle', async () => {
-    const { serveur, clientMax, miroir, store, tx } = await banc()
+    const { serveur, clientMax, miroir, store, tx } = await banc('entretien')
     const tenus: string[] = []
     const sales: string[] = []
     const txSessions = new TransactionsCorpus(clientMax, miroir, () => store, IDENTITE_MAX, {

@@ -41,7 +41,7 @@ ou remplacés depuis ce relevé sont indiqués en section 6.
 | Synthèse et Lexico | `src/shared/synthese/*`, `src/shared/lexico/*`, `src/renderer/editor/synthese.ts`, `lexico.ts` | Distinguer ids corpus, ids locaux et index. Adapter les moteurs sans changer les plages ni les comptes. |
 | Pseudonymisation et exports | `src/shared/corpus/correspondancesLocuteurs.ts`, `src/main/tablesCorrespondance.ts`, `src/shared/export/*`, `src/renderer/formatSonal/exportSonal.ts` | Préserver noms, rôles et pseudos locaux. Les regroupements de libellés pour les diagnostics ne créent pas d’identité. |
 | Annulation et reprise | `src/main/journalCorpus.ts`, `src/shared/entretien/journal.ts`, `src/main/transactionsFichiers.ts`, `src/main/gitlab/suiviMigration.ts` | Annulations de session distinctes des plans persistants. Vérifier les données embarquées avant de rejouer un journal avec le nouveau format. |
-| Distant | `src/main/gitlab/politiqueGestes.ts`, `src/main/distant/transactions.ts` et lecteurs des fournisseurs. | Garder les corrections distantes fermées. Qualifier les lectures et publications autorisées affectées par le changement de format. |
+| Distant | `src/main/politiqueGestes.ts`, `src/main/distant/transactions.ts` et lecteurs des fournisseurs. | Garder les corrections distantes fermées. Qualifier les lectures et publications autorisées affectées par le changement de format. |
 | Exemples | `src/main/exemples.ts`, `src/shared/exemples.ts`, `src/renderer/composables/useExemples.ts`, `CorpusTest/` | Adapter les corpus vierges, l’import SRT et la copie du corpus annoté, ainsi que leur installation et remise à zéro. |
 
 Les filtres Synthèse/Lexico repérés restent en mémoire et sont réinitialisés
@@ -165,7 +165,7 @@ V1 de référence. Un nouveau mécanisme de réparation ne fait pas partie du lo
 | Migration locale et préparation GitLab | `test/migrationV1.test.ts`, `test/migrationV1-erreurs.test.ts`, `test/migrationGitLabRenderer.test.ts`, `test/gitlab/migrationV1.test.ts` |
 | Identités et corrections | `test/personnes.test.ts`, `test/correctionsLocuteurs.test.ts`, `test/locuteursCorpus.test.ts` |
 | Notes, cas, attributs et analyses | `test/notesCorpus.test.ts`, `test/casProjection.test.ts`, `test/casAttributsObservations.test.ts`, `test/synthese.test.ts`, `test/lexico.test.ts` |
-| Transactions, reprises et droits | `test/transactionsFichiers.test.ts`, `test/journalCorpus.test.ts`, `test/gitlab/politiqueGestes.test.ts` |
+| Transactions, reprises et droits | `test/transactionsFichiers.test.ts`, `test/journalCorpus.test.ts`, `test/politiqueGestes.test.ts` |
 | Exemples et paquet | `test/corpusSynthAnnot.test.ts`, `test/exemples.test.ts`, `e2e/exemples-paquet.e2e.ts` |
 
 `test/importSonal-locuteurs-v1.test.ts` conserve sept tests sur des données valides

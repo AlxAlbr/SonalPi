@@ -1,21 +1,12 @@
-/**
- *  Portée sémantique des gestes du corpus, par commande.
- *
- *  Un corpus distant n'implémente pas tous les gestes : un même drapeau
- *  « modifiable » déverrouillerait des mutations que le serveur ne sait pas
- *  garder cohérentes. Chaque geste est donc classé une fois pour toutes, et le
- *  dispatch du main refuse par son nom tout geste hors de portée du
- *  fournisseur courant — y compris par appel IPC direct.
- *
- *  Le classement est sémantique, jamais technique : une commande ne dépend
- *  d'entretiens que si elle lit ou contrôle des entretiens publiés.
- */
+/** Classe les gestes selon les données qu’ils lisent ou protègent.
+ *  L’interface et les contrôles du processus principal partagent cette politique.
+ *  Un appel direct ne permet pas de contourner les restrictions du fournisseur. */
 
-import type { CapacitesCorpus } from '../../shared/distant'
-import type { CommandeCorrectionLocuteurs } from '../../shared/corpus/contratsLocuteurs'
-import { referencesAjouteesCommandeCas, type CommandeCas } from '../../shared/corpus/cas'
-import type { CommandeRecueils } from '../../shared/corpus/recueils'
-import type { ModeTriEntretiens } from '../../shared/format'
+import type { CapacitesCorpus } from '../shared/distant'
+import type { CommandeCorrectionLocuteurs } from '../shared/corpus/contratsLocuteurs'
+import { referencesAjouteesCommandeCas, type CommandeCas } from '../shared/corpus/cas'
+import type { CommandeRecueils } from '../shared/corpus/recueils'
+import type { ModeTriEntretiens } from '../shared/format'
 
 /** Ce qu'un geste doit savoir du corpus pour se calculer. */
 export type PorteeGesteCorpus =

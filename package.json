@@ -19,6 +19,7 @@
     "test:e2e": "npm run build && playwright test",
     "test:charge": "node scripts/test-charge.mjs",
     "test:dimensionnement": "node scripts/vitest.mjs run --mode dimensionnement test/dimensionnement",
+    "test:dimensionnement:collectif:webdav": "node scripts/vitest.mjs run --mode dimensionnement-collectif test/dimensionnement/collectifWebDAV.test.ts --maxWorkers=1 --execArgv=--max-old-space-size=640",
     "test:dimensionnement:miroir": "node scripts/vitest.mjs run --mode dimensionnement-miroir test/dimensionnement/miroir.test.ts --maxWorkers=1 --execArgv=--max-old-space-size=448",
     "test:dimensionnement:miroir:nextcloud-a": "node scripts/vitest.mjs run --mode dimensionnement-miroir-nextcloud-a test/dimensionnement/miroir.test.ts --maxWorkers=1 --execArgv=--max-old-space-size=320",
     "test:dimensionnement:miroir:nextcloud-b": "node scripts/vitest.mjs run --mode dimensionnement-miroir-nextcloud-b test/dimensionnement/miroir.test.ts --maxWorkers=1 --execArgv=--max-old-space-size=320",

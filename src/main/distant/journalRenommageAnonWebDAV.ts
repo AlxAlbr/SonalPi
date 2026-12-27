@@ -5,7 +5,7 @@ import type { CorpusFichier } from '../../shared/format'
 import { FORMAT_VERSION } from '../../shared/format'
 import { preparerRenommageAnon } from '../../shared/corpus/renommageAnon'
 import { empreinteCorrespondance } from '../tablesCorrespondance'
-import { idImportWebDAVSain, etagImportWebDAVFort } from './journalCorrespondancesWebDAV'
+import { etagWebDAVFort, idWebDAVSain } from '../webdav/validation'
 
 export type CibleRenommageWebDAV = CibleRenommage<string>
 export interface EnvoiRenommageWebDAV {
@@ -13,7 +13,7 @@ export interface EnvoiRenommageWebDAV {
 }
 export type LotRenommageWebDAV = LotRenommage<string, EnvoiRenommageWebDAV>
 const compte = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0
-const idSain = (v: unknown): v is string => typeof v === 'string' && idImportWebDAVSain(v)
+const idSain = (v: unknown): v is string => typeof v === 'string' && idWebDAVSain(v)
 
 /** Conserve les copies consenties et l’intention avant chaque PUT, hors du renderer. */
 export class JournalRenommageAnonWebDAV extends JournalPseudosAvecPlanWebDAV<LotRenommageWebDAV, PlanRenommage<string>, ProgressionRenommage<EnvoiRenommageWebDAV>> {
@@ -44,7 +44,7 @@ export class JournalRenommageAnonWebDAV extends JournalPseudosAvecPlanWebDAV<Lot
     if (j.termine && (!j.definitionConfirmee || j.envoi || j.nouvellesCibles.length || j.cibles.some((c) => c.etat !== 'confirme'))) throw new Error('Clôture du renommage invalide.')
     const e = j.envoi
     if (!e) return
-    if (j.termine || !etagImportWebDAVFort(e.etagAvant) || typeof e.avant !== 'string' || typeof e.apres !== 'string' || e.avant === e.apres) throw new Error('Envoi du renommage invalide.')
+    if (j.termine || !etagWebDAVFort(e.etagAvant) || typeof e.avant !== 'string' || typeof e.apres !== 'string' || e.avant === e.apres) throw new Error('Envoi du renommage invalide.')
     if (e.chemin === 'corpus.crp') {
       if (j.definitionConfirmee) throw new Error('Définition déjà confirmée.')
       const avant = JSON.parse(e.avant) as CorpusFichier

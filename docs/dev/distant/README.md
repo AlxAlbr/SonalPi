@@ -39,6 +39,36 @@ un envoi doit rester à publier : le succès de cet envoi ne peut pas acquitter 
 révision plus récente. La perte du droit ou un conflit suspend l’édition et
 préserve le travail local ; elle n’autorise ni écrasement ni libération forcée.
 
+### Suivre une publication d’entretien
+
+La [politique des gestes](../../../src/main/politiqueGestes.ts) indique quelles commandes
+sont autorisées. Elle ne valide pas les données. Les [contrôles métier](../../../src/shared/corpus/referencesDefinitions.ts)
+portent sur l’entretien entier et le catalogue applicable, parfois aussi sur la dernière
+version confirmée. L’ordre des contrôles et les protections du transport restent propres au fournisseur.
+
+- **WebDAV** : [la session](../../../src/main/distant/sessions.ts) associe le contenu à sa révision.
+  [La garde](../../../src/main/distant/gardePublicationWebDAV.ts) réserve le catalogue ou utilise
+  la réservation de la transaction, fait [vérifier le candidat](../../../src/main/distant/referencesDefinitionsWebDAV.ts),
+  puis encadre l’envoi et sa reconnaissance. En cas d’arrêt, commencer par `preparerContexteNextcloud`,
+  `reconnaitreEditionInterrompue` et `isolerCopiesSansReservation`. Ne pas supprimer le suivi privé.
+- **GitLab** : [l’assemblage](../../../src/main/gitlab/assemblageSession.ts) lit le catalogue et
+  [contrôle les références](../../../src/main/gitlab/referencesDefinitions.ts). La [session](../../../src/main/gitlab/session.ts)
+  protège le catalogue et le droit d’édition dans le commit de l’entretien.
+  Après une interruption, consulter [la reprise GitLab](../../../src/main/gitlab/reprise.ts).
+
+**Références déjà invalides.** Sur les trois parcours, `verifierUsagesDefinitions` refuse
+un nouveau lien vers un thème, une catégorie de note, une variable ou une modalité absents,
+et contrôle la portée des variables. Un lien déjà présent dans la dernière version publiée
+peut rester sur la même annotation, la même note ou la même participation, identifiée sans
+ambiguïté. Une valeur d’entretien ne vaut pas pour une participation et inversement.
+La réparation ou le retrait sont possibles ; après confirmation, le lien ne peut plus être
+réintroduit. Une création ou un import ne dispose d’aucun lien antérieur.
+
+Les [tests comparatifs](../../../test/publicationsEntretienDistant.test.ts) vérifient la conservation
+des saisies et du droit après refus. Cette tolérance ne concerne ni les identités, ni les
+règles de pseudonymisation, ni les protections temporaires des retraits. Un [test distinct](../../../test/referencesDefinitions.test.ts)
+montre un écart restant sur le pseudonyme nouvellement mémorisé par une exception.
+
 ## Miroir, bascule et récupération
 
 Le miroir commun prépare et valide les fichiers avant installation, utilise les

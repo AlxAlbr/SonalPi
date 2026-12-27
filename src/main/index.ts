@@ -95,7 +95,7 @@ import {
   porteeGeste,
   type GesteCorpus,
   type FournisseurCorpus,
-} from './gitlab/politiqueGestes'
+} from './politiqueGestes'
 import { detecterInstanceGitLab } from './gitlab/detectionInstance'
 import { INTERVALLE_VERIFICATION_GITLAB_MS } from './gitlab/parametresSession'
 import { lireTableImport, TablesCorrespondance } from './tablesCorrespondance'

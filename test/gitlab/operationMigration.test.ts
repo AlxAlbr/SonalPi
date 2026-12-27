@@ -13,7 +13,7 @@ import { SuiviDurableMigrationGitLab, empreinteBlobMigration } from '../../src/m
 import { ServiceMigrationGitLab } from '../../src/main/gitlab/migration'
 import { convertirEntretienMigrationGitLab } from '../../src/renderer/formatSonal/migrationGitLab'
 import { analyserCrp } from '../../src/shared/corpus/migrationCrp'
-import { matriceCapacites } from '../../src/main/gitlab/politiqueGestes'
+import { matriceCapacites } from '../../src/main/politiqueGestes'
 import type { BilanMigrationGitLab } from '../../src/shared/corpus/migrationGitLab'
 import type { OuvertureDistante } from '../../src/shared/distant'
 import { FORMAT_VERSION } from '../../src/shared/format'

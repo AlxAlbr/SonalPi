@@ -10,7 +10,7 @@ import { ProviderFilesLock } from '../../src/main/verrous/providerFilesLock'
 import { ProviderPutConditionnel } from '../../src/main/verrous/providerPutConditionnel'
 import { SessionsDEntretien } from '../../src/main/distant/sessions'
 import { MiroirWebDAV } from '../../src/main/distant/miroirWebDAV'
-import { GardePseudosWebDAV } from '../../src/main/distant/gardePseudosWebDAV'
+import { GardePublicationWebDAV } from '../../src/main/distant/gardePublicationWebDAV'
 import { fixtureRenommageAnon } from '../fixtures/renommageAnon'
 import { serviceRenommageWebDAV, preparationRenommageWebDAV } from '../fixtures/renommageAnonWebDAV'
 
@@ -131,7 +131,7 @@ for (const port of [8080, 8081]) {
       const b = await banc()
       const identite = () => ({ userId: 'max', machineId: 'session-non-cible', sessionId: randomUUID() })
       const sessions = new SessionsDEntretien(b.origin, new MiroirWebDAV(b.origin, b.dir), identite, undefined, undefined,
-        { verrouNatif: b.natif, gardePseudos: new GardePseudosWebDAV(b.origin, identite, b.dir) })
+        { verrouNatif: b.natif, gardePublication: new GardePublicationWebDAV(b.origin, identite, b.dir) })
       try {
         expect(await sessions.ouvrir('e3')).toMatchObject({ etat: 'a-nous' })
         b.sessionsLocales.push('e3')

@@ -35,7 +35,7 @@ ni d’ouverture de l’annulation du journal distant dans ce chantier.
 
 Repères :
 
-- `src/main/gitlab/politiqueGestes.ts` : refus global et capacité publique ;
+- `src/main/politiqueGestes.ts` : refus global et capacité publique ;
 - `src/main/index.ts`, handler `corpus:personnesCommander` : branches déjà raccordées ;
 - `src/main/distant/transactions.ts` : corrections simples et composites ;
 - `src/main/corpusStore.ts`, `src/shared/corpus/personnes.ts` : commandes et invariants ;
@@ -45,7 +45,7 @@ Repères :
 
 **Point de départ vérifié : 145 tests réussis dans cinq fichiers** :
 `test/personnes.test.ts`, `test/rapprochementsPersonnes.test.ts`,
-`test/webdav/transactions.test.ts`, `test/gitlab/politiqueGestes.test.ts` et
+`test/webdav/transactions.test.ts`, `test/politiqueGestes.test.ts` et
 `test/distantRenderer.test.ts`. Tests locaux/en mémoire uniquement ; aucune
 nouvelle qualification Nextcloud réelle ou Electron distant n’est revendiquée.
 

@@ -6,7 +6,7 @@ import { preparerContexteNextcloud, type ContexteCorpusDistant } from '../../src
 import { ClientWebDAV, type ImplementationFetch } from '../../src/main/webdav/client'
 import { ServeurWebDAVMemoire } from './serveurWebdavMemoire'
 import { fixtureRenommageAnon } from '../fixtures/renommageAnon'
-import { gesteAutorise } from '../../src/main/gitlab/politiqueGestes'
+import { gesteAutorise } from '../../src/main/politiqueGestes'
 
 const dossiers: string[] = [], contextes: ContexteCorpusDistant[] = []
 afterEach(async () => {

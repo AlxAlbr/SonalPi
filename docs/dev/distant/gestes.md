@@ -3,8 +3,7 @@
 Une même interface ne signifie pas les mêmes possibilités en local, sur WebDAV
 et sur GitLab. La disponibilité dépend du **geste précis**, de son fournisseur,
 du réseau, du mode de consultation et, pour un entretien, de sa session.
-La référence exécutable est `src/main/gitlab/politiqueGestes.ts`, malgré son
-emplacement dans le dossier GitLab : elle classe les trois fournisseurs.
+La [politique des gestes](../../../src/main/politiqueGestes.ts) classe les trois fournisseurs.
 
 ## Classer selon les données nécessaires
 
@@ -88,15 +87,17 @@ Une consultation seule ou une édition sans usage de la définition ne bloque pa
 L’ancien paramètre d’exclusion d’un entretien est refusé, y compris par IPC.
 
 Sur un corpus partagé, les usages non publiés d’un autre poste sont inconnus :
-toutes les éditions doivent donc être fermées. Les usages publiés restent bloquants ;
+une édition tierce empêche donc la suppression. Les usages publiés restent bloquants ;
 cette règle n’ouvre pas la suppression globale des codages ou valeurs distants.
 
-- GitLab acquiert le corpus puis les entretiens dans un ordre stable.
+- GitLab exige aussi la fermeture de nos propres éditions. Il acquiert le corpus
+  puis les entretiens dans un ordre stable.
   Le commit garde les versions lues et tous les droits ensemble.
   Le nombre d’actions limite ce parcours à 124 entretiens avec la borne actuelle de 250 actions.
-- WebDAV réserve également les entretiens, sans réutiliser nos propres sessions.
-  La transaction relit les contenus publiés, vérifie les droits et leur durée restante avant l’envoi.
-  Elle ne publie que le corpus, sous précondition de version.
+- WebDAV réserve les entretiens fermés. Pour nos propres sessions vérifiables,
+  il contrôle la base publiée et la copie de travail sans la publier. Un usage
+  dans l’une ou l’autre bloque la suppression. La transaction revérifie les droits,
+  les versions et l’absence de nouvelle saisie avant d’envoyer le seul catalogue.
 
 Les contrôles de l’interface expliquent le refus ; les droits serveur empêchent
 une nouvelle édition de passer entre la vérification et la suppression.
@@ -125,7 +126,7 @@ données lors d’un refus.
   ni un serveur réel d’une doublure mémoire.
 - Actualiser la page métier et la [matrice utilisateur](../../user/multi-utilisateur.md).
 
-Tests de référence : `test/gitlab/politiqueGestes.test.ts` pour le classement et
+Tests de référence : `test/politiqueGestes.test.ts` pour le classement et
 les capacités, `test/distantRenderer.test.ts` pour les gardes d’interface.
 Les mécanismes de publication sont décrits dans [webdav.md](webdav.md) et
 [gitlab.md](gitlab.md).

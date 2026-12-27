@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { ajouterVarianteAnon } from '../src/shared/corpus/variantesAnon'
 import { CorpusStore } from '../src/main/corpusStore'
 import { fixtureDissociationAnon } from './fixtures/dissociationAnon'
-import { exigerGeste, matriceCapacites } from '../src/main/gitlab/politiqueGestes'
+import { exigerGeste, matriceCapacites } from '../src/main/politiqueGestes'
 
 const injection = vi.hoisted(() => ({ corpus: '' }))
 vi.mock('node:fs', async (original) => {

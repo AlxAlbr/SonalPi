@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { FORMAT_VERSION, type CorpusFichier } from '../../shared/format'
 import { ajouterVarianteAnon, type DemandeAjoutVarianteAnon } from '../../shared/corpus/variantesAnon'
-import { etagImportWebDAVFort } from './journalCorrespondancesWebDAV'
+import { etagWebDAVFort } from '../webdav/validation'
 import { synchroniserDossier } from '../synchronisationDossier'
 
 export interface EnvoiAjoutVarianteWebDAV {
@@ -60,7 +60,7 @@ export class JournalAjoutVarianteAnonWebDAV {
   }
   private valider(j: EnvoiAjoutVarianteWebDAV) {
     if (!j || j.version !== 1 || j.destination !== this.destination || !/^ajout-variante-[a-zA-Z0-9_-]{1,160}$/.test(j.operationId)
-      || typeof j.avant !== 'string' || typeof j.apres !== 'string' || !etagImportWebDAVFort(j.etagAvant)
+      || typeof j.avant !== 'string' || typeof j.apres !== 'string' || !etagWebDAVFort(j.etagAvant)
       || !['envoi', 'confirme'].includes(j.etat)) throw new Error()
     const candidat = candidatAjoutVarianteWebDAV(j.avant, j.demande)
     if (!candidat.resultat.ajoute || candidat.apres !== j.apres) throw new Error()

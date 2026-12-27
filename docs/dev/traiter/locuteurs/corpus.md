@@ -279,7 +279,7 @@ courants ; une fixture n’est pas une réimplémentation de la transaction mét
 | Suggestions, refus et reprise | `src/shared/corpus/rapprochementsLocuteurs.ts` |
 | Corrections et aperçus | `src/shared/corpus/correctionsLocuteurs.ts`, `apercusCorrectionsLocuteurs.ts` |
 | Persistance locale | `src/main/corpusStore.ts`, `transactionsFichiers.ts` |
-| Gardes et dispatch | `src/main/index.ts`, `src/main/gitlab/politiqueGestes.ts` |
+| Gardes et dispatch | `src/main/index.ts`, `src/main/politiqueGestes.ts` |
 | Publication et reprise distante | Voir [fournisseurs.md](fournisseurs.md) |
 | Projection compacte | `src/shared/corpus/repertoireLocuteurs.ts` |
 | Noms présentés dans les vues du corpus | `src/shared/corpus/nomsLocuteurs.ts` |

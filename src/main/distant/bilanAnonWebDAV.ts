@@ -1,6 +1,6 @@
 import type { ClientWebDAV } from '../webdav/client'
 import { lireCopieBilan, preuveWebDAV } from './copieBilan'
-import { etagImportWebDAVFort } from './journalCorrespondancesWebDAV'
+import { etagWebDAVFort } from '../webdav/validation'
 import type { MiroirWebDAV } from './miroirWebDAV'
 
 export type SourceBilanWebDAV = { contenu: string; etag: string; dateStable?: string }
@@ -27,7 +27,7 @@ async function versionsLisibles(client: ClientWebDAV) {
         continue
       }
       vus.add(nom)
-      if (fichier.lectureAutorisee && !fichier.dossier && etagImportWebDAVFort(fichier.etag)) {
+      if (fichier.lectureAutorisee && !fichier.dossier && etagWebDAVFort(fichier.etag)) {
         versions.set(nom, { etag: fichier.etag, taille: fichier.taille, dernierModifie: fichier.dernierModifie })
       }
     }
@@ -88,7 +88,7 @@ export async function ouvrirBilanWebDAV(client: ClientWebDAV, lecture: 'ordinair
     noter(id: string, source: SourceBilanWebDAV) {
       textes.set(`${id}.json`, { ...source })
       const chemin = `entretiens/${id}.json`, locale = versions?.[chemin]
-      if (locale?.type === 'webdav-etag' && !locale.preuve && locale.valeur === source.etag && etagImportWebDAVFort(source.etag)) {
+      if (locale?.type === 'webdav-etag' && !locale.preuve && locale.valeur === source.etag && etagWebDAVFort(source.etag)) {
         aCompleter.set(chemin, source)
       }
     },

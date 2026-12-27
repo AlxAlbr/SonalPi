@@ -10,9 +10,9 @@ import {
   matriceCapacites,
   porteeGeste,
   type FournisseurCorpus,
-} from '../../src/main/gitlab/politiqueGestes'
-import type { CommandeCas } from '../../src/shared/corpus/cas'
-import type { CommandeRecueils } from '../../src/shared/corpus/recueils'
+} from '../src/main/politiqueGestes'
+import type { CommandeCas } from '../src/shared/corpus/cas'
+import type { CommandeRecueils } from '../src/shared/corpus/recueils'
 
 const FOURNISSEURS: FournisseurCorpus[] = ['local', 'webdav', 'gitlab']
 

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { ClientGitLab } from '../../src/main/gitlab/client'
 import { ContexteGitLab, preparerContexteGitLabLectureSeule } from '../../src/main/gitlab/contexte'
 import { TransactionsGitLab } from '../../src/main/gitlab/transactions'
-import { PORTEEES_OVERTES_GITLAB } from '../../src/main/gitlab/politiqueGestes'
+import { PORTEEES_OVERTES_GITLAB } from '../../src/main/politiqueGestes'
 import { fixtureRetraitVarianteAnonGitLab } from '../fixtures/retraitVarianteAnonGitLab'
 
 const dossiers: string[] = [], portees = [...PORTEEES_OVERTES_GITLAB]

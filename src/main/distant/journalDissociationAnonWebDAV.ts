@@ -3,7 +3,7 @@ import { FORMAT_VERSION, type CorpusFichier } from '../../shared/format'
 import { preparerDissociationAnon, type BilanDissociationAnon, type DemandeDissociationAnon } from '../../shared/corpus/dissociationAnon'
 import { lireBarriereDissociationWebDAV, type BarriereDissociationWebDAV } from '../../shared/corpus/barriereDissociationWebDAV'
 import { empreinteCorrespondance } from '../tablesCorrespondance'
-import { etagImportWebDAVFort, idImportWebDAVSain } from './journalCorrespondancesWebDAV'
+import { etagWebDAVFort, idWebDAVSain } from '../webdav/validation'
 
 export interface CibleDissociationWebDAV {
   id: string; avant: string; apres: string; bilan: BilanDissociationAnon
@@ -17,7 +17,7 @@ export interface LotDissociationWebDAV {
   corpusAvant: CorpusFichier; barriereConfirmee: boolean; protegees: string[]; regleRetiree: boolean; miroirComplet?: boolean
   cibles: CibleDissociationWebDAV[]; nouvellesCibles: string[]; motif?: string; envoi?: EnvoiDissociationWebDAV
 }
-const idSain = (s: unknown): s is string => typeof s === 'string' && idImportWebDAVSain(s) && !!s.trim() && !/[\r\n]/.test(s)
+const idSain = (s: unknown): s is string => typeof s === 'string' && idWebDAVSain(s) && !!s.trim() && !/[\r\n]/.test(s)
 const idsSains = (s: unknown): s is string[] => Array.isArray(s) && s.every(idSain) && new Set(s).size === s.length
 export const egauxDissociationWebDAV = (a: unknown, b: unknown) => a === undefined || b === undefined ? a === b : empreinteCorrespondance(a) === empreinteCorrespondance(b)
 export const barriereDissociationWebDAV = (j: LotDissociationWebDAV): BarriereDissociationWebDAV => ({
@@ -54,7 +54,7 @@ export class JournalDissociationAnonWebDAV extends JournalRetraitWebDAV<LotDisso
       || (j.regleRetiree && (!j.barriereConfirmee || j.envoi || j.nouvellesCibles.length || j.cibles.some((c) => c.etat === 'a-faire')))) throw new Error('Clôture de dissociation invalide.')
     const e = j.envoi
     if (!e) return
-    if (j.regleRetiree || !['barriere', 'entretien', 'retrait'].includes(e.phase) || !etagImportWebDAVFort(e.etagAvant)
+    if (j.regleRetiree || !['barriere', 'entretien', 'retrait'].includes(e.phase) || !etagWebDAVFort(e.etagAvant)
       || typeof e.avant !== 'string' || typeof e.apres !== 'string' || e.avant === e.apres) throw new Error('Intention de dissociation invalide.')
     if (e.phase === 'entretien') {
       const c = j.cibles.find((c) => `entretiens/${c.id}.json` === e.chemin)

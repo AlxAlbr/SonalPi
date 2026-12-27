@@ -7,7 +7,7 @@ import { ProviderFilesLock } from '../../src/main/verrous/providerFilesLock'
 import { ProviderPutConditionnel } from '../../src/main/verrous/providerPutConditionnel'
 import { RetraitsVarianteAnonWebDAV } from '../../src/main/distant/retraitsVarianteAnonWebDAV'
 import { JournalRetraitVarianteAnonWebDAV } from '../../src/main/distant/journalRetraitVarianteAnonWebDAV'
-import { GardePseudosWebDAV } from '../../src/main/distant/gardePseudosWebDAV'
+import { GardePublicationWebDAV } from '../../src/main/distant/gardePublicationWebDAV'
 import { empreinteCorrespondance } from '../../src/main/tablesCorrespondance'
 import { preparerContexteNextcloud } from '../../src/main/distant/contexte'
 import { fixtureRetraitVarianteAnon } from '../fixtures/retraitVarianteAnon'
@@ -257,7 +257,7 @@ for (const natif of [false, true]) describe(`retrait WebDAV : ${natif ? 'natif' 
   it('garde d’écriture : ancien choix lié refusé même dans une exception, indépendant et restant conservés', async () => {
     const b = banc(natif), rendre = await b.tenir('e2'), p = await b.service.preparer(b.f.demande)
     await b.service.appliquer(p.token, true); await rendre()
-    const garde = new GardePseudosWebDAV(b.client, () => ({ userId: 'olivier', machineId: 'fixture', sessionId: 'garde' }), b.dir), e = b.entretien('e2'), envoi = vi.fn(async () => 'ok')
+    const garde = new GardePublicationWebDAV(b.client, () => ({ userId: 'olivier', machineId: 'fixture', sessionId: 'garde' }), b.dir), e = b.entretien('e2'), envoi = vi.fn(async () => 'ok')
     await expect(garde.publier(JSON.stringify(e), JSON.stringify(e), envoi, 'entretiens/e2.json')).rejects.toThrow('en cours de retrait')
     const restant = b.entretien('e3')
     await expect(garde.publier(JSON.stringify(restant), JSON.stringify(restant), envoi, 'entretiens/e3.json')).resolves.toBe('ok')

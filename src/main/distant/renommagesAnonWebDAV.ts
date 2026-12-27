@@ -10,7 +10,7 @@ import { empreinteCorrespondance } from '../tablesCorrespondance'
 import type { InstantaneOperationTheme } from '../operationsThemes'
 import type { PreparationRenommageDistant } from '../renommagesAnon'
 import { JournalRenommageAnonWebDAV, type LotRenommageWebDAV, type EnvoiRenommageWebDAV } from './journalRenommageAnonWebDAV'
-import { etagImportWebDAVFort } from './journalCorrespondancesWebDAV'
+import { etagWebDAVFort } from '../webdav/validation'
 import { messageRefusOperation } from './messagesVerrou'
 
 type Verrou = { provider: VerrouProvider; chemin: string; echeance?: number }
@@ -252,7 +252,7 @@ export class RenommagesAnonWebDAV {
     }
     // Même un succès HTTP doit correspondre à l’intention avant de valider le journal.
     const relu = await this.lire(envoi.chemin)
-    if (relu.contenu !== envoi.apres || !etagImportWebDAVFort(relu.etag)) throw new Error('Publication non confirmée.')
+    if (relu.contenu !== envoi.apres || !etagWebDAVFort(relu.etag)) throw new Error('Publication non confirmée.')
     etag = relu.etag
     this.confirmer(j, etag)
   }

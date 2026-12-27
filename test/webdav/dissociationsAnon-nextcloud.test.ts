@@ -8,7 +8,7 @@ import { afterAll, describe, expect, test } from 'vitest'
 import { ClientWebDAV, type ImplementationFetch } from '../../src/main/webdav/client'
 import { ProviderFilesLock } from '../../src/main/verrous/providerFilesLock'
 import { ProviderPutConditionnel } from '../../src/main/verrous/providerPutConditionnel'
-import { GardePseudosWebDAV } from '../../src/main/distant/gardePseudosWebDAV'
+import { GardePublicationWebDAV } from '../../src/main/distant/gardePublicationWebDAV'
 import { fixtureDissociationAnon } from '../fixtures/dissociationAnon'
 import { serviceDissociationWebDAV } from '../fixtures/dissociationAnonWebDAV'
 import type { CorpusFichier, EntretienFichier } from '../../src/shared/format'
@@ -91,7 +91,7 @@ for (const port of [8080, 8081]) {
         expect(r).toMatchObject({ statut: 'partiel', annotations: 4 })
         const original = await b.origin.getTexte('entretiens/e1.json')
         const identite = () => ({ userId: 'olivier', machineId: 'tiers-pub', sessionId: `garde-${randomUUID()}` })
-        const garde = new GardePseudosWebDAV(b.tiers, identite, b.dir)
+        const garde = new GardePublicationWebDAV(b.tiers, identite, b.dir)
         const source = await b.tiers.getTexteAvecEtag('entretiens/e1.json'), candidat = JSON.parse(source.contenu) as EntretienFichier
         candidat.definitionsAnonLocales = []
         const envoyer = async (garantir: () => void) => { garantir(); return b.tiers.putTexte('entretiens/e1.json', JSON.stringify(candidat), { ifMatch: source.etag! }) }

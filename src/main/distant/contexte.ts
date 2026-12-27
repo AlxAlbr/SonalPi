@@ -30,19 +30,17 @@ import type {
   SurProgressionFichier,
 } from './transfert'
 import type { ObservationCoordinationDistante } from './coordination'
-import { ObservationVerrousWebDAV } from './observationVerrousWebDAV'
 import type { ProgressionLectures, SuiviOuverture } from './lecturesMiroir'
 import type { DemandeOperationTheme, OptionsExecutionOperationTheme, ProgressionOperationTheme } from '../../shared/corpus/themes'
 import { empreinteCorrespondance, type TablesCorrespondance } from '../tablesCorrespondance'
 import type { PreparationRenommageDistant } from '../renommagesAnon'
-import { GardePseudosWebDAV } from './gardePseudosWebDAV'
+import { GardePublicationWebDAV } from './gardePublicationWebDAV'
 import { JournalRenommageAnonWebDAV } from './journalRenommageAnonWebDAV'
-import { exigerGeste, gesteAutorise } from '../gitlab/politiqueGestes'
+import { exigerGeste, gesteAutorise } from '../politiqueGestes'
 import type { DemandeSuppressionAnon } from '../../shared/corpus/suppressionAnon'
 import type { DemandeDissociationAnon } from '../../shared/corpus/dissociationAnon'
 import { JournalDissociationAnonWebDAV } from './journalDissociationAnonWebDAV'
 import { JournalSuppressionAnonWebDAV } from './journalSuppressionAnonWebDAV'
-import { JournalGardePseudosWebDAV } from './journalGardePseudosWebDAV'
 import { JournalAjoutVarianteAnonWebDAV } from './journalAjoutVarianteAnonWebDAV'
 import type { DemandeAjoutVarianteAnon } from '../../shared/corpus/variantesAnon'
 import type { DemandeRetraitVarianteAnon } from '../../shared/corpus/retraitVarianteAnon'
@@ -760,7 +758,7 @@ export async function preparerContexteNextcloud(
   let store: CorpusStore | null = null
   let sessions!: SessionsDEntretien
   let contexte: ContexteCorpusDistant | undefined
-  const gardePseudos = new GardePseudosWebDAV(options.client, options.identite, options.dirLocal,
+  const gardePublication = new GardePublicationWebDAV(options.client, options.identite, options.dirLocal,
     (chemin, contenu, etag) => sessions.confirmerSource(chemin, contenu, etag))
   sessions = new SessionsDEntretien(
     options.client,
@@ -771,23 +769,18 @@ export async function preparerContexteNextcloud(
       options.surRetrogradation?.(id)
     },
     options.surPublication,
-    { verrouNatif: options.verrouNatif, gardePseudos, identifierCompte: options.identifierCompte },
+    { verrouNatif: options.verrouNatif, gardePublication, identifierCompte: options.identifierCompte },
   )
 
-  const ajoutVariante = new JournalAjoutVarianteAnonWebDAV(options.dirLocal,
-    empreinteCorrespondance(options.client.config.baseUrl.replace(/\/+$/, ''))).lire()
-  const suppression = new JournalSuppressionAnonWebDAV(options.dirLocal,
-    empreinteCorrespondance(options.client.config.baseUrl.replace(/\/+$/, ''))).lire()
-  const retrait = new JournalRetraitVarianteAnonWebDAV(options.dirLocal,
-    empreinteCorrespondance(options.client.config.baseUrl.replace(/\/+$/, ''))).lire()
+  const destination = empreinteCorrespondance(options.client.config.baseUrl.replace(/\/+$/, ''))
+  const ajoutVariante = new JournalAjoutVarianteAnonWebDAV(options.dirLocal, destination).lire()
+  const suppression = new JournalSuppressionAnonWebDAV(options.dirLocal, destination).lire()
+  const retrait = new JournalRetraitVarianteAnonWebDAV(options.dirLocal, destination).lire()
   const retraitEnAttente = !!retrait && (!retrait.varianteRetiree || !retrait.miroirComplet)
   const garderMiroirSuppression = !!suppression && (!!suppression.envoi || !suppression.miroirComplet)
-  const lotRenommage = new JournalRenommageAnonWebDAV(options.dirLocal,
-    empreinteCorrespondance(options.client.config.baseUrl.replace(/\/+$/, ''))).lire()
-  const lotDissociation = new JournalDissociationAnonWebDAV(options.dirLocal,
-    empreinteCorrespondance(options.client.config.baseUrl.replace(/\/+$/, ''))).lire()
-  const envoiEntretien = new JournalGardePseudosWebDAV(options.dirLocal,
-    empreinteCorrespondance(options.client.config.baseUrl.replace(/\/+$/, ''))).lire()
+  const lotRenommage = new JournalRenommageAnonWebDAV(options.dirLocal, destination).lire()
+  const lotDissociation = new JournalDissociationAnonWebDAV(options.dirLocal, destination).lire()
+  const envoiEntretien = gardePublication.lireEnvoi()
   const idsExclus = new Set([
     ...(retraitEnAttente ? [...retrait!.cibles.map((c) => c.id), ...retrait!.nouvellesCibles] : []),
     ...(suppression && (!suppression.regleRetiree || !suppression.miroirComplet) ? [...suppression.cibles.map((c) => c.id), ...suppression.nouvellesCibles] : []),
@@ -820,7 +813,7 @@ export async function preparerContexteNextcloud(
     options.identite,
     {
       verrouNatif: options.verrouNatif,
-      gardePseudos,
+      gardePublication,
       getSessions: () => sessions,
       sessionsEnCours: () => contexte?.idsOperationsSessions() ?? [],
       verifierContexteRetrait: () => contexte?.verifierContexteRetraitVariante(),
@@ -831,14 +824,10 @@ export async function preparerContexteNextcloud(
   if (sessionInterrompue) await sessions.isolerCorrectionInterrompue(sessionInterrompue)
   await transactions.reconcilierAjoutVariante()
   const presence = new PresenceDistante(options.client, options.identite)
-  const coordination = new ObservationVerrousWebDAV(
-    options.client,
-    sessions,
-    options.verrouNatif,
-  )
+  const coordination = sessions.observationVerrous
   // Ne pas confondre une réponse perdue avec une nouvelle modification à publier.
   const garde = envoiEntretien?.gardeEdition
-  const publicationConfirmee = !options.verrouNatif && garde && envoiEntretien && await gardePseudos.reconnaitreEditionInterrompue(envoiEntretien)
+  const publicationConfirmee = !options.verrouNatif && garde && envoiEntretien && await gardePublication.reconnaitreEditionInterrompue(envoiEntretien)
     ? { chemin: envoiEntretien.chemin, sessionEdition: garde.sessionEdition } : undefined
   // Une reprise n’autorise ni migration ni archivage automatique des sources.
   if (!retraitEnAttente && !ajoutVariante && !transactions.lireSuiviSuppressionAnon() && !transactions.lireSuiviImportCorrespondances() && !transactions.lireSuiviRenommageAnon() && !transactions.lireSuiviDissociationAnon()

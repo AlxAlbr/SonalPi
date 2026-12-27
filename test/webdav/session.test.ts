@@ -938,11 +938,7 @@ describe('Badges de verrou fiables', () => {
     )
     // Et un fichier corrompu.
     b.serveur.poser(`verrous/casse.lock.json`, '{ pas du json')
-    const liste = await b.client.propfind('verrous')
-    const entrees = liste
-      .filter((e) => !e.dossier && e.chemin.endsWith('.lock.json'))
-      .map((e) => ({ chemin: `verrous/${e.chemin}`, etag: e.etag }))
-    const publics = await b.sessions.etatVerrousPublics(entrees)
+    const { entrees: publics } = await b.sessions.observationVerrous.observerVerrous()
     const parNom = Object.fromEntries(publics.map((p) => [p.chemin, p.contenu]))
     expect(parNom[`verrous/${ID}.lock.json`]).toMatchObject({ userId: 'olivier' })
     expect(parNom['verrous/autre.lock.json']).toBeNull() // NOTRE session → pas de badge

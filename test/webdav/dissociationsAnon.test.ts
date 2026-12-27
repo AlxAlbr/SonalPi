@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ClientWebDAV, type ImplementationFetch } from '../../src/main/webdav/client'
 import { ProviderFilesLock } from '../../src/main/verrous/providerFilesLock'
 import { ProviderPutConditionnel } from '../../src/main/verrous/providerPutConditionnel'
-import { GardePseudosWebDAV } from '../../src/main/distant/gardePseudosWebDAV'
+import { GardePublicationWebDAV } from '../../src/main/distant/gardePublicationWebDAV'
 import { JournalDissociationAnonWebDAV } from '../../src/main/distant/journalDissociationAnonWebDAV'
 import { barriereDissociationWebDAV, egauxDissociationWebDAV } from '../../src/main/distant/journalDissociationAnonWebDAV'
 import { FORMAT_VERSION, type CorpusFichier, type EntretienFichier } from '../../src/shared/format'
@@ -159,7 +159,7 @@ for (const natif of [false, true]) describe(`dissociation WebDAV : verrous ${nat
   it('le garde ordinaire refuse les anciens liens et la perte de mémoire ; accepte une édition indépendante', async () => {
     const b = banc(natif), rendre = await b.tenir('e2')
     const p = await b.service.preparer(demande); await b.service.appliquer(p.token, true)
-    const garde = new GardePseudosWebDAV(b.client, () => ({ userId: 'max', machineId: 'publication', sessionId: 'garde-synthetique' }), b.dir)
+    const garde = new GardePublicationWebDAV(b.client, () => ({ userId: 'max', machineId: 'publication', sessionId: 'garde-synthetique' }), b.dir)
     const avant = b.entretien('e1'), perdu = structuredClone(avant); perdu.definitionsAnonLocales = []
     let appels = 0
     const envoyer = async (garantir: () => void) => { garantir(); appels++; return 'preuve' }

@@ -1,0 +1,206 @@
+import { strict as assert } from 'node:assert'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'vitest'
+import { preparerContexteNextcloud, type ContexteCorpusDistant } from '../../src/main/distant/contexte'
+import { corpusReference } from '../fixtures/corpusReference'
+import { ServeurCollectif, type Poste, type Profil } from './serveurCollectif'
+
+const chemin = (id: string) => `entretiens/${id}.json`
+const nom = 'Lou Martin'
+const ordinaire = { places: 6, delaiMs: 15, mioParSeconde: 16 }
+const limite = { places: 2, delaiMs: 25, mioParSeconde: 8 }
+
+/** Finir les opérations engagées avant de fermer les postes, même si une vérification échoue. */
+async function ensemble(actions: Promise<unknown>[]) {
+  const resultats = await Promise.allSettled(actions)
+  for (const resultat of resultats) if (resultat.status === 'rejected') throw resultat.reason
+}
+
+async function saisir(c: ContexteCorpusDistant, id: string) {
+  const ouverture = await c.ouvrirEntretienPourEdition(id)
+  assert.ok(ouverture.ok && ouverture.acces === 'edition')
+  await c.noterEntretienOuvert(id)
+  const saisie = structuredClone(ouverture.data)
+  saisie.notes![0].corps = `Note collective ${id}`
+  c.exigerEcritureEntretien(id)
+  c.store.ecrireEntretien(id, saisie)
+  c.sessions.noterSale(id)
+  const lecture = c.store.lireEntretien(id)
+  assert.ok(lecture.ok)
+  return lecture.data
+}
+
+type Declencheur = 'sans-ouverture' | 'telechargement' | 'catalogue'
+
+async function simuler(nombre: number, profil: Profil, declencheur: Declencheur) {
+  const avecOuverture = declencheur !== 'sans-ouverture'
+  const { fichiers, manifeste } = corpusReference(nombre)
+  const serveur = new ServeurCollectif(profil, fichiers)
+  const racine = mkdtempSync(join(tmpdir(), 'sonal-collectif-'))
+  const postes = new Map<Poste, ContexteCorpusDistant>()
+  const depart = Promise.withResolvers<void>()
+  let termines = 0
+  async function ouvrir(poste: Poste) {
+    const dirLocal = join(racine, poste)
+    mkdirSync(dirLocal)
+    const { contexte, inaccessibles } = await preparerContexteNextcloud({ dirLocal, id: 'collectif',
+      client: serveur.client(poste), verrouNatif: false,
+      identite: () => ({ userId: poste, machineId: `poste-${poste}`, sessionId: `session-${poste}` }),
+      suiviOuverture: poste !== 'D' ? undefined : { progression: n => {
+        termines = n
+        if (n === 5) depart.resolve()
+      } },
+    })
+    postes.set(poste, contexte)
+    assert.equal(inaccessibles, undefined)
+    await contexte.presence.battre()
+    return contexte
+  }
+  try {
+    const a = await ouvrir('A'), b = await ouvrir('B'), c = await ouvrir('C'), e = await ouvrir('E')
+    const editions = [
+      { poste: 'A', contexte: a, id: 'e001', saisie: await saisir(a, 'e001') },
+      { poste: 'B', contexte: b, id: 'e003', saisie: await saisir(b, 'e003') },
+    ] as const
+    const differes = new Map<Poste, string>()
+    const progression: Record<string, number> = {}
+    const mesures = serveur.mesures
+    const ouverture = avecOuverture ? serveur.mesurer('D', 'ouverture', () => ouvrir('D')) : Promise.resolve()
+    async function travailler() {
+      if (declencheur === 'catalogue') {
+        await Promise.race([serveur.catalogueOuverture.promise, ouverture])
+        assert.equal(JSON.parse(serveur.dav.reservationDe('verrous/corpus.lock.json')!).userId, 'D')
+      } else if (avecOuverture) {
+        await Promise.race([depart.promise, ouverture])
+        assert.ok(termines >= 5 && termines < nombre)
+      }
+      const publications = ensemble(editions.map(({ poste, contexte, id }) => serveur.mesurer(poste, 'publication', async () => {
+        try { assert.deepEqual(await contexte.publierEntretien(id), { ok: true }) }
+        catch (erreur) {
+          const auteur = erreur instanceof Error && /Le corpus est en cours de modification par ([ABD]) /.exec(erreur.message)
+          if (!auteur || auteur[1] === poste) throw erreur
+          differes.set(poste, auteur[1])
+          assert.equal(serveur.dav.contenuDe(chemin(id)), fichiers.get(chemin(id)))
+        }
+        progression[poste] = termines
+      })))
+      const correction = async () => {
+        const initial = await serveur.mesurer('E', 'apercu', () => e.lireDetailsLocuteursCorrection())
+        await publications
+        if (declencheur === 'catalogue') await ouverture
+        // Le dialogue relit les participations au moment où la personne confirme le nom.
+        const details = await serveur.mesurer('E', 'confirmation', () => e.lireDetailsLocuteursCorrection())
+        const cibles = (d: typeof initial) => d.inventaire.participations.filter(p => p.locuteurRef === 'temoin')
+        assert.deepEqual(cibles(details), cibles(initial))
+        assert.deepEqual(cibles(details).map(p => p.entretienId), manifeste.cibles.temoin)
+        await serveur.mesurer('E', 'correction', () => e.corrigerLocuteurs({ type: 'renommerGlobal',
+          locuteurId: 'temoin', nom, attendu: JSON.stringify(details.inventaire) }))
+        assert.equal(e.lireSuiviCorrectionLocuteurs(), null)
+        progression.E = termines
+      }
+      const consulter = async () => {
+        const liste = await serveur.mesurer('C', 'locuteurs', async () => c.store.locuteursInventaire())
+        assert.deepEqual(liste.indisponibles, [])
+        assert.equal(liste.entretiens.length, nombre)
+        const apercu = await serveur.mesurer('C', 'themes', () => c.analyserOperationTheme({
+          type: 'transfert', source: 'theme1', conserverSource: true, cible: { type: 'existante', id: 'theme3' },
+        }))
+        assert.deepEqual(apercu.obstacles, [])
+        assert.deepEqual(apercu.parEntretien.filter(x => x.aModifier).map(x => x.id), manifeste.cibles.temoin)
+        const tiers = await serveur.mesurer('C', 'conflit', () => c.ouvrirEntretienPourEdition('e001'))
+        assert.ok(tiers.ok && tiers.acces === 'lecture-seule' && tiers.verrouTenuParAutrui?.userId === 'A')
+        assert.throws(() => c.exigerEcritureEntretien('e001'))
+        assert.ok((await c.fermerEntretien('e001')).fermee)
+        progression.C = termines
+      }
+      const renouveler = async () => {
+        await publications
+        await ensemble(editions.map(({ poste, contexte }) => serveur.mesurer(poste, 'renouvellement', () => contexte.sessions.tic())))
+      }
+      await ensemble([publications, correction(), consulter(), renouveler()])
+      if (declencheur === 'catalogue') assert.deepEqual([...differes.values()], ['D', 'D'])
+      else assert.ok(differes.size <= 1)
+      await ouverture
+      for (const { poste, contexte, id, saisie } of editions) {
+        assert.ok(mesures[`${poste}-renouvellement`].ecrituresDroits > 0)
+        const etat = contexte.sessions.etat(id)
+        assert.ok(etat.etat === 'a-nous' && etat.sale === differes.has(poste))
+        contexte.exigerEcritureEntretien(id)
+        if (differes.has(poste)) {
+          // Une actualisation ne doit pas écraser la note refusée. L’auteur redemande ensuite sa publication.
+          await serveur.mesurer(poste, 'avantNouvelEssai', () => contexte.actualiser())
+          const relu = contexte.store.lireEntretien(id)
+          assert.ok(relu.ok)
+          assert.deepEqual(relu.data, saisie)
+          assert.deepEqual(await serveur.mesurer(poste, 'nouvelEssai', () => contexte.publierEntretien(id)), { ok: true })
+        }
+        assert.deepEqual(JSON.parse(serveur.dav.contenuDe(chemin(id))!), saisie)
+        await serveur.mesurer(poste, 'fermeture', async () => {
+          assert.ok((await contexte.fermerEntretien(id)).fermee)
+          await contexte.noterEntretienOuvert(null)
+        })
+      }
+    }
+    await ensemble([ouverture, travailler()])
+    if (avecOuverture) {
+      assert.equal(termines, nombre)
+      assert.equal(mesures['D-ouverture'].lectures, nombre)
+      assert.equal(mesures['D-ouverture'].surcharges, profil.surcharge ? 1 : 0)
+    }
+    const modifies = [...editions.map(x => x.id), ...manifeste.cibles.temoin]
+    const attendus = ['corpus.crp', ...modifies.map(chemin)]
+    assert.deepEqual(Object.values(mesures).flatMap(m => m.publications).sort(), [...attendus].sort())
+    const catalogue = JSON.parse(serveur.dav.contenuDe('corpus.crp')!)
+    assert.equal(catalogue.locuteurs.temoin.nom, nom)
+    for (const id of manifeste.cibles.temoin) {
+      const attendu = JSON.parse(fichiers.get(chemin(id))!)
+      attendu.participations[1].nom = nom
+      attendu.lastModified = catalogue.membership[id].lastModified
+      assert.deepEqual(JSON.parse(serveur.dav.contenuDe(chemin(id))!), attendu)
+    }
+    for (const id of ['corpus', ...modifies]) assert.equal(serveur.dav.reservationDe(`verrous/${id}.lock.json`), undefined)
+    for (const phase of ['rattrapage', 'stable']) {
+      await ensemble([...postes].map(([poste, contexte]) => serveur.mesurer(poste, phase, async () => {
+        const resultat = await contexte.actualiser()
+        assert.equal(resultat.inaccessibles, undefined)
+        assert.deepEqual(resultat.presences?.map(p => p.userId).sort(), [...postes.keys()].filter(p => p !== poste).sort())
+        assert.ok(resultat.telecharges.every(p => attendus.includes(p)))
+        if (phase === 'stable') {
+          assert.deepEqual(resultat.telecharges, [])
+          const stable = mesures[`${poste}-stable`]
+          assert.equal(stable.lectures + stable.lecturesCatalogue, 0)
+          assert.equal(stable.presencesLues, postes.size - 1)
+        }
+      })))
+      for (const [p, original] of fichiers) {
+        const distant = serveur.dav.contenuDe(p)
+        if (!attendus.includes(p)) assert.ok(distant === original, p)
+        for (const [poste, contexte] of postes) assert.ok(readFileSync(join(contexte.store.repertoire, p), 'utf8') === distant, `${phase} ${poste} ${p}`)
+      }
+    }
+    return { nombre, profil, declencheur, progression, differes: Object.fromEntries(differes),
+      simultaneesMax: serveur.maximum, fileMax: serveur.fileMax, mesures }
+  } finally {
+    try { for (const contexte of postes.values()) await contexte.fermer() }
+    finally { rmSync(racine, { recursive: true, force: true }) }
+  }
+}
+
+const scenarios: [string, number, Profil, Declencheur][] = [
+  ['temoin', 120, ordinaire, 'sans-ouverture'], ['ordinaire', 120, ordinaire, 'telechargement'],
+  ['catalogue', 120, ordinaire, 'catalogue'],
+  ['limite-temoin', 120, limite, 'sans-ouverture'], ['limite', 120, limite, 'telechargement'],
+  ['limite-429', 120, { ...limite, surcharge: 429 }, 'telechargement'],
+  ['limite', 200, limite, 'telechargement'], ['limite-503', 200, { ...limite, surcharge: 503 }, 'telechargement'],
+]
+
+test.runIf(import.meta.env.MODE === 'dimensionnement-collectif').each(scenarios)(
+  'travail collectif WebDAV : %s sur %i entretiens', { timeout: 120_000 }, async (cas, nombre, profil, ouverture) => {
+    const rapport = await simuler(nombre, profil, ouverture)
+    const sortie = 'test-results/dimensionnement'
+    mkdirSync(sortie, { recursive: true })
+    writeFileSync(join(sortie, `collectif-webdav-${nombre}-${cas}.json`), JSON.stringify(rapport, null, 2))
+  },
+)

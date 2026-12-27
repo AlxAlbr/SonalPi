@@ -9,7 +9,7 @@ suppression globale, ajout et retrait de variante. Chaque geste conserve toutefo
 sa propre qualification et son propre journal ; la réussite d’un geste n’autorise
 pas automatiquement les autres.
 
-La matrice publique reste définie dans `src/main/gitlab/politiqueGestes.ts` et
+La matrice publique reste définie dans `src/main/politiqueGestes.ts` et
 expliquée dans [gestes par fournisseur](../../distant/gestes.md).
 
 ## Cycle commun d’une opération globale
