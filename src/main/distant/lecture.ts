@@ -14,7 +14,7 @@ export interface EntreeLectureDistante {
 /** Accès en lecture nécessaire au miroir, sans opération de publication. */
 export interface LectureDistante {
   inventorier(dossierRelatif: string): Promise<EntreeLectureDistante[]>
-  lireTexte(cheminRelatif: string): Promise<string>
+  lireTexte(cheminRelatif: string, lot?: { signal: AbortSignal }): Promise<string>
   /** Sur un serveur mutable, la version de l’inventaire peut déjà être dépassée. */
-  lireTexteAvecEmpreinte?(chemin: string): Promise<{ contenu: string; empreinte: EmpreinteLectureDistante | null }>
+  lireTexteAvecEmpreinte?(chemin: string, signal?: AbortSignal): Promise<{ contenu: string; empreinte: EmpreinteLectureDistante | null }>
 }

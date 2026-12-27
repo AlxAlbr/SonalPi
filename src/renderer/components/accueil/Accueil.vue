@@ -5,7 +5,7 @@ import NouveauCorpusDistant from './NouveauCorpusDistant.vue'
 import ListeRecents from './ListeRecents.vue'
 import { utiliserSonal } from '../../composables/sonal'
 import type { EntreeRecent } from '../../../shared/format'
-import { afficherErreurGlobale } from '../../erreurs'
+import { afficherErreurGlobale, erreurOuverture } from '../../erreurs'
 
 const {
   recents,
@@ -59,7 +59,7 @@ const modaleNouveauDistant = ref(false)
 const ouvrirDocumentation = (entree: 'guide' | 'faq') => window.sonal.application.ouvrirDocumentation(entree)
 async function ouvrirFichierLocal(): Promise<void> {
   try { await choisirFichier() }
-  catch (erreur) { afficherErreurGlobale(erreur, 'Ouverture du corpus refusée') }
+  catch (erreur) { if (erreurOuverture(erreur)) afficherErreurGlobale(erreur, 'Ouverture du corpus refusée') }
 }
 
 /** Demande le secret dans la modale lorsqu'un récent ne peut pas rouvrir seul. */
@@ -87,7 +87,7 @@ async function ouvrirRecentEntree(entree: EntreeRecent): Promise<void> {
     }
   }
   try { await ouvrirRecent(entree) }
-  catch (erreur) { afficherErreurGlobale(erreur, 'Ouverture du corpus refusée') }
+  catch (erreur) { if (erreurOuverture(erreur)) afficherErreurGlobale(erreur, 'Ouverture du corpus refusée') }
 }
 
 /** Ouvre le corpus choisi, puis propose sa conversion.

@@ -6,13 +6,14 @@ import type {
   EtatVerrouPublic,
   OrphelinDistant,
   PresencePublic,
+  ProgressionMiroir,
   ProgressionTransfert,
 } from '../../../shared/distant'
 import { appliquerStatutSession as appliquerStatutSessionApplication } from '../../couturesApplication'
 import { estRefusApplication, nettoyerMessage } from '../../erreurs'
 import { TRAVAIL_GARDE, messageEnvoiArrete } from '../../messagesDistant'
 import { tirageAutomatiqueSuspendu } from '../../tirageAutomatique'
-import { annoncerFermeture } from '../../attente'
+import { annoncerFermeture, progressionOuverture } from '../../attente'
 import type { EntretienFichier } from '../../../shared/format'
 import type { VueApplication } from '../espaces'
 
@@ -104,7 +105,7 @@ export function useDistantCorpus(deps: {
     if (!derniereSynchro.value || date > derniereSynchro.value) derniereSynchro.value = date
   }
   const tirageEnCours = ref(false)
-  const progressionDistant = ref<ProgressionTransfert | null>(null)
+  const progressionDistant = ref<ProgressionTransfert | ProgressionMiroir | null>(null)
   const enLigne = ref(true)
   const consultationSeule = ref(false)
   const fournisseurCourant = ref<'webdav' | 'gitlab' | null>(null)
@@ -120,7 +121,7 @@ export function useDistantCorpus(deps: {
 
   const pourcentageProgression = computed(() => {
     const progression = progressionDistant.value
-    if (!progression || !progression.total) return null
+    if (!progression || progression.sens === 'entretiens' || !progression.total) return null
     return Math.min(100, Math.round((progression.octets / progression.total) * 100))
   })
 
@@ -422,7 +423,11 @@ export function useDistantCorpus(deps: {
   }
 
   const arreterProgression = window.sonal.distant.surProgression((progression) => {
-    progressionDistant.value = progression
+    if (progression.sens === 'entretiens' && progression.ouvertureId) {
+      progressionOuverture.value = progression
+    } else if (progression.sens !== 'entretiens' || tirageEnCours.value) {
+      progressionDistant.value = progression
+    }
   })
   const arreterPreparationFermeture = window.sonal.application.surPreparationFermeture(
     async () => {

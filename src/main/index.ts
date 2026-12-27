@@ -68,6 +68,8 @@ import {
   type ConfigCorpusDistant,
 } from './distant/coffre'
 import { poserValeurLotLocal, appliquerRegleLotLocal, RefusReservationEntretien } from './distant/transactions'
+import { SuiviOuvertureDistante } from './distant/suiviOuverture'
+import type { SuiviOuverture } from './distant/lecturesMiroir'
 import { preparerContexteNextcloud, ContexteCorpusDistant } from './distant/contexte'
 import { ContexteGitLab } from './gitlab/contexte'
 import { DepotCommitsGitLabClient } from './gitlab/bailGitLab'
@@ -153,6 +155,7 @@ import type {
   EtatSessionPublic,
   OrphelinDistant,
   OuvertureDistante,
+  ProgressionMiroir,
   ProgressionTransfert,
   ResultatFermetureSession,
   ResultatTiragePublic,
@@ -707,11 +710,11 @@ function enregistrerIpcCorpus(): () => Promise<void> {
 
   /** Lie une lecture aux deux fournisseurs distants. */
   function executerContexteCommun<T>(
-    operation: (contexte: ContexteDistantActif) => Promise<T>,
+    operation: (contexte: ContexteDistantActif, estCourant: () => boolean) => Promise<T>,
   ) {
     const capture = contextesDistants.capturer()
     if (!capture) return null
-    return contextesDistants.executer(capture, operation)
+    return contextesDistants.executer(capture, contexte => operation(contexte, () => contextesDistants.estCourante(capture)))
   }
 
   function executerIntentionDistante<T>(
@@ -2887,10 +2890,19 @@ function enregistrerIpcCorpus(): () => Promise<void> {
     },
   )
 
+  const ouverturesDistantes = new SuiviOuvertureDistante()
+  function informerMiroir(fenetre: Electron.WebContents, progression: ProgressionMiroir) {
+    if (!fenetre.isDestroyed()) fenetre.send('distant:progression', progression)
+  }
+  function ouvrirAvecSuivi<T>(fenetre: Electron.WebContents, ouvrir: (suivi: SuiviOuverture) => Promise<T>) {
+    return transitionner(() => ouverturesDistantes.suivre(fenetre.id, p => informerMiroir(fenetre, p), ouvrir))
+  }
+  ipcMain.handle('distant:annulerOuverture', (e, id: string) => ouverturesDistantes.annuler(e.sender.id, id))
+
   /** Prépare entièrement un corpus distant avant de fermer l'ancien contexte,
    *  puis effectue une bascule atomique. */
-  ipcMain.handle('webdav:ouvrir', (_e, id: string, motDePasseSaisi?: string) =>
-    transitionner(async (): Promise<OuvertureDistante> => {
+  ipcMain.handle('webdav:ouvrir', (e, id: string, motDePasseSaisi?: string) =>
+    ouvrirAvecSuivi(e.sender, async (suiviOuverture): Promise<OuvertureDistante> => {
       const config = coffre.lister().find((c) => c.id === id)
       if (!config) throw new Error('Compte distant inconnu')
       const motDePasse = motDePasseSaisi || coffre.motDePasse(id)
@@ -2928,6 +2940,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
         }) : undefined,
         verrouNatif: nouveauVerrouNatif,
         exclusionsSupplementaires,
+        suiviOuverture,
         surProgression,
         surRetrogradation: (idRetire) => {
           if (!evenementDuContexteCourant()) return
@@ -3005,12 +3018,12 @@ function enregistrerIpcCorpus(): () => Promise<void> {
   )
   ipcMain.handle(
     'gitlab:enregistrerEtOuvrir',
-    (_e, demande: DemandeOuvertureGitLab) => transitionner(() => ouvertureGitLab.enregistrerEtOuvrir(demande)),
+    (e, demande: DemandeOuvertureGitLab) => ouvrirAvecSuivi(e.sender, suivi => ouvertureGitLab.enregistrerEtOuvrir(demande, suivi)),
   )
 
   ipcMain.handle(
     'gitlab:ouvrir',
-    (_e, id: string) => transitionner(() => ouvertureGitLab.ouvrir(id)),
+    (e, id: string) => ouvrirAvecSuivi(e.sender, suivi => ouvertureGitLab.ouvrir(id, suivi)),
   )
 
   ipcMain.handle('gitlab:oublierDestination', (_e, id: string) =>
@@ -3030,8 +3043,10 @@ function enregistrerIpcCorpus(): () => Promise<void> {
    *  à la publication.
    *  Les verrous sont enrichis pour les badges : scan `verrous/`, ou PROPFIND
    *  files_lock sur `entretiens/`. */
-  ipcMain.handle('distant:tirer', async (): Promise<ResultatTiragePublic | null> => {
-    const execution = executerContexteCommun((contexte) => contexte.actualiser())
+  ipcMain.handle('distant:tirer', async (e): Promise<ResultatTiragePublic | null> => {
+    const execution = executerContexteCommun((contexte, estCourant) => contexte.actualiser((termines, total) => {
+      if (estCourant()) informerMiroir(e.sender, { sens: 'entretiens', ouvertureId: null, termines, total })
+    }))
     if (!execution) return null
     const resultat = await execution
     return resultat.courant ? resultat.valeur : null

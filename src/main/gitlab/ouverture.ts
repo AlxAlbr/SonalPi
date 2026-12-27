@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import type { SuiviOuverture } from '../distant/lecturesMiroir'
 import type { EntreeVerrouPublic, OuvertureDistante } from '../../shared/distant'
 import type { CorpusFichier } from '../../shared/format'
 import { squeletteCorpus } from '../../shared/corpus/squelette'
@@ -165,11 +166,11 @@ export class ServiceOuvertureGitLab {
   }
 
   /** Enregistre une destination inconnue à la racine du projet, puis l'ouvre. */
-  async enregistrerEtOuvrir(demande: DemandeOuvertureGitLab): Promise<ResultatOuvertureGitLab> {
+  async enregistrerEtOuvrir(demande: DemandeOuvertureGitLab, suivi?: SuiviOuverture): Promise<ResultatOuvertureGitLab> {
     const compte = this.compte(demande.compteId)
     const identification = await this.identifier(this.candidatDestination(demande, compte.id))
     if (identification.type === 'migration') return identification
-    return this.ouvrirNouvelleDestination(demande)
+    return this.ouvrirNouvelleDestination(demande, undefined, false, suivi)
   }
 
   /** Ouvre un corpus que Sonal vient de copier dans un projet vierge.
@@ -180,11 +181,11 @@ export class ServiceOuvertureGitLab {
 
   /** N'installe une migration qu'après vérification de tous les médias du dépôt. */
   async ouvrirMigration(demande: DemandeOuvertureGitLab, signal?: AbortSignal): Promise<OuvertureDistante> {
-    return this.ouvrirNouvelleDestination(demande, undefined, true, signal)
+    return this.ouvrirNouvelleDestination(demande, undefined, true, { signal })
   }
 
   /** Ouvre une destination enregistrée avec le credential du compte connecté. */
-  async ouvrir(id: string): Promise<ResultatOuvertureGitLab> {
+  async ouvrir(id: string, suivi?: SuiviOuverture): Promise<ResultatOuvertureGitLab> {
     const destination = this.options.coffre.listerDestinationsGitLab()
       .find((candidate) => candidate.id === id)
     if (!destination) throw new Error('Destination GitLab inconnue.')
@@ -192,8 +193,8 @@ export class ServiceOuvertureGitLab {
     const identification = await this.identifier(destination)
     if (identification.type === 'migration') return identification
     const client = await this.options.authentification.client(compte.id, destination.projetId)
-    const preparation = await this.preparer(compte, destination, client)
-    return this.installer(destination, preparation)
+    const preparation = await this.preparer(compte, destination, client, suivi)
+    return this.installer(destination, preparation, suivi?.signal)
   }
 
   /** Chemin commun aux parcours de création et d'enregistrement :
@@ -204,13 +205,14 @@ export class ServiceOuvertureGitLab {
     demande: DemandeOuvertureGitLab,
     baseMedia?: BaseMediaVerifiee,
     exigerMediasComplets = false,
-    signal?: AbortSignal,
+    suivi?: SuiviOuverture,
   ): Promise<OuvertureDistante> {
+    const signal = suivi?.signal
     const compte = this.compte(demande.compteId)
     const destination = this.candidatDestination(demande, compte.id)
     const client = await this.options.authentification.client(compte.id, demande.projetId)
     signal?.throwIfAborted()
-    const preparation = await this.preparer(compte, destination, client, signal)
+    const preparation = await this.preparer(compte, destination, client, suivi)
     signal?.throwIfAborted()
     if (exigerMediasComplets && preparation.inaccessibles?.length) {
       throw new Error('Le corpus est publié, mais des médias ne sont pas accessibles. Corrigez l’accès puis reprenez l’ouverture.')
@@ -263,7 +265,7 @@ export class ServiceOuvertureGitLab {
     compte: ConfigCompteGitLab,
     destination: ConfigDestinationGitLab,
     client: ClientGitLab,
-    signal?: AbortSignal,
+    suivi?: SuiviOuverture,
   ): Promise<PreparationOuvertureGitLab> {
     if (this.options.preparer) {
       return this.options.preparer(compte, destination, client)
@@ -272,7 +274,7 @@ export class ServiceOuvertureGitLab {
       destination,
       client,
       dirProfil: this.options.dirProfil,
-      signal,
+      suivi,
       identite: () => ({
         userId: compte.utilisateur,
         machineId: this.options.identiteSession.machineId,
@@ -325,7 +327,7 @@ async function preparerOuvertureDestination(options: {
   client: ClientGitLab
   dirProfil: string
   identite: () => IdentiteBailGitLab
-  signal?: AbortSignal
+  suivi?: SuiviOuverture
 }): Promise<PreparationOuvertureGitLab> {
   const { client } = options
   const dirMiroir = join(options.dirProfil, 'miroirs', options.destination.id)
@@ -373,6 +375,7 @@ async function preparerOuvertureDestination(options: {
   })
   const preparation = await preparerContexteGitLabLectureSeule({
     id: options.destination.id,
+    progression: options.suivi?.progression,
     dirLocal: dirMiroir,
     client,
     branche: options.destination.branche,
@@ -407,6 +410,6 @@ async function preparerOuvertureDestination(options: {
         journal,
       })
     },
-  }, options.signal)
+  }, options.suivi?.signal)
   return { ...preparation, dirMiroir }
 }

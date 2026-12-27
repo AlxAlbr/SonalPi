@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, expect, test, vi } from 'vitest'
-import { createApp, ref, type App } from 'vue'
+import { createApp, nextTick, ref, type App } from 'vue'
 import CorpusDistant from '../src/renderer/components/accueil/CorpusDistant.vue'
 import type { DestinationWebDAVPublic } from '../src/shared/webdav'
 import type { DestinationGitLabPublic } from '../src/shared/gitlab'
@@ -82,6 +82,24 @@ test('la liste présente les corpus par leur nom, avec le compte sur chaque cart
     'martin · cloud.example.org', 'devrieju · cloud.example.org', 'devrieju · cloud.example.org',
   ])
   expect(cartes[1].querySelector('.compte-info')?.getAttribute('title')).toContain('/Entretiens2025')
+})
+
+test('annuler le téléchargement rend le choix disponible sans afficher un refus', async () => {
+  const b = await monter([compte('a', 'Entretiens 2025', 'Entretiens2025')])
+  const ouverture = Promise.withResolvers<undefined>()
+  b.ouvrirCorpusWebDAV.mockReturnValueOnce(ouverture.promise)
+  const bouton = b.host.querySelector<HTMLButtonElement>('.mini.ouvrir')!
+  bouton.click()
+  await nextTick()
+  expect(bouton.disabled).toBe(true)
+  ouverture.reject(new Error("Error invoking remote method 'webdav:ouvrir': Error: Ouverture annulée."))
+  await vi.waitFor(() => {
+    expect(b.ouvrirCorpusWebDAV).toHaveBeenCalledOnce()
+    expect(bouton.disabled).toBe(false)
+    expect(b.host.textContent).not.toContain('Ouverture annulée')
+  })
+  bouton.click()
+  await vi.waitFor(() => expect(b.ouvrirCorpusWebDAV).toHaveBeenCalledTimes(2))
 })
 
 test('ouvrir une carte ouvre ce corpus précis', async () => {

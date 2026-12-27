@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, onScopeDispose, ref, watch } from 'vue'
-import { fermetureEnCours, messageAttente } from '../../attente'
+import { fermetureEnCours, messageAttente, progressionOuverture } from '../../attente'
 
 /**
  *  Voile d'attente affiché pendant une opération bloquante.
@@ -9,6 +9,19 @@ import { fermetureEnCours, messageAttente } from '../../attente'
  *  Pendant la fermeture, un bouton permet de ne pas attendre un serveur trop lent.
  */
 const visible = ref(false)
+const annulation = ref<string | null>(null)
+
+async function annulerOuverture() {
+  const id = progressionOuverture.value?.ouvertureId
+  if (!id || annulation.value === id) return
+  annulation.value = id
+  try {
+    if (await window.sonal.distant.annulerOuverture(id)) return
+  } catch {
+    // Une demande non transmise peut être renouvelée.
+  }
+  if (annulation.value === id) annulation.value = null
+}
 const voile = ref<HTMLElement | null>(null)
 let focusAvant: HTMLElement | null = null
 let minuterie: ReturnType<typeof setTimeout> | null = null
@@ -86,6 +99,16 @@ onScopeDispose(() => {
           <span class="roue" aria-hidden="true"></span>
           <span>{{ messageAttente }}</span>
         </div>
+        <div v-if="progressionOuverture && !fermetureEnCours" class="telechargement">
+          <template v-if="progressionOuverture.termines < progressionOuverture.total">
+            <progress aria-label="Téléchargement des entretiens" :value="progressionOuverture.termines" :max="progressionOuverture.total" />
+            <span>Entretiens téléchargés : {{ progressionOuverture.termines }} sur {{ progressionOuverture.total }}</span>
+            <button type="button" :disabled="annulation === progressionOuverture.ouvertureId" @click="annulerOuverture">
+              {{ annulation === progressionOuverture.ouvertureId ? 'Annulation…' : 'Annuler l’ouverture' }}
+            </button>
+          </template>
+          <span v-else>Entretiens téléchargés. Préparation du corpus…</span>
+        </div>
         <div v-if="fermetureEnCours && proposerFermetureImmediate" class="fermeture-immediate">
           <p>Le serveur met du temps à répondre. Vous pouvez fermer maintenant :
             votre travail reste enregistré sur ce poste, et SonalPi proposera de l’envoyer au prochain lancement.</p>
@@ -128,6 +151,18 @@ onScopeDispose(() => {
   align-items: center;
   gap: 0.7rem;
 }
+.telechargement {
+  display: grid;
+  gap: 0.6rem;
+  width: min(20rem, calc(100vw - 5rem));
+  font-size: 0.9rem;
+}
+.telechargement progress {
+  width: 100%;
+  accent-color: #4527a0;
+}
+.telechargement button { justify-self: end; }
+.telechargement button:disabled { opacity: 0.6; cursor: progress; }
 .fermeture-immediate {
   display: flex;
   flex-direction: column;
@@ -139,6 +174,7 @@ onScopeDispose(() => {
 .fermeture-immediate p {
   margin: 0;
 }
+.telechargement button,
 .fermeture-immediate button {
   padding: 0.35rem 0.9rem;
   border: 1px solid #4527a0;

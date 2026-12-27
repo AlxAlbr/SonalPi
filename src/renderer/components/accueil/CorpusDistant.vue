@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, onMounted } from 'vue'
 import { utiliserSonal } from '../../composables/sonal'
+import { erreurOuverture } from '../../erreurs'
 import { useProjetGitLab } from '../../composables/corpus/useProjetGitLab'
 import AideGitLab from './AideGitLab.vue'
 import ConnexionNextcloud from './ConnexionNextcloud.vue'
@@ -129,8 +130,7 @@ async function ouvrir(compte: DestinationWebDAVPublic) {
     await ouvrirCorpusWebDAV(compte.id, motDePasse)
     emit('fermer')
   } catch (e) {
-    erreur.value =
-      e instanceof Error ? e.message : 'Ouverture impossible (serveur injoignable ?).'
+    erreur.value = erreurOuverture(e)
     enCours.value = false
   }
 }
@@ -161,7 +161,7 @@ async function ouvrirGitLab(destination: DestinationGitLabPublic) {
     }
     if (await ouvrirDestinationGitLab(destination.id)) emit('fermer')
   } catch (e) {
-    erreur.value = e instanceof Error ? e.message : 'Ouverture GitLab impossible.'
+    erreur.value = erreurOuverture(e)
     enCours.value = false
   }
 }
@@ -175,7 +175,7 @@ async function connecterGitLab() {
   try {
     if (await enregistrerEtOuvrirGitLab(demandeGitLab.value)) emit('fermer')
   } catch (e) {
-    erreur.value = e instanceof Error ? e.message : 'Connexion GitLab impossible.'
+    erreur.value = erreurOuverture(e)
     enCours.value = false
   }
 }

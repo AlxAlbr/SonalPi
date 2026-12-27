@@ -39,6 +39,7 @@ export interface ConfigurationClientGitLab {
 
 export interface OptionsLectureGitLab {
   signal?: AbortSignal
+  relanceGereeParLot?: boolean
   tailleMaxOctets?: number
 }
 
@@ -61,6 +62,7 @@ export class ErreurGitLab extends Error {
     public readonly statut: number,
     public readonly nature: NatureRefusGitLab,
     message: string,
+    public readonly retryAfter?: string | null,
   ) {
     super(message)
     this.name = 'ErreurGitLab'
@@ -199,7 +201,7 @@ export class ClientGitLab {
       })
       if (reponse.ok) return reponse
       await reponse.body?.cancel()
-      if (reponse.status === 429 && tentative < this.nombreRelances429) {
+      if (reponse.status === 429 && !options.relanceGereeParLot && tentative < this.nombreRelances429) {
         const delai = this.delaiAvantRelance(reponse.headers.get('retry-after'), tentative)
         const signalAttente = options.signal ?? new AbortController().signal
         await this.attendre(delai, signalAttente)
@@ -209,6 +211,7 @@ export class ClientGitLab {
         reponse.status,
         natureRefus(reponse.status),
         this.messageErreurLecture(reponse.status),
+        reponse.headers.get('retry-after'),
       )
     }
   }

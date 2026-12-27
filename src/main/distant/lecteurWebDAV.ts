@@ -21,8 +21,8 @@ export class LecteurWebDAV implements LectureDistante {
     }))
   }
 
-  async lireTexteAvecEmpreinte(chemin: string) {
-    const { contenu, etag, dateStable } = await this.client.getTexteAvecEtag(chemin, true)
+  async lireTexteAvecEmpreinte(chemin: string, signal?: AbortSignal) {
+    const { contenu, etag, dateStable } = await this.client.getTexteAvecEtag(chemin, true, signal)
     const empreinte = etagImportWebDAVFort(etag)
       ? { type: 'webdav-etag' as const, valeur: etag, preuve: preuveWebDAV(chemin, etag, contenu, dateStable), dateStable }
       : null

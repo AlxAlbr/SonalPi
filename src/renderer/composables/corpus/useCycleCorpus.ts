@@ -34,9 +34,9 @@ import {
   normaliserTableauBord,
   tableauBordParDefaut,
 } from '../../../shared/corpus/tableaubord'
-import { afficherErreurGlobale, effacerErreurGlobaleSi, erreurGlobalePour, infoGlobale } from '../../erreurs'
+import { afficherErreurGlobale, effacerErreurGlobaleSi, erreurGlobalePour, erreurOuverture, infoGlobale } from '../../erreurs'
 import { preparerFermetureEntretien, creerGardeOuverture, MESSAGE_OUVERTURE_EN_COURS } from '../../couturesApplication'
-import { avecAttente, pendantChoixUtilisateur } from '../../attente'
+import { avecAttente, avecAttenteOuverture, pendantChoixUtilisateur } from '../../attente'
 import { TRAVAIL_GARDE, messageEnvoiArrete, raisonConnue } from '../../messagesDistant'
 import type { DemandeOuvertureExterne } from '../../../shared/ouvertureFichier'
 
@@ -208,7 +208,7 @@ export function useCycleCorpus(deps: {
   async function traiterDemande(demande: DemandeOuvertureExterne): Promise<void> {
     if (demande.multiple) infoGlobale.value = 'L’ouverture multiple n’est pas prise en charge. Seul le premier fichier sera traité.'
     try { await ouvrirFichier(demande.chemin) }
-    catch (erreur) { afficherErreurGlobale(erreur, 'Ouverture du corpus refusée') }
+    catch (erreur) { if (erreurOuverture(erreur)) afficherErreurGlobale(erreur, 'Ouverture du corpus refusée') }
   }
   const arreterOuvertures = window.sonal.ouverture?.surDemande((demande) => {
     void effectuerOuverture(() => traiterDemande(demande)).catch((erreur) => {
@@ -404,7 +404,7 @@ export function useCycleCorpus(deps: {
   }
 
   async function ouvrirCorpusWebDAV(id: string, motDePasse?: string): Promise<void> {
-    await avecAttente('Ouverture du corpus en ligne…', async () => {
+    await avecAttenteOuverture(async () => {
       await preparerBascule()
       await appliquerOuvertureDistante(
         await window.sonal.webdav.ouvrir(id, motDePasse),
@@ -493,15 +493,17 @@ export function useCycleCorpus(deps: {
   }
 
   async function ouvrirDestinationGitLab(id: string): Promise<boolean> {
-    return avecAttente('Ouverture du corpus en ligne…', async () => {
+    return avecAttenteOuverture(async () => {
       await preparerBascule()
       return appliquerResultatGitLab(await window.sonal.gitlab.ouvrir(id))
     })
   }
 
   async function enregistrerEtOuvrirGitLab(demande: DemandeOuvertureGitLab): Promise<boolean> {
-    await preparerBascule()
-    return appliquerResultatGitLab(await window.sonal.gitlab.enregistrerEtOuvrir(demande))
+    return avecAttenteOuverture(async () => {
+      await preparerBascule()
+      return appliquerResultatGitLab(await window.sonal.gitlab.enregistrerEtOuvrir(demande))
+    })
   }
 
   async function creerEtOuvrirGitLab(

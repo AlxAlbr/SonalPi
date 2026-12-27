@@ -87,6 +87,7 @@ const {
   idDistantCourant,
   derniereSynchro,
   tirageEnCours,
+  progressionDistant,
   actualiserDistant,
   lectureSeule,
   ajoutEntretienPossible,
@@ -497,7 +498,10 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
             title="Impossible de savoir qui tient un entretien (serveur injoignable ou droits insuffisants). Ouvrir un entretien vérifiera lui-même s'il est tenu."
           >🔒 détenteurs : indisponible</span>
           <button class="btn-table" :disabled="tirageEnCours" @click="actualiser">
-            {{ tirageEnCours ? '…' : '⟳ Actualiser' }}
+            <template v-if="tirageEnCours && progressionDistant?.sens === 'entretiens'">
+              Entretiens : {{ progressionDistant.termines }} / {{ progressionDistant.total }}
+            </template>
+            <template v-else>{{ tirageEnCours ? 'Actualisation…' : '⟳ Actualiser' }}</template>
           </button>
         </span>
       </div>

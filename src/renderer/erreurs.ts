@@ -53,6 +53,12 @@ export function nettoyerMessage(raison: unknown): string {
   return messageServeur(message) ?? message
 }
 
+/** Une annulation volontaire rend la main au choix du corpus sans afficher un refus. */
+export function erreurOuverture(raison: unknown): string | null {
+  const message = nettoyerMessage(raison)
+  return message === 'Ouverture annulée.' ? null : message
+}
+
 const REESSAYER = 'Patientez quelques minutes, puis réessayez.'
 
 /** Réponses du serveur, par code HTTP, dites en langage courant. */

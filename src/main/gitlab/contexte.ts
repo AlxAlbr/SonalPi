@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CorpusStore } from '../corpusStore'
 import { MiroirDistant } from '../distant/miroir'
+import type { ProgressionLectures } from '../distant/lecturesMiroir'
 import type {
   ObservationCoordinationDistante,
   ResultatObservationVerrous,
@@ -72,6 +73,7 @@ import type { EtatSessionGitLab, SessionGitLab } from './session'
 import type { ResultatTransactionDefinitions, TransactionsGitLab } from './transactions'
 
 export interface OptionsContexteGitLabLectureSeule {
+  progression?: ProgressionLectures
   id: string
   dirLocal: string
   client: ClientGitLab
@@ -560,11 +562,11 @@ export class ContexteGitLab {
     return this.sessions.get(this.ressourceEntretien(id))?.session.tientBail(bail) ?? false
   }
 
-  async actualiser(): Promise<ResultatTiragePublic> {
-    return this.file.executer(() => this.actualiserInterne())
+  async actualiser(progression?: ProgressionLectures): Promise<ResultatTiragePublic> {
+    return this.file.executer(() => this.actualiserInterne(progression))
   }
 
-  private async actualiserInterne(): Promise<ResultatTiragePublic> {
+  private async actualiserInterne(progression?: ProgressionLectures): Promise<ResultatTiragePublic> {
     if (this.termine) throw new Error('Le contexte distant est fermé.')
     try {
       if (this.retraitVarianteEnCours) throw new Error('Attendez la fin du retrait de variante avant d’actualiser le corpus.')
@@ -580,13 +582,14 @@ export class ContexteGitLab {
       const suivi = this.dissociations?.lireSuivi()
       if (suivi && (suivi.statut === 'indetermine' || suivi.regleRetiree)) await this.dissociations!.relireSuiviDansFile(suivi.operationId)
       this.dissociations?.exigerMiroirComplet()
-      const tirage = await this.miroir.tirer([
+      const exclus = [
         ...[...this.sessions.values()].filter(({ protege }) => protege).map(({ chemin }) => chemin),
         ...this.cheminsRecuperables,
         ...(this.dissociations?.cheminsProteges() ?? []),
         ...(this.suppressionsAnon?.cheminsProteges() ?? []),
         ...(this.retraitsVariante?.cheminsProteges() ?? []),
-      ])
+      ]
+      const tirage = progression ? await this.miroir.tirer(exclus, undefined, progression) : await this.miroir.tirer(exclus)
       const observation = await this.observerVerrous()
       return {
         telecharges: tirage.telecharges,
@@ -1225,7 +1228,7 @@ export async function preparerContexteGitLabLectureSeule(
   const tirage = retraitEnAttente || journalSuppression && (journalSuppression.publication || !journalSuppression.miroirComplet)
     ? { telecharges: [], corbeille: [], inaccessibles: [], date: new Date().toISOString() }
     : await miroir.tirer([...(options.cheminsRecuperables ?? []), ...ciblesDissociation, ...ciblesSuppression,
-      ...(journalSuppression?.nouvellesCibles.map((id) => `entretiens/${id}.json`) ?? [])], signal)
+      ...(journalSuppression?.nouvellesCibles.map((id) => `entretiens/${id}.json`) ?? [])], signal, options.progression)
   const cheminCorpus = join(options.dirLocal, 'corpus.crp')
   if (!existsSync(cheminCorpus)) {
     throw new Error("Le dépôt GitLab ne contient pas de corpus.crp.")

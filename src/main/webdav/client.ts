@@ -116,6 +116,7 @@ export class ErreurHttp extends Error {
   constructor(
     public readonly statut: number,
     message: string,
+    public readonly retryAfter?: string | null,
   ) {
     super(message)
     this.name = 'ErreurHttp'
@@ -270,7 +271,10 @@ export class ClientWebDAV {
       }
       const ok = options.statutsOk ?? [200, 201, 204]
       if (!ok.includes(reponse.status)) {
-        throw new ErreurHttp(reponse.status, `${methode} ${chemin} → ${reponse.status}`)
+        if (methode === 'GET' && (reponse.status === 429 || reponse.status === 503)) {
+          await reponse.body?.cancel().catch(() => undefined)
+        }
+        throw new ErreurHttp(reponse.status, `${methode} ${chemin} → ${reponse.status}`, reponse.headers.get('retry-after'))
       }
       return options.traiter
         ? await options.traiter(reponse)
@@ -350,8 +354,9 @@ export class ClientWebDAV {
   }
 
   /** Retourne le texte et l’ETag de la même réponse, sans observation séparée. */
-  async getTexteAvecEtag(chemin: string, dater = false): Promise<{ contenu: string; etag: string | null; dateStable?: string }> {
+  async getTexteAvecEtag(chemin: string, dater = false, signal?: AbortSignal): Promise<{ contenu: string; etag: string | null; dateStable?: string }> {
     return this.requete('GET', chemin, {
+      signal,
       // L’ETag d’une représentation gzip ne convient pas au PUT du fichier original.
       entetes: { 'Cache-Control': 'no-cache', 'Accept-Encoding': 'identity' },
       traiter: async (reponse) => {

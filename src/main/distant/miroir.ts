@@ -37,6 +37,7 @@ import type {
   TransfertFichiersDistants,
 } from './transfert'
 import { validerCandidatsMiroir } from './validationMiroir'
+import { lireEntretiensMiroir, type ProgressionLectures } from './lecturesMiroir'
 
 export type { IdentiteMiroirDistant } from './installationMiroir'
 
@@ -144,7 +145,12 @@ export class MiroirDistant {
    *  La divergence sera tranchée par les gardes du connecteur à la publication,
    *  pas par un pull sauvage.
    */
-  async tirer(exclus: string[] = [], signal?: AbortSignal): Promise<ResultatTirage> {
+  async tirer(
+    exclus: string[] = [],
+    signal?: AbortSignal,
+    progression?: ProgressionLectures,
+    limite?: 1 | 2 | 4,
+  ): Promise<ResultatTirage> {
     signal?.throwIfAborted()
     const horsJeu = new Set(exclus)
     if (!existsSync(this.dirLocal)) mkdirSync(this.dirLocal, { recursive: true })
@@ -184,6 +190,7 @@ export class MiroirDistant {
     let numeroPreparation = 0
 
     try {
+      const attentes: { chemin: string; fichierPrepare: string; empreinte: EmpreinteLectureDistante }[] = []
       for (const entree of candidats) {
         signal?.throwIfAborted()
         if (!entree.empreinte) continue
@@ -195,20 +202,32 @@ export class MiroirDistant {
           this.memeEmpreinte(manifeste.empreintes[entree.chemin], entree.empreinte) &&
           existsSync(join(this.dirLocal, entree.chemin))
         ) continue
-        const versionnee = entree.chemin.startsWith('entretiens/') && lecture.lireTexteAvecEmpreinte
-          ? await lecture.lireTexteAvecEmpreinte(entree.chemin) : undefined
-        const contenu = versionnee?.contenu ?? await lecture.lireTexte(entree.chemin)
         if (endommagee) endommages.push(entree.chemin)
         const fichierPrepare = this.installationLocale.cheminFichierPrepare(
           preparation,
           numeroPreparation++,
         )
-        writeFileSync(fichierPrepare, contenu, 'utf8')
-        contenusPrepares.set(entree.chemin, contenu)
-        installations.push({ chemin: entree.chemin, fichierPrepare })
-        manifesteFinal.empreintes[entree.chemin] = versionnee?.empreinte ?? entree.empreinte
-        telecharges.push(entree.chemin)
+        const { chemin, empreinte } = entree
+        // L’ordre des installations ne dépend pas de l’ordre des réponses du serveur.
+        installations.push({ chemin, fichierPrepare })
+        telecharges.push(chemin)
+        if (chemin === 'corpus.crp') {
+          const contenu = await lecture.lireTexte(chemin)
+          writeFileSync(fichierPrepare, contenu, 'utf8')
+          contenusPrepares.set(chemin, contenu)
+          manifesteFinal.empreintes[chemin] = empreinte
+        } else {
+          attentes.push({ chemin, fichierPrepare, empreinte })
+        }
       }
+      await lireEntretiensMiroir(attentes, async ({ chemin, fichierPrepare, empreinte }, arret) => {
+        const versionnee = lecture.lireTexteAvecEmpreinte ? await lecture.lireTexteAvecEmpreinte(chemin, arret) : undefined
+        const contenu = versionnee?.contenu ?? await lecture.lireTexte(chemin, { signal: arret })
+        arret.throwIfAborted()
+        writeFileSync(fichierPrepare, contenu, 'utf8')
+        contenusPrepares.set(chemin, contenu)
+        manifesteFinal.empreintes[chemin] = versionnee?.empreinte ?? empreinte
+      }, { signal, progression }, limite)
 
       signal?.throwIfAborted()
       validerCandidatsMiroir({

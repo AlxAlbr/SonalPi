@@ -6,7 +6,8 @@ import {
 } from '../src/renderer/composables/corpus/useDistantCorpus'
 import { matriceCapacites } from '../src/main/gitlab/politiqueGestes'
 import { suspendreTirageAutomatique, tirageAutomatiqueSuspendu } from '../src/renderer/tirageAutomatique'
-import type { ResultatTiragePublic } from '../src/shared/distant'
+import type { ProgressionMiroir, ProgressionTransfert, ResultatTiragePublic } from '../src/shared/distant'
+import { avecAttenteOuverture, progressionOuverture } from '../src/renderer/attente'
 
 const fenetreInitiale = globalThis.window
 const scopes: EffectScope[] = []
@@ -41,12 +42,7 @@ test('un tirage refusé par une autre opération en cours ne fait pas passer le 
 })
 
 function creerContexte(tirer: () => Promise<ResultatTiragePublic | null>) {
-  let signalerProgression: (progression: {
-    sens: 'rapatriement' | 'televersement'
-    chemin: string
-    octets: number
-    total: number | null
-  }) => void = () => {}
+  let signalerProgression: (progression: ProgressionMiroir | ProgressionTransfert) => void = () => {}
   let signalerSessionDegradee: (id: string) => void = () => {}
   let preparerFermeture: () => Promise<void> = async () => {}
   const arreterProgression = vi.fn()
@@ -136,6 +132,25 @@ function creerContexte(tirer: () => Promise<ResultatTiragePublic | null>) {
     scope,
   }
 }
+
+test('une actualisation et une ouverture ne mélangent pas leurs compteurs avec les médias', async () => {
+  const p = { sens: 'entretiens' as const, ouvertureId: null, termines: 2, total: 3 }
+  const b = creerContexte(async () => {
+    b.signalerProgression(p)
+    expect(b.distant.progressionDistant.value).toEqual(p)
+    expect(b.distant.pourcentageProgression.value).toBeNull()
+    return null
+  })
+  b.distant.activerDistant('webdav', [])
+  await expect(avecAttenteOuverture(async () => {
+    b.signalerProgression({ ...p, ouvertureId: 'nouveau' })
+    await b.distant.actualiserDistant()
+    expect(progressionOuverture.value?.ouvertureId).toBe('nouveau')
+    expect(b.distant.progressionDistant.value).toBeNull()
+    throw new Error('interruption')
+  })).rejects.toThrow('interruption')
+  expect(progressionOuverture.value).toBeNull()
+})
 
 const verrou = {
   chemin: 'verrous/e1.lock.json',

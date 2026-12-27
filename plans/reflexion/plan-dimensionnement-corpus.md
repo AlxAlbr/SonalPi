@@ -1,6 +1,8 @@
 # Dimensionner les opérations sur corpus : 120 au quotidien, 200 en référence
 
-**Reprise de session : [import de correspondances GitLab](#32-import-de-correspondances-gitlab) mesuré en simulation et qualifié sur serveur réel (sept scénarios à deux comptes).** [Thématiques GitLab](#31-thématiques-gitlab) mesurées en simulation, deux scénarios qualifiés sur serveur réel. [Corrections depuis le corpus](#29-corrections-de-locuteurs-depuis-le-corpus-gitlab) et [rapprochement en session GitLab](#30-rapprochement-en-session-gitlab) mesurés en simulation. [Catalogue et retrait d’alias GitLab](#28-catalogue-et-retrait-dalias-gitlab) mesurés en simulation. [Lectures des trois retraits GitLab](#26-dissociation-suppression-et-retrait-de-variante-gitlab) et [journaux allégés](#27-journaux-des-trois-retraits-gitlab) vérifiés sur grands lots simulés. Les [lectures](#22-renommage-de-pseudonyme-gitlab) et le [journal de renommage GitLab](#24-journal-du-renommage-gitlab) sont optimisés. [Mesures sur serveur réel](#25-renommage-sur-gitlab-réel) jugées suffisantes pour poursuivre. Réutiliser le [banc existant](#23-reprise-du-banc-gitlab-local). Les grandes publications en un seul commit restent limitées. Sur WebDAV, les renommages de 3 et 150 entretiens sur 200 ont abouti ; seul le cas ciblé a été remesuré sur serveur après optimisation des lectures. Voir les [premiers résultats](#6-première-campagne-et-suivi) et les [mesures Nextcloud](#8-nextcloud-réel--200-entretiens).
+**Reprise de session : [lectures parallèles du miroir et progression](#33-lectures-parallèles-du-miroir).** Deux téléchargements d’entretiens simultanés par tirage. Comparaison sur GitLab réel, WebDAV simulé et Nextcloud réel (A terminé, B partiel). Prochaine vérification proposée : cinq postes simulés.
+
+**Précédemment : [import de correspondances GitLab](#32-import-de-correspondances-gitlab) mesuré en simulation et qualifié sur serveur réel (sept scénarios à deux comptes).** [Thématiques GitLab](#31-thématiques-gitlab) mesurées en simulation, deux scénarios qualifiés sur serveur réel. [Corrections depuis le corpus](#29-corrections-de-locuteurs-depuis-le-corpus-gitlab) et [rapprochement en session GitLab](#30-rapprochement-en-session-gitlab) mesurés en simulation. [Catalogue et retrait d’alias GitLab](#28-catalogue-et-retrait-dalias-gitlab) mesurés en simulation. [Lectures des trois retraits GitLab](#26-dissociation-suppression-et-retrait-de-variante-gitlab) et [journaux allégés](#27-journaux-des-trois-retraits-gitlab) vérifiés sur grands lots simulés. Les [lectures](#22-renommage-de-pseudonyme-gitlab) et le [journal de renommage GitLab](#24-journal-du-renommage-gitlab) sont optimisés. [Mesures sur serveur réel](#25-renommage-sur-gitlab-réel) jugées suffisantes pour poursuivre. Réutiliser le [banc existant](#23-reprise-du-banc-gitlab-local). Les grandes publications en un seul commit restent limitées. Sur WebDAV, les renommages de 3 et 150 entretiens sur 200 ont abouti ; seul le cas ciblé a été remesuré sur serveur après optimisation des lectures. Voir les [premiers résultats](#6-première-campagne-et-suivi) et les [mesures Nextcloud](#8-nextcloud-réel--200-entretiens).
 
 **Deux plans complémentaires.** Conserver ici les mesures, les limites, la charge collective et la tenue des réservations. Pour savoir quels gestes restent à examiner, suivre le [plan d’optimisation des opérations sur corpus](plan-optimisation-operations-corpus.md). Il centralise aussi les décisions sur les règles de confirmation.
 
@@ -284,7 +286,7 @@ Essai ponctuel sur les deux bancs locaux en même temps, un client et un compte 
 
 Le même compte peut donc télécharger plusieurs entretiens en parallèle sur ces deux installations. Ce test isole les GET, sans installation du miroir, réservation ni écriture métier. Il ne mesure ni une ouverture complète à froid ni un hébergement partagé. Aucun changement dans l’application.
 
-- [ ] Tester l’ouverture complète de 200 entretiens avec 1, 2, 4 puis 6 lectures simultanées. Comparer à 5, 25 puis 40 postes sur le même serveur : temps par poste, latence des autres actions, CPU, mémoire et erreurs. Ne pas déduire une limite par défaut de cet essai individuel.
+- [ ] Tester l’ouverture complète de 200 entretiens sur Nextcloud avec 1, 2 et 4 lectures simultanées. [Le miroir commun en utilise deux](#33-lectures-parallèles-du-miroir). Ne tester six lectures que si les mesures le justifient. Comparer à 5, 25 puis 40 postes sur le même serveur : temps par poste, latence des autres actions, CPU, mémoire et erreurs. Ne pas déduire une limite par défaut de cet essai individuel.
 
 ## 9. Renommage WebDAV : distinguer le coût du contrôle et les règles de confirmation
 
@@ -866,3 +868,33 @@ Le [décodage](../../src/main/tablesCorrespondance.ts) précède désormais la l
 **Validation.** 594 tests fonctionnels sur 21 fichiers et cinq simulations réussis. Typage Node et ciblé réussis.
 
 **GitLab réel.** Les sept scénarios de la [qualification à deux comptes](../../test/gitlab/qualificationCorrespondances.test.ts) ont réussi en 49,47 s au total, avec un seul worker. Sur deux entretiens, l’import nominal a publié un seul commit de six actions avec trois réservations. Deux vérifications de métadonnées au même commit, aucun texte d’entretien téléchargé pendant la publication ni à l’aperçu suivant. Lorsqu’un autre poste a modifié une cible après l’aperçu, seul ce fichier a été téléchargé et le groupe entier a été refusé. Un entretien occupé, un retrait d’autorisation ou une modification juste avant l’envoi n’ont laissé aucune écriture partielle. Les deux scénarios de réponse perdue, dont une reprise après redémarrage, ont confirmé l’absence de double envoi. Ce sont des contrôles fonctionnels, pas une mesure de délai sur 200 entretiens.
+
+## 33. Lectures parallèles du miroir
+
+Le [miroir](../../src/main/distant/miroir.ts) conserve un téléchargement complet au premier accès, puis les seules versions nécessaires aux actualisations. Seules les lectures indépendantes des entretiens sont parallèles. Catalogue, médias, publications, réservations, vérifications métier et reprises conservent leurs circuits. Les textes WebDAV restent associés à la version de leur propre réponse ; GitLab fixe un commit par tirage. Pas de ZIP, de vérification par la seule taille ni de chargement à la demande.
+
+[Comparaison](../../test/dimensionnement/miroir.test.ts) : `TMPDIR=/dev/shm npm run test:dimensionnement:miroir` et, après préparation de GitLab et chargement des identifiants du banc, `TMPDIR=/dev/shm npm run test:dimensionnement:miroir:gitlab`. Un worker, hors médias. Pour réutiliser les données de l’essai précédent sans publier de nouvelles sources, `SONAL_MIROIR_RACINE` peut désigner sa racine synthétique `qualification/dimensionnement-miroir-…-120`. Rapports locaux `test-results/dimensionnement/miroir-{webdav,gitlab}.json`.
+
+Durée de `tirer()` avec dossier local vide, inventaire, transfert, validation et installation compris. Contrôle séparé des octets de chaque fichier, puis nouveau miroir sur le même disque. Ordres 4/2/1, 2/1/4, 1/4/2. Médianes des trois passages par limite. Ni l’authentification, ni l’observation des droits, ni l’affichage Electron ne sont chronométrés.
+
+| Banc | 1 lecture | 2 lectures | 4 lectures | Requêtes à froid / sans changement |
+|---|---:|---:|---:|---:|
+| GitLab réel, 120 membres | 12,68 s | 11,53 s | 10,96 s | 125 / 4 |
+| WebDAV simulé, 200 membres, délai ajouté de 25 ms par requête | 6,39 s | 3,57 s | 1,91 s | 203 / 2 |
+
+**Décision : deux lectures par défaut**, sans déduire une limite optimale d’un serveur particulier. GitLab : un premier passage isolé juste après l’installation des données donnait 16,44 / 32,14 / 20,84 s à 1/2/4. Avec ordre alterné et données déjà installées, les temps varient encore de 12,27 à 18,88 s en série et de 8,28 à 11,56 s à deux. Le gain médian supplémentaire à quatre est de 0,57 s. Les nombres de requêtes ne baissent pas. Aucune réouverture inchangée n’a téléchargé d’entretien. Les durées WebDAV ne prédisent pas celles de Nextcloud.
+
+**Interface et sûreté.** À l’ouverture depuis les récents ou le choix du serveur, un compteur et une barre indiquent les entretiens à télécharger, hors exclusions et copies valides. Annulation possible pendant ces lectures, avant validation. L’actualisation affiche son propre compteur. [Tests du miroir](../../test/lecturesMiroir.test.ts) : réponses désordonnées, droits refusés, annulation, conservation des copies, limitation ou indisponibilité du serveur et reprise en série. [Tests du voile](../../test/attenteGlobaleRenderer.test.ts) : clavier, choix du serveur et suspension pendant une nouvelle question. Pas de campagne Electron réelle.
+
+### Nextcloud réel, 200 entretiens hors médias
+
+Après préparation de chaque banc séparément, `TMPDIR=/dev/shm npm run test:dimensionnement:miroir:nextcloud-a` puis `:nextcloud-b`. GitLab laissé actif, un seul Nextcloud en service à la fois. Rapports locaux `miroir-nextcloud-8080.json` et `miroir-nextcloud-8081.json`. Même protocole de tirage que ci-dessus. Chaque paire enregistrée a passé le contrôle des fichiers et de la progression.
+
+| Banc | 1 lecture | 2 lectures | 4 lectures | Paires terminées |
+|---|---:|---:|---:|---:|
+| A, médianes | 80,67 s | 40,42 s | 37,07 s | 9/9 |
+| B, médianes sauf à deux | 74,08 s | 65,59 et 80,11 s | 43,03 s | 8/9 |
+
+Sur A, deux lectures réduisent la médiane de 49,9 %. Sur B, interruption avant la dernière paire à deux lectures et le bilan final ; ne pas relancer automatiquement. Les deux passages ne suffisent pas à confirmer ce gain. Nettoyage du dossier synthétique distant de B non confirmé. Sur les 17 paires achevées, 203 requêtes à froid dont 200 téléchargements d’entretiens, puis deux requêtes et aucun téléchargement à la réouverture. Le swap de WSL a atteint sa limite pendant A. Ces chiffres ne sont pas directement comparables à ceux des anciennes ouvertures du contexte complet.
+
+**À vérifier :** charge simultanée à 5 postes simulés d’abord, puis 25 et 40 si utile, avec suivi des autres actions et des refus du serveur. Ne pas extrapoler aux publications ni aux contrôles de métadonnées.

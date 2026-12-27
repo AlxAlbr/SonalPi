@@ -121,7 +121,7 @@ export class LecteurGitLab implements LectureDistante {
     throw new Error('Inventaire GitLab trop volumineux.')
   }
 
-  async lireTexte(cheminRelatif: string): Promise<string> {
+  async lireTexte(cheminRelatif: string, lot?: { signal: AbortSignal }): Promise<string> {
     verifierChemin(cheminRelatif)
     const cheminDepot = this.cheminDepot(cheminRelatif)
     return this.client.lireTexte(
@@ -129,6 +129,7 @@ export class LecteurGitLab implements LectureDistante {
         `/repository/files/${encodeURIComponent(cheminDepot)}/raw`,
       ),
       { ref: this.commit },
+      { signal: lot?.signal, relanceGereeParLot: !!lot },
     )
   }
 

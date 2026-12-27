@@ -31,6 +31,7 @@ import type {
 } from './transfert'
 import type { ObservationCoordinationDistante } from './coordination'
 import { ObservationVerrousWebDAV } from './observationVerrousWebDAV'
+import type { ProgressionLectures, SuiviOuverture } from './lecturesMiroir'
 import type { DemandeOperationTheme, OptionsExecutionOperationTheme, ProgressionOperationTheme } from '../../shared/corpus/themes'
 import { empreinteCorrespondance, type TablesCorrespondance } from '../tablesCorrespondance'
 import type { PreparationRenommageDistant } from '../renommagesAnon'
@@ -398,11 +399,11 @@ export class ContexteCorpusDistant {
   }
 
   /** Actualise le miroir sans toucher aux copies détenues par une session. */
-  async actualiser(): Promise<ResultatTiragePublic> {
-    return this.avecSession(() => this.tirerMiroir())
+  async actualiser(progression?: ProgressionLectures): Promise<ResultatTiragePublic> {
+    return this.avecSession(() => this.tirerMiroir(progression))
   }
 
-  private async tirerMiroir(): Promise<ResultatTiragePublic> {
+  private async tirerMiroir(progression?: ProgressionLectures): Promise<ResultatTiragePublic> {
     if (this.termine) throw new Error('Le contexte distant est fermé.')
     if (this.lecturesRetraitVariante || this.transactions.retraitVarianteEnCours) throw new Error('Attendez la fin du retrait de variante avant le tirage du miroir.')
     if (this.lecturesSuppression || this.transactions.suppressionEnCours) throw new Error('Attendez la fin de la suppression avant le tirage du miroir.')
@@ -424,7 +425,7 @@ export class ContexteCorpusDistant {
       ...(this.transactions.lireSuiviSuppressionAnon()?.nouvellesCibles ?? []),
       ...(this.transactions.lireSuiviRetraitVarianteAnon()?.differes.map((c) => c.id) ?? []),
       ...(this.transactions.lireSuiviRetraitVarianteAnon()?.nouvellesCibles ?? [])])].map((id) => `entretiens/${id}.json`)
-    const tirage = await this.miroir.tirer(exclus)
+    const tirage = await this.miroir.tirer(exclus, undefined, progression)
     const observation = await this.coordination.observerVerrous()
     return {
       telecharges: tirage.telecharges,
@@ -721,6 +722,7 @@ export class ContexteCorpusDistant {
 }
 
 export interface OptionsPreparationContexteNextcloud {
+  suiviOuverture?: SuiviOuverture
   id: string
   dirLocal: string
   client: ClientWebDAV
@@ -800,7 +802,8 @@ export async function preparerContexteNextcloud(
   }
   const tirage = retraitEnAttente || garderMiroirSuppression || !!ajoutVariante
     ? { telecharges: [], corbeille: [], inaccessibles: [], date: new Date().toISOString() }
-    : await miroir.tirer([...idsExclus].map((id) => `entretiens/${id}.json`))
+    : await miroir.tirer([...idsExclus].map((id) => `entretiens/${id}.json`),
+      options.suiviOuverture?.signal, options.suiviOuverture?.progression)
   if (!existsSync(join(options.dirLocal, 'corpus.crp'))) {
     throw new Error(
       "Le dossier distant ne contient pas de corpus.crp — ce n'est pas (encore) un corpus Sonal.",

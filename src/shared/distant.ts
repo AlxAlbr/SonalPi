@@ -5,6 +5,14 @@ import type { DestinationWebDAVPublic } from './webdav'
 
 export type DestinationDistantePublic = DestinationWebDAVPublic | DestinationGitLabPublic
 
+/** Seuls les entretiens à télécharger sont comptés. Une actualisation n’a pas d’identifiant d’ouverture. */
+export interface ProgressionMiroir {
+  sens: 'entretiens'
+  ouvertureId: string | null
+  termines: number
+  total: number
+}
+
 /** Progression d'un transfert binaire :
  *  émise périodiquement par le main pendant le pull miroir (« rapatriement ») et le téléversement.
  *  `total` null si le serveur n'expose pas la taille. */
@@ -245,7 +253,8 @@ export interface ApiDistant {
     suggere?: string
   }>
   orphelins(): Promise<OrphelinDistant[] | null>
-  surProgression(cb: (progression: ProgressionTransfert) => void): () => void
+  surProgression(cb: (progression: ProgressionTransfert | ProgressionMiroir) => void): () => void
+  annulerOuverture(ouvertureId: string): Promise<boolean>
   reprendreOrphelin(cheminVerrou: string): Promise<{ ok: boolean; raison?: string }>
   abandonnerOrphelin(cheminVerrou: string): Promise<void>
   listerDivergences(): Promise<DivergenceDistante[]>

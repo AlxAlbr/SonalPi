@@ -106,6 +106,7 @@ describe('pont IPC des corpus distants', () => {
     { canal: 'gitlab:oublierDestination', appeler: () => api.gitlab.oublierDestination('destination-gitlab'), arguments: ['destination-gitlab'] },
     { canal: 'distant:stockageSecuriseDisponible', appeler: () => api.distant.stockageSecuriseDisponible(), arguments: [] },
     { canal: 'distant:tirer', appeler: () => api.distant.tirer(), arguments: [] },
+    { canal: 'distant:annulerOuverture', appeler: () => api.distant.annulerOuverture('ouv'), arguments: ['ouv'] },
     { canal: 'distant:listerDossier', appeler: () => api.distant.listerDossier('audio'), arguments: ['audio'] },
     { canal: 'distant:verifierMedia', appeler: () => api.distant.verifierMedia('audio/test.wav'), arguments: ['audio/test.wav'] },
     { canal: 'distant:preparerLectureMedia', appeler: () => api.distant.preparerLectureMedia('entretien'), arguments: ['entretien'] },

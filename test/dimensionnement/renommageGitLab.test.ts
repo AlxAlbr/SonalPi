@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { test, vi } from 'vitest'
 import { RenommagesAnon } from '../../src/main/renommagesAnon'
 import { JournalRenommageAnonGitLab } from '../../src/main/gitlab/journalRenommageAnon'
-import { MAX_ACTIONS_PUBLICATION, MAX_CORPS_PUBLICATION, mesurerCorpsPublication } from '../../src/main/gitlab/publication'
+import { installerReferenceGitLab } from './installerReferenceGitLab'
 import { DUREE_BAIL_GITLAB_MS } from '../../src/main/gitlab/parametresSession'
 import { empreinteBlobMigration } from '../../src/main/gitlab/suiviMigration'
 import { corpusReference, type CorpusReference } from '../fixtures/corpusReference'
@@ -13,22 +13,6 @@ import { configuration, configurationPresente, definirPrefixeBanc, nettoyer, nou
 const mode = import.meta.env.MODE
 const frequent = mode === 'dimensionnement-pseudo-gitlab-frequent'
 const sortie = 'test-results/dimensionnement'
-
-/** Seule la mise en place des données fictives utilise des lots de taille variable. */
-async function installer(p: Pile, ref: CorpusReference) {
-  const message = 'Dimensionnement : sources synthétiques'
-  let actions: { action: 'create'; file_path: string; content: string }[] = []
-  for (const [chemin, content] of ref.fichiers) {
-    writeFileSync(join(p.dossier, chemin), content)
-    const action = { action: 'create' as const, file_path: `${p.racine}/${chemin}`, content }
-    if (actions.length && (actions.length >= MAX_ACTIONS_PUBLICATION || mesurerCorpsPublication('main', message, [...actions, action]) > MAX_CORPS_PUBLICATION)) {
-      await p.depot.publierCommit('main', message, actions)
-      actions = []
-    }
-    actions.push(action)
-  }
-  await p.depot.publierCommit('main', message, actions)
-}
 
 /** Le transport est chronométré jusqu’aux en-têtes de réponse, hors lecture du corps. */
 function phase(p: Pile) {
@@ -96,7 +80,7 @@ test.runIf(frequent || mode === 'dimensionnement-pseudo-gitlab-reel').each([120,
       corpusLocal: ref.corpus, operation: `dimensionnement-${cas}`, dureeBailMs: DUREE_BAIL_GITLAB_MS })
     try {
       const finInstallation = phase(p)
-      await installer(p, ref)
+      await installerReferenceGitLab(p, ref)
       const installation = finInstallation().mesures
       const service = p.transactions.creerRenommagesAnon(() => [])
       const cache = new RenommagesAnon({ store: () => p.store, local: () => false })

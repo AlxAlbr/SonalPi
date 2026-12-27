@@ -84,6 +84,7 @@ import type {
   ApiDistant,
   EtatSessionPublic,
   ProgressionTransfert,
+  ProgressionMiroir,
   ResultatFermetureSession,
 } from '../shared/distant'
 import type { DemandePreparationMigration, DemandeVerificationMigration } from '../shared/migrationV1'
@@ -586,8 +587,9 @@ contextBridge.exposeInMainWorld('sonal', {
     televerserAudio: (sourceLocale, cheminCible) =>
       invoquer('distant:televerserAudio', sourceLocale, cheminCible),
     orphelins: () => invoquer('distant:orphelins'),
+    annulerOuverture: (id) => invoquer('distant:annulerOuverture', id),
     surProgression: (cb) => {
-      const ecouteur = (_e: Electron.IpcRendererEvent, p: ProgressionTransfert): void => cb(p)
+      const ecouteur = (_e: Electron.IpcRendererEvent, p: ProgressionTransfert | ProgressionMiroir): void => cb(p)
       ipcRenderer.on('distant:progression', ecouteur)
       return () => ipcRenderer.removeListener('distant:progression', ecouteur)
     },

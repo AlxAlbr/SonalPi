@@ -46,6 +46,20 @@ empreintes du fournisseur et exclut les sources protégées par les sessions ou
 opérations en cours. Il n’est pas une copie récursive de tout le stockage distant.
 Une source retirée rejoint la corbeille locale plutôt que de disparaître sans trace.
 
+À l’ouverture et à l’actualisation, [le miroir](../../../src/main/distant/miroir.ts)
+lit le catalogue à part puis télécharge au plus deux entretiens à la fois par tirage.
+Le [lecteur commun](../../../src/main/distant/lecturesMiroir.ts) conserve le commit GitLab
+ou la version de chaque réponse WebDAV. Sur 429 ou 503, il suspend les départs,
+attend les lectures engagées puis réessaie les fichiers refusés et termine en série.
+Sans `Retry-After`, la pause vaut une seconde ; au-delà de dix secondes demandées,
+en cas de délai illisible ou de nouveau refus, il s’arrête sans installer la préparation.
+Les médias, réservations, publications et contrôles métier ne passent pas par cette file.
+
+La progression compte les seuls entretiens à récupérer. Une ouverture peut être annulée
+par la fenêtre qui l’a demandée, pendant le téléchargement des entretiens et avant la validation.
+En cas d’erreur ou d’annulation, les lectures en cours sont interrompues et attendues avant
+le nettoyage. L’actualisation signale sa progression dans la barre du corpus, sans modale.
+
 Une ouverture prépare le nouveau contexte avant de remplacer l’ancien. Avant
 la bascule, le renderer termine ses sauvegardes et le main ferme les sessions ;
 une fermeture bloquée empêche la bascule normale. Les captures de contexte et

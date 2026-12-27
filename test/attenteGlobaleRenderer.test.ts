@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { createApp, nextTick, type App } from 'vue'
 import AttenteGlobale from '../src/renderer/components/app/AttenteGlobale.vue'
-import { avecAttente, fermetureEnCours, pendantChoixUtilisateur } from '../src/renderer/attente'
+import { avecAttente, avecAttenteOuverture, fermetureEnCours, pendantChoixUtilisateur, progressionOuverture } from '../src/renderer/attente'
 
 let app: App | null = null
 let terminer: (() => void) | null = null
@@ -99,6 +99,41 @@ test('une question utilisateur suspend le voile et son blocage clavier', async (
   await nextTick()
   expect(document.querySelector('.voile-attente')).not.toBeNull()
   expect(touche(document.body, 'Enter').defaultPrevented).toBe(true)
+})
+
+test('ouverture : progression, annulation au clavier et disparition après la fin des téléchargements', async () => {
+  const annulerOuverture = vi.fn(async () => true)
+  vi.stubGlobal('sonal', { distant: { annulerOuverture } })
+  monter()
+  operation = pendantChoixUtilisateur(() => avecAttenteOuverture(() => new Promise<void>(resolve => { terminer = resolve })))
+  progressionOuverture.value = { sens: 'entretiens', ouvertureId: 'ouv', termines: 1, total: 3 }
+  await nextTick()
+  await vi.advanceTimersByTimeAsync(200)
+  await nextTick()
+  const barre = document.querySelector('progress')!
+  expect([barre.value, barre.max]).toEqual([1, 3])
+  expect(document.body.textContent).toContain('1 sur 3')
+  await pendantChoixUtilisateur(async () => {
+    await nextTick()
+    expect(document.querySelector('progress')).toBeNull()
+  })
+  await nextTick()
+  await vi.advanceTimersByTimeAsync(200)
+  const bouton = document.querySelector('button')!
+  touche(document.body, 'Tab')
+  expect(document.activeElement).toBe(bouton)
+  bouton.click()
+  await nextTick()
+  expect(annulerOuverture).toHaveBeenCalledWith('ouv')
+  expect(bouton.disabled).toBe(true)
+  progressionOuverture.value.termines = 3
+  await nextTick()
+  expect(document.querySelector('button')).toBeNull()
+  expect(document.body.textContent).toContain('Préparation du corpus')
+  terminer!()
+  await operation
+  expect(progressionOuverture.value).toBeNull()
+  expect(document.querySelector('progress')).toBeNull()
 })
 
 test('une attente déjà active au montage reçoit aussi le focus', async () => {

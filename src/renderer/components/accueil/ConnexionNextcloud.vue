@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { utiliserSonal } from '../../composables/sonal'
+import { erreurOuverture } from '../../erreurs'
 import type {
   ConnexionNextcloudPublique,
   ContenuDossierNextcloud,
@@ -181,7 +182,7 @@ async function ouvrirCorpus(): Promise<void> {
     await ouvrirCorpusNextcloudChoisi(connexion.value.sessionId, contenu.value.chemin)
     emit('fermer')
   } catch (e) {
-    erreur.value = e instanceof Error ? e.message : 'Ouverture impossible.'
+    erreur.value = erreurOuverture(e)
     enCours.value = false
   }
 }
