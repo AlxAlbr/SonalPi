@@ -23,6 +23,7 @@ export interface InventaireSuppressionAnon {
   bilan: BilanSuppressionAnon; faisable: boolean
 }
 export interface ApercuSuppressionAnon extends InventaireSuppressionAnon {
+  blocage?: import('./lotAnon').BlocageRetraitAnon
   token: string; lecture: 'local' | 'gitlab' | 'webdav'; applicationDisponible: boolean
   reprise?: string; ciblesRetirees?: string[]; motifIndisponible?: string; limiteEntretiens?: number
 }

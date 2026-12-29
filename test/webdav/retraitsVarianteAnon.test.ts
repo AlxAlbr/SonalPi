@@ -1,4 +1,5 @@
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { changerPrise, refuserDeuxiemeEnvoi } from '../fixtures/refusRetraitWebDAV'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -89,6 +90,21 @@ for (const natif of [false, true]) describe(`retrait WebDAV : ${natif ? 'natif' 
     expect(ralenti).toBe(true)
     expect(b.acquisitions.filter((p) => p === 'verrous/corpus.lock.json')).toHaveLength(5)
   })
+  it('nouvelle prise du même compte avant engagement : refus sans libérer la nouvelle prise', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const b = banc(natif), p = await b.service.preparer(b.f.demande)
+      b.pieges.avant = async (chemin, init) => {
+        if (chemin !== 'corpus.crp' || init.method !== 'GET') return
+        vi.setSystemTime(Date.now() + 2000)
+        changerPrise(b.serveur, natif)
+        b.pieges.avant = async () => {}
+      }
+      await expect(b.service.appliquer(p.token, true)).rejects.toThrow('a changé')
+      expect(b.service.lireSuivi()).toBeNull(); expect(b.puts).toEqual([])
+      expect(natif ? b.serveur.verrouNatifDe('entretiens/e1.json') : b.serveur.reservationDe('verrous/e1.lock.json')).toBeDefined()
+    } finally { vi.useRealTimers() }
+  })
   it('propriétaire changé après acquisition : aucun PUT de cible malgré une échéance encore valide', async () => {
     const b = banc(natif)
     let change = false
@@ -114,7 +130,7 @@ for (const natif of [false, true]) describe(`retrait WebDAV : ${natif ? 'natif' 
     expect((await b.service.appliquer(p.token, true)).statut).toBe('termine')
     expect(b.puts).toEqual(['corpus.crp', 'corpus.crp']); expect(b.acquisitions.every((p) => p === 'verrous/corpus.lock.json')).toBe(true)
   })
-  it('accord absent consommé, expiration après lecture lente et définition périmée refusés', async () => {
+  it('accord absent consommé, expiration après lecture lente refusée', async () => {
     let temps = Date.now(); const b = banc(natif, () => temps), a = await b.service.preparer(b.f.demande)
     await expect(b.service.appliquer(a.token, false)).rejects.toThrow('Confirmez')
     await expect(b.service.appliquer(a.token, true)).rejects.toThrow('expiré')
@@ -122,29 +138,39 @@ for (const natif of [false, true]) describe(`retrait WebDAV : ${natif ? 'natif' 
     b.pieges.avant = async (p, i) => { if (p === 'corpus.crp' && i.method === 'GET') temps += 300_001 }
     await expect(b.service.appliquer(p.token, true)).rejects.toThrow('expiré')
     expect(b.puts).toEqual([])
-    b.pieges.avant = async () => {}; const frais = await b.service.preparer(b.f.demande), corpus = b.corpus()
+    expect(b.service.lireSuivi()).toBeNull()
+  })
+  it('définition périmée refusée sans engagement', async () => {
+    const b = banc(natif), frais = await b.service.preparer(b.f.demande), corpus = b.corpus()
     corpus.reglesAnon.personne.categorie = 'Autre'; b.serveur.poser('corpus.crp', JSON.stringify(corpus))
     await expect(b.service.appliquer(frais.token, true)).rejects.toThrow('corpus a changé')
   })
-  it('sessions locales et cible tenue différées ; déclaration conservée jusqu’au nouveau bilan et nouvel accord', async () => {
-    const b = banc(natif), rendre = await b.tenir('e2'); b.sessions.push('e1')
-    const p = await b.service.preparer(b.f.demande), r = await b.service.appliquer(p.token, true)
-    expect(r).toMatchObject({ statut: 'partiel', annotations: 0 }); expect(b.corpus().reglesAnon.personne.pseudos).toHaveLength(2)
+  it('dernière cible prise après le bilan : rend la première et signale les seules cibles occupées', async () => {
+    const b = banc(natif), p = await b.service.preparer(b.f.demande), rendre = await b.tenir('e2')
+    await expect(b.service.appliquer(p.token, true)).rejects.toMatchObject({ blocage: { occupes: [{ utilisateur: 'olivier' }] } })
+    expect(b.puts).toEqual([]); expect(b.service.lireSuivi()).toBeNull()
+    expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
+    expect(natif ? b.serveur.verrouNatifDe('entretiens/e1.json') : b.serveur.reservationDe('verrous/e1.lock.json')).toBeUndefined()
+    b.sessions.push('entretiens/e1.json', 'e3')
+    const bloque = await b.service.preparer(b.f.demande)
+    expect(bloque.blocage?.occupes).toMatchObject([{ utilisateur: 'sur ce poste' }, { utilisateur: 'olivier' }])
+    await expect(b.service.appliquer(bloque.token, true)).rejects.toThrow('expiré')
     b.sessions.length = 0; await rendre()
-    const reprise = await b.service.preparerReprise(r.operationId)
+    const reprise = await b.service.preparer(b.f.demande)
     expect((await b.service.appliquer(reprise.token, true)).statut).toBe('termine')
   })
-  it('source changée différée, nouveau choix dans une non-cible seulement après accord neuf', async () => {
+  it('source changée refusée, nouveau choix dans une non-cible seulement après accord neuf', async () => {
     const b = banc(natif), p = await b.service.preparer(b.f.demande), e = b.entretien('e2')
     e.meta.valeursGen = {}; e.lastModified = new Date(Date.now() + 1_000).toISOString(); b.serveur.poser('entretiens/e2.json', JSON.stringify(e))
-    const r = await b.service.appliquer(p.token, true); expect(r.annotations).toBe(3)
+    await expect(b.service.appliquer(p.token, true)).rejects.toThrow('entretien a changé')
+    expect(b.puts).toEqual([]); expect(b.service.lireSuivi()).toBeNull()
     const nouveau = b.entretien('e3'); nouveau.annotations[0].pseudo = 'Claire'; b.serveur.poser('entretiens/e3.json', JSON.stringify(nouveau))
-    const reprise = await b.service.preparerReprise(r.operationId); expect(reprise.bilan.annotations).toBe(4)
+    const reprise = await b.service.preparer(b.f.demande); expect(reprise.bilan.annotations).toBe(7)
     expect((await b.service.appliquer(reprise.token, true)).statut).toBe('termine')
     expect(b.puts.filter((p) => p === 'entretiens/e1.json')).toHaveLength(1)
   })
   it('ancien choix réapparu dans un acquis bloque sans second remplacement ni restauration', async () => {
-    const b = banc(natif), rendre = await b.tenir('e2'), p = await b.service.preparer(b.f.demande), r = await b.service.appliquer(p.token, true)
+    const b = banc(natif), rendre = refuserDeuxiemeEnvoi(b.pieges), p = await b.service.preparer(b.f.demande), r = await b.service.appliquer(p.token, true)
     const e = b.entretien('e1'); e.annotations.find((a) => a.regle === "personne")!.pseudo = 'Claire'; b.serveur.poser('entretiens/e1.json', JSON.stringify(e))
     await rendre(); await expect(b.service.preparerReprise(r.operationId)).rejects.toThrow('déjà traité')
     expect(b.puts.filter((p) => p === 'entretiens/e1.json')).toHaveLength(1)
@@ -193,8 +219,9 @@ for (const natif of [false, true]) describe(`retrait WebDAV : ${natif ? 'natif' 
       if (p !== 'entretiens/e1.json' || !preuve) return preuve
       return cas === 'echeance' ? { ...preuve, timeout: 30 } : { ...preuve, owner: cas === 'proprietaire' ? '' : 'autre-compte' }
     })
-    const p = await b.service.preparer(b.f.demande), r = await b.service.appliquer(p.token, true)
-    expect(r.statut).toBe('partiel'); expect(b.puts).not.toContain('entretiens/e1.json')
+    const p = await b.service.preparer(b.f.demande)
+    await expect(b.service.appliquer(p.token, true)).rejects.toMatchObject({ blocage: { statut: 'bloque' } })
+    expect(b.puts).toEqual([]); expect(b.service.lireSuivi()).toBeNull()
     expect(b.entretien('e1')).toEqual(b.f.sources[0].data)
   })
   if (natif) it('échéance native raccourcie après intention : contrôle frais avant PUT', async () => {
@@ -202,7 +229,7 @@ for (const natif of [false, true]) describe(`retrait WebDAV : ${natif ? 'natif' 
     let raccourcie = false
     vi.spyOn(b.client, 'etatVerrouNatif').mockImplementation(async (chemin) => {
       const preuve = await original(chemin)
-      if (chemin !== 'entretiens/e1.json' || !preuve) return preuve
+      if (chemin !== 'entretiens/e1.json' || !preuve || !existsSync(join(b.dir, '.retrait-variante-anon-webdav.json'))) return preuve
       const j = JSON.parse(readFileSync(join(b.dir, '.retrait-variante-anon-webdav.json'), 'utf8'))
       if (j.envoi?.phase === 'entretien') raccourcie = true
       return raccourcie ? { ...preuve, timeout: 30 } : preuve
@@ -220,7 +247,7 @@ for (const natif of [false, true]) describe(`retrait WebDAV : ${natif ? 'natif' 
     let expire = false
     vi.spyOn(b.client, 'etatVerrouNatif').mockImplementation(async (chemin) => {
       const preuve = await original(chemin)
-      if (chemin === 'entretiens/e1.json' && preuve && !expire) {
+      if (chemin === 'entretiens/e1.json' && preuve && !expire && existsSync(join(b.dir, '.retrait-variante-anon-webdav.json'))) {
         const j = JSON.parse(readFileSync(join(b.dir, '.retrait-variante-anon-webdav.json'), 'utf8'))
         if (j.envoi?.phase === 'entretien') { expire = true; temps += 400_000 }
       }
@@ -234,7 +261,7 @@ for (const natif of [false, true]) describe(`retrait WebDAV : ${natif ? 'natif' 
     expect(b.serveur.verrouNatifDe('entretiens/e1.json')).toEqual({ utilisateur: 'max' })
   })
   it('journal altéré ou redérivation d’un état différent refusés avant tout réseau', async () => {
-    const b = banc(natif), rendre = await b.tenir('e2'), p = await b.service.preparer(b.f.demande)
+    const b = banc(natif), rendre = refuserDeuxiemeEnvoi(b.pieges), p = await b.service.preparer(b.f.demande)
     await b.service.appliquer(p.token, true); await rendre()
     const fichier = join(b.dir, '.retrait-variante-anon-webdav.json'), etat = JSON.parse(readFileSync(fichier, 'utf8'))
     const j = new JournalRetraitVarianteAnonWebDAV(b.dir, etat.destination).lire()!
@@ -242,7 +269,7 @@ for (const natif of [false, true]) describe(`retrait WebDAV : ${natif ? 'natif' 
     writeFileSync(fichier, JSON.stringify(j)); expect(() => b.creer()).toThrow('invalide')
   })
   it('ouverture protégée sans réseau ni tirage et journal malformé refusé avant ouverture', async () => {
-    const b = banc(natif), rendre = await b.tenir('e2'), p = await b.service.preparer(b.f.demande)
+    const b = banc(natif), rendre = refuserDeuxiemeEnvoi(b.pieges), p = await b.service.preparer(b.f.demande)
     await b.service.appliquer(p.token, true); await rendre()
     writeFileSync(join(b.dir, 'corpus.crp'), b.serveur.contenuDe('corpus.crp')!)
     for (const s of b.f.sources) writeFileSync(join(b.dir, `${s.id}.json`), JSON.stringify(s.data))
@@ -255,7 +282,7 @@ for (const natif of [false, true]) describe(`retrait WebDAV : ${natif ? 'natif' 
     expect(demandes).toEqual([])
   })
   it('garde d’écriture : ancien choix lié refusé même dans une exception, indépendant et restant conservés', async () => {
-    const b = banc(natif), rendre = await b.tenir('e2'), p = await b.service.preparer(b.f.demande)
+    const b = banc(natif), rendre = refuserDeuxiemeEnvoi(b.pieges), p = await b.service.preparer(b.f.demande)
     await b.service.appliquer(p.token, true); await rendre()
     const garde = new GardePublicationWebDAV(b.client, () => ({ userId: 'olivier', machineId: 'fixture', sessionId: 'garde' }), b.dir), e = b.entretien('e2'), envoi = vi.fn(async () => 'ok')
     await expect(garde.publier(JSON.stringify(e), JSON.stringify(e), envoi, 'entretiens/e2.json')).rejects.toThrow('en cours de retrait')

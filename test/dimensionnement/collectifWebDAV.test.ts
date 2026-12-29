@@ -71,7 +71,9 @@ async function simuler(nombre: number, profil: Profil, declencheur: Declencheur)
     async function travailler() {
       if (declencheur === 'catalogue') {
         await Promise.race([serveur.catalogueOuverture.promise, ouverture])
-        assert.equal(JSON.parse(serveur.dav.reservationDe('verrous/corpus.lock.json')!).userId, 'D')
+        assert.equal(termines, nombre)
+        assert.equal(mesures['D-ouverture'].lecturesCatalogue, 2)
+        assert.equal(serveur.dav.reservationDe('verrous/corpus.lock.json'), undefined)
       } else if (avecOuverture) {
         await Promise.race([depart.promise, ouverture])
         assert.ok(termines >= 5 && termines < nombre)
@@ -120,8 +122,8 @@ async function simuler(nombre: number, profil: Profil, declencheur: Declencheur)
         await ensemble(editions.map(({ poste, contexte }) => serveur.mesurer(poste, 'renouvellement', () => contexte.sessions.tic())))
       }
       await ensemble([publications, correction(), consulter(), renouveler()])
-      if (declencheur === 'catalogue') assert.deepEqual([...differes.values()], ['D', 'D'])
-      else assert.ok(differes.size <= 1)
+      assert.ok(differes.size <= 1)
+      assert.ok(![...differes.values()].includes('D'))
       await ouverture
       for (const { poste, contexte, id, saisie } of editions) {
         assert.ok(mesures[`${poste}-renouvellement`].ecrituresDroits > 0)
@@ -147,6 +149,7 @@ async function simuler(nombre: number, profil: Profil, declencheur: Declencheur)
     if (avecOuverture) {
       assert.equal(termines, nombre)
       assert.equal(mesures['D-ouverture'].lectures, nombre)
+      assert.equal(mesures['D-ouverture'].ecrituresDroits, 0)
       assert.equal(mesures['D-ouverture'].surcharges, profil.surcharge ? 1 : 0)
     }
     const modifies = [...editions.map(x => x.id), ...manifeste.cibles.temoin]
@@ -199,6 +202,7 @@ const scenarios: [string, number, Profil, Declencheur][] = [
 test.runIf(import.meta.env.MODE === 'dimensionnement-collectif').each(scenarios)(
   'travail collectif WebDAV : %s sur %i entretiens', { timeout: 120_000 }, async (cas, nombre, profil, ouverture) => {
     const rapport = await simuler(nombre, profil, ouverture)
+    assert.deepEqual(rapport.differes, {}, 'Les deux notes doivent partir sans deuxième clic.')
     const sortie = 'test-results/dimensionnement'
     mkdirSync(sortie, { recursive: true })
     writeFileSync(join(sortie, `collectif-webdav-${nombre}-${cas}.json`), JSON.stringify(rapport, null, 2))

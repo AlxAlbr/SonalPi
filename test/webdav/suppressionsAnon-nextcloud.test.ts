@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, test } from 'vitest'
-import { ClientWebDAV, type ImplementationFetch } from '../../src/main/webdav/client'
+import { ClientWebDAV, ErreurHttp, type ImplementationFetch } from '../../src/main/webdav/client'
 import { ProviderFilesLock } from '../../src/main/verrous/providerFilesLock'
 import { ProviderPutConditionnel } from '../../src/main/verrous/providerPutConditionnel'
 import { GardePublicationWebDAV } from '../../src/main/distant/gardePublicationWebDAV'
@@ -59,7 +59,8 @@ for (const port of [8080, 8081]) {
         const provider = natif ? new ProviderFilesLock(tiers, () => identite) : new ProviderPutConditionnel(tiers, () => identite)
         const chemin = natif ? `entretiens/${id}.json` : `verrous/${id}.lock.json`
         expect((await provider.acquerir(chemin)).ok).toBe(true)
-        return () => provider.liberer(chemin)
+        let restitution: Promise<void> | undefined
+        return () => restitution ??= provider.liberer(chemin)
       }
       const reprendre = async (id: string, moteur = service) => {
         const p = await moteur.preparerReprise(id); return moteur.appliquer(p.token, true)
@@ -82,9 +83,30 @@ for (const port of [8080, 8081]) {
         expect(c.reglesAnon.personne).toBeUndefined(); expect(c.suppressionAnon).toBeUndefined()
       } finally { await rendre(); await b.nettoyer() }
     })
-    test('cible tenue, refus réel des anciens liens et mémoire indépendante modifiable ; reprise avec consentement frais', { timeout: 120_000 }, async () => {
+    test('cible tenue après aperçu : aucun retrait puis suppression complète après fermeture', { timeout: 120_000 }, async () => {
       const b = await banc(), rendre = await b.tenir('e2')
       try {
+        const avant = await b.origin.getTexte('corpus.crp')
+        const blocage = { statut: 'bloque', occupes: [{ titre: 'Entretien e2', utilisateur: 'olivier' }] }
+        expect((await b.service.preparer(b.f.demande)).blocage).toEqual(blocage)
+        await expect(b.service.appliquer(b.preparation.token, true)).rejects.toMatchObject({ blocage })
+        expect(b.puts).toEqual([])
+        expect(b.service.lireSuivi()).toBeNull()
+        expect(await b.origin.getTexte('corpus.crp')).toBe(avant)
+        const libre = await b.tenir('e1'); await libre()
+        expect((await b.service.preparer(b.f.demande)).blocage).toEqual(blocage)
+        await rendre()
+        const p = await b.service.preparer(b.f.demande)
+        expect(await b.service.appliquer(p.token, true)).toMatchObject({ statut: 'termine', annotations: 8 })
+        expect(b.puts).toEqual(['corpus.crp', 'entretiens/e1.json', 'entretiens/e2.json', 'corpus.crp'])
+      } finally { await rendre(); await b.nettoyer() }
+    })
+    test('après un refus serveur, anciens liens protégés et reprise avec consentement frais', { timeout: 120_000 }, async () => {
+      const b = await banc()
+      try {
+        b.avant.action = async (nom, init) => {
+          if (nom === 'entretiens/e2.json' && init?.method === 'PUT') throw new ErreurHttp(412, 'Refus certain')
+        }
         const r = await b.service.appliquer(b.preparation.token, true)
         expect(r).toMatchObject({ statut: 'partiel', annotations: 4 })
         const original = await b.origin.getTexte('entretiens/e1.json')
@@ -96,20 +118,21 @@ for (const port of [8080, 8081]) {
         await expect(garde.publier(JSON.stringify(candidat), source.contenu, async (garantir) => { garantir(); return 'preuve-sans-put' }, 'entretiens/e1.json')).resolves.toBe('preuve-sans-put')
         await expect(garde.publier(JSON.stringify(b.f.sources[1].data), JSON.stringify(b.f.sources[1].data), envoyer, 'entretiens/e2.json')).rejects.toThrow('ancien lien')
         expect(await b.origin.getTexte('entretiens/e1.json')).toBe(original)
-        await rendre()
+        b.avant.action = async () => {}
         expect(await b.reprendre(r.operationId, b.creer())).toMatchObject({ statut: 'termine', annotations: 8 })
         expect(await b.origin.getTexte('entretiens/e1.json')).toBe(original)
-      } finally { await rendre(); await b.nettoyer() }
+      } finally { await b.nettoyer() }
     })
     test('cible modifiée par le second compte : aucune perte, reprise sur sa copie fraîche', { timeout: 120_000 }, async () => {
       const b = await banc()
       try {
         const source = await b.tiers.getTexteAvecEtag('entretiens/e2.json'), e = JSON.parse(source.contenu)
-        e.meta.titre = 'Modification indépendante'; await b.tiers.putTexte('entretiens/e2.json', JSON.stringify(e), { ifMatch: source.etag! })
-        const r = await b.service.appliquer(b.preparation.token, true)
-        expect(r).toMatchObject({ statut: 'partiel', annotations: 4 })
-        expect(await b.reprendre(r.operationId)).toMatchObject({ statut: 'termine', annotations: 8 })
-        expect(JSON.parse(await b.tiers.getTexte('entretiens/e2.json')).meta.titre).toBe('Modification indépendante')
+        e.meta.audioRef = 'Modification indépendante'; await b.tiers.putTexte('entretiens/e2.json', JSON.stringify(e), { ifMatch: source.etag! })
+        await expect(b.service.appliquer(b.preparation.token, true)).rejects.toMatchObject({ blocage: { statut: 'bloque', occupes: [] } })
+        expect(b.puts).toEqual([])
+        const frais = await b.service.preparer(b.f.demande)
+        expect(await b.service.appliquer(frais.token, true)).toMatchObject({ statut: 'termine', annotations: 8 })
+        expect(JSON.parse(await b.tiers.getTexte('entretiens/e2.json')).meta.audioRef).toBe('Modification indépendante')
       } finally { await b.nettoyer() }
     })
     test('nouveau lien direct dans un acquis : retrait suspendu, aucune réparation forcée', { timeout: 120_000 }, async () => {
@@ -190,13 +213,15 @@ for (const port of [8080, 8081]) {
         expect(JSON.parse(bail.contenu)).toMatchObject({ userId: 'max', machineId: 'suppression-synthetique' })
         // Cette intervention appartient au banc, après preuve de mort et du détenteur.
         await b.origin.supprimer('verrous/corpus.lock.json', bail.etag!)
-        if (b.natif) {
-          expect((await b.origin.etatVerrouNatif('entretiens/e1.json'))?.owner).toBe('max')
-          await b.origin.deverrouiller('entretiens/e1.json')
-        } else {
-          const cible = await b.origin.getTexteAvecEtag('verrous/e1.lock.json')
-          expect(JSON.parse(cible.contenu)).toMatchObject({ userId: 'max', machineId: 'suppression-synthetique' })
-          await b.origin.supprimer('verrous/e1.lock.json', cible.etag!)
+        for (const id of ['e1', 'e2']) {
+          if (b.natif) {
+            expect((await b.origin.etatVerrouNatif(`entretiens/${id}.json`))?.owner).toBe('max')
+            await b.origin.deverrouiller(`entretiens/${id}.json`)
+          } else {
+            const cible = await b.origin.getTexteAvecEtag(`verrous/${id}.lock.json`)
+            expect(JSON.parse(cible.contenu)).toMatchObject({ userId: 'max', machineId: 'suppression-synthetique' })
+            await b.origin.supprimer(`verrous/${id}.lock.json`, cible.etag!)
+          }
         }
         expect(await relance.relireSuivi(suivi.operationId)).toMatchObject({ statut: 'partiel', annotations: 4 })
         expect(await b.reprendre(suivi.operationId, relance)).toMatchObject({ statut: 'termine', annotations: 8 })

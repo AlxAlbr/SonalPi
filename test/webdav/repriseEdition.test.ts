@@ -214,7 +214,7 @@ describe('reprise explicite d’une édition coopérative', () => {
       garantir()
       if (cas !== 'envoi non arrivé') b.serveur.poser(chemin, candidat)
       throw new Error('Transport interrompu')
-    }, chemin, true)).rejects.toThrow('Transport interrompu')
+    }, chemin, { cooperative: true, revaliderApresAttente: async () => { throw new Error('Attente inattendue') } })).rejects.toThrow('Transport interrompu')
     if (cas === 'garde remplacée') b.serveur.poser(garde, JSON.stringify(contenuVerrou({ ...moi, sessionId: `garde-${randomUUID()}` })))
     const avant = b.serveur.contenuDe(garde)
     const put = vi.spyOn(b.client, 'putTexte')

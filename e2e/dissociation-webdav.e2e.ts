@@ -118,31 +118,30 @@ for (const port of [8080, 8081]) test.describe(`dissociation WebDAV :${port}`, (
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
       await modal.getByRole('button', { name: 'Annuler', exact: true }).click()
       expect(await app.evaluate(() => (globalThis as unknown as { sondeDissociation: Sonde }).sondeDissociation.publies)).toEqual([])
-      rendre = await b.tenir('e2'); modal = await preparer(page)
+      modal = await preparer(page); rendre = await b.tenir('e2')
       await modal.getByRole('checkbox').check(); await modal.getByRole('button', { name: 'Dissocier', exact: true }).click()
-      await expect(modal).toContainText('1 entretien mis à jour', { timeout: 120_000 })
-      await expect(modal).toContainText('Dissociation à terminer')
-      await page.screenshot({ path: info.outputPath('dissociation-webdav-partielle.png') })
-      const acquis = await b.client.getTexte('entretiens/e1.json')
+      modal = page.getByRole('dialog', { name: 'Dissociation impossible' })
+      await expect(modal).toContainText('Entretien e2 — olivier', { timeout: 90_000 })
+      await expect(modal).not.toContainText('Entretien e1')
+      await expect(modal).toContainText('Rien n’a été modifié')
+      expect(await page.evaluate(() => window.sonal.corpus.suiviDissociationAnon())).toBeNull()
+      expect(await app.evaluate(() => (globalThis as unknown as { sondeDissociation: Sonde }).sondeDissociation.publies)).toEqual([])
+      await page.screenshot({ path: info.outputPath('dissociation-webdav-indisponible.png') })
       await rendre(); rendre = undefined
       const e3 = await b.tiers.getTexteAvecEtag('entretiens/e3.json')
       await b.tiers.putTexte('entretiens/e3.json', JSON.stringify(b.f.sources[0].data, null, 2), { ifMatch: e3.etag! })
-      await modal.getByRole('button', { name: 'Voir la suite', exact: true }).click()
-      await expect(modal).toContainText('8 passages', { timeout: 90_000 })
+      await modal.getByRole('button', { name: 'Vérifier à nouveau' }).click()
+      modal = page.getByRole('dialog', { name: /^Gérer «/ })
+      await expect(modal).toContainText('12 passages', { timeout: 90_000 })
       await expect(modal.getByRole('checkbox')).not.toBeChecked()
       await expect(modal.getByRole('button', { name: 'Dissocier', exact: true })).toBeDisabled()
       await modal.getByRole('checkbox').check(); await modal.getByRole('button', { name: 'Dissocier', exact: true }).click()
-      try { await expect(modal).toBeHidden({ timeout: 90_000 }) }
-      catch (e) {
-        const bilan = await page.evaluate(() => window.sonal.corpus.suiviDissociationAnon())
-        const sonde = await app.evaluate(() => (globalThis as unknown as { sondeDissociation: Sonde }).sondeDissociation)
-        throw new Error(`Reprise du banc incomplète : ${JSON.stringify({ bilan, sonde })} ; ${String(e)}`)
-      }
-      expect(await b.client.getTexte('entretiens/e1.json')).toBe(acquis)
-      const e1 = JSON.parse(acquis)
+      // Le banc coopératif retient la première réponse pendant 65 secondes.
+      await expect(modal).toBeHidden({ timeout: 90_000 + (port === 8081 ? 65_000 : 0) })
+      const e1 = JSON.parse(await b.client.getTexte('entretiens/e1.json'))
       expect(e1.definitionsAnonLocales).toContainEqual({ entite: ['Karine'], pseudos: ['Claire', 'Rebecca'], categorie: 'PER', etat: 'declaration' })
       expect(e1.participations).toEqual(b.f.sources[0].data.participations)
-      expect(await app.evaluate(() => (globalThis as unknown as { sondeDissociation: Sonde }).sondeDissociation.publies)).toEqual(['barriere', 'e1.json', 'barriere', 'e2.json', 'e3.json', 'retrait'])
+      expect(await app.evaluate(() => (globalThis as unknown as { sondeDissociation: Sonde }).sondeDissociation.publies)).toEqual(['barriere', 'e1.json', 'e2.json', 'e3.json', 'retrait'])
     } finally { if (rendre) await rendre(); if (app) await app.close(); await b.nettoyer() }
   })
   test('depuis l’entretien édité : refus garde la session ; accord sauvegarde et ferme, annulation garde les liens', async () => {
@@ -200,6 +199,7 @@ for (const port of [8080, 8081]) test.describe(`dissociation WebDAV :${port}`, (
       await modal.getByRole('button', { name: 'Dissocier', exact: true }).click()
       await expect.poll(() => app!.evaluate(() => (globalThis as unknown as { sondeDissociation: Sonde }).sondeDissociation.accepte), { timeout: 90_000 }).toBe(true)
       const interruption = await observerInterruption(b.client, port, /^dissociation-/)
+      const suivante = await observerInterruption(b.client, port, /^dissociation-/, 'e2')
       const processus = app.process(), sortie = new Promise<NodeJS.Signals | null>((resolve) => processus.once('exit', (_code, signal) => resolve(signal)))
       processus.kill('SIGKILL'); expect(await sortie).toBe('SIGKILL'); app = undefined
       app = await b.relance(); await instrumenter(app, b.client.config.baseUrl)
@@ -207,6 +207,7 @@ for (const port of [8080, 8081]) test.describe(`dissociation WebDAV :${port}`, (
       const suivi = page.locator('section[role=status]', { hasText: 'Dissociation à terminer' }).first()
       await expect(suivi).toBeVisible({ timeout: 30_000 })
       await interruption.verifierInchanges()
+      await suivante.verifierInchanges()
       const verifier = suivi.getByRole('button', { name: 'Vérifier l’état', exact: true })
       const reprendre = suivi.getByRole('button', { name: 'Reprendre la dissociation', exact: true })
       await verifier.click()
@@ -216,6 +217,7 @@ for (const port of [8080, 8081]) test.describe(`dissociation WebDAV :${port}`, (
         await page.screenshot({ path: info.outputPath('dissociation-webdav-bail-persistant.png') })
         await interruption.verifierRepriseCorpus()
         await interruption.rendreCibleNative()
+        await suivante.rendreCibleNative()
         await verifier.click()
       }
       await expect(reprendre).toBeEnabled({ timeout: 90_000 })
@@ -229,6 +231,7 @@ for (const port of [8080, 8081]) test.describe(`dissociation WebDAV :${port}`, (
       await modal.getByRole('checkbox').check(); await modal.getByRole('button', { name: 'Dissocier', exact: true }).click()
       await expect(modal).toBeHidden({ timeout: 90_000 })
       expect(await b.client.getTexte('entretiens/e1.json')).toBe(interruption.acquis)
+      await suivante.verifierLiberation()
       expect(await app.evaluate(() => (globalThis as unknown as { sondeDissociation: Sonde }).sondeDissociation.publies)).toEqual(['e2.json', 'retrait'])
     } finally { if (app) await app.close(); await b.nettoyer() }
   })

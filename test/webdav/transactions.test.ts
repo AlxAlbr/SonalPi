@@ -495,6 +495,72 @@ describe('Commandes de cas distantes', () => {
 })
 
 describe('Réconciliation des fichiers orphelins', () => {
+  it('ne réserve pas le catalogue et ne crée pas de corbeille pour un inventaire propre', async () => {
+    const { tx, clientMax } = await banc()
+    const publier = vi.spyOn(clientMax, 'putTexte')
+    const creer = vi.spyOn(clientMax, 'creerDossier')
+    expect(await tx.reconcilierFichiersOrphelins()).toEqual([])
+    expect(publier).not.toHaveBeenCalled()
+    expect(creer).not.toHaveBeenCalled()
+  })
+
+  it('une suppression engagée pendant le téléchargement reste visible, sans archivage concurrent', async () => {
+    const { tx, serveur, clientMax, store } = await banc()
+    const corpus = corpusServeur(serveur)
+    corpus.reglesAnon.ville = { id: 'ville', entite: ['Valmont'], pseudos: ['Ville A'] }
+    corpus.suppressionAnon = { regleId: 'ville', operationId: 'suppression-anon-essai' }
+    serveur.poser('corpus.crp', JSON.stringify(corpus))
+    serveur.poser('entretiens/e2.json', entretienE1())
+    const publier = vi.spyOn(clientMax, 'putTexte')
+    expect(await tx.reconcilierFichiersOrphelins()).toEqual([])
+    expect(store.ouvrir().suppressionAnon).toEqual(corpus.suppressionAnon)
+    expect(publier).not.toHaveBeenCalled()
+    expect(serveur.contenuDe('entretiens/e2.json')).toBe(entretienE1())
+  })
+
+  it('relit sous réservation un candidat inscrit au catalogue après le premier inventaire', async () => {
+    const { tx, serveur, clientMax, store } = await banc()
+    serveur.poser('entretiens/e2.json', entretienE1())
+    const lister = clientMax.propfind.bind(clientMax)
+    const listes = vi.spyOn(clientMax, 'propfind').mockImplementationOnce(async chemin => {
+      const resultat = await lister(chemin)
+      const corpus = corpusServeur(serveur)
+      corpus.membership.e2 = { ...corpus.membership.e1, titre: 'Nouveau' }
+      serveur.poser('corpus.crp', JSON.stringify(corpus))
+      return resultat
+    })
+    const deplacer = vi.spyOn(clientMax, 'deplacer')
+    expect(await tx.reconcilierFichiersOrphelins()).toEqual([])
+    expect(listes.mock.calls.filter(([d]) => d === 'entretiens')).toHaveLength(2)
+    expect(deplacer).not.toHaveBeenCalled()
+    expect(store.ouvrir().membership.e2.titre).toBe('Nouveau')
+    expect(serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
+  })
+
+  it('un inventaire incomplet reporte l’archivage, une panne n’autorise aucun déplacement', async () => {
+    const { tx, serveur, clientMax } = await banc()
+    serveur.poser('entretiens/e2.json', entretienE1())
+    vi.spyOn(clientMax, 'propfind').mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('accès refusé'))
+    expect(await tx.reconcilierFichiersOrphelins()).toEqual([])
+    await expect(tx.reconcilierFichiersOrphelins()).rejects.toThrow('accès refusé')
+    expect(serveur.contenuDe('entretiens/e2.json')).toBe(entretienE1())
+    expect(await tx.reconcilierFichiersOrphelins()).toEqual(['e2'])
+  })
+
+  it('un catalogue disparu après l’inventaire ne permet pas de déplacer une source', async () => {
+    const { tx, serveur, clientMax } = await banc()
+    serveur.poser('entretiens/e2.json', entretienE1())
+    const lister = clientMax.propfind.bind(clientMax)
+    vi.spyOn(clientMax, 'propfind').mockImplementationOnce(async chemin => {
+      const resultat = await lister(chemin)
+      await clientMax.supprimer('corpus.crp')
+      return resultat
+    })
+    expect(await tx.reconcilierFichiersOrphelins()).toEqual([])
+    expect(serveur.contenuDe('entretiens/e2.json')).toBe(entretienE1())
+    expect(serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
+  })
+
   it('un suivi de publication illisible interdit de reprendre la réservation du catalogue', async () => {
     const { miroir, tx } = await banc()
     expect(tx.aucuneOperationDefinitionsEnSuspens()).toBe(true)

@@ -9,6 +9,7 @@ import { GardePublicationWebDAV } from '../../src/main/distant/gardePublicationW
 import { JournalDissociationAnonWebDAV } from '../../src/main/distant/journalDissociationAnonWebDAV'
 import { barriereDissociationWebDAV, egauxDissociationWebDAV } from '../../src/main/distant/journalDissociationAnonWebDAV'
 import { FORMAT_VERSION, type CorpusFichier, type EntretienFichier } from '../../src/shared/format'
+import { changerPrise, refuserDeuxiemeEnvoi } from '../fixtures/refusRetraitWebDAV'
 import { serviceDissociationWebDAV } from '../fixtures/dissociationAnonWebDAV'
 import { fixtureDissociationAnon as fixtureDissociation } from '../fixtures/dissociationAnon'
 import { ServeurWebDAVMemoire } from './serveurWebdavMemoire'
@@ -92,8 +93,32 @@ for (const natif of [false, true]) describe(`dissociation WebDAV : verrous ${nat
     await expect(b.service.appliquer(p.token, true)).rejects.toThrow('expiré')
     expect(b.puts).toEqual([])
   })
-  it('défère un bail distant sans l’enlever ; reprend uniquement la cible restante après nouveau consentement', async () => {
-    const b = banc(natif), rendre = await b.tenir('e2')
+  it('dernière cible prise après l’aperçu : rend la première sans engager la dissociation', async () => {
+    const b = banc(natif), p = await b.service.preparer(demande), rendre = await b.tenir('e2')
+    await expect(b.service.appliquer(p.token, true)).rejects.toMatchObject({ blocage: { occupes: [{ utilisateur: 'olivier' }] } })
+    expect(b.puts).toEqual([]); expect(b.service.lireSuivi()).toBeNull()
+    expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
+    expect(natif ? b.serveur.verrouNatifDe('entretiens/e1.json') : b.serveur.reservationDe('verrous/e1.lock.json')).toBeUndefined()
+    expect((await b.service.preparer(demande)).blocage?.occupes).toMatchObject([{ utilisateur: 'olivier' }])
+    await rendre()
+  })
+  it('nouvelle prise du même compte avant engagement : refus sans libérer la nouvelle prise', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const b = banc(natif), p = await b.service.preparer(demande)
+      b.pieges.avant = async (chemin, init) => {
+        if (chemin !== 'corpus.crp' || init.method !== 'GET') return
+        vi.setSystemTime(Date.now() + 2000)
+        changerPrise(b.serveur, natif)
+        b.pieges.avant = async () => {}
+      }
+      await expect(b.service.appliquer(p.token, true)).rejects.toThrow('a changé')
+      expect(b.service.lireSuivi()).toBeNull(); expect(b.puts).toEqual([])
+      expect(natif ? b.serveur.verrouNatifDe('entretiens/e1.json') : b.serveur.reservationDe('verrous/e1.lock.json')).toBeDefined()
+    } finally { vi.useRealTimers() }
+  })
+  it('après refus du serveur, reprend uniquement la cible restante après nouveau consentement', async () => {
+    const b = banc(natif), rendre = refuserDeuxiemeEnvoi(b.pieges)
     const p = await b.service.preparer(demande), r = await b.service.appliquer(p.token, true)
     expect(r).toMatchObject({ statut: 'partiel', annotations: 4, regleRetiree: false })
     expect(b.corpus().dissociationAnon).toMatchObject({ fournisseur: 'webdav', cibles: ['e1', 'e2'] })
@@ -108,17 +133,18 @@ for (const natif of [false, true]) describe(`dissociation WebDAV : verrous ${nat
   })
   it('préserve une cible modifiée depuis l’aperçu puis transfère son état frais après nouveau consentement', async () => {
     const b = banc(natif), p = await b.service.preparer(demande), e = b.entretien('e2')
-    e.meta.titre = 'Édition indépendante'; b.serveur.poser('entretiens/e2.json', JSON.stringify(e))
-    const r = await b.service.appliquer(p.token, true)
-    expect(r.statut).toBe('partiel'); expect(b.entretien('e2')).toEqual(e)
-    const reprise = await b.service.preparerReprise(r.operationId)
+    e.meta.audioRef = 'Édition indépendante'; b.serveur.poser('entretiens/e2.json', JSON.stringify(e))
+    await expect(b.service.appliquer(p.token, true)).rejects.toThrow('entretien a changé')
+    expect(b.puts).toEqual([]); expect(b.entretien('e2')).toEqual(e)
+    const reprise = await b.service.preparer(demande)
     expect((await b.service.appliquer(reprise.token, true)).statut).toBe('termine')
-    expect(b.entretien('e2').meta.titre).toBe('Édition indépendante')
+    expect(b.entretien('e2').meta.audioRef).toBe('Édition indépendante')
   })
-  it('défère une session récupérable et garde la session non ciblée', async () => {
+  it('signale seulement la session récupérable ciblée', async () => {
     const b = banc(natif); b.sessions.push('entretiens/e2.json', 'e3')
-    const p = await b.service.preparer(demande), r = await b.service.appliquer(p.token, true)
-    expect(r).toMatchObject({ statut: 'partiel', annotations: 4 })
+    const p = await b.service.preparer(demande)
+    expect(p.blocage?.occupes).toMatchObject([{ utilisateur: 'sur ce poste' }])
+    await expect(b.service.appliquer(p.token, true)).rejects.toThrow('expiré')
     expect(b.sessions).toEqual(['entretiens/e2.json', 'e3'])
     expect(b.puts).not.toContain('entretiens/e2.json')
   })
@@ -157,7 +183,7 @@ for (const natif of [false, true]) describe(`dissociation WebDAV : verrous ${nat
     expect(b.serveur.contenuDe('entretiens/e1.json')).toBe(avant)
   })
   it('le garde ordinaire refuse les anciens liens et la perte de mémoire ; accepte une édition indépendante', async () => {
-    const b = banc(natif), rendre = await b.tenir('e2')
+    const b = banc(natif), rendre = refuserDeuxiemeEnvoi(b.pieges)
     const p = await b.service.preparer(demande); await b.service.appliquer(p.token, true)
     const garde = new GardePublicationWebDAV(b.client, () => ({ userId: 'max', machineId: 'publication', sessionId: 'garde-synthetique' }), b.dir)
     const avant = b.entretien('e1'), perdu = structuredClone(avant); perdu.definitionsAnonLocales = []
@@ -166,7 +192,7 @@ for (const natif of [false, true]) describe(`dissociation WebDAV : verrous ${nat
     await expect(garde.publier(JSON.stringify(b.f.entretiens.e2), JSON.stringify(b.f.entretiens.e2), envoyer, 'entretiens/e2.json')).rejects.toThrow('ancien lien')
     await expect(garde.publier(JSON.stringify(perdu), JSON.stringify(avant), envoyer, 'entretiens/e1.json')).rejects.toThrow('déclaration locale complète')
     expect(appels).toBe(0)
-    const independant = structuredClone(avant); independant.meta.titre = 'Titre indépendant'
+    const independant = structuredClone(avant); independant.meta.audioRef = 'Titre indépendant'
     await expect(garde.publier(JSON.stringify(independant), JSON.stringify(avant), envoyer, 'entretiens/e1.json')).resolves.toBe('preuve')
     expect(appels).toBe(1); await rendre()
   })
@@ -176,7 +202,7 @@ for (const natif of [false, true]) describe(`dissociation WebDAV : verrous ${nat
     b.pieges.avant = async (p, init) => {
       if (p === 'entretiens/e1.json' && init.method === 'GET') { if (bloque) throw new Error('lecture indisponible'); prouve = true }
       if (p === 'corpus.crp' && init.method === 'GET' && prouve && b.service.lireSuivi()?.annotations === 4) {
-        const e = b.entretien('e1'); e.meta.titre = 'Source actuelle'; b.serveur.poser('entretiens/e1.json', JSON.stringify(e)); prouve = false
+        const e = b.entretien('e1'); e.meta.audioRef = 'Source actuelle'; b.serveur.poser('entretiens/e1.json', JSON.stringify(e)); prouve = false
       }
     }
     const p = await b.service.preparer(demande), r = await b.service.appliquer(p.token, true)
@@ -185,7 +211,7 @@ for (const natif of [false, true]) describe(`dissociation WebDAV : verrous ${nat
     bloque = false; prouve = false
     const reconnu = await b.service.relireSuivi(r.operationId)
     expect(reconnu.annotations).toBe(4)
-    expect(JSON.parse(b.miroirs.get('entretiens/e1.json')!).meta.titre).toBe('Source actuelle')
+    expect(JSON.parse(b.miroirs.get('entretiens/e1.json')!).meta.audioRef).toBe('Source actuelle')
     b.pieges.avant = async () => {}; b.pieges.apres = async () => {}
     const reprise = await b.service.preparerReprise(r.operationId)
     expect((await b.service.appliquer(reprise.token, true)).statut).toBe('termine')
@@ -228,7 +254,7 @@ for (const natif of [false, true]) describe(`dissociation WebDAV : verrous ${nat
     await expect(b.service.preparerReprise(r.operationId)).rejects.toThrow('terminé')
   })
   it('retire explicitement une cible sortie du membership sans modifier son fichier', async () => {
-    const b = banc(natif), rendre = await b.tenir('e2')
+    const b = banc(natif), rendre = refuserDeuxiemeEnvoi(b.pieges)
     const p = await b.service.preparer(demande), r = await b.service.appliquer(p.token, true)
     const corps = b.corpus(); delete corps.membership.e2; b.serveur.poser('corpus.crp', JSON.stringify(corps))
     const avant = b.serveur.contenuDe('entretiens/e2.json'), reprise = await b.service.preparerReprise(r.operationId)
@@ -239,7 +265,7 @@ for (const natif of [false, true]) describe(`dissociation WebDAV : verrous ${nat
   it('revalide la marge après fsync du journal, avant tout PUT', async () => {
     let temps = Date.now(); const b = banc(natif, () => temps)
     const original = JournalDissociationAnonWebDAV.prototype.ecrire
-    vi.spyOn(JournalDissociationAnonWebDAV.prototype, 'ecrire').mockImplementation(function (j) {
+    vi.spyOn(JournalDissociationAnonWebDAV.prototype, 'ecrire').mockImplementation(function (this: JournalDissociationAnonWebDAV, j) {
       original.call(this, j); if (j.envoi?.phase === 'barriere') temps += 400_000
     })
     const p = await b.service.preparer(demande), r = await b.service.appliquer(p.token, true)
@@ -274,14 +300,14 @@ for (const natif of [false, true]) describe(`dissociation WebDAV : verrous ${nat
     expect(b.puts).toEqual(['corpus.crp', 'entretiens/e1.json'])
   })
   it('la préparation de reprise ne modifie ni les sources ni les fichiers du miroir', async () => {
-    const b = banc(natif), rendre = await b.tenir('e2'), p = await b.service.preparer(demande)
+    const b = banc(natif), rendre = refuserDeuxiemeEnvoi(b.pieges), p = await b.service.preparer(demande)
     const r = await b.service.appliquer(p.token, true), avant = [...b.miroirs.entries()], puts = [...b.puts]
     await b.service.preparerReprise(r.operationId)
     expect([...b.miroirs.entries()]).toEqual(avant); expect(b.puts).toEqual(puts)
     await rendre()
   })
   it('refuse un journal altéré avant toute lecture serveur', async () => {
-    const b = banc(natif), rendre = await b.tenir('e2')
+    const b = banc(natif), rendre = refuserDeuxiemeEnvoi(b.pieges)
     const p = await b.service.preparer(demande); await b.service.appliquer(p.token, true)
     const fichier = join(b.dir, '.dissociation-anon-webdav.json'), etat = JSON.parse(readFileSync(fichier, 'utf8'))
     const j = new JournalDissociationAnonWebDAV(b.dir, etat.destination).lire()!
@@ -293,13 +319,16 @@ for (const natif of [false, true]) describe(`dissociation WebDAV : verrous ${nat
   })
 })
 it('le journal refuse le déclassement, la destination étrangère et la perte des protections acquises', async () => {
-  const b = banc(false), rendre = await b.tenir('e2'), p = await b.service.preparer(demande)
+  const b = banc(false), rendre = refuserDeuxiemeEnvoi(b.pieges), p = await b.service.preparer(demande)
   await b.service.appliquer(p.token, true)
   const fichier = join(b.dir, '.dissociation-anon-webdav.json'), etat = JSON.parse(readFileSync(fichier, 'utf8'))
   const valide = new JournalDissociationAnonWebDAV(b.dir, etat.destination).lire()!
   expect(barriereDissociationWebDAV(valide)).toEqual(b.corpus().dissociationAnon)
   expect(egauxDissociationWebDAV(undefined, undefined)).toBe(true)
-  for (const alterer of [(j) => { j.version = 0 }, (j) => { j.destination = '0'.repeat(64) }, (j) => { j.protegees = ['e2'] }]) {
+  const alterations: Array<(j: { version: number; destination: string; protegees: string[] }) => void> = [
+    j => { j.version = 0 }, j => { j.destination = '0'.repeat(64) }, j => { j.protegees = ['e2'] },
+  ]
+  for (const alterer of alterations) {
     const j = structuredClone(valide); alterer(j); writeFileSync(fichier, JSON.stringify(j))
     expect(() => b.service.lireSuivi()).toThrow('journal de dissociation')
   }

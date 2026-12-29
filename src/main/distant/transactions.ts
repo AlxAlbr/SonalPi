@@ -27,6 +27,7 @@
 import { dirname, join } from 'node:path'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { CorbeilleWebDAV } from './corbeilleWebDAV'
+import { idWebDAVSain } from '../webdav/validation'
 import { ClientWebDAV, ErreurDelaiWebDAV, ErreurHttp } from '../webdav/client'
 import type { MiroirWebDAV } from './miroirWebDAV'
 import type { CorpusStore } from '../corpusStore'
@@ -208,8 +209,10 @@ export class TransactionsCorpus {
       miroir: installerEntretien, sessionsLocales,
     }
     this.renommages = new RenommagesAnonWebDAV({ ...lotAnon, store: getStore(), ...this.reservationsPour('rename') })
-    this.dissociations = new DissociationsAnonWebDAV({ ...lotAnon, ...this.reservationsPour('dissociation') })
-    this.suppressions = new SuppressionsAnonWebDAV({ ...lotAnon, ...this.reservationsPour('suppression-anon') })
+    this.dissociations = new DissociationsAnonWebDAV({ ...lotAnon, utilisateur: () => this.identite().userId,
+      ...this.reservationsPour('dissociation') })
+    this.suppressions = new SuppressionsAnonWebDAV({ ...lotAnon, utilisateur: () => this.identite().userId,
+      ...this.reservationsPour('suppression-anon') })
     this.retraitsVariante = new RetraitsVarianteAnonWebDAV({
       machineId: () => this.identite().machineId,
       utilisateur: () => this.identite().userId,
@@ -881,10 +884,25 @@ export class TransactionsCorpus {
     }
   }
 
-  /** Archive les fichiers serveur qui ne sont plus référencés par le membership.
-   *  Le verrou corpus garantit qu'aucune création ou suppression n'est en cours. */
+  /** Une ouverture sans archivage ne doit pas empêcher un autre poste de publier.
+   *  Le premier inventaire ne peut jamais autoriser un déplacement. */
   async reconcilierFichiersOrphelins(): Promise<string[]> {
-    return this.avecMutation(() => this.archiverFichiersOrphelinsSousVerrous())
+    return this.avecMutation(async () => {
+      // Un autre poste a pu modifier les définitions pendant le téléchargement des entretiens.
+      if (!await this.rafraichirCorpusLocal()) return []
+      if (!(await this.orphelinsDuCatalogue()).length) return []
+      return this.archiverFichiersOrphelinsSousVerrous()
+    })
+  }
+
+  private async orphelinsDuCatalogue(): Promise<string[]> {
+    const { membership, dissociationAnon, suppressionAnon, retraitVarianteAnon } = this.getStore().ouvrir()
+    // Un retrait commencé pendant l’ouverture peut être lu, mais on reporte l’archivage.
+    if (dissociationAnon !== undefined || suppressionAnon !== undefined || retraitVarianteAnon !== undefined) return []
+    const fichiers = await this.client.propfind('entretiens')
+    return fichiers.filter(f => !f.dossier && f.chemin.endsWith('.json'))
+      .map(f => f.chemin.slice(0, -'.json'.length))
+      .filter(id => idWebDAVSain(id) && !Object.hasOwn(membership, id))
   }
 
   private async archiverFichiersOrphelinsSousVerrous(): Promise<string[]> {
@@ -893,15 +911,11 @@ export class TransactionsCorpus {
     if (!acquisition.ok) return []
     const archives: string[] = []
     try {
-      await this.rafraichirCorpusLocal(true)
-      const corpus = this.getStore().ouvrir()
-      const fichiers = (await this.client.propfind('entretiens'))
-        .filter((entree) => !entree.dossier && entree.chemin.endsWith('.json'))
+      if (!await this.rafraichirCorpusLocal(true)) return []
+      const orphelins = await this.orphelinsDuCatalogue()
+      if (!orphelins.length) return []
       await this.client.creerDossier('corbeille')
-      for (const fichier of fichiers) {
-        const id = fichier.chemin.slice(0, -'.json'.length)
-        if (!id || id === '.' || id === '..' || id.includes('/') || id.includes('\\')) continue
-        if (corpus.membership[id]) continue
+      for (const id of orphelins) {
         const providerEntretien = this.providerPourEntretien()
         const cheminVerrou = this.cheminVerrouEntretien(id)
         let entretienVerrouille = false

@@ -1,7 +1,7 @@
 import { verifierBarriereDissociationWebDAV } from '../../shared/corpus/barriereDissociationWebDAV'
 import { verifierChoixPseudosAnon } from '../../shared/corpus/choixPseudosAnon'
 import { verifierReferencesLocuteurs } from '../../shared/corpus/identitesLocuteurs'
-import { verifierUsagesDefinitions, type BaseReferences } from '../../shared/corpus/referencesDefinitions'
+import { verifierPseudoMemorise, verifierUsagesDefinitions, type BaseReferences } from '../../shared/corpus/referencesDefinitions'
 import { FORMAT_VERSION, type CorpusFichier, type EntretienFichier } from '../../shared/format'
 
 export type AjoutsDefinitionsWebDAV = Partial<Pick<CorpusFichier, 'codebook' | 'variables' | 'reglesAnon' | 'locuteurs'>>
@@ -49,9 +49,12 @@ export function verifierReferencesWebDAV(source: {
   verifierBarriereDissociationWebDAV(corpus, candidat, id)
   const regles = avecAjouts(corpus.reglesAnon ?? {}, ajouts.reglesAnon, 'Une règle importée existe déjà. Recalculez l’import.')
   verifierChoixPseudosAnon(candidat.annotations, regles, avant.annotations)
-  verifierUsagesDefinitions(candidat, {
-    ...corpus,
+  const definitions = {
+    ...corpus, reglesAnon: regles,
     codebook: avecAjouts(corpus.codebook, ajouts.codebook, 'Un thème importé existe déjà. Recalculez l’import.'),
     variables: avecAjouts(corpus.variables, ajouts.variables, 'Une variable importée existe déjà. Recalculez l’import.'),
-  }, avant)
+  }
+  // Un passage laissé en clair peut aussi mémoriser une variante pour un usage ultérieur.
+  for (const annotation of candidat.annotations) verifierPseudoMemorise(annotation, definitions, avant)
+  verifierUsagesDefinitions(candidat, definitions, avant)
 }

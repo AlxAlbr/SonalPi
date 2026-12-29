@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ClientWebDAV, type ImplementationFetch } from '../../src/main/webdav/client'
+import { ClientWebDAV, ErreurHttp, type ImplementationFetch } from '../../src/main/webdav/client'
 import { ProviderFilesLock } from '../../src/main/verrous/providerFilesLock'
 import { ProviderPutConditionnel } from '../../src/main/verrous/providerPutConditionnel'
 import { GardePublicationWebDAV } from '../../src/main/distant/gardePublicationWebDAV'
@@ -53,12 +53,16 @@ function banc(natif: boolean, maintenant = Date.now) {
     expect((await provider.acquerir(chemin)).ok).toBe(true)
     return () => provider.liberer(chemin)
   }
-  return { serveur, f, dir, sessions, miroirs, puts, acquisitions, pieges, panne, client, service, creer, corpus, entretien, tenir }
+  const refuserDeuxiemeEnvoi = () => {
+    pieges.avant = async (p, init) => { if (p === 'entretiens/e2.json' && init.method === 'PUT') throw new ErreurHttp(412, 'Refus certain') }
+    return () => { pieges.avant = async () => {} }
+  }
+  return { serveur, f, dir, sessions, miroirs, puts, acquisitions, pieges, panne, client, service, creer, corpus, entretien, tenir, refuserDeuxiemeEnvoi }
 }
 function bilanAvecVersions() {
   const b = banc(false)
   const lectures: string[] = []
-  b.pieges.avant = async (chemin, init) => { if (init.method === 'GET') lectures.push(chemin) }
+  b.pieges.avant = async (chemin, init) => { if (init.method === 'GET' && !chemin.startsWith('verrous/')) lectures.push(chemin) }
   const versions = () => Object.keys(b.corpus().membership).map(id => ({ chemin: `${id}.json`,
     dossier: false, lectureAutorisee: true, etag: b.serveur.etagDe(`entretiens/${id}.json`) ?? null }))
   const liste = vi.spyOn(b.client, 'propfind').mockImplementation(async () => versions())
@@ -204,7 +208,7 @@ for (const natif of [false, true]) describe(`suppression WebDAV : verrous ${nati
   it('relit le corpus après fsync avant un PUT cible et préserve la source changée', async () => {
     const b = banc(natif), original = JournalSuppressionAnonWebDAV.prototype.ecrire
     let change = false
-    vi.spyOn(JournalSuppressionAnonWebDAV.prototype, 'ecrire').mockImplementation(function (j) {
+    vi.spyOn(JournalSuppressionAnonWebDAV.prototype, 'ecrire').mockImplementation(function (this: JournalSuppressionAnonWebDAV, j) {
       original.call(this, j)
       if (!change && j.envoi?.phase === 'entretien') {
         change = true; const corpus = b.corpus(); corpus.reglesAnon.personne.categorie = 'Changement extérieur'
@@ -270,8 +274,155 @@ for (const natif of [false, true]) describe(`suppression WebDAV : verrous ${nati
     await expect(b.service.appliquer(p.token, true)).rejects.toThrow('expiré')
     expect(b.puts).toEqual([])
   })
-  it('défère un bail distant sans l’enlever ; reprend uniquement la cible restante après nouveau consentement', async () => {
-    const b = banc(natif), rendre = await b.tenir('e2')
+  it('nomme toutes les cibles occupées sans réserver les autres ni livrer un accord utilisable', async () => {
+    const b = banc(natif), un = await b.tenir('e1'), deux = await b.tenir('e2')
+    const p = await b.service.preparer(demande)
+    expect(p.applicationDisponible).toBe(false)
+    expect(p.blocage?.occupes).toEqual(['e1', 'e2'].map(id => ({ titre: `Entretien ${id}`, utilisateur: 'olivier' })))
+    await un(); await deux()
+    await expect(b.service.appliquer(p.token, true)).rejects.toThrow('expiré')
+    expect(b.acquisitions).toEqual([])
+    expect(b.puts).toEqual([])
+  })
+  it('consulte le dossier pour trois cibles et retombe sur les lectures individuelles si nécessaire', async () => {
+    const b = banc(natif)
+    b.serveur.poser('entretiens/e3.json', JSON.stringify(b.entretien('e1')))
+    const rendre = await b.tenir('e2')
+    const liste = vi.spyOn(b.client, 'etatsVerrouxDossier')
+    const fichiers = vi.spyOn(b.client, 'propfind')
+    const natifs = vi.spyOn(b.client, 'etatVerrouNatif')
+    const cooperatifs = vi.spyOn(ProviderPutConditionnel.prototype, 'etat')
+    const attendus = [{ titre: 'Entretien e2', utilisateur: 'olivier' }]
+    expect((await b.service.preparer(demande)).blocage?.occupes).toEqual(attendus)
+    expect(natifs).not.toHaveBeenCalled()
+    expect(cooperatifs).toHaveBeenCalledTimes(natif ? 0 : 1)
+    if (natif) {
+      expect(liste).toHaveBeenCalledWith('entretiens')
+      liste.mockRejectedValueOnce(new Error('Liste indisponible'))
+    } else {
+      expect(fichiers).toHaveBeenCalledWith('verrous')
+      fichiers.mockImplementationOnce(async () => []).mockRejectedValueOnce(new Error('Liste indisponible'))
+    }
+    expect((await b.service.preparer(demande)).blocage?.occupes).toEqual(attendus)
+    expect(natif ? natifs : cooperatifs).toHaveBeenCalledTimes(natif ? 3 : 4)
+    await rendre()
+    expect((await b.service.preparer(demande)).blocage).toBeUndefined()
+    expect(b.puts).toEqual([])
+  })
+  it('une liste incomplète à l’aperçu ne donne aucun droit à la confirmation', async () => {
+    const b = banc(natif)
+    b.serveur.poser('entretiens/e3.json', JSON.stringify(b.entretien('e1')))
+    const rendre = await b.tenir('e3')
+    if (natif) vi.spyOn(b.client, 'etatsVerrouxDossier').mockResolvedValueOnce({})
+    else vi.spyOn(b.client, 'propfind').mockResolvedValueOnce([])
+    const p = await b.service.preparer(demande)
+    expect(p.blocage).toBeUndefined()
+    await expect(b.service.appliquer(p.token, true)).rejects.toMatchObject({ blocage: { occupes: [{ titre: 'Entretien e3', utilisateur: 'olivier' }] } })
+    expect(b.puts).toEqual([])
+    expect(b.service.lireSuivi()).toBeNull()
+    await rendre()
+  })
+  it('une cible prise juste avant confirmation empêche tout retrait et rend la première cible', async () => {
+    const b = banc(natif), p = await b.service.preparer(demande), rendre = await b.tenir('e2')
+    await expect(b.service.appliquer(p.token, true)).rejects.toMatchObject({ blocage: { statut: 'bloque', occupes: [{ titre: 'Entretien e2', utilisateur: 'olivier' }] } })
+    expect(b.puts).toEqual([])
+    expect(b.service.lireSuivi()).toBeNull()
+    expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
+    if (natif) expect(b.serveur.verrouNatifDe('entretiens/e2.json')?.utilisateur).toBe('olivier')
+    else expect(JSON.parse(b.serveur.reservationDe('verrous/e2.lock.json')!).userId).toBe('olivier')
+    const libre = await b.tenir('e1'); await libre(); await rendre()
+    const frais = await b.service.preparer(demande)
+    expect((await b.service.appliquer(frais.token, true)).statut).toBe('termine')
+  })
+  it('réutilise la lecture sous réservation et ne redemande pas les droits à chaque étape', async () => {
+    const b = banc(natif), p = await b.service.preparer(demande)
+    const lectures = vi.spyOn(b.client, 'getTexteAvecEtag')
+    const droits = vi.spyOn(ProviderPutConditionnel.prototype, 'verifierDetention')
+    const natifs = vi.spyOn(b.client, 'etatVerrouNatif')
+    expect(await b.service.appliquer(p.token, true)).toMatchObject({ statut: 'termine' })
+    // Inventaire sous réservation, contrôle avant envoi, confirmation et contrôle final.
+    expect(lectures.mock.calls.filter(([nom]) => nom === 'entretiens/e1.json')).toHaveLength(4)
+    expect(droits.mock.calls.filter(([nom]) => nom === 'verrous/corpus.lock.json')).toHaveLength(5)
+    if (natif) {
+      // Disponibilité, identification, engagement du lot, envoi et restitution.
+      expect(natifs.mock.calls.filter(([nom]) => nom === 'entretiens/e1.json')).toHaveLength(5)
+    } else {
+      expect(droits.mock.calls.filter(([nom]) => nom === 'verrous/e1.lock.json')).toHaveLength(2)
+    }
+  })
+  it('une cible modifiée sous la même version après engagement n’est pas écrasée', async () => {
+    const b = banc(natif), p = await b.service.preparer(demande)
+    const chemin = 'entretiens/e1.json', lire = b.client.getTexteAvecEtag.bind(b.client)
+    vi.spyOn(b.client, 'getTexteAvecEtag').mockImplementation(async (...args) => {
+      const lu = await lire(...args)
+      if (args[0] === chemin && b.puts.includes('corpus.crp')) {
+        const contenu = lu.contenu.replace('Karine', 'Karina')
+        expect(contenu).not.toBe(lu.contenu)
+        return { ...lu, contenu }
+      }
+      return lu
+    })
+    expect(await b.service.appliquer(p.token, true)).toMatchObject({ statut: 'partiel', differes: [{ id: 'e1' }] })
+    expect(b.puts).toEqual(['corpus.crp', 'entretiens/e2.json'])
+    expect(b.corpus().reglesAnon.personne).toBeDefined()
+  })
+  it('la perte du droit juste avant l’envoi reste détectée après la préparation', async () => {
+    const b = banc(natif), p = await b.service.preparer(demande)
+    const original = JournalSuppressionAnonWebDAV.prototype.ecrire
+    vi.spyOn(JournalSuppressionAnonWebDAV.prototype, 'ecrire').mockImplementation(function (this: JournalSuppressionAnonWebDAV, j, ...suite) {
+      original.call(this, j, ...suite)
+      if (j.envoi?.chemin !== 'entretiens/e1.json') return
+      if (natif) b.serveur.poserVerrouDirect('entretiens/e1.json', 'olivier')
+      else {
+        const cle = 'verrous/e1.lock.json', v = JSON.parse(b.serveur.reservationDe(cle)!)
+        b.serveur.poser(cle, JSON.stringify({ ...v, userId: 'olivier', sessionId: 'autre' }))
+      }
+    })
+    expect(await b.service.appliquer(p.token, true)).toMatchObject({ statut: 'partiel', differes: [{ id: 'e1' }] })
+    expect(b.puts).toEqual(['corpus.crp', 'entretiens/e2.json'])
+  })
+  it('renouvelle la cible en attente si le premier envoi est long, sans republier', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const b = banc(natif), p = await b.service.preparer(demande)
+      const battements = vi.spyOn(natif ? ProviderFilesLock.prototype : ProviderPutConditionnel.prototype, 'battre')
+      b.pieges.apres = async (chemin, init) => {
+        if (chemin === 'entretiens/e1.json' && init.method === 'PUT') vi.setSystemTime(Date.now() + (natif ? 200_000 : 310_000))
+      }
+      expect(await b.service.appliquer(p.token, true)).toMatchObject({ statut: 'termine' })
+      expect(battements).toHaveBeenCalledWith(natif ? 'entretiens/e2.json' : 'verrous/e2.lock.json')
+      expect(b.puts).toEqual(['corpus.crp', 'entretiens/e1.json', 'entretiens/e2.json', 'corpus.crp'])
+    } finally { vi.useRealTimers() }
+  })
+  it('un échec de restitution est signalé sans masquer le refus ni laisser le catalogue occupé', async () => {
+    const b = banc(natif), p = await b.service.preparer(demande), rendre = await b.tenir('e2')
+    const provider = natif ? ProviderFilesLock.prototype : ProviderPutConditionnel.prototype
+    vi.spyOn(provider, 'liberer').mockRejectedValueOnce(new Error('Réseau indisponible'))
+    await expect(b.service.appliquer(p.token, true)).rejects.toMatchObject({ blocage: {
+      liberationIncertaine: true, occupes: [{ titre: 'Entretien e2', utilisateur: 'olivier' }],
+    } })
+    expect(b.puts).toEqual([])
+    expect(b.service.lireSuivi()).toBeNull()
+    expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
+    await rendre()
+  })
+  it('refuse la perte de la première cible pendant la prise de la seconde sans libérer le nouveau titulaire', async () => {
+    const b = banc(natif), p = await b.service.preparer(demande)
+    const premier = natif ? 'entretiens/e1.json' : 'verrous/e1.lock.json'
+    b.pieges.apres = async (chemin, init) => {
+      if (natif && chemin === 'entretiens/e2.json' && init.method === 'LOCK') b.serveur.poserVerrouDirect(premier, 'olivier')
+      if (!natif && chemin === 'verrous/e2.lock.json' && init.method === 'PUT') {
+        const v = JSON.parse(b.serveur.reservationDe(premier)!)
+        b.serveur.poser(premier, JSON.stringify({ ...v, userId: 'olivier', sessionId: 'autre' }))
+      }
+    }
+    await expect(b.service.appliquer(p.token, true)).rejects.toMatchObject({ blocage: { statut: 'bloque' } })
+    expect(b.puts).toEqual([])
+    expect(b.service.lireSuivi()).toBeNull()
+    expect(natif ? b.serveur.verrouNatifDe(premier)?.utilisateur : JSON.parse(b.serveur.reservationDe(premier)!).userId).toBe('olivier')
+  })
+  it('après un refus serveur, reprend uniquement la cible restante après nouveau consentement', async () => {
+    const b = banc(natif), rendre = b.refuserDeuxiemeEnvoi()
     const p = await b.service.preparer(demande), r = await b.service.appliquer(p.token, true)
     expect(r).toMatchObject({ statut: 'partiel', annotations: 4, regleRetiree: false })
     expect(b.corpus().suppressionAnon).toMatchObject({ operationId: r.operationId, regleId: "personne" })
@@ -286,17 +437,20 @@ for (const natif of [false, true]) describe(`suppression WebDAV : verrous ${nati
   })
   it('préserve une cible modifiée depuis l’aperçu puis retire les choix liés de son état frais après nouveau consentement', async () => {
     const b = banc(natif), p = await b.service.preparer(demande), e = b.entretien('e2')
-    e.meta.titre = 'Édition indépendante'; b.serveur.poser('entretiens/e2.json', JSON.stringify(e))
-    const r = await b.service.appliquer(p.token, true)
-    expect(r.statut).toBe('partiel'); expect(b.entretien('e2')).toEqual(e)
-    const reprise = await b.service.preparerReprise(r.operationId)
+    e.meta.audioRef = '/independant.wav'; b.serveur.poser('entretiens/e2.json', JSON.stringify(e))
+    await expect(b.service.appliquer(p.token, true)).rejects.toThrow('entretien a changé')
+    expect(b.entretien('e2')).toEqual(e)
+    expect(b.puts).toEqual([])
+    expect(b.service.lireSuivi()).toBeNull()
+    const reprise = await b.service.preparer(demande)
     expect((await b.service.appliquer(reprise.token, true)).statut).toBe('termine')
-    expect(b.entretien('e2').meta.titre).toBe('Édition indépendante')
+    expect(b.entretien('e2').meta.audioRef).toBe('/independant.wav')
   })
-  it('défère une session récupérable et garde la session non ciblée', async () => {
+  it('refuse une session récupérable et garde la session non ciblée', async () => {
     const b = banc(natif); b.sessions.push('entretiens/e2.json', 'e3')
-    const p = await b.service.preparer(demande), r = await b.service.appliquer(p.token, true)
-    expect(r).toMatchObject({ statut: 'partiel', annotations: 4 })
+    const p = await b.service.preparer(demande)
+    expect(p.blocage?.occupes).toEqual([{ titre: 'Entretien e2', utilisateur: 'sur ce poste' }])
+    expect(b.puts).toEqual([])
     expect(b.sessions).toEqual(['entretiens/e2.json', 'e3'])
     expect(b.puts).not.toContain('entretiens/e2.json')
   })
@@ -335,7 +489,7 @@ for (const natif of [false, true]) describe(`suppression WebDAV : verrous ${nati
     expect(b.serveur.contenuDe('entretiens/e1.json')).toBe(avant)
   })
   it('le garde ordinaire refuse un ancien lien inchangé mais autorise une modification de mémoire indépendante', async () => {
-    const b = banc(natif), rendre = await b.tenir('e2')
+    const b = banc(natif), rendre = b.refuserDeuxiemeEnvoi()
     const p = await b.service.preparer(demande); await b.service.appliquer(p.token, true)
     const garde = new GardePublicationWebDAV(b.client, () => ({ userId: 'max', machineId: 'publication', sessionId: 'garde-synthetique' }), b.dir)
     const avant = b.entretien('e1'), independant = structuredClone(avant); independant.definitionsAnonLocales = []
@@ -352,7 +506,7 @@ for (const natif of [false, true]) describe(`suppression WebDAV : verrous ${nati
     b.pieges.avant = async (p, init) => {
       if (p === 'entretiens/e1.json' && init.method === 'GET') { if (bloque) throw new Error('lecture indisponible'); prouve = true }
       if (p === 'corpus.crp' && init.method === 'GET' && prouve && b.service.lireSuivi()?.annotations === 4) {
-        const e = b.entretien('e1'); e.meta.titre = 'Source actuelle'; b.serveur.poser('entretiens/e1.json', JSON.stringify(e)); prouve = false
+        const e = b.entretien('e1'); e.meta.audioRef = '/actuelle.wav'; b.serveur.poser('entretiens/e1.json', JSON.stringify(e)); prouve = false
       }
     }
     const p = await b.service.preparer(demande), r = await b.service.appliquer(p.token, true)
@@ -361,7 +515,7 @@ for (const natif of [false, true]) describe(`suppression WebDAV : verrous ${nati
     bloque = false; prouve = false
     const reconnu = await b.service.relireSuivi(r.operationId)
     expect(reconnu.annotations).toBe(4)
-    expect(JSON.parse(b.miroirs.get('entretiens/e1.json')!).meta.titre).toBe('Source actuelle')
+    expect(JSON.parse(b.miroirs.get('entretiens/e1.json')!).meta.audioRef).toBe('/actuelle.wav')
     b.pieges.avant = async () => {}; b.pieges.apres = async () => {}
     const reprise = await b.service.preparerReprise(r.operationId)
     expect((await b.service.appliquer(reprise.token, true)).statut).toBe('termine')
@@ -377,7 +531,7 @@ for (const natif of [false, true]) describe(`suppression WebDAV : verrous ${nati
     expect((await new ProviderPutConditionnel(b.client, () => ({ userId: 'max', machineId: 'nouveau', sessionId: 'autre' })).acquerir('verrous/corpus.lock.json')).ok).toBe(false)
   })
   it('abandon d’une suppression partielle : barrière levée, règle conservée, entretien traité laissé tel quel, suivi effacé', async () => {
-    const b = banc(natif), rendre = await b.tenir('e2')
+    const b = banc(natif), rendre = b.refuserDeuxiemeEnvoi()
     const p = await b.service.preparer(demande), r = await b.service.appliquer(p.token, true)
     expect(r.statut).toBe('partiel')
     const acquis = b.serveur.contenuDe('entretiens/e1.json')
@@ -404,7 +558,7 @@ for (const natif of [false, true]) describe(`suppression WebDAV : verrous ${nati
     expect(b.service.lireSuivi()).not.toBeNull()
   })
   it('un abandon redemandé après la levée de la barrière efface seulement le suivi', async () => {
-    const b = banc(natif), rendre = await b.tenir('e2')
+    const b = banc(natif), rendre = b.refuserDeuxiemeEnvoi()
     const p = await b.service.preparer(demande), r = await b.service.appliquer(p.token, true)
     await rendre()
     const corpus = b.corpus(); delete corpus.suppressionAnon
@@ -442,7 +596,7 @@ for (const natif of [false, true]) describe(`suppression WebDAV : verrous ${nati
     await expect(b.service.preparerReprise(r.operationId)).rejects.toThrow('terminé')
   })
   it('retire explicitement une cible sortie du membership sans modifier son fichier', async () => {
-    const b = banc(natif), rendre = await b.tenir('e2')
+    const b = banc(natif), rendre = b.refuserDeuxiemeEnvoi()
     const p = await b.service.preparer(demande), r = await b.service.appliquer(p.token, true)
     const corps = b.corpus(); delete corps.membership.e2; b.serveur.poser('corpus.crp', JSON.stringify(corps))
     const avant = b.serveur.contenuDe('entretiens/e2.json'), reprise = await b.service.preparerReprise(r.operationId)
@@ -453,7 +607,7 @@ for (const natif of [false, true]) describe(`suppression WebDAV : verrous ${nati
   it('revalide la marge après fsync du journal, avant tout PUT', async () => {
     let temps = Date.now(); const b = banc(natif, () => temps)
     const original = JournalSuppressionAnonWebDAV.prototype.ecrire
-    vi.spyOn(JournalSuppressionAnonWebDAV.prototype, 'ecrire').mockImplementation(function (j) {
+    vi.spyOn(JournalSuppressionAnonWebDAV.prototype, 'ecrire').mockImplementation(function (this: JournalSuppressionAnonWebDAV, j) {
       original.call(this, j); if (j.envoi?.phase === 'barriere') temps += 400_000
     })
     const p = await b.service.preparer(demande), r = await b.service.appliquer(p.token, true)
@@ -486,14 +640,14 @@ for (const natif of [false, true]) describe(`suppression WebDAV : verrous ${nati
     expect(b.puts).toEqual(['corpus.crp', 'entretiens/e1.json'])
   })
   it('la préparation de reprise ne modifie ni les sources ni les fichiers du miroir', async () => {
-    const b = banc(natif), rendre = await b.tenir('e2'), p = await b.service.preparer(demande)
+    const b = banc(natif), rendre = b.refuserDeuxiemeEnvoi(), p = await b.service.preparer(demande)
     const r = await b.service.appliquer(p.token, true), avant = [...b.miroirs.entries()], puts = [...b.puts]
     await b.service.preparerReprise(r.operationId)
     expect([...b.miroirs.entries()]).toEqual(avant); expect(b.puts).toEqual(puts)
     await rendre()
   })
   it('refuse un journal altéré avant toute lecture serveur', async () => {
-    const b = banc(natif), rendre = await b.tenir('e2')
+    const b = banc(natif), rendre = b.refuserDeuxiemeEnvoi()
     const p = await b.service.preparer(demande), r = await b.service.appliquer(p.token, true)
     const fichier = join(b.dir, '.suppression-anon-webdav.json'), etat = JSON.parse(readFileSync(fichier, 'utf8'))
     const j = new JournalSuppressionAnonWebDAV(b.dir, etat.destination).lire()!
@@ -504,8 +658,17 @@ for (const natif of [false, true]) describe(`suppression WebDAV : verrous ${nati
     expect(lectures).toBe(0); await rendre()
   })
 })
+it('un autre poste du même compte natif ne cède jamais son édition à la suppression', async () => {
+  const b = banc(true), p = await b.service.preparer(demande)
+  b.serveur.poserVerrouDirect('entretiens/e2.json', 'max')
+  await expect(b.service.appliquer(p.token, true)).rejects.toMatchObject({ blocage: { occupes: [{ titre: 'Entretien e2', utilisateur: 'max' }] } })
+  expect(b.serveur.verrouNatifDe('entretiens/e2.json')?.utilisateur).toBe('max')
+  expect(b.serveur.verrouNatifDe('entretiens/e1.json')).toBeUndefined()
+  expect(b.puts).toEqual([])
+})
+
 it('un membre nommé __proto__ reste une propriété propre lors de la reprise consentie', async () => {
-  const b = banc(false), rendre = await b.tenir('e2'), p = await b.service.preparer(demande)
+  const b = banc(false), rendre = b.refuserDeuxiemeEnvoi(), p = await b.service.preparer(demande)
   const r = await b.service.appliquer(p.token, true), corpus = b.corpus()
   Object.defineProperty(corpus.membership, '__proto__', { value: structuredClone(corpus.membership.e1), enumerable: true })
   b.serveur.poser('corpus.crp', JSON.stringify(corpus)); b.serveur.poser('entretiens/__proto__.json', JSON.stringify(b.f.entretiens.e1))
@@ -515,7 +678,7 @@ it('un membre nommé __proto__ reste une propriété propre lors de la reprise c
   expect(b.entretien('__proto__').annotations.some((a) => a.regle === "personne")).toBe(false)
 })
 it('l’ouverture produit retrouve le suivi partiel et refuse un journal falsifié avant tout accès serveur', async () => {
-  const b = banc(false), rendre = await b.tenir('e2'), p = await b.service.preparer(demande)
+  const b = banc(false), rendre = b.refuserDeuxiemeEnvoi(), p = await b.service.preparer(demande)
   await b.service.appliquer(p.token, true)
   let acces = 0; b.pieges.avant = async () => { acces++ }
   const ouvrir = () => preparerContexteNextcloud({ id: 'preparation', client: b.client, dirLocal: b.dir,
@@ -530,13 +693,16 @@ it('l’ouverture produit retrouve le suivi partiel et refuse un journal falsifi
   await rendre()
 })
 it('le journal refuse le déclassement, la destination étrangère et la perte de l’état du miroir', async () => {
-  const b = banc(false), rendre = await b.tenir('e2'), p = await b.service.preparer(demande)
+  const b = banc(false), rendre = b.refuserDeuxiemeEnvoi(), p = await b.service.preparer(demande)
   await b.service.appliquer(p.token, true)
   const fichier = join(b.dir, '.suppression-anon-webdav.json'), etat = JSON.parse(readFileSync(fichier, 'utf8'))
   const valide = new JournalSuppressionAnonWebDAV(b.dir, etat.destination).lire()!
   expect(barriereSuppressionWebDAV(valide)).toEqual(b.corpus().suppressionAnon)
   expect(egauxSuppressionWebDAV(undefined, undefined)).toBe(true)
-  for (const alterer of [(j) => { j.version = 0 }, (j) => { j.destination = '0'.repeat(64) }, (j) => { delete j.miroirComplet }]) {
+  const alterations: Array<(j: { version: number; destination: string; miroirComplet?: boolean }) => void> = [
+    j => { j.version = 0 }, j => { j.destination = '0'.repeat(64) }, j => { delete j.miroirComplet },
+  ]
+  for (const alterer of alterations) {
     const j = structuredClone(valide); alterer(j); writeFileSync(fichier, JSON.stringify(j))
     expect(() => b.service.lireSuivi()).toThrow('journal de suppression')
   }

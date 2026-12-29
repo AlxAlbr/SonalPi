@@ -23,6 +23,7 @@ export interface InventaireDissociationAnon {
   bilan: BilanDissociationAnon; faisable: boolean
 }
 export interface ApercuDissociationAnon extends InventaireDissociationAnon {
+  blocage?: import('./lotAnon').BlocageRetraitAnon
   token: string; lecture: 'local' | 'gitlab' | 'webdav'; applicationDisponible: boolean
   reprise?: string; ciblesRetirees?: string[]; motifIndisponible?: string; limiteEntretiens?: number
 }

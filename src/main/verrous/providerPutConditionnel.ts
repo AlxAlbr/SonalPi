@@ -16,6 +16,7 @@ import type {
   VerrouProvider,
 } from './types'
 import { contenuVerrouLibre, estPerime, estVerrouLibre, MARGE_DERIVE_S } from './types'
+import { etagWebDAVFort } from '../webdav/validation'
 
 /** Verrous posés par ce poste et dont la libération a échoué, par serveur et chemin.
  *  Partagé entre instances : chaque opération crée son propre fournisseur. */
@@ -187,6 +188,16 @@ export class ProviderPutConditionnel implements VerrouProvider {
       if (e instanceof ErreurHttp && e.statut === 412) return this.apresRefus(cheminVerrou, contenu, nouvelleTentative, absences, attentesRendu)
       throw e
     }
+  }
+
+  /** Après une collision, ne remplacer qu’une réservation explicitement rendue.
+   *  Une absence ou un changement de titulaire ne donne aucun droit. */
+  async acquerirSiRendu(chemin: string, attendu: ContenuVerrou, limite: number): Promise<'occupe' | Extract<ResultatAcquisition, { ok: true }> | null> {
+    const lu = await this.client.getTexteAvecEtag(chemin)
+    if (!etagWebDAVFort(lu.etag) || performance.now() >= limite) return null
+    if (!estVerrouLibre(lu.contenu)) return this.memeDetenteur(attendu, analyserContenu(lu.contenu)) ? 'occupe' : null
+    const pris = await this.remplacerVersion(chemin, contenuVerrou(this.identite(), this.ttlS), lu.etag, true)
+    return pris?.ok ? pris : null
   }
 
   /** Suite d'une demande que le serveur n'a pas accordée du premier coup.
@@ -447,15 +458,25 @@ export class ProviderPutConditionnel implements VerrouProvider {
     }
   }
 
+  private reservationAbandonnee(v: ContenuVerrou, moi: Pick<ContenuVerrou, 'machineId' | 'userId' | 'sessionId'>): boolean {
+    return !!moi.machineId.trim() && v.machineId === moi.machineId && v.userId === moi.userId
+      && v.nature !== 'edition' && v.sessionId !== moi.sessionId && abandonneParCePoste(v)
+  }
+
+  /** Permet de proposer un nouvel accord après un arrêt avant la première publication.
+   *  L’acquisition relit la réservation et reste conditionnée à sa version. */
+  operationAbandonneeSurCePoste(v: ContenuVerrou): boolean {
+    const moi = this.identite()
+    return this.reservationAbandonnee(v, moi) && repriseParMemeOperation(v.sessionId, moi.sessionId)
+  }
+
   /** Un verrou abandonné par une autre session de ce poste est repris si le corpus ouvert l'autorise.
    *  Abandonné : expiré, ou posé avant le lancement actuel de SonalPi.
    *  La reprise vise uniquement la version portant encore la signature observée. */
   private async reprendrePerimeDeCePoste(cheminVerrou: string, contenu: ContenuVerrou, tenuPar: ContenuVerrou | null): Promise<ResultatAcquisition | null> {
-    const moi = this.identite()
-    if (!tenuPar || tenuPar.machineId !== moi.machineId || tenuPar.sessionId === moi.sessionId) return null
-    if (!abandonneParCePoste(tenuPar)) return null
-    if (!repriseParMemeOperation(tenuPar.sessionId, moi.sessionId)
-      && !autorisationsReprise.get(this.client.config.baseUrl)?.(cheminVerrou, moi.sessionId)) return null
+    if (!tenuPar || !this.reservationAbandonnee(tenuPar, contenu)) return null
+    if (!repriseParMemeOperation(tenuPar.sessionId, contenu.sessionId)
+      && !autorisationsReprise.get(this.client.config.baseUrl)?.(cheminVerrou, contenu.sessionId)) return null
     try {
       const repris = await this.reprendreSiSignature(cheminVerrou, contenu, tenuPar)
       if (repris) console.warn('[verrou] réservation abandonnée par ce poste reprise :', cheminVerrou, JSON.stringify(tenuPar))
@@ -468,17 +489,18 @@ export class ProviderPutConditionnel implements VerrouProvider {
 
   /** Réécrit notre verrou à la place de la version lue, si elle porte encore la signature attendue.
    *  Réécrire plutôt que supprimer puis recréer : certains serveurs refusent longtemps de recréer un fichier supprimé. */
-  private async reprendreSiSignature(cheminVerrou: string, contenu: ContenuVerrou, signature: { sessionId: string; acquiredAt: string }): Promise<ResultatAcquisition | null> {
+  private async reprendreSiSignature(cheminVerrou: string, contenu: ContenuVerrou, signature: ContenuVerrou | { sessionId: string; acquiredAt: string }): Promise<ResultatAcquisition | null> {
     const version = await this.lireVersion(cheminVerrou)
     const actuel = version?.contenu
     if (!version?.etag || !actuel || actuel.sessionId !== signature.sessionId || actuel.acquiredAt !== signature.acquiredAt) return null
+    if ('userId' in signature && (!this.memeDetenteur(signature, actuel) || !abandonneParCePoste(actuel))) return null
     return this.remplacerVersion(cheminVerrou, contenu, version.etag)
   }
 
   /** Écrit notre verrou à la place d'une version précise, si le serveur la détient encore. */
-  private async remplacerVersion(cheminVerrou: string, contenu: ContenuVerrou, etag: string): Promise<ResultatAcquisition | null> {
+  private async remplacerVersion(cheminVerrou: string, contenu: ContenuVerrou, etag: string, essaiUnique = false): Promise<ResultatAcquisition | null> {
     try {
-      const nouvel = await this.putTexteAvecEtagFiable(cheminVerrou, JSON.stringify(contenu, null, 2), { ifMatch: etag })
+      const nouvel = await this.putTexteAvecEtagFiable(cheminVerrou, JSON.stringify(contenu, null, 2), { ifMatch: etag }, essaiUnique)
       this.etags.set(cheminVerrou, nouvel)
       this.poses.set(cheminVerrou, { sessionId: contenu.sessionId, acquiredAt: contenu.acquiredAt })
       this.contenus.set(cheminVerrou, contenu)
@@ -565,10 +587,13 @@ export class ProviderPutConditionnel implements VerrouProvider {
     chemin: string,
     contenu: string,
     options: Parameters<ClientWebDAV['putTexte']>[2],
+    essaiUnique = false,
   ): Promise<string> {
-    const etagReponse = await sauf423(() => this.client.putTexte(chemin, contenu, options))
+    const ecrire = () => this.client.putTexte(chemin, contenu, options)
+    const etagReponse = await (essaiUnique ? ecrire() : sauf423(ecrire))
     if (etagReponse) return etagReponse
-    const relu = await avecReessais(() => this.client.getTexteAvecEtag(chemin))
+    const lire = () => this.client.getTexteAvecEtag(chemin)
+    const relu = await (essaiUnique ? lire() : avecReessais(lire))
     if (!relu.etag || relu.contenu !== contenu) throw new ErreurHttp(500, 'Réservation écrite sans version vérifiable')
     return relu.etag
   }

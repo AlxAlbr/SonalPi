@@ -28,7 +28,7 @@ async function monter(configurer?: (api: { apercuSuppressionAnon: ReturnType<typ
   return { f, apercu, api, app, regle, disponible, contexte, termine, fermer, activite, suivi, partiel }
 }
 async function preparer() { bouton('Préparer la suppression globale')?.click(); await rendu() }
-async function confirmer() { document.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click(); await rendu() }
+async function confirmer() { document.querySelector<HTMLInputElement>('input[type="checkbox"]')?.click(); await rendu() }
 
 test('bilan explicite, confirmation requise et aucune autorité de suppression avant accord', async () => {
   const b = await monter(); await preparer()
@@ -125,12 +125,38 @@ test('échec du calcul : action simple pour réessayer, diagnostic replié', asy
 })
 
 
-test.each(['GitLab', 'WebDAV'])('%s : bilan automatique, accord explicite', async (provider) => {
+test('Nextcloud : seules les éditions bloquantes sont nommées, sans liste de passages ni envoi', async () => {
+  const blocage = { statut: 'bloque', occupes: [{ titre: 'Départ', utilisateur: 'Alice' }, { titre: 'Retour', utilisateur: 'Bernard' }] }
+  const b = await monter((api, a) => api.apercuSuppressionAnon.mockResolvedValueOnce({ ...a, applicationDisponible: false, blocage }), 'webdav')
+  expect(document.body.textContent).toContain('Départ — Alice')
+  expect(document.body.textContent).toContain('Retour — Bernard')
+  expect(document.body.textContent).not.toContain('8 passages')
+  expect(bouton('Supprimer partout')).toBeUndefined()
+  bouton('Vérifier à nouveau').click(); await rendu()
+  expect(b.api.supprimerRegleAnonPartout).not.toHaveBeenCalled()
+  expect(bouton('Supprimer partout').disabled).toBe(false)
+  b.api.supprimerRegleAnonPartout.mockResolvedValueOnce(blocage)
+  bouton('Supprimer partout').click(); await rendu()
+  expect(document.body.textContent).toContain('Rien n’a été supprimé')
+  expect(document.body.textContent).toContain('Retour — Bernard')
+  expect(b.partiel).not.toHaveBeenCalled(); expect(b.termine).not.toHaveBeenCalled()
+  expect(bouton('Vérifier l’état')).toBeUndefined()
+})
+
+test.each(['GitLab', 'WebDAV'])('%s : accord explicite et reprise après interruption', async (provider) => {
   const b = await monter(undefined, provider === 'WebDAV' ? 'webdav' : true)
   expect(b.api.apercuSuppressionAnon).toHaveBeenCalledOnce()
-  expect(document.body.textContent).toContain('En cas d’interruption, les changements déjà enregistrés seront conservés.')
-  await preparer(); expect(bouton('Supprimer partout').disabled).toBe(true)
-  await confirmer(); b.api.supprimerRegleAnonPartout.mockResolvedValueOnce(b.suivi)
+  if (provider === 'WebDAV') {
+    expect(document.body.textContent).not.toContain('8 passages')
+    expect(document.body.textContent).toContain('Les noms d’origine pourront redevenir visibles')
+    expect(document.querySelector('input[type="checkbox"]')).toBeNull()
+    expect(b.api.supprimerRegleAnonPartout).not.toHaveBeenCalled()
+  } else {
+    expect(document.body.textContent).toContain('En cas d’interruption, les changements déjà enregistrés seront conservés.')
+    expect(bouton('Supprimer partout').disabled).toBe(true)
+    await confirmer()
+  }
+  b.api.supprimerRegleAnonPartout.mockResolvedValueOnce(b.suivi)
   bouton('Supprimer partout').click(); await rendu()
   expect(b.termine).not.toHaveBeenCalled(); expect(b.partiel).toHaveBeenCalledOnce()
   expect(document.body.textContent).toContain('1 entretien mis à jour')

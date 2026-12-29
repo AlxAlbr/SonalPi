@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, test } from 'vitest'
+import { refuserDeuxiemeEnvoi } from '../fixtures/refusRetraitWebDAV'
 import { ClientWebDAV, type ImplementationFetch } from '../../src/main/webdav/client'
 import { preparerContexteNextcloud, type ContexteCorpusDistant } from '../../src/main/distant/contexte'
 import { PORTEES_OUVERTES_WEBDAV, gesteAutorise } from '../../src/main/politiqueGestes'
@@ -113,8 +114,16 @@ for (const natif of [false, true]) describe(`assemblage dissociation WebDAV : ${
     finally { fin.terminer() }
     await lecture
   })
+  test('cible prise par le second poste : ni dissociation ni suivi', async () => {
+    const b = await banc(natif), p = await b.preparer(), rendre = await b.tenir('e2')
+    try {
+      await expect(b.contexte.dissocierRegleAnon(p.token, true)).rejects.toMatchObject({ blocage: { occupes: [{ utilisateur: 'olivier' }] } })
+      expect(b.contexte.lireSuiviDissociationAnon()).toBeNull()
+      expect(b.puts).toEqual([])
+    } finally { await rendre() }
+  })
   test('lot partiel : session non ciblée conservée, mutation incompatible refusée, réouverture et reprise sans écrasement', async () => {
-    const b = await banc(natif), rendre = await b.tenir('e2')
+    const b = await banc(natif), rendre = refuserDeuxiemeEnvoi(b.pieges)
     try {
       await b.contexte.ouvrirEntretienPourEdition('e3')
       const p = await b.preparer(), r = await b.contexte.dissocierRegleAnon(p.token, true)
@@ -133,20 +142,17 @@ for (const natif of [false, true]) describe(`assemblage dissociation WebDAV : ${
       expect(b.puts.filter((p) => p === 'entretiens/e1.json')).toHaveLength(1)
     } finally { await rendre() }
   })
-  test('session cible locale différée ; une sauvegarde portant l’ancien lien échoue sans fermeture forcée', async () => {
+  test('session cible locale prioritaire : sauvegarde et fermeture sans perdre le lien', async () => {
     const b = await banc(natif)
     await b.contexte.ouvrirEntretienPourEdition('e2')
     const base = await b.client.getTexte('entretiens/e2.json')
-    const p = await b.preparer(), r = await b.contexte.dissocierRegleAnon(p.token, true)
-    expect(r).toMatchObject({ statut: 'partiel', annotations: 4 })
-    const candidat = JSON.parse(base); candidat.meta.titre = 'Note indépendante à conserver'
+    expect((await b.preparer()).blocage?.occupes).toMatchObject([{ utilisateur: 'sur ce poste' }])
+    expect(b.contexte.lireSuiviDissociationAnon()).toBeNull()
+    const candidat = JSON.parse(base); candidat.meta.audioRef = 'Note indépendante à conserver'
     writeFileSync(join(b.dirLocal, 'entretiens/e2.json'), JSON.stringify(candidat)); b.contexte.sessions.noterSale('e2')
-    await expect(b.contexte.publierEntretien('e2')).rejects.toThrow('ancien lien')
-    expect(b.contexte.sessions.etat('e2')).toMatchObject({ etat: 'a-nous', sale: true })
-    // Le banc restaure uniquement sa propre base ; cela ne donne aucun droit sur un autre poste.
-    writeFileSync(join(b.dirLocal, 'entretiens/e2.json'), base); b.contexte.sessions.noterSale('e2')
     expect(await b.contexte.fermerEntretien('e2')).toMatchObject({ fermee: true })
-    const reprise = await b.contexte.preparerRepriseDissociationAnon(r.operationId)
+    expect(JSON.parse(serveurTexte(b, 'e2')!)).toEqual(candidat)
+    const reprise = await b.preparer()
     expect(await b.contexte.dissocierRegleAnon(reprise.token, true)).toMatchObject({ statut: 'termine' })
   })
   test('Actualiser reconnaît le PUT accepté, sans installer une copie historique ni envoyer à nouveau', async () => {
@@ -179,7 +185,7 @@ for (const natif of [false, true]) describe(`assemblage dissociation WebDAV : ${
     await b.contexte.relireSuiviDissociationAnon(r.operationId)
   })
   test('journal corrompu refusé avant le premier appel réseau au redémarrage', async () => {
-    const b = await banc(natif), rendre = await b.tenir('e2')
+    const b = await banc(natif), rendre = refuserDeuxiemeEnvoi(b.pieges)
     try {
       const p = await b.preparer(); await b.contexte.dissocierRegleAnon(p.token, true)
       const fichier = join(b.dirLocal, '.dissociation-anon-webdav.json'), original = readFileSync(fichier, 'utf8')

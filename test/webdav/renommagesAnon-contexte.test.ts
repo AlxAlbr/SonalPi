@@ -140,12 +140,12 @@ for (const natif of [false, true]) describe(`raccordement renommage WebDAV — $
     await expect(c.ouvrirEntretienPourEdition('e3')).resolves.toMatchObject({ acces: 'edition' })
     const source = c.store.lireEntretien('e3'); expect(source.ok).toBe(true)
     if (source.ok) {
-      source.data.meta.titre = 'Édition indépendante'
+      source.data.meta.audioRef = 'Édition indépendante'
       c.exigerEcritureEntretien('e3'); c.store.ecrireEntretien('e3', source.data); c.sessions.noterSale('e3')
       expect(await c.publierEntretien('e3')).toEqual({ ok: true })
     }
     expect(await b.reprendre(c)).toMatchObject({ statut: 'termine', annotations: 4 })
-    expect(JSON.parse(b.serveur.contenuDe('entretiens/e3.json')!).meta.titre).toBe('Édition indépendante')
+    expect(JSON.parse(b.serveur.contenuDe('entretiens/e3.json')!).meta.audioRef).toBe('Édition indépendante')
     await c.fermerEntretien('e3')
     expect(b.puts.filter((p) => p === 'entretiens/e1.json')).toHaveLength(1)
   })
@@ -175,6 +175,11 @@ for (const natif of [false, true]) describe(`raccordement renommage WebDAV — $
     expect(b.puts).toHaveLength(avant)
     const actuel = structuredClone(sourceImport)
     for (const a of actuel.annotations) if (a.regle === "personne" && a.etat !== 'exception' && a.pseudo === 'Claire') a.pseudo = 'Nouvelle'
+    await expect(b.contexte.transactions.importerEntretien('Exception périmée', actuel)).rejects.toThrow('pseudonyme mémorisé')
+    expect(b.puts).toHaveLength(avant)
+    const exception = actuel.annotations.find(a => a.regle === 'personne' && a.etat === 'exception')!
+    expect(exception.pseudo).toBe('Claire')
+    exception.pseudo = 'Nouvelle'
     expect(await b.contexte.transactions.importerEntretien('Import actuel', actuel)).toHaveProperty('id')
   })
   test('une nouvelle définition apportée par import reste permise, sans remplacer une définition publiée', async () => {

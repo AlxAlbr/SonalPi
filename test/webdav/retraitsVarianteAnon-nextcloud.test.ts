@@ -25,10 +25,11 @@ for (const port of [8080, 8081]) {
       const f = fixtureRetraitVarianteAnon(), dir = mkdtempSync(join(tmpdir(), 'sonal-retrait-nc-'))
       await origin.putTexte('corpus.crp', JSON.stringify(f.corpus, null, 2), { ifNoneMatch: '*' })
       for (const e of f.sources) await origin.putTexte(`entretiens/${e.id}.json`, JSON.stringify(e.data, null, 2), { ifNoneMatch: '*' })
-      const puts: string[] = [], miroirs = new Map<string, string>(), panne = { reponse: '', lecture: '' }
+      const puts: string[] = [], miroirs = new Map<string, string>(), panne = { reponse: '', lecture: '', refuserDeuxieme: false }
       const transport: ImplementationFetch = async (url, init) => {
         const p = decodeURIComponent(new URL(String(url)).pathname).replace(`${new URL(origin.config.baseUrl).pathname}/`, '')
         if (init?.method === 'GET' && panne.lecture === p) throw new Error('Lecture synthétique perdue')
+        if (panne.refuserDeuxieme && p === 'entretiens/e2.json' && init?.method === 'PUT') return new Response(null, { status: 412 })
         const r = await fetch(url, init)
         if (init?.method === 'PUT' && r.ok && (p === 'corpus.crp' || p.startsWith('entretiens/'))) {
           puts.push(p)
@@ -43,7 +44,9 @@ for (const port of [8080, 8081]) {
         const idSession = { userId: 'olivier', machineId: 'tiers', sessionId: randomUUID() }, identite = () => idSession
         const provider = natif ? new ProviderFilesLock(tiers, identite) : new ProviderPutConditionnel(tiers, identite)
         const chemin = natif ? `entretiens/${id}.json` : `verrous/${id}.lock.json`
-        expect((await provider.acquerir(chemin)).ok).toBe(true); return () => provider.liberer(chemin)
+        expect((await provider.acquerir(chemin)).ok).toBe(true)
+        let restitution: Promise<void> | undefined
+        return () => restitution ??= provider.liberer(chemin)
       }
       const reprendre = async (id: string, moteur = service) => { const p = await moteur.preparerReprise(id); return moteur.appliquer(p.token, true) }
       return { f, dir, origin, tiers, client, puts, miroirs, panne, service, creer, preparation, tenir, reprendre,
@@ -67,17 +70,22 @@ for (const port of [8080, 8081]) {
     test('cible tenue, exception ancienne refusée ; modification indépendante restante permise et reprise neuve', { timeout: 120_000 }, async () => {
       const b = await banc(), rendre = await b.tenir('e2')
       try {
-        const r = await b.service.appliquer(b.preparation.token, true), acquis = await b.origin.getTexte('entretiens/e1.json')
+        await expect(b.service.appliquer(b.preparation.token, true)).rejects.toMatchObject({ blocage: { occupes: [{ utilisateur: 'olivier' }] } })
+        expect(b.puts).toEqual([]); expect(b.service.lireSuivi()).toBeNull()
+        await rendre()
+        b.panne.refuserDeuxieme = true
+        const p = await b.service.preparer(b.f.demande), r = await b.service.appliquer(p.token, true), acquis = await b.origin.getTexte('entretiens/e1.json')
         expect(r).toMatchObject({ statut: 'partiel', annotations: 3 })
         const identite = { userId: 'olivier', machineId: 'tiers', sessionId: `garde-${randomUUID()}` }
         const garde = new GardePublicationWebDAV(b.tiers, () => identite, b.dir)
         const ancien = b.f.sources[1].data
         await expect(garde.publier(JSON.stringify(ancien), JSON.stringify(ancien), async () => 'interdit', 'entretiens/e2.json')).rejects.toThrow('en cours de retrait')
         const s = await b.tiers.getTexteAvecEtag('entretiens/e3.json'), e = JSON.parse(s.contenu) as EntretienFichier
-        e.meta.titre = 'Modification indépendante conservée'
+        e.meta.audioRef = 'Modification indépendante conservée'
         await garde.publier(JSON.stringify(e), s.contenu, async (garantir) => { garantir(); return b.tiers.putTexte('entretiens/e3.json', JSON.stringify(e), { ifMatch: s.etag! }) }, 'entretiens/e3.json')
         const independant = await b.origin.getTexte('entretiens/e3.json')
-        await rendre(); expect(await b.reprendre(r.operationId, b.creer())).toMatchObject({ statut: 'termine', annotations: 6 })
+        b.panne.refuserDeuxieme = false
+        expect(await b.reprendre(r.operationId, b.creer())).toMatchObject({ statut: 'termine', annotations: 6 })
         expect(await b.origin.getTexte('entretiens/e1.json')).toBe(acquis); expect(await b.origin.getTexte('entretiens/e3.json')).toBe(independant)
       } finally { await rendre(); await b.nettoyer() }
     })
@@ -85,13 +93,14 @@ for (const port of [8080, 8081]) {
       const b = await banc()
       try {
         const s = await b.tiers.getTexteAvecEtag('entretiens/e2.json'), e = JSON.parse(s.contenu)
-        e.meta.titre = 'Texte tiers conservé'; await b.tiers.putTexte('entretiens/e2.json', JSON.stringify(e), { ifMatch: s.etag! })
-        const r = await b.service.appliquer(b.preparation.token, true); expect(r.annotations).toBe(3)
+        e.meta.audioRef = 'Texte tiers conservé'; await b.tiers.putTexte('entretiens/e2.json', JSON.stringify(e), { ifMatch: s.etag! })
+        await expect(b.service.appliquer(b.preparation.token, true)).rejects.toThrow('entretien a changé')
+        expect(b.puts).toEqual([]); expect(b.service.lireSuivi()).toBeNull()
         const n = await b.tiers.getTexteAvecEtag('entretiens/e3.json'), nouveau = JSON.parse(n.contenu)
         nouveau.annotations[0].pseudo = 'Claire'; await b.tiers.putTexte('entretiens/e3.json', JSON.stringify(nouveau), { ifMatch: n.etag! })
-        const p = await b.service.preparerReprise(r.operationId); expect(p.bilan.annotations).toBe(4)
+        const p = await b.service.preparer(b.f.demande); expect(p.bilan.annotations).toBe(7)
         expect(await b.service.appliquer(p.token, true)).toMatchObject({ statut: 'termine', annotations: 7 })
-        expect(JSON.parse(await b.origin.getTexte('entretiens/e2.json')).meta.titre).toBe('Texte tiers conservé')
+        expect(JSON.parse(await b.origin.getTexte('entretiens/e2.json')).meta.audioRef).toBe('Texte tiers conservé')
         expect(b.puts.filter((p) => p === 'entretiens/e1.json')).toHaveLength(1)
       } finally { await b.nettoyer() }
     })

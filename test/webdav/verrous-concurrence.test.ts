@@ -119,6 +119,34 @@ describe('réservations — changements entre vérification et action', () => {
     b.verifierConditions()
   })
 
+  it.each([{ userId: 'julie' }, { nature: 'edition' }])('l’autorisation du corpus ne permet pas de reprendre un autre compte ou une édition (%o)', async changement => {
+    const b = banc()
+    const ancien = contenuVerrou({ ...MOI, sessionId: `dissociation-${crypto.randomUUID()}` }, 300, new Date('2020-01-01'))
+    const actuel = JSON.stringify({ ...ancien, ...changement })
+    b.serveur.poser(CHEMIN, actuel)
+    autoriserRepriseVerrousPerimes(b.serveur.baseUrl, chemin => chemin === CHEMIN)
+    expect((await b.provider(`dissociation-${crypto.randomUUID()}`).acquerir(CHEMIN)).ok).toBe(false)
+    expect(b.serveur.contenuDe(CHEMIN)).toBe(actuel)
+    expect(b.requetes.every(r => r.method === 'GET')).toBe(true)
+  })
+
+  it.each([{ userId: 'julie' }, { machineId: 'autre-poste' }, { nature: 'edition' }])('reprise d’un retrait : ne remplace pas un droit changé à la dernière lecture (%o)', async changement => {
+    const b = banc(), chemin = 'verrous/e1.lock.json'
+    const session = () => `retrait-variante-${crypto.randomUUID()}`
+    const ancien = contenuVerrou({ ...MOI, sessionId: session() }, 300, new Date('2020-01-01'))
+    const actuel = JSON.stringify({ ...ancien, ...changement })
+    b.serveur.poser(chemin, JSON.stringify(ancien))
+    const provider = b.provider(session())
+    expect(provider.operationAbandonneeSurCePoste(ancien)).toBe(true)
+    let lectures = 0
+    b.interception.apres = r => {
+      if (r.method === 'GET' && ++lectures === 2) b.serveur.poser(chemin, actuel)
+    }
+    expect((await provider.acquerir(chemin)).ok).toBe(false)
+    expect(b.serveur.contenuDe(chemin)).toBe(actuel)
+    expect(b.requetes.every(r => r.method === 'GET')).toBe(true)
+  })
+
   it('sans version dans la relecture, la libération reste impossible', async () => {
     const b = banc()
     const p = b.provider()

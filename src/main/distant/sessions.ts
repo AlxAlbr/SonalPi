@@ -88,7 +88,7 @@ interface SessionInterne {
   /** Le provider DE CETTE session : le protocole ne connaît que le contrat
    *  `VerrouProvider`, jamais la variante concrète. */
   provider: VerrouProvider
-  editionCooperative: boolean
+  edition: 'cooperative' | 'native' | 'courte'
   cheminVerrou: string
   etagServeur: string | null // ETag du FICHIER entretien côté serveur (garde de publication)
   contenuPublie: string | null
@@ -362,7 +362,7 @@ export class SessionsDEntretien {
     // Suivre la réservation même si la lecture et la libération échouent.
     const session: SessionInterne = {
       provider,
-      editionCooperative: edition && !this.options.verrouNatif,
+      edition: !edition ? 'courte' : this.options.verrouNatif ? 'native' : 'cooperative',
       cheminVerrou: chemin,
       etagServeur: null,
       contenuPublie: null,
@@ -686,11 +686,35 @@ export class SessionsDEntretien {
     }
     if (this.options.gardePublication) {
       if (s.contenuPublie === null) throw new Error('La base publiée de l’entretien est indisponible. Aucun PUT envoyé.')
-      return providerCorpus
-        ? this.options.gardePublication.publierSousVerrou(contenu, s.contenuPublie, envoi, providerCorpus, cheminFichier)
-        : this.options.gardePublication.publier(contenu, s.contenuPublie, envoi, cheminFichier, s.editionCooperative)
+      const base = s.contenuPublie
+      if (providerCorpus) return this.options.gardePublication.publierSousVerrou(contenu, base, envoi, providerCorpus, cheminFichier)
+      return this.options.gardePublication.publier(contenu, base, envoi, cheminFichier, s.edition === 'courte' ? undefined : {
+        cooperative: s.edition === 'cooperative',
+        revaliderApresAttente: () => this.revaliderApresAttente(id, s, base),
+      })
     }
     return envoi(() => {})
+  }
+
+  /** Une saisie plus récente peut attendre son tour, mais le droit et la base doivent toujours être les mêmes. */
+  private async revaliderApresAttente(id: string, s: SessionInterne, base: string): Promise<void> {
+    if (this.sessions.get(id) !== s || s.degrade || s.conflitDistant || s.envoiIncertain || s.contenuPublie !== base || this.droitExpire(s)) {
+      throw new Error('L’édition a changé pendant l’attente. Vérifiez votre travail avant de publier.')
+    }
+    let detenu: boolean
+    if (s.provider instanceof ProviderPutConditionnel) detenu = await s.provider.verifierDetention(s.cheminVerrou)
+    else {
+      const verrou = await this.client.etatVerrouNatif(s.cheminVerrou)
+      if (verrou?.verrouille && !verrou.owner) throw new Error('Impossible de vérifier l’accès à l’entretien. Réessayez.')
+      detenu = !!verrou?.verrouille && verrou.owner === this.identite().userId
+    }
+    if (!detenu) {
+      await this.degraderInterne(id, true)
+      throw new Error('Le droit de modifier cet entretien a changé. Rouvrez l’entretien.')
+    }
+    if (!await this.comparerVersionServeur(id, s)) {
+      throw new Error('L’entretien a changé en ligne pendant l’attente. Vérifiez les deux versions avant de publier.')
+    }
   }
 
   private async publierContenu(id: string, s: SessionInterne, candidat: CandidatPublication, garantir: () => void,
@@ -991,7 +1015,7 @@ export class SessionsDEntretien {
   }
 
   private droitExpire(s: SessionInterne, maintenant = this.maintenant()): boolean {
-    return maintenant >= s.droitValideJusqua || (s.editionCooperative && maintenant < s.debutDroit)
+    return maintenant >= s.droitValideJusqua || (s.edition === 'cooperative' && maintenant < s.debutDroit)
   }
 
   /** Après une veille ou une suspension, une autre session peut déjà avoir repris l’entretien. */

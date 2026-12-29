@@ -108,15 +108,24 @@ test('une exception peut garder son ancien choix, pas le transférer à une nouv
   expect(() => verifierPseudoMemorise({ ...decision, id: 'nouvelle' }, corpus, avant)).toThrow(/nouvelle exception/)
 })
 
-test('écart actuel : un nouveau pseudo mémorisé dans une exception est contrôlé seulement sur GitLab', () => {
+test('une exception ne peut pas mémoriser un nouveau pseudo retiré sur un catalogue périmé', () => {
   const { corpus, avant, candidat, decision } = exemple()
   decision.etat = 'exception'
   decision.pseudo = 'Choix retiré'
   expect(() => verifierReferencesDefinitions(candidat, corpus, avant)).toThrow(/nouvelle exception/)
-  expect(() => verifierReferencesWebDAV({
+  const verifier = () => verifierReferencesWebDAV({
     chemin: 'entretiens/e001.json', contenu: JSON.stringify(candidat), contenuAvant: JSON.stringify(avant),
     contenuCorpus: JSON.stringify(corpus), ajouts: {},
-  })).not.toThrow()
+  })
+  expect(verifier).toThrow(/nouvelle exception/)
+  decision.pseudo = 'Ville B'
+  expect(verifier).not.toThrow()
+  delete decision.pseudo
+  expect(verifier).not.toThrow()
+  const ancienne = avant.annotations.find(a => a.id === decision.id)!
+  ancienne.etat = 'exception'
+  ancienne.pseudo = decision.pseudo = 'Historique'
+  expect(verifier).not.toThrow()
 })
 
 test('un import WebDAV peut annoncer ses nouvelles définitions, jamais remplacer celles du serveur', () => {

@@ -4,7 +4,7 @@ export interface Annotation {
   id: string
   type: AnnotationType
   /** Positions dans la transcription, ajustées à chaque modification du texte.
-   *  Elles sont enregistrées avec le document. */
+   *  Elles sont enregistrées dans le fichier de l’entretien. */
   from: number
   to: number
   auteur: string

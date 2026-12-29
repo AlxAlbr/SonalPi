@@ -4,6 +4,8 @@ import type { ApercuRetraitVarianteAnon, BilanRetraitVarianteAnon, BilanRetraitV
 import { avancement, bilanImpossible, diagnosticAnon, incertitude, indisponible, lectureImpossible, nombre, portee, suiviAbsent } from '../../../messagesPseudonymisation'
 import EntretiensDifferesAnon from './EntretiensDifferesAnon.vue'
 import { activiteDialogueAnon, vDialogueAnon } from '../dialoguesAnon'
+import BlocageRetrait from './BlocageRetraitAnon.vue'
+import type { BlocageRetraitAnon } from '../../../../shared/corpus/lotAnon'
 import BilanRegleAnon from './BilanRegleAnon.vue'
 
 const props = defineProps<{ titres?: Record<string, { titre?: string }>; demande: DemandeRetraitVarianteAnon; disponible: boolean; contexte: number; fournisseur?: string | null; suivi?: SuiviRetraitVarianteAnon | null }>()
@@ -15,7 +17,8 @@ const suivi = ref(props.suivi ?? null), incertain = ref(props.suivi?.statut === 
 const erreur = ref(''), etape = ref(''), perime = ref(false)
 const distant = computed(() => props.fournisseur === 'gitlab' || props.fournisseur === 'webdav')
 const bloque = computed(() => perime.value || !props.disponible || enCours.value || incertain.value || suivi.value?.varianteRetiree || suivi.value?.miroirIncomplet)
-const autorise = computed(() => !bloque.value && apercu.value?.faisable && apercu.value.applicationDisponible)
+const blocage = ref<BlocageRetraitAnon | null>(null)
+const autorise = computed(() => !bloque.value && !blocage.value && apercu.value?.faisable && apercu.value.applicationDisponible)
 let generation = 0
 watch(() => [props.contexte, props.disponible, props.fournisseur, JSON.stringify(props.demande)], () => {
   generation++; perime.value = true; apercu.value = null; confirme.value = false
@@ -23,7 +26,7 @@ watch(() => [props.contexte, props.disponible, props.fournisseur, JSON.stringify
 onUnmounted(() => { generation++ })
 function fermer() { if (!enCours.value) emit('fermer') }
 function commencer(action: string) {
-  apercu.value = null; confirme.value = false; erreur.value = ''; etape.value = action; activite(true)
+  apercu.value = null; blocage.value = null; confirme.value = false; erreur.value = ''; etape.value = action; activite(true)
   return ++generation
 }
 async function preparer() {
@@ -33,7 +36,10 @@ async function preparer() {
     const a = suivi.value
       ? await window.sonal.corpus.apercuRepriseRetraitVarianteAnon(suivi.value.operationId)
       : await window.sonal.corpus.apercuRetraitVarianteAnon(structuredClone(demande))
-    if (g === generation) apercu.value = a
+    if (g === generation) {
+      apercu.value = a
+      blocage.value = a.blocage ?? null
+    }
   } catch { if (g === generation) erreur.value = bilanImpossible }
   finally { if (boite.value) activite(false) }
 }
@@ -50,7 +56,9 @@ async function appliquer() {
   const g = commencer('Retrait en cours')
   try {
     const bilan = await window.sonal.corpus.retirerVarianteAnon(token, true)
-    if (g === generation) resultat(bilan)
+    if (g !== generation) return
+    if ('statut' in bilan && bilan.statut === 'bloque') blocage.value = bilan
+    else resultat(bilan)
   } catch {
     if (g !== generation) return
     incertain.value = true
@@ -75,10 +83,11 @@ onMounted(() => { if (!suivi.value) void preparer() })
 <template>
   <div class="voile" @click.self="fermer">
     <div ref="boite" v-dialogue-anon class="dialogue" role="dialog" aria-modal="true" aria-labelledby="titre-retrait-variante" :aria-busy="enCours" @keydown.esc.stop.prevent="fermer">
-      <header><h2 id="titre-retrait-variante">{{ suivi && !apercu ? 'Retrait de variante à terminer' : `Retirer « ${demande.pseudoRetire} » pour « ${demande.regleAvant.entite.join(' / ')} » ?` }}</h2>
-        <button :disabled="enCours" @click="fermer">{{ suivi || incertain ? 'Fermer' : 'Annuler' }}</button></header>
+      <header><h2 id="titre-retrait-variante">{{ blocage ? 'Retrait impossible' : suivi && !apercu ? 'Retrait de variante à terminer' : `Retirer « ${demande.pseudoRetire} » pour « ${demande.regleAvant.entite.join(' / ')} » ?` }}</h2>
+        <button :disabled="enCours" @click="fermer">{{ blocage || suivi || incertain ? 'Fermer' : 'Annuler' }}</button></header>
       <p v-if="perime" role="alert">La règle ou le corpus a changé. Fermez cette fenêtre et vérifiez le nouveau bilan.</p>
       <p v-else-if="enCours" role="status">{{ etape }}…</p>
+      <BlocageRetrait v-else-if="blocage" :blocage="blocage" @verifier="preparer" />
       <template v-else-if="apercu">
         <p>« {{ demande.pseudoConserve }} » deviendra le seul pseudonyme de cette règle.</p>
         <template v-if="apercu.bilan.annotations">

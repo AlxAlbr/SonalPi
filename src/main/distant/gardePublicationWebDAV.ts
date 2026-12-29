@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { ErreurHttp, type ClientWebDAV } from '../webdav/client'
-import { analyserContenu, ProviderPutConditionnel, rendreVerrouLibre } from '../verrous/providerPutConditionnel'
+import { analyserContenu, operationDuVerrou, ProviderPutConditionnel, rendreVerrouLibre } from '../verrous/providerPutConditionnel'
+import { estPerime, type ContenuVerrou } from '../verrous/types'
 import type { IdentiteSession } from './sessions'
 import { type AjoutsDefinitionsWebDAV, verifierReferencesWebDAV } from './referencesDefinitionsWebDAV'
 import { etagWebDAVFort } from '../webdav/validation'
@@ -12,6 +13,24 @@ export class RefusAvantEnvoiWebDAV extends Error {}
 
 const cheminCorpus = 'verrous/corpus.lock.json'
 const droitsIncertains = new WeakSet<ProviderPutConditionnel>()
+
+interface EditionWebDAV {
+  cooperative: boolean
+  revaliderApresAttente: () => Promise<void>
+}
+
+/** Seule une publication ordinaire peut attendre la fin d’une autre garde courte.
+ *  Le décalage évite que plusieurs postes redemandent tous la place au même instant. */
+async function attendreRestitution(provider: ProviderPutConditionnel, titulaire: ContenuVerrou) {
+  const limite = performance.now() + 2000
+  for (const pause of [120, 300, 650]) {
+    await new Promise(resolve => setTimeout(resolve, pause * (1 + Math.random() / 2)))
+    if (performance.now() >= limite) break
+    const resultat = await provider.acquerirSiRendu(cheminCorpus, titulaire, limite)
+    if (resultat !== 'occupe') return resultat
+  }
+  return null
+}
 
 /** Protège le catalogue pendant la publication d’un entretien.
  *  Si la réponse est perdue, la réservation reste en place jusqu’à vérification. */
@@ -86,31 +105,40 @@ export class GardePublicationWebDAV {
   }
   /** Les envois d'entretien de ce poste passent l'un après l'autre.
    *  Sans cela, un envoi automatique encore en cours ferait refuser l'envoi demandé à la fermeture de l'entretien. */
-  async publier<T>(contenu: string, contenuAvant: string, envoi: (garantir: () => void) => Promise<T>, chemin: string, editionCooperative = false): Promise<T> {
+  async publier<T>(contenu: string, contenuAvant: string, envoi: (garantir: () => void) => Promise<T>, chemin: string, edition?: EditionWebDAV): Promise<T> {
     const precedent = this.fileEnvois
     let terminer!: () => void
     this.fileEnvois = new Promise<void>((resolve) => { terminer = resolve })
     await precedent
-    try { return await this.publierSeul(contenu, contenuAvant, envoi, chemin, editionCooperative) }
+    try { return await this.publierSeul(contenu, contenuAvant, envoi, chemin, edition) }
     finally { terminer() }
   }
   private fileEnvois: Promise<void> = Promise.resolve()
-  private async publierSeul<T>(contenu: string, contenuAvant: string, envoi: (garantir: () => void) => Promise<T>, chemin: string, editionCooperative: boolean): Promise<T> {
+  private async publierSeul<T>(contenu: string, contenuAvant: string, envoi: (garantir: () => void) => Promise<T>, chemin: string, edition?: EditionWebDAV): Promise<T> {
     await this.reconcilier()
     const sessionGarde = `garde-${randomUUID()}`
     const provider = this.provider(sessionGarde)
     const debut = Date.now()
-    const acquisition = await provider.acquerir(cheminCorpus)
-    if (!acquisition.ok) {
-      // L'interface rappelle elle-même que le travail reste sur ce poste.
-      throw new Error(messageRefusDefinitions(acquisition.tenuPar, this.identite().machineId))
+    const premiere = await provider.acquerir(cheminCorpus)
+    let acquisition: Extract<typeof premiere, { ok: true }>
+    if (premiere.ok) acquisition = premiere
+    else {
+      const tiers = premiere.tenuPar, poste = this.identite().machineId
+      if (!edition || !tiers?.machineId || tiers.machineId === poste || tiers.nature
+        || operationDuVerrou(tiers.sessionId) !== 'garde' || estPerime(tiers, Date.now())) {
+        throw new Error(messageRefusDefinitions(tiers, poste))
+      }
+      const prise = await attendreRestitution(provider, tiers)
+      if (!prise) throw new Error(messageRefusDefinitions(tiers, poste))
+      acquisition = prise
     }
-    // Le verrou vient d'être posé : sa durée garantie suffit, sans le relire tout de suite.
-    const gardeEdition = editionCooperative && etagWebDAVFort(acquisition.etag)
+    const gardeEdition = edition?.cooperative && etagWebDAVFort(acquisition.etag)
       ? { sessionEdition: this.identite().sessionId, sessionGarde, etag: acquisition.etag } : undefined
     const droitFrais = { debut, dureeGarantieMs: acquisition.dureeGarantieMs, gardeEdition }
-    try { return await this.publierSousVerrou(contenu, contenuAvant, envoi, provider, chemin, {}, droitFrais) }
-    finally { if (!this.verrouIncertain(provider)) await provider.liberer(cheminCorpus).catch(() => {}) }
+    try {
+      if (!premiere.ok && edition) await edition.revaliderApresAttente()
+      return await this.publierSousVerrou(contenu, contenuAvant, envoi, provider, chemin, {}, droitFrais)
+    } finally { if (!this.verrouIncertain(provider)) await provider.liberer(cheminCorpus).catch(() => {}) }
   }
   /** Réutilise uniquement le provider déjà acquis par une transaction main. */
   async publierSousVerrou<T>(contenu: string, contenuAvant: string, envoi: (garantir: () => void) => Promise<T>, provider: ProviderPutConditionnel,

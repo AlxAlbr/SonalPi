@@ -6,6 +6,7 @@ import type { DemandeDissociationAnon, ApercuDissociationAnon, BilanDissociation
 import type { DemandeAjoutVarianteAnon, ResultatAjoutVarianteAnon } from '../shared/corpus/variantesAnon'
 import type { DemandeRetraitVarianteAnon, ApercuRetraitVarianteAnon, BilanRetraitVarianteAnon, BilanRetraitVarianteDistant, SuiviRetraitVarianteAnon } from '../shared/corpus/retraitVarianteAnon'
 import type { DemandeRetraitAliasAnon, ApercuRetraitAliasAnon, BilanRetraitAliasAnon } from '../shared/corpus/retraitAliasAnon'
+import type { BlocageRetraitAnon } from '../shared/corpus/lotAnon'
 import type { DemandeSuppressionAnon, ApercuSuppressionAnon, BilanSuppressionAnon, BilanSuppressionDistant, SuiviSuppressionAnon } from '../shared/corpus/suppressionAnon'
 import type { DocumentCorrespondance, CorrectionCorrespondance, ApercuImportCorrespondance, ChoixImportCorrespondance, BilanImportCorrespondance, SuiviImportCorrespondances } from '../shared/corpus/importCorrespondances'
 import type {
@@ -429,20 +430,20 @@ contextBridge.exposeInMainWorld('sonal', {
     suiviImportCorrespondances: (): Promise<SuiviImportCorrespondances | null> => invoquer('corpus:suiviImportCorrespondances'),
     reprendreImportCorrespondances: (operationId: string, confirmee: boolean): Promise<BilanImportCorrespondance> => invoquer('corpus:reprendreImportCorrespondances', operationId, confirmee),
     apercuRetraitVarianteAnon: (demande: DemandeRetraitVarianteAnon): Promise<ApercuRetraitVarianteAnon> => invoquer('corpus:apercuRetraitVarianteAnon', demande),
-    retirerVarianteAnon: (token: string, confirmee: boolean): Promise<BilanRetraitVarianteAnon | BilanRetraitVarianteDistant> => invoquer('corpus:retirerVarianteAnon', token, confirmee),
+    retirerVarianteAnon: (token: string, confirmee: boolean): Promise<BilanRetraitVarianteAnon | BilanRetraitVarianteDistant | BlocageRetraitAnon> => invoquer('corpus:retirerVarianteAnon', token, confirmee),
     suiviRetraitVarianteAnon: (): Promise<SuiviRetraitVarianteAnon | null> => invoquer('corpus:suiviRetraitVarianteAnon'),
     relireSuiviRetraitVarianteAnon: (operationId: string): Promise<BilanRetraitVarianteDistant> => invoquer('corpus:relireSuiviRetraitVarianteAnon', operationId),
     apercuRepriseRetraitVarianteAnon: (operationId: string): Promise<ApercuRetraitVarianteAnon> => invoquer('corpus:apercuRepriseRetraitVarianteAnon', operationId),
     apercuRetraitAliasAnon: (demande: DemandeRetraitAliasAnon): Promise<ApercuRetraitAliasAnon> => invoquer('corpus:apercuRetraitAliasAnon', demande),
     retirerAliasAnon: (token: string, confirmee: boolean): Promise<BilanRetraitAliasAnon> => invoquer('corpus:retirerAliasAnon', token, confirmee),
     apercuSuppressionAnon: (demande: DemandeSuppressionAnon): Promise<ApercuSuppressionAnon> => invoquer('corpus:apercuSuppressionAnon', demande),
-    supprimerRegleAnonPartout: (token: string, confirmee: boolean): Promise<BilanSuppressionAnon | BilanSuppressionDistant> => invoquer('corpus:supprimerRegleAnonPartout', token, confirmee),
+    supprimerRegleAnonPartout: (token: string, confirmee: boolean): Promise<BilanSuppressionAnon | BilanSuppressionDistant | BlocageRetraitAnon> => invoquer('corpus:supprimerRegleAnonPartout', token, confirmee),
     suiviSuppressionAnon: (): Promise<SuiviSuppressionAnon | null> => invoquer('corpus:suiviSuppressionAnon'),
     relireSuiviSuppressionAnon: (operationId: string): Promise<BilanSuppressionDistant> => invoquer('corpus:relireSuiviSuppressionAnon', operationId),
     abandonnerSuppressionAnon: (operationId: string): Promise<void> => invoquer('corpus:abandonnerSuppressionAnon', operationId),
     apercuRepriseSuppressionAnon: (operationId: string): Promise<ApercuSuppressionAnon> => invoquer('corpus:apercuRepriseSuppressionAnon', operationId),
     apercuDissociationAnon: (demande: DemandeDissociationAnon): Promise<ApercuDissociationAnon> => invoquer('corpus:apercuDissociationAnon', demande),
-    dissocierRegleAnon: (token: string, confirmee: boolean): Promise<BilanDissociationAnon | BilanDissociationDistant> => invoquer('corpus:dissocierRegleAnon', token, confirmee),
+    dissocierRegleAnon: (token: string, confirmee: boolean): Promise<BilanDissociationAnon | BilanDissociationDistant | BlocageRetraitAnon> => invoquer('corpus:dissocierRegleAnon', token, confirmee),
     suiviDissociationAnon: (): Promise<SuiviDissociationAnon | null> => invoquer('corpus:suiviDissociationAnon'),
     relireSuiviDissociationAnon: (operationId: string): Promise<BilanDissociationDistant> => invoquer('corpus:relireSuiviDissociationAnon', operationId),
     apercuRepriseDissociationAnon: (operationId: string): Promise<ApercuDissociationAnon> => invoquer('corpus:apercuRepriseDissociationAnon', operationId),

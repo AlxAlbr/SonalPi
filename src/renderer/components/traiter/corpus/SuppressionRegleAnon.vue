@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { RegleAnon } from '../../../../shared/format'
+import BlocageRetrait from './BlocageRetraitAnon.vue'
+import type { BlocageRetraitAnon } from '../../../../shared/corpus/lotAnon'
 import type { ApercuSuppressionAnon, BilanSuppressionAnon, BilanSuppressionDistant, SuiviSuppressionAnon } from '../../../../shared/corpus/suppressionAnon'
 import { avancement, bilanImpossible, diagnosticAnon, incertitude, indisponible, lectureImpossible, nombre, portee, reveles, suiviAbsent } from '../../../messagesPseudonymisation'
 import EntretiensDifferesAnon from './EntretiensDifferesAnon.vue'
@@ -15,7 +17,9 @@ const suivi = ref(props.suivi ?? null), incertain = ref(props.suivi?.statut === 
 const erreur = ref(''), etape = ref(''), perime = ref(false)
 const distant = computed(() => props.fournisseur === 'gitlab' || props.fournisseur === 'webdav')
 const bloquee = computed(() => perime.value || !props.disponible || enCours.value || incertain.value || suivi.value?.regleRetiree || suivi.value?.miroirIncomplet)
-const autorisee = computed(() => !bloquee.value && apercu.value?.faisable && apercu.value.applicationDisponible)
+const blocage = ref<BlocageRetraitAnon | null>(null)
+const autorisee = computed(() => !bloquee.value && !blocage.value && apercu.value?.faisable && apercu.value.applicationDisponible)
+const confirmationSimple = computed(() => apercu.value?.lecture === 'webdav' && !suivi.value && autorisee.value)
 let generation = 0
 watch(() => [props.contexte, props.disponible, props.fournisseur, JSON.stringify(props.regle)], () => {
   generation++; perime.value = true; apercu.value = null; confirme.value = false
@@ -23,7 +27,7 @@ watch(() => [props.contexte, props.disponible, props.fournisseur, JSON.stringify
 onUnmounted(() => { generation++ })
 function fermer() { if (!enCours.value) emit('fermer') }
 function commencer(action: string) {
-  apercu.value = null; confirme.value = false; erreur.value = ''; etape.value = action; activite(true)
+  apercu.value = null; blocage.value = null; confirme.value = false; erreur.value = ''; etape.value = action; activite(true)
   return ++generation
 }
 async function preparer() {
@@ -33,7 +37,10 @@ async function preparer() {
     const a = suivi.value
       ? await window.sonal.corpus.apercuRepriseSuppressionAnon(suivi.value.operationId)
       : await window.sonal.corpus.apercuSuppressionAnon({ regleId: props.regle.id })
-    if (g === generation) apercu.value = a
+    if (g === generation) {
+      apercu.value = a
+      blocage.value = a.blocage ?? null
+    }
   } catch { if (g === generation) erreur.value = bilanImpossible }
   finally { if (boite.value) activite(false) }
 }
@@ -45,12 +52,14 @@ function resultat(bilan: BilanSuppressionAnon | BilanSuppressionDistant) {
   } else emit('termine', bilan)
 }
 async function appliquer() {
-  if (!autorisee.value || !apercu.value || !confirme.value) return
+  if (!autorisee.value || !apercu.value || (!confirmationSimple.value && !confirme.value)) return
   const token = apercu.value.token
   const g = commencer('Suppression en cours')
   try {
     const bilan = await window.sonal.corpus.supprimerRegleAnonPartout(token, true)
-    if (g === generation) resultat(bilan)
+    if (g !== generation) return
+    if ('statut' in bilan && bilan.statut === 'bloque') blocage.value = bilan
+    else resultat(bilan)
   } catch {
     if (g !== generation) return
     incertain.value = true
@@ -75,10 +84,16 @@ onMounted(() => { if (!suivi.value) void preparer() })
 <template>
   <div class="voile" @click.self="fermer">
     <div ref="boite" v-dialogue-anon class="dialogue" role="dialog" aria-modal="true" aria-labelledby="titre-suppression-anon" :aria-busy="enCours" @keydown.esc.stop.prevent="fermer">
-      <header><h2 id="titre-suppression-anon">{{ suivi && !apercu ? 'Suppression à terminer' : `Supprimer la règle « ${regle.entite.join(' / ')} → ${regle.pseudos.join(' / ')} » partout ?` }}</h2>
-        <button :disabled="enCours" @click="fermer">{{ suivi || incertain ? 'Fermer' : 'Annuler' }}</button></header>
+      <header><h2 id="titre-suppression-anon">{{ blocage ? 'Suppression impossible' : suivi && !apercu ? 'Suppression à terminer' : `Supprimer la règle « ${regle.entite.join(' / ')} → ${regle.pseudos.join(' / ')} » partout ?` }}</h2>
+        <button :disabled="enCours" @click="fermer">{{ blocage || suivi || incertain ? 'Fermer' : 'Annuler' }}</button></header>
       <p v-if="perime" role="alert">Le corpus a changé. Fermez cette fenêtre et vérifiez le nouveau bilan.</p>
       <p v-else-if="enCours" role="status">{{ etape }}…</p>
+      <BlocageRetrait v-else-if="blocage" :blocage="blocage" suppression @verifier="preparer" />
+      <template v-else-if="confirmationSimple && apercu">
+        <p v-if="apercu.bilan.annotations">Les pseudonymisations et exceptions liées seront supprimées. <strong>Les noms d’origine pourront redevenir visibles.</strong></p>
+        <p v-else>Cette règle n’est utilisée dans aucun entretien.</p>
+        <button class="danger" @click="appliquer">Supprimer partout</button>
+      </template>
       <template v-else-if="apercu">
         <template v-if="apercu.bilan.annotations">
           <p><strong>{{ portee(apercu.bilan.annotations, apercu.bilan.entretiens, apercu.bilan.exceptions) }}</strong></p>

@@ -17,7 +17,7 @@ async function monter(configurer?: (api: ReturnType<typeof apiDe>, apercu: Aperc
   Object.defineProperty(window, 'sonal', { value: { corpus: api }, configurable: true })
   const demande = ref(f.demande), disponible = ref(disponibleAvant), contexte = ref(1), termine = vi.fn(), fermer = vi.fn(), activite = vi.fn()
   const host = document.createElement('div'); document.body.append(host)
-  const app = createApp({ render: () => h(RetraitVarianteAnon, { demande: demande.value, disponible: disponible.value, contexte: contexte.value, onTermine: termine, onFermer: fermer, onActivite: activite }) })
+  const app = createApp({ render: () => h(RetraitVarianteAnon, { demande: demande.value, disponible: disponible.value, fournisseur: apercu.lecture, contexte: contexte.value, onTermine: termine, onFermer: fermer, onActivite: activite }) })
   apps.push(app); app.mount(host); await rendu()
   return { f, apercu, api, app, demande, disponible, contexte, termine, fermer, activite }
 }
@@ -35,6 +35,20 @@ test('bilan automatique, remplacement explicite, exceptions en clair et consente
   expect(bouton(action).disabled).toBe(true); expect(b.api.retirerVarianteAnon).not.toHaveBeenCalled()
   await confirmer(); bouton(action).click(); await rendu()
   expect(b.api.retirerVarianteAnon).toHaveBeenCalledExactlyOnceWith('prive', true); expect(b.termine).toHaveBeenCalledExactlyOnceWith(b.apercu.bilan)
+})
+test('Nextcloud : la vérification d’une cible indisponible ne confirme pas le remplacement', async () => {
+  const b = await monter((api, a) => {
+    a.lecture = 'webdav'
+    api.apercuRetraitVarianteAnon.mockResolvedValueOnce({ ...a, applicationDisponible: false,
+      blocage: { statut: 'bloque', occupes: [{ titre: 'Retour', utilisateur: 'Alice' }] } })
+  })
+  expect(document.body.textContent).toContain('Retour — Alice')
+  expect(document.body.textContent).not.toContain('6 passages')
+  expect(bouton(action)).toBeUndefined()
+  bouton('Vérifier à nouveau').click(); await rendu()
+  expect(document.body.textContent).toContain('son remplacement par « Rebecca »')
+  expect(bouton(action).disabled).toBe(true)
+  expect(b.api.retirerVarianteAnon).not.toHaveBeenCalled(); expect(b.termine).not.toHaveBeenCalled()
 })
 test('annulation sans écriture et restitution du focus', async () => {
   const avant = document.createElement('button'); document.body.append(avant); avant.focus()

@@ -234,6 +234,47 @@ ses variantes et la barrière : aucun retrait tant que l’absence d’usage n�
 Les lectures sous le droit de chaque cible, la confirmation après envoi et les inventaires
 de reprise restent indépendants de cette optimisation. Le cache ne prouve jamais le succès d’un envoi.
 
+**Supprimer partout, dissocier et retirer une variante.** Sur WebDAV, les deux
+premiers gestes ciblent tous les entretiens ayant un lien publié à la règle. Le
+[retrait de variante](../../../../src/main/distant/retraitsVarianteAnonWebDAV.ts)
+ne cible que le choix retiré, y compris dans une exception. La variante conservée
+seule ne suffit pas. Pour une nouvelle opération, l’aperçu observe les seules cibles et ne délivre pas d’accord utilisable si l’une est occupée. À partir de
+trois cibles, le dossier fournit les détenteurs natifs ou la liste des réservations
+coopératives dont il faut lire le contenu. Si cette consultation échoue, chaque
+cible est interrogée séparément. Une absence dans la liste ne vaut jamais autorisation.
+Après confirmation, les trois services réservent le catalogue puis
+[les cibles par identifiant](../../../../src/main/distant/ciblesRetraitWebDAV.ts).
+La [suppression](../../../../src/main/distant/suppressionsAnonWebDAV.ts) et la
+[dissociation](../../../../src/main/distant/dissociationsAnonWebDAV.ts) gardent le catalogue
+entre étapes. Le retrait de variante le rend et le reprend à chaque étape.
+Une édition locale, récupérable ou distante suffit à refuser le démarrage. Le refus
+`bloque` nomme les entretiens indisponibles et les titulaires connus, sans modification,
+barrière ni lot partiel. Une restitution non confirmée est signalée séparément.
+
+L’inventaire et les données consenties sont revérifiés avant engagement. La lecture
+de chaque cible faite à cette étape, sous réservation, sert de référence pour la
+comparaison des octets et de la version juste avant son envoi. Ni l’aperçu ni la
+copie de travail ne la remplacent. Avec la confirmation et l’inventaire final,
+cela représente quatre téléchargements par cible. Les droits sont contrôlés
+avant engagement puis juste avant l’envoi concerné, après inscription au journal,
+sans contrôle réseau supplémentaire au début de chaque étape de lecture. Les droits
+encore nécessaires sont renouvelés à l’approche de leur échéance. Chaque cible est
+rendue après son traitement, sauf envoi à vérifier. En natif, la date du droit et le
+compte sont contrôlés, mais le serveur ne distingue pas deux postes du même compte.
+En coopératif, `verifierDetention` compare compte, poste, session, date de prise et nature
+avec l’écriture du fournisseur, pas avec un badge ou une autre observation.
+Un arrêt avant la création du lot peut laisser plusieurs réservations sans aucun
+retrait engagé. En coopératif, le même compte sur le poste d’origine peut alors
+préparer à nouveau le même type de retrait. L’aperçu n’écrit rien. Après nouvel
+accord, le [fournisseur](../../../../src/main/verrous/providerPutConditionnel.ts)
+relit chaque réservation abandonnée, contrôle sa signature puis la remplace sous
+condition. Ce parcours ne reprend pas une édition individuelle. En natif, une
+réservation persistante continue de bloquer la cible, même pour le même compte.
+
+Après interruption d’un retrait déjà engagé, la reprise conserve le bilan des
+acquis, le consentement pour la suite et les protections antérieures. L’acquisition
+préalable ne garantit pas une transaction atomique en cas d’incident.
+
 **Retrait d’alias.** L’aperçu passe par `CorrespondancesWebDAV`. La publication
 passe par les corrections de locuteurs, pas par le protocole de retrait de variante.
 L’empreinte porte sur le corpus et toutes les données publiées. Toute divergence

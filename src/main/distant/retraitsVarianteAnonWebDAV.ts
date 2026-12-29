@@ -3,17 +3,14 @@ import { decoderCorpusAnon, decoderEntretienAnon, lireInventaireRetraitWebDAV, l
   type InstantaneAnonWebDAV as Instantane, type ModeInventaire } from './inventaireAnonWebDAV'
 import type { SourceBilanWebDAV as Lecture } from './bilanAnonWebDAV'
 import { ErreurHttp, type ClientWebDAV } from '../webdav/client'
-import { ProviderFilesLock } from '../verrous/providerFilesLock'
-import type { ContenuVerrou, VerrouProvider } from '../verrous/types'
 import type { CorpusFichier, EntretienFichier } from '../../shared/format'
 import { inventorierRetraitVarianteAnon, preparerRetraitVarianteAnon, type ApercuRetraitVarianteAnon, type BilanRetraitVarianteDistant, type DemandeRetraitVarianteAnon, type SuiviRetraitVarianteAnon } from '../../shared/corpus/retraitVarianteAnon'
 import { lireBarriereRetraitVarianteAnon } from '../../shared/corpus/barriereRetraitVarianteAnon'
 import { verifierBarriereDissociationWebDAV } from '../../shared/corpus/barriereDissociationWebDAV'
 import { JournalRetraitVarianteAnonWebDAV, barriereRetraitVarianteWebDAV, egauxRetraitVarianteWebDAV as egaux, type LotRetraitVarianteWebDAV, type EnvoiRetraitVarianteWebDAV } from './journalRetraitVarianteAnonWebDAV'
 import { empreinteCorrespondance } from '../tablesCorrespondance'
-import { messageRefusOperation } from './messagesVerrou'
+import { ReservationsRegleWebDAV, RefusRetraitWebDAV, type DroitRetrait as Verrou } from './ciblesRetraitWebDAV'
 
-type Verrou = { provider: VerrouProvider; chemin: string; echeance?: number; preuve?: ContenuVerrou }
 export type EtapeRetraitVarianteWebDAV = 'preparation' | 'application' | 'suivi'
 interface Dependances {
   client: ClientWebDAV; dirLocal: string; utilisateur: () => string; sessionsLocales: () => string[]
@@ -24,20 +21,19 @@ interface Dependances {
   verifierContexte?: (etape: EtapeRetraitVarianteWebDAV) => void
 }
 const sources = (s: Instantane) => s.entretiens.map((e) => ({ id: e.id, titre: e.titre, data: e.data }))
-const memeDroit = (a: ContenuVerrou | undefined, b: ContenuVerrou | null) => !!a && !!b
-  && a.userId === b.userId && a.machineId === b.machineId && a.sessionId === b.sessionId && a.acquiredAt === b.acquiredAt
 
 /** Remplace les seuls choix liés consentis ; les non-cibles et les états restent intacts. */
 export class RetraitsVarianteAnonWebDAV {
   private readonly journal: JournalRetraitVarianteAnonWebDAV
   private readonly destination: string
-  private readonly retenus = new Map<string, Verrou>()
-  private readonly cache = new Map<string, { expire: number; instantane: Instantane; plan: ReturnType<typeof preparerRetraitVarianteAnon>; reprise?: string }>()
+  private readonly cibles: ReservationsRegleWebDAV
+  private readonly cache = new Map<string, { expire: number; corpus: CorpusFichier; etagCorpus: string; plan: ReturnType<typeof preparerRetraitVarianteAnon>; reprise?: string }>()
   private enCours = false
   private miroirIncomplet = false
   private durabiliteIncertaine = false
   private finEnAttente?: BilanRetraitVarianteDistant
   constructor(private readonly deps: Dependances) {
+    this.cibles = new ReservationsRegleWebDAV(deps, () => this.durabiliteIncertaine || this.journal.envoiEnCours(), 'par-etape')
     this.destination = empreinteCorrespondance(deps.client.config.baseUrl.replace(/\/+$/, ''))
     this.journal = new JournalRetraitVarianteAnonWebDAV(deps.dirLocal, this.destination)
     this.miroirIncomplet = this.journal.lire()?.miroirComplet === false
@@ -56,7 +52,7 @@ export class RetraitsVarianteAnonWebDAV {
   viderApercus() { this.cache.clear() }
   ciblesApercu(token: string): string[] {
     const p = this.cache.get(token)
-    if (!p || p.expire <= this.maintenant()) throw new Error('Le bilan de retrait a expiré. Recalculez-le.')
+    if (!p || p.expire <= this.maintenant()) throw new RefusRetraitWebDAV('Le bilan de retrait a expiré. Recalculez-le.')
     return p.plan.entretiens.map((e) => e.id)
   }
   cibleProtegee(id: string) {
@@ -85,7 +81,14 @@ export class RetraitsVarianteAnonWebDAV {
     try {
       const s = await this.lireInventaire('apercu')
       if (s.corpus.retraitVarianteAnon !== undefined || s.corpus.suppressionAnon !== undefined || s.corpus.dissociationAnon !== undefined) throw new Error('Une opération publiée est déjà engagée.')
-      return this.memoriser(s, demande)
+      const apercu = this.memoriser(s, demande)
+      const occupes = await this.cibles.verifier(s.corpus, this.ciblesApercu(apercu.token))
+      if (occupes.length) {
+        this.oublierApercu(apercu.token)
+        apercu.applicationDisponible = false
+        apercu.blocage = { statut: 'bloque', occupes }
+      }
+      return apercu
     } finally { this.enCours = false }
   }
   async preparerReprise(operationId: string): Promise<ApercuRetraitVarianteAnon> {
@@ -110,30 +113,40 @@ export class RetraitsVarianteAnonWebDAV {
     if (Buffer.byteLength(JSON.stringify(apercu)) > 8 * 1024 * 1024) throw new Error('Le bilan de retrait dépasse 8 Mio.')
     for (const [t, p] of this.cache) if (p.expire <= this.maintenant()) this.cache.delete(t)
     while (this.cache.size >= 3) this.cache.delete(this.cache.keys().next().value!)
-    this.cache.set(token, { expire: this.maintenant() + 300_000, instantane: structuredClone(s), plan, reprise })
+    this.cache.set(token, { expire: this.maintenant() + 300_000, corpus: s.corpus, etagCorpus: s.sourceCorpus.etag, plan, reprise })
     return apercu
   }
   async appliquer(token: string, confirmee: boolean): Promise<BilanRetraitVarianteDistant> {
     const p = this.cache.get(token); this.cache.delete(token)
-    if (!p || p.expire <= this.maintenant()) throw new Error('Le bilan de retrait a expiré. Recalculez-le.')
+    if (!p || p.expire <= this.maintenant()) throw new RefusRetraitWebDAV('Le bilan de retrait a expiré. Recalculez-le.')
     if (confirmee !== true) throw new Error('Confirmez explicitement le remplacement des choix liés et le retrait de la variante.')
     this.exigerLibre(); this.verifierContexte('application')
     let j = p.reprise ? this.exigerLot(p.reprise) : null
     if (j?.envoi) throw new Error('La publication reste indéterminée. Aucun rejeu autorisé.')
     if (!j && this.lireSuivi()) throw new Error('Un retrait de variante reste à reprendre.')
-    this.enCours = true
+    let refus: RefusRetraitWebDAV | undefined
+    this.enCours = true; this.cibles.commencer()
     try {
       const ids = new Set(p.plan.entretiens.map(e => e.id))
       const mode = p.reprise ? 'reprise' : { cibles: ids }
-      await this.avecVerrous([], async (maintenir, garantir) => {
+      let sourcesReservees: Map<string, Lecture> | undefined
+      await this.cibles.avecVerrous([], async (maintenir, garantir) => {
+        if (!j?.barriereConfirmee) await this.cibles.reserver(p.corpus, [...ids])
         const frais = await this.lireInventaire(mode, maintenir)
         this.verifierContexte('application')
         if (p.expire <= this.maintenant()) throw new Error('Le bilan de retrait a expiré. Recalculez-le.')
-        if (!egaux(frais.corpus, p.instantane.corpus) || frais.sourceCorpus.etag !== p.instantane.sourceCorpus.etag) throw new Error('Le corpus a changé depuis le bilan. Recalculez le retrait.')
+        if (!egaux(frais.corpus, p.corpus) || frais.sourceCorpus.etag !== p.etagCorpus) throw new Error('Le corpus a changé depuis le bilan. Recalculez le retrait.')
         if (j) { this.verifierCorpus(j, frais.corpus); this.verifierAcquis(j, frais) }
         const controle = inventorierRetraitVarianteAnon(this.corpusDePreparation(frais.corpus), sources(frais), p.plan.inventaire.demande)
         if (!controle.faisable) throw new Error('L’inventaire publié présente des obstacles. Aucun remplacement autorisé.')
         if (controle.entretiens.some((e) => e.annotations && !ids.has(e.id))) throw new Error('De nouveaux usages exigent un nouveau bilan et consentement.')
+        if (!j?.barriereConfirmee) {
+          const lectures = await this.cibles.verifierAccord(frais, p.plan.entretiens, p.expire)
+          if (!p.reprise) sourcesReservees = lectures
+          await garantir(true)
+          this.verifierContexte('application')
+          if (p.expire <= this.maintenant()) throw new Error('Le bilan de retrait a expiré. Recalculez-le.')
+        }
         if (!j) j = { version: 1, destination: this.destination, operationId: `retrait-variante-${randomUUID()}`, demande: structuredClone(p.plan.inventaire.demande),
           corpusAvant: this.corpusDePreparation(frais.corpus), barriereConfirmee: false, varianteRetiree: false, miroirComplet: true, cibles: [], nouvellesCibles: [] }
         for (const c of j.cibles.filter((c) => c.etat === 'a-faire' && !ids.has(c.id))) c.etat = 'retire'
@@ -157,13 +170,13 @@ export class RetraitsVarianteAnonWebDAV {
       for (const c of j!.cibles.filter((c) => c.etat === 'a-faire')) {
         this.verifierContexte('application')
         try {
-          await this.avecVerrous([c.id], async (maintenir, garantir) => {
-            await maintenir()
+          await this.cibles.avecVerrous([c.id], async (_, garantir) => {
             const corpusSource = await this.lire('corpus.crp'), corpus = this.corpus(corpusSource.contenu)
             this.verifierCorpus(j!, corpus)
             if (!Object.hasOwn(corpus.membership, c.id)) throw new Error('La cible ne fait plus partie du corpus. Recalculez la reprise.')
-            const source = await this.lire(`entretiens/${c.id}.json`)
-            if (!egaux(this.entretien(source.contenu), JSON.parse(c.avant))) throw new Error('La cible a changé. Recalculez la reprise, aucun écrasement autorisé.')
+            const reservee = sourcesReservees?.get(c.id)
+            const source = reservee ?? await this.lire(`entretiens/${c.id}.json`)
+            if (!reservee && !egaux(this.entretien(source.contenu), JSON.parse(c.avant))) throw new Error('La cible a changé. Recalculez la reprise, aucun écrasement autorisé.')
             const apres = JSON.parse(c.apres) as EntretienFichier
             apres.lastModified = new Date(this.maintenant()).toISOString()
             verifierBarriereDissociationWebDAV(corpus, apres, c.id)
@@ -175,7 +188,7 @@ export class RetraitsVarianteAnonWebDAV {
           c.motif = 'Cible tenue, modifiée, indisponible ou droit perdu. Recalculez la reprise.'; this.journal.ecrire(j!)
         }
       }
-      await this.avecVerrous([], async (maintenir, garantir) => {
+      await this.cibles.avecVerrous([], async (maintenir, garantir) => {
         const final = await this.lireInventaire(mode, maintenir)
         this.verifierCorpus(j!, final.corpus); this.verifierAcquis(j!, final)
         const controle = inventorierRetraitVarianteAnon(this.corpusDePreparation(final.corpus), sources(final), j!.demande)
@@ -190,6 +203,10 @@ export class RetraitsVarianteAnonWebDAV {
       })
       return this.bilan(j!)
     } catch (e) {
+      if (!j && !p.reprise) {
+        refus = e instanceof RefusRetraitWebDAV ? e : new RefusRetraitWebDAV(e instanceof Error ? e.message : 'Retrait impossible.')
+        throw refus
+      }
       if (!j) throw e
       // Ne pas rétrograder une confirmation dont le fsync a pu réussir avant l’erreur.
       if (this.durabiliteIncertaine) return this.bilan(this.journal.lire()!)
@@ -199,7 +216,9 @@ export class RetraitsVarianteAnonWebDAV {
       this.journal.ecrire(j)
       if (j.envoi?.phase === 'retrait') this.finEnAttente = this.bilan(j)
       return this.bilan(j)
-    } finally { this.enCours = false }
+    } finally {
+      try { await this.cibles.terminer(refus) } finally { this.enCours = false }
+    }
   }
   async relireSuivi(operationId: string): Promise<BilanRetraitVarianteDistant> {
     if (this.enCours) throw new Error('Attendez la fin du retrait avant de relire son suivi.')
@@ -209,7 +228,7 @@ export class RetraitsVarianteAnonWebDAV {
     try {
       // Une autre instance a pu reconnaître le dernier envoi, sans pouvoir rendre nos droits.
       if (!j && this.journal.operationCloturee === operationId && this.finEnAttente?.operationId === operationId) {
-        await this.rendreRetenus()
+        await this.cibles.rendreRetenus()
         const bilan = this.finEnAttente; this.finEnAttente = undefined
         delete bilan.motif
         return { ...bilan, statut: 'termine', varianteRetiree: true }
@@ -227,18 +246,15 @@ export class RetraitsVarianteAnonWebDAV {
         j.miroirComplet = true; delete j.motif; this.journal.ecrire(j)
         this.miroirIncomplet = false; this.durabiliteIncertaine = false
       }
-      await this.rendreRetenus()
+      await this.cibles.rendreRetenus()
       this.finEnAttente = undefined
       return this.bilan(j)
     } finally { this.enCours = false }
   }
-  private async rendreRetenus() {
-    for (const [chemin, droit] of this.retenus) { await this.rendreDroit(droit); this.retenus.delete(chemin) }
-  }
   private installerActuels(j: LotRetraitVarianteWebDAV, s: Instantane) {
     try {
       this.deps.miroir('corpus.crp', s.sourceCorpus.contenu, s.sourceCorpus.etag)
-      for (const c of j.cibles.filter((c) => c.etat === 'confirme' && Object.hasOwn(s.corpus.membership, c.id) && !this.sessionPresente(c.id))) {
+      for (const c of j.cibles.filter((c) => c.etat === 'confirme' && Object.hasOwn(s.corpus.membership, c.id) && !this.cibles.sessionPresente(c.id))) {
         const source = s.entretiens.find((e) => e.id === c.id)?.source
         if (!source) throw new Error()
         this.deps.miroir(`entretiens/${c.id}.json`, source.contenu, source.etag)
@@ -265,7 +281,7 @@ export class RetraitsVarianteAnonWebDAV {
     if (!j || j.operationId !== id || j.varianteRetiree) throw new Error('Retrait absent ou terminé.')
     return j
   }
-  private async publier(j: LotRetraitVarianteWebDAV, envoi: EnvoiRetraitVarianteWebDAV, garantir: () => Promise<void>, corpusSource?: Lecture) {
+  private async publier(j: LotRetraitVarianteWebDAV, envoi: EnvoiRetraitVarianteWebDAV, garantir: (relire?: boolean) => Promise<void>, corpusSource?: Lecture) {
     const frais = await this.lire(envoi.chemin)
     if (frais.etag !== envoi.etagAvant || frais.contenu !== envoi.avant) throw new Error('La source a changé avant publication. Aucun écrasement autorisé.')
     await garantir(); j.envoi = envoi; this.journal.ecrire(j)
@@ -274,7 +290,7 @@ export class RetraitsVarianteAnonWebDAV {
         const corpus = await this.lire('corpus.crp')
         if (corpus.etag !== corpusSource.etag || corpus.contenu !== corpusSource.contenu) throw new Error('Le corpus a changé avant le PUT de la cible.')
       }
-      await garantir(); this.verifierContexte('application')
+      await garantir(true); this.verifierContexte('application')
     } catch (e) { delete j.envoi; this.journal.ecrire(j); throw e }
     let acceptee = false
     try { await this.deps.client.putTexte(envoi.chemin, envoi.apres, { ifMatch: envoi.etagAvant }); acceptee = true }
@@ -303,84 +319,6 @@ export class RetraitsVarianteAnonWebDAV {
     delete j.envoi; j.miroirComplet = false
     this.miroirIncomplet = true
     try { this.journal.ecrire(j) } catch (e) { this.durabiliteIncertaine = true; throw e }
-  }
-  private sessionPresente(id: string) { return this.deps.sessionsLocales().some((s) => s === id || s === `entretiens/${id}.json` || s.endsWith(`:${id}`)) }
-  private exigerSansSession(ids: string[]) { if (ids.some((id) => this.sessionPresente(id))) throw new Error('Fermez la session locale ou récupérable de cette cible puis recalculez la reprise.') }
-  private async preuveDroit(v: Verrou): Promise<ContenuVerrou | null> {
-    if (!(v.provider instanceof ProviderFilesLock)) return v.provider.etat(v.chemin)
-    const natif = await this.deps.client.etatVerrouNatif(v.chemin)
-    if (!natif) return null
-    if (!natif.owner || natif.owner !== this.deps.utilisateur() || !Number.isSafeInteger(natif.time) || natif.time! <= 0
-      || natif.timeout !== null && (!Number.isSafeInteger(natif.timeout) || natif.timeout < 0)) {
-      throw new Error('Le propriétaire ou la génération du droit natif ne peut pas être prouvé.')
-    }
-    const date = new Date(natif.time! * 1000).toISOString()
-    // Un droit natif sans expiration annoncée reste borné à une heure côté application.
-    const preuve = { userId: natif.owner, machineId: '', sessionId: '', acquiredAt: date, refreshedAt: date,
-      ttl: natif.timeout && natif.timeout > 0 ? natif.timeout : 3600 }
-    this.bornerEcheance(v, preuve)
-    return preuve
-  }
-  private bornerEcheance(v: Verrou, preuve: ContenuVerrou) {
-    if (v.provider instanceof ProviderFilesLock) {
-      const limite = Date.parse(preuve.refreshedAt) + preuve.ttl * 1000
-      if (!Number.isFinite(limite) || preuve.ttl <= 0) throw new Error('L’échéance du droit natif ne peut pas être prouvée.')
-      v.echeance = Math.min(v.echeance!, limite)
-    }
-  }
-  private async rendreDroit(v: Verrou) {
-    if (this.maintenant() >= (v.echeance ?? 0)) return
-    try {
-      const preuve = await this.preuveDroit(v)
-      if (this.maintenant() < (v.echeance ?? 0) && memeDroit(v.preuve, preuve)) await v.provider.liberer(v.chemin)
-    } catch { /* Un droit dont la provenance est incertaine reste sur le serveur. */ }
-  }
-  private async avecVerrous<T>(ids: string[], action: (maintenir: () => Promise<void>, garantir: () => Promise<void>) => Promise<T>): Promise<T> {
-    this.exigerSansSession(ids)
-    const verrous: Verrou[] = []
-    try {
-      for (const demande of [this.deps.verrouCorpus(), ...ids.map((id) => this.deps.verrouEntretien(id))]) {
-        this.exigerSansSession(ids)
-        const v = this.retenus.get(demande.chemin) ?? demande
-        if (!this.retenus.has(v.chemin)) {
-          const debut = this.maintenant(), acquisition = await v.provider.acquerir(v.chemin)
-          if (!acquisition.ok) throw new Error(messageRefusOperation(v.chemin, acquisition.tenuPar, this.deps.machineId?.()))
-          v.echeance = debut + acquisition.dureeGarantieMs
-          verrous.push(v)
-          const preuve = await this.preuveDroit(v)
-          if (!preuve) throw new Error('Le droit acquis ne peut pas être vérifié.')
-          v.preuve = preuve
-        } else verrous.push(v)
-      }
-      const maintenir = async (verifier = false) => {
-        this.exigerSansSession(ids)
-        for (const v of verrous) {
-          if (this.maintenant() >= (v.echeance ?? 0)) throw new Error('Le droit du retrait a expiré. Aucun renouvellement forcé.')
-          // Pendant l’inventaire, renouveler seulement quand l’échéance approche.
-          if (!verifier && this.maintenant() + 120_000 < (v.echeance ?? 0)) continue
-          const actuelAvant = await this.preuveDroit(v)
-          if (this.maintenant() >= (v.echeance ?? 0) || !memeDroit(v.preuve, actuelAvant)) throw new Error('Le droit du retrait a expiré ou changé. Aucun renouvellement forcé.')
-          if (this.maintenant() + 120_000 < (v.echeance ?? 0)) continue
-          const debut = this.maintenant(), preuve = await v.provider.battre(v.chemin)
-          if (!preuve.ok) throw new Error('Le droit du retrait a été perdu.')
-          v.echeance = debut + preuve.dureeGarantieMs
-          const actuel = await this.preuveDroit(v)
-          if (!actuel || actuel.userId !== v.preuve!.userId || actuel.machineId !== v.preuve!.machineId || actuel.sessionId !== v.preuve!.sessionId) throw new Error('Le propriétaire du droit a changé.')
-          v.preuve = actuel
-        }
-      }
-      const garantir = async () => {
-        await maintenir(true)
-        if (verrous.some((v) => this.maintenant() + 60_000 >= (v.echeance ?? 0))) throw new Error('Un droit va expirer ; aucun PUT envoyé.')
-      }
-      await garantir(); return await action(maintenir, garantir)
-    } finally {
-      const incertain = this.durabiliteIncertaine || this.journal.envoiEnCours()
-      for (const v of verrous.reverse()) {
-        if (incertain) this.retenus.set(v.chemin, v)
-        else { this.retenus.delete(v.chemin); await this.rendreDroit(v) }
-      }
-    }
   }
   private lireInventaire(mode: ModeInventaire = 'reprise', maintenir?: () => Promise<void>) {
     return lireInventaireRetraitWebDAV(this.deps.client, 'retrait', mode, maintenir)

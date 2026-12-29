@@ -69,6 +69,21 @@ un ETag distinct. La base est relue après la prise, avant de rendre l’éditeu
 modifiable. Une tentative interrompue ne rend jamais l’ancien miroir publiable.
 Une suppression bloquée reste à redemander séparément.
 
+**Deux éditions sur deux postes.** La [garde de publication](../../../src/main/distant/gardePublicationWebDAV.ts)
+reste exclusive pendant l’envoi. Une édition ordinaire peut attendre une autre garde
+courte d’un poste identifié. Trois pauses maximales (120, 300, 650 ms, plus 0 à 50 %
+de décalage) et deux secondes pour commencer les nouvelles demandes après le refus.
+Les requêtes engagées gardent leurs propres délais. Seule une restitution explicite
+autorise une tentative de prise sous la version lue. Une opération longue, une
+réservation absente ou un changement de titulaire ne permettent pas cette prise.
+
+Après acquisition tardive, la [session](../../../src/main/distant/sessions.ts) vérifie à nouveau
+son droit, puis compare le fichier distant à sa dernière base confirmée. En natif,
+le propriétaire doit être connu et correspondre au compte. La garde contrôle ensuite
+les définitions et les retraits en cours comme pour une prise immédiate. La révision
+capturée ne change pas. Une saisie ultérieure reste à publier. Ni les transactions
+sur entretiens fermés ni la reprise d’une édition interrompue n’utilisent cette attente.
+
 **Arrêt pendant une publication.** Pour une édition coopérative ordinaire,
 le [journal](../../../src/main/distant/journalGardePublicationWebDAV.ts) de [GardePublicationWebDAV](../../../src/main/distant/gardePublicationWebDAV.ts)
 conserve son nom historique `.publication-pseudos-webdav.json` et mémorise les identifiants
@@ -106,6 +121,13 @@ Ce n’est pas une transaction multi-fichiers atomique fournie par WebDAV.
 `CorbeilleWebDAV` distingue déplacement confirmé, fichier absent et résultat incertain.
 La transaction conserve la décision de modifier le miroir et libère la réservation
 native au nouvel emplacement uniquement si le déplacement est confirmé.
+
+À l’ouverture, [`reconcilierFichiersOrphelins`](../../../src/main/distant/transactions.ts)
+rafraîchit le catalogue et inspecte le dossier des entretiens sans le réserver.
+Sans candidat, aucune écriture de réservation ni création de corbeille. Si un
+fichier paraît orphelin, le catalogue et le dossier sont relus sous réservation
+avant de demander les droits sur les fichiers concernés. L’inventaire initial
+n’autorise jamais un déplacement. Un retrait en cours reporte l’archivage.
 
 `reservationsPour` crée une identité par réservation des opérations longues.
 `autreOperationEnSuspens` vérifie les services dans l’ordre et exclut le suivi du

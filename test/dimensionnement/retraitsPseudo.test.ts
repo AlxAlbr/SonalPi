@@ -15,8 +15,9 @@ const frequent = import.meta.env.MODE === 'dimensionnement-retraits-frequent'
 async function mesurer(geste: GesteRetrait, port?: number) {
   const { ref, ids, regle } = corpusRetrait(200, frequent)
   const dir = mkdtempSync(join(tmpdir(), 'sonal-retrait-'))
-  const compteur = () => ({ requetes: 0, lectures: 0, listes: 0, ecrituresVerrouCorpus: 0, ms: 0 })
+  const compteur = () => ({ requetes: 0, lectures: 0, lecturesCorpus: 0, lecturesDroits: 0, listes: 0, ecrituresVerrouCorpus: 0, ms: 0 })
   const apercu = compteur(), application = compteur(), envois: string[] = []
+  const sansChangement = !port ? compteur() : undefined
   let phase = apercu, confirmation = 0
   const journal = { octets: 0, plans: 0, progressions: 0, premiereCibleMs: 0, octetsAvantPremiereCible: 0 }
   const ecrire = fichiersSuivi.ecrirePrive
@@ -34,6 +35,8 @@ async function mesurer(geste: GesteRetrait, port?: number) {
     }
     phase.requetes++
     if (methode === 'GET' && chemin.startsWith('entretiens/')) phase.lectures++
+    if (methode === 'GET' && chemin === 'corpus.crp') phase.lecturesCorpus++
+    if ((methode === 'GET' && chemin.startsWith('verrous/')) || (methode === 'PROPFIND' && (chemin === 'verrous' || chemin.startsWith('entretiens/')))) phase.lecturesDroits++
     if (methode === 'PROPFIND' && chemin === 'entretiens') phase.listes++
     if (methode === 'PUT' && chemin === 'verrous/corpus.lock.json') phase.ecrituresVerrouCorpus++
     if (methode === 'PUT' && (chemin === 'corpus.crp' || chemin.startsWith('entretiens/'))) envois.push(chemin)
@@ -44,23 +47,33 @@ async function mesurer(geste: GesteRetrait, port?: number) {
     const { service, preparer } = preparerRetraitWebDAV(geste, regle, client, dir, port === 8080,
       (p, contenu) => { miroir.set(p, contenu) })
     const debut = performance.now()
-    const p = await preparer()
+    let p = await preparer()
+    apercu.ms = Math.round(performance.now() - debut)
+    if (sansChangement) {
+      service.oublierApercu(p.token)
+      phase = sansChangement
+      const suivant = performance.now()
+      p = await preparer()
+      sansChangement.ms = Math.round(performance.now() - suivant)
+      assert.equal(sansChangement.lectures, 0)
+      assert.equal(sansChangement.lecturesDroits, 1)
+    }
     assert.deepEqual(p.entretiens.filter(e => e.annotations).map(e => e.id), ids)
     assert.equal(envois.length, 0)
     phase = application
-    confirmation = performance.now(); apercu.ms = Math.round(confirmation - debut)
+    confirmation = performance.now()
     const bilan = await service.appliquer(p.token, true)
     application.ms = Math.round(performance.now() - confirmation)
     assert.equal(bilan.statut, 'termine', bilan.motif); assert.equal(bilan.entretiens, ids.length)
     assert.equal(service.lireSuivi(), null)
     assert.deepEqual(envois, ['corpus.crp', ...ids.map(id => `entretiens/${id}.json`), 'corpus.crp'])
     assert.equal(miroir.size, ids.length + 1)
-    assert.equal(application.lectures, 5 * ids.length)
+    assert.equal(application.lectures, 4 * ids.length)
     assert.equal(application.listes, 4)
     if (frequent) {
       assert.equal(journal.plans, 1)
       assert.equal(journal.progressions, geste === 'dissociation' ? 306 : 457)
-    } else if (!port) assert.equal(application.ecrituresVerrouCorpus, geste === 'retrait' ? 10 : 22)
+    } else if (!port) assert.equal(application.ecrituresVerrouCorpus, { suppression: 2, retrait: 10, dissociation: 2 }[geste])
     for (const [chemin, avant] of ref.fichiers) {
       const distant = await sonde.getTexte(chemin)
       if (!envois.includes(chemin)) { assert.ok(avant === distant, chemin); continue }
@@ -84,7 +97,7 @@ async function mesurer(geste: GesteRetrait, port?: number) {
     }
     mkdirSync(sortie, { recursive: true })
     const suffixe = frequent ? 'frequent' : port ?? 'simule'
-    writeFileSync(join(sortie, `${geste}-${suffixe}.json`), JSON.stringify({ geste, membres: 200, cibles: ids.length, apercu, application, journal: frequent ? journal : undefined }, null, 2))
+    writeFileSync(join(sortie, `${geste}-${suffixe}.json`), JSON.stringify({ geste, membres: 200, cibles: ids.length, apercu, sansChangement, application, journal: frequent ? journal : undefined }, null, 2))
   } finally {
     if (sondeJournal) sondeJournal.mockRestore()
     rmSync(dir, { recursive: true, force: true })

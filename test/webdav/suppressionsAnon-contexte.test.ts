@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -5,8 +6,6 @@ import { afterEach, describe, expect, test } from 'vitest'
 import { ClientWebDAV, type ImplementationFetch } from '../../src/main/webdav/client'
 import { preparerContexteNextcloud, type ContexteCorpusDistant } from '../../src/main/distant/contexte'
 import { PORTEES_OUVERTES_WEBDAV, gesteAutorise } from '../../src/main/politiqueGestes'
-import { ProviderPutConditionnel } from '../../src/main/verrous/providerPutConditionnel'
-import { ProviderFilesLock } from '../../src/main/verrous/providerFilesLock'
 import { ServeurWebDAVMemoire } from './serveurWebdavMemoire'
 import { fixtureDissociationAnon as fixtureSuppressionAnon } from '../fixtures/dissociationAnon'
 
@@ -51,15 +50,11 @@ async function banc(natif: boolean) {
   if (!PORTEES_OUVERTES_WEBDAV.includes('pseudonymisation-suppression-globale')) PORTEES_OUVERTES_WEBDAV.push('pseudonymisation-suppression-globale')
   const contexte = await ouvrir()
   const preparer = () => contexte.preparerSuppressionAnon(f.demande)
-  const tenir = async (id: string) => {
-    const tiers = serveur.client({ utilisateur: 'olivier', motDePasse: 'pass-oli' })
-    const identite = () => ({ userId: 'olivier', machineId: 'autre', sessionId: 'tiers' })
-    const provider = natif ? new ProviderFilesLock(tiers, identite) : new ProviderPutConditionnel(tiers, identite)
-    const chemin = natif ? `entretiens/${id}.json` : `verrous/${id}.lock.json`
-    expect((await provider.acquerir(chemin)).ok).toBe(true)
-    return () => provider.liberer(chemin)
+  const refuserDeuxiemeEnvoi = () => {
+    pieges.remplacer = async (p, init) => p === 'entretiens/e2.json' && init?.method === 'PUT' ? new Response(null, { status: 412 }) : undefined
+    return () => { pieges.remplacer = async () => undefined }
   }
-  return { f, serveur, client, dirLocal, puts, pieges, contexte, ouvrir, preparer, tenir }
+  return { f, serveur, client, dirLocal, puts, pieges, contexte, ouvrir, preparer, refuserDeuxiemeEnvoi }
 }
 for (const natif of [false, true]) describe(`assemblage suppression WebDAV : ${natif ? 'natif' : 'conditionnel'}`, () => {
   test('clones, consentement, origine et miroir natif ; aucune autorité sur les copies publiques', async () => {
@@ -119,7 +114,7 @@ for (const natif of [false, true]) describe(`assemblage suppression WebDAV : ${n
     await lecture
   })
   test('lot partiel : session non ciblée conservée, mutation incompatible refusée, réouverture et reprise sans écrasement', async () => {
-    const b = await banc(natif), rendre = await b.tenir('e2')
+    const b = await banc(natif), rendre = b.refuserDeuxiemeEnvoi()
     try {
       await b.contexte.ouvrirEntretienPourEdition('e3')
       const p = await b.preparer(), r = await b.contexte.supprimerRegleAnonPartout(p.token, true)
@@ -138,8 +133,30 @@ for (const natif of [false, true]) describe(`assemblage suppression WebDAV : ${n
       expect(b.puts.filter((p) => p === 'entretiens/e1.json')).toHaveLength(1)
     } finally { await rendre() }
   })
+  if (!natif) test('arrêt avant engagement : seul ce poste peut reprendre les réservations de la même opération', async () => {
+    const b = await banc(false)
+    const date = new Date(Date.now() - 3_600_000).toISOString()
+    const prise = { userId: 'max', machineId: 'poste-suppression', sessionId: `suppression-anon-${randomUUID()}`, acquiredAt: date, refreshedAt: date, ttl: 300 }
+    const premier = 'verrous/e1.lock.json', second = 'verrous/e2.lock.json'
+    for (const nom of [premier, second, 'verrous/corpus.lock.json']) b.serveur.poser(nom, JSON.stringify(prise))
+    const p = await b.preparer()
+    expect(p.blocage).toBeUndefined(); expect(p.applicationDisponible).toBe(true)
+    expect(b.serveur.reservationDe(premier)).toBe(JSON.stringify(prise))
+    expect(b.puts).toEqual([])
+    for (const changement of [{ userId: 'olivier' }, { machineId: 'autre' }, { sessionId: `dissociation-${randomUUID()}` }, { nature: 'edition' }]) {
+      const autre = JSON.stringify({ ...prise, ...changement })
+      b.serveur.poser(second, autre)
+      expect((await b.preparer()).blocage?.occupes).toHaveLength(1)
+      expect(b.serveur.reservationDe(second)).toBe(autre)
+    }
+    b.serveur.poser(second, JSON.stringify(prise))
+    const frais = await b.preparer()
+    expect(await b.contexte.supprimerRegleAnonPartout(frais.token, true)).toMatchObject({ statut: 'termine' })
+    expect(b.puts).toEqual(['corpus.crp', 'entretiens/e1.json', 'entretiens/e2.json', 'corpus.crp'])
+    expect(b.serveur.reservationDe(premier)).toBeUndefined(); expect(b.serveur.reservationDe(second)).toBeUndefined()
+  })
   test('reprise : une réservation du corpus abandonnée par ce poste, d’une autre nature, ne bloque pas la suppression', async () => {
-    const b = await banc(natif), rendre = await b.tenir('e2')
+    const b = await banc(natif), rendre = b.refuserDeuxiemeEnvoi()
     try {
       const p = await b.preparer(), r = await b.contexte.supprimerRegleAnonPartout(p.token, true)
       expect(r).toMatchObject({ statut: 'partiel' })
@@ -153,7 +170,7 @@ for (const natif of [false, true]) describe(`assemblage suppression WebDAV : ${n
     } finally { await rendre() }
   })
   test('serveur aux lectures retardées : la reprise ne bute pas sur sa propre réservation', async () => {
-    const b = await banc(natif), rendre = await b.tenir('e2')
+    const b = await banc(natif), rendre = b.refuserDeuxiemeEnvoi()
     try {
       const p = await b.preparer(), r = await b.contexte.supprimerRegleAnonPartout(p.token, true)
       expect(r).toMatchObject({ statut: 'partiel' })
@@ -181,7 +198,7 @@ for (const natif of [false, true]) describe(`assemblage suppression WebDAV : ${n
     } finally { await rendre() }
   }, 30_000)
   test('reprise : une réservation du corpus encore tenue ailleurs est nommée dans le refus', async () => {
-    const b = await banc(natif), rendre = await b.tenir('e2')
+    const b = await banc(natif), rendre = b.refuserDeuxiemeEnvoi()
     try {
       const p = await b.preparer(), r = await b.contexte.supprimerRegleAnonPartout(p.token, true)
       await b.contexte.fermer(); await rendre()
@@ -196,21 +213,21 @@ for (const natif of [false, true]) describe(`assemblage suppression WebDAV : ${n
       expect('motif' in bilan && bilan.motif).toContain('en cours de modification par olivier')
     } finally { await rendre() }
   })
-  test('session cible locale différée ; une sauvegarde portant l’ancien lien échoue sans fermeture forcée', async () => {
+  test('une édition locale bloque la suppression avant toute modification et peut publier', async () => {
     const b = await banc(natif)
+    const avant = await b.preparer()
     await b.contexte.ouvrirEntretienPourEdition('e2')
     const base = await b.client.getTexte('entretiens/e2.json')
-    const p = await b.preparer(), r = await b.contexte.supprimerRegleAnonPartout(p.token, true)
-    expect(r).toMatchObject({ statut: 'partiel', annotations: 4 })
+    expect((await b.preparer()).blocage?.occupes).toEqual([{ titre: 'Entretien e2', utilisateur: 'sur ce poste' }])
+    await expect(b.contexte.supprimerRegleAnonPartout(avant.token, true)).rejects.toMatchObject({ blocage: { statut: 'bloque' } })
+    expect(b.puts).toEqual([])
+    expect(b.contexte.lireSuiviSuppressionAnon()).toBeNull()
     const candidat = JSON.parse(base); candidat.meta.titre = 'Note indépendante à conserver'
     writeFileSync(join(b.dirLocal, 'entretiens/e2.json'), JSON.stringify(candidat)); b.contexte.sessions.noterSale('e2')
-    await expect(b.contexte.publierEntretien('e2')).rejects.toThrow('ancien lien')
-    expect(b.contexte.sessions.etat('e2')).toMatchObject({ etat: 'a-nous', sale: true })
-    // Le banc restaure uniquement sa propre base ; cela ne donne aucun droit sur un autre poste.
-    writeFileSync(join(b.dirLocal, 'entretiens/e2.json'), base); b.contexte.sessions.noterSale('e2')
     expect(await b.contexte.fermerEntretien('e2')).toMatchObject({ fermee: true })
-    const reprise = await b.contexte.preparerRepriseSuppressionAnon(r.operationId)
-    expect(await b.contexte.supprimerRegleAnonPartout(reprise.token, true)).toMatchObject({ statut: 'termine' })
+    const nouvelAccord = await b.preparer()
+    expect(await b.contexte.supprimerRegleAnonPartout(nouvelAccord.token, true)).toMatchObject({ statut: 'termine' })
+    expect(JSON.parse(serveurTexte(b, 'e2')!).meta.titre).toBe(candidat.meta.titre)
   })
   test('Actualiser reconnaît le PUT accepté, sans installer une copie historique ni envoyer à nouveau', async () => {
     const b = await banc(natif); let bloque = false
@@ -242,7 +259,7 @@ for (const natif of [false, true]) describe(`assemblage suppression WebDAV : ${n
     await b.contexte.relireSuiviSuppressionAnon(r.operationId)
   })
   test('journal corrompu refusé avant le premier appel réseau au redémarrage', async () => {
-    const b = await banc(natif), rendre = await b.tenir('e2')
+    const b = await banc(natif), rendre = b.refuserDeuxiemeEnvoi()
     try {
       const p = await b.preparer(); await b.contexte.supprimerRegleAnonPartout(p.token, true)
       const fichier = join(b.dirLocal, '.suppression-anon-webdav.json'), original = readFileSync(fichier, 'utf8')

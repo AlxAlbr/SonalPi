@@ -56,6 +56,19 @@ test('bilan attribué, mémoire entière, consentement et double envoi bloqué',
   resoudre(b.apercu.bilan); await rendu(); expect(b.termine).toHaveBeenCalledExactlyOnceWith(b.apercu.bilan)
   expect(tirageAutomatiqueSuspendu.value).toBe(false)
 })
+test('Nextcloud : une cible indisponible ne donne pas d’accord, vérifier à nouveau rétablit le bilan seulement', async () => {
+  const b = await monter('webdav', undefined, (api, a) => api.apercuDissociationAnon.mockResolvedValueOnce({
+    ...a, applicationDisponible: false, blocage: { statut: 'bloque', occupes: [{ titre: 'Retour', utilisateur: 'Alice' }] },
+  }))
+  expect(document.body.textContent).toContain('Retour — Alice')
+  expect(document.body.textContent).not.toContain('8 passages')
+  expect(document.querySelector('input[type="checkbox"]')).toBeNull()
+  bouton('Vérifier à nouveau').click(); await rendu()
+  expect(document.body.textContent).toContain('8 passages dans 2 entretiens')
+  expect(bouton('Dissocier').disabled).toBe(true)
+  expect(b.api.dissocierRegleAnon).not.toHaveBeenCalled()
+  expect(b.partiel).not.toHaveBeenCalled(); expect(b.termine).not.toHaveBeenCalled()
+})
 test('annuler ne publie jamais ; le focus revient au déclencheur', async () => {
   const avant = document.createElement('button'); document.body.append(avant); avant.focus()
   const b = await monter(); await preparer(); bouton('Annuler').click()

@@ -38,11 +38,12 @@ for (const port of [8080, 8081]) {
       for (const s of f.sources) await origin.putTexte(`entretiens/${s.id}.json`, JSON.stringify(s.data, null, 2), { ifNoneMatch: '*' })
       const dir = mkdtempSync(join(tmpdir(), 'sonal-dissociation-nc-')), natif = port === 8080
       const puts: string[] = [], miroirs = new Map<string, string>()
-      const panne = { reponse: '' as string, lectures: '' as string }
+      const panne = { reponse: '' as string, lectures: '' as string, refuserDeuxieme: false }
       const avant = { action: async (_p: string, _init?: RequestInit) => {} }
       const transport: ImplementationFetch = async (url, init) => {
         const p = decodeURIComponent(new URL(String(url)).pathname).replace(`${new URL(origin.config.baseUrl).pathname}/`, '')
         if (panne.lectures === p && init?.method === 'GET') throw new Error('lecture perdue')
+        if (panne.refuserDeuxieme && p === 'entretiens/e2.json' && init?.method === 'PUT') return new Response(null, { status: 412 })
         await avant.action(p, init)
         const r = await fetch(url, init)
         if (init?.method === 'PUT' && r.ok && (p === 'corpus.crp' || p.startsWith('entretiens/'))) {
@@ -59,7 +60,8 @@ for (const port of [8080, 8081]) {
         const provider = natif ? new ProviderFilesLock(tiers, () => identite) : new ProviderPutConditionnel(tiers, () => identite)
         const chemin = natif ? `entretiens/${id}.json` : `verrous/${id}.lock.json`
         expect((await provider.acquerir(chemin)).ok).toBe(true)
-        return () => provider.liberer(chemin)
+        let restitution: Promise<void> | undefined
+        return () => restitution ??= provider.liberer(chemin)
       }
       const reprendre = async (id: string, moteur = service) => {
         const p = await moteur.preparerReprise(id); return moteur.appliquer(p.token, true)
@@ -87,7 +89,11 @@ for (const port of [8080, 8081]) {
     test('cible tenue, refus réel des anciens liens et de la perte de mémoire ; reprise avec consentement frais', { timeout: 120_000 }, async () => {
       const b = await banc(), rendre = await b.tenir('e2')
       try {
-        const r = await b.service.appliquer(b.preparation.token, true)
+        await expect(b.service.appliquer(b.preparation.token, true)).rejects.toMatchObject({ blocage: { occupes: [{ utilisateur: 'olivier' }] } })
+        expect(b.puts).toEqual([]); expect(b.service.lireSuivi()).toBeNull()
+        await rendre()
+        b.panne.refuserDeuxieme = true
+        const p = await b.service.preparer(b.f.demande), r = await b.service.appliquer(p.token, true)
         expect(r).toMatchObject({ statut: 'partiel', annotations: 4 })
         const original = await b.origin.getTexte('entretiens/e1.json')
         const identite = () => ({ userId: 'olivier', machineId: 'tiers-pub', sessionId: `garde-${randomUUID()}` })
@@ -98,7 +104,7 @@ for (const port of [8080, 8081]) {
         await expect(garde.publier(JSON.stringify(candidat), source.contenu, envoyer, 'entretiens/e1.json')).rejects.toThrow('déclaration locale complète')
         await expect(garde.publier(JSON.stringify(b.f.sources[1].data), JSON.stringify(b.f.sources[1].data), envoyer, 'entretiens/e2.json')).rejects.toThrow('ancien lien')
         expect(await b.origin.getTexte('entretiens/e1.json')).toBe(original)
-        await rendre()
+        b.panne.refuserDeuxieme = false
         expect(await b.reprendre(r.operationId, b.creer())).toMatchObject({ statut: 'termine', annotations: 8 })
         expect(await b.origin.getTexte('entretiens/e1.json')).toBe(original)
       } finally { await rendre(); await b.nettoyer() }
@@ -107,11 +113,12 @@ for (const port of [8080, 8081]) {
       const b = await banc()
       try {
         const source = await b.tiers.getTexteAvecEtag('entretiens/e2.json'), e = JSON.parse(source.contenu)
-        e.meta.titre = 'Modification indépendante'; await b.tiers.putTexte('entretiens/e2.json', JSON.stringify(e), { ifMatch: source.etag! })
-        const r = await b.service.appliquer(b.preparation.token, true)
-        expect(r).toMatchObject({ statut: 'partiel', annotations: 4 })
-        expect(await b.reprendre(r.operationId)).toMatchObject({ statut: 'termine', annotations: 8 })
-        expect(JSON.parse(await b.tiers.getTexte('entretiens/e2.json')).meta.titre).toBe('Modification indépendante')
+        e.meta.audioRef = 'Modification indépendante'; await b.tiers.putTexte('entretiens/e2.json', JSON.stringify(e), { ifMatch: source.etag! })
+        await expect(b.service.appliquer(b.preparation.token, true)).rejects.toThrow('entretien a changé')
+        expect(b.puts).toEqual([]); expect(b.service.lireSuivi()).toBeNull()
+        const p = await b.service.preparer(b.f.demande)
+        expect(await b.service.appliquer(p.token, true)).toMatchObject({ statut: 'termine', annotations: 8 })
+        expect(JSON.parse(await b.tiers.getTexte('entretiens/e2.json')).meta.audioRef).toBe('Modification indépendante')
       } finally { await b.nettoyer() }
     })
     test('perte directe de mémoire acquise : retrait suspendu, aucune réparation forcée', { timeout: 120_000 }, async () => {
@@ -190,13 +197,15 @@ for (const port of [8080, 8081]) {
         expect(JSON.parse(bail.contenu)).toMatchObject({ userId: 'max', machineId: 'dissociation-synthetique' })
         // Cette intervention appartient au banc, après preuve de mort et du détenteur.
         await b.origin.supprimer('verrous/corpus.lock.json', bail.etag!)
-        if (b.natif) {
-          expect((await b.origin.etatVerrouNatif('entretiens/e1.json'))?.owner).toBe('max')
-          await b.origin.deverrouiller('entretiens/e1.json')
-        } else {
-          const cible = await b.origin.getTexteAvecEtag('verrous/e1.lock.json')
-          expect(JSON.parse(cible.contenu)).toMatchObject({ userId: 'max', machineId: 'dissociation-synthetique' })
-          await b.origin.supprimer('verrous/e1.lock.json', cible.etag!)
+        for (const id of ['e1', 'e2']) {
+          if (b.natif) {
+            expect((await b.origin.etatVerrouNatif(`entretiens/${id}.json`))?.owner).toBe('max')
+            await b.origin.deverrouiller(`entretiens/${id}.json`)
+          } else {
+            const cible = await b.origin.getTexteAvecEtag(`verrous/${id}.lock.json`)
+            expect(JSON.parse(cible.contenu)).toMatchObject({ userId: 'max', machineId: 'dissociation-synthetique' })
+            await b.origin.supprimer(`verrous/${id}.lock.json`, cible.etag!)
+          }
         }
         expect(await relance.relireSuivi(suivi.operationId)).toMatchObject({ statut: 'partiel', annotations: 4 })
         expect(await b.reprendre(suivi.operationId, relance)).toMatchObject({ statut: 'termine', annotations: 8 })

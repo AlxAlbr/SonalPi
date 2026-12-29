@@ -1,4 +1,5 @@
 import { ContexteGitLab } from './gitlab/contexte'
+import { RefusRetraitWebDAV } from './distant/ciblesRetraitWebDAV'
 import { ContexteCorpusDistant } from './distant/contexte'
 import { exigerGeste, type FournisseurCorpus } from './politiqueGestes'
 import type { RetraitsVarianteAnon } from './retraitsVarianteAnon'
@@ -56,7 +57,10 @@ export class CommandesRetraitVarianteAnon<Capture extends { contexte: Contexte |
         exigerGeste(this.options.fournisseur(), 'anon.retirer-variante')
       }
       catch (e) { distant.oublierApercuRetraitVarianteAnon(token); throw e }
-      return distant.retirerVarianteAnon(token, confirmee)
+      return distant.retirerVarianteAnon(token, confirmee).catch(erreur => {
+        if (erreur instanceof RefusRetraitWebDAV) return erreur.blocage
+        throw erreur
+      })
     })
     if (!execution) {
       distant.oublierApercuRetraitVarianteAnon(token)

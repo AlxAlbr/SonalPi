@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, test } from 'vitest'
 import { preparerContexteNextcloud, type ContexteCorpusDistant } from '../../src/main/distant/contexte'
+import { refuserDeuxiemeEnvoi } from '../fixtures/refusRetraitWebDAV'
 import { ClientWebDAV, type ImplementationFetch } from '../../src/main/webdav/client'
 import { PORTEES_OUVERTES_WEBDAV } from '../../src/main/politiqueGestes'
 import { ProviderFilesLock } from '../../src/main/verrous/providerFilesLock'
@@ -84,12 +85,22 @@ for (const natif of [false, true]) describe(`contexte retrait WebDAV : ${natif ?
     await expect(b.contexte.retirerVarianteAnon(p.token, true)).rejects.toThrow('expiré')
     await b.contexte.fermerEntretien('e1')
   })
+  test('cible prise par le second poste : ni retrait ni suivi', async () => {
+    const b = await banc(natif), p = await b.contexte.preparerRetraitVarianteAnon(b.f.demande)
+    const rendre = await b.tenir('e2')
+    try {
+      await expect(b.contexte.retirerVarianteAnon(p.token, true)).rejects.toMatchObject({ blocage: { occupes: [{ utilisateur: 'olivier' }] } })
+      expect(b.contexte.lireSuiviRetraitVarianteAnon()).toBeNull()
+      expect(b.puts).toEqual([])
+    } finally { await rendre() }
+  })
   test('partiel : modification indépendante conservée et sauvegardable, réouverture protégée et reprise restante', async () => {
-    const b = await banc(natif), rendre = await b.tenir('e2')
+    const b = await banc(natif), rendre = refuserDeuxiemeEnvoi(b.pieges)
     try {
       await b.contexte.ouvrirEntretienPourEdition('e3')
       const lecture = b.contexte.store.lireEntretien('e3'); if (!lecture.ok) throw new Error('Fixture illisible')
-      lecture.data.corpsTexte.content![0].content![0].text += ' Note indépendante.'
+      const texte = lecture.data.corpsTexte as { content: { content: { text: string }[] }[] }
+      texte.content[0].content[0].text += ' Note indépendante.'
       b.contexte.store.ecrireEntretien('e3', lecture.data); b.contexte.sessions.noterSale('e3')
       const local = readFileSync(join(b.dir, 'entretiens/e3.json'), 'utf8')
       const p = await b.contexte.preparerRetraitVarianteAnon(b.f.demande), r = await b.contexte.retirerVarianteAnon(p.token, true)

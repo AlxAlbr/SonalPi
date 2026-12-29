@@ -11,7 +11,7 @@ import { ProviderPutConditionnel } from '../src/main/verrous/providerPutConditio
 import { fixtureDissociationAnon as fixtureSuppressionAnon } from '../test/fixtures/dissociationAnon'
 import { lancer, attendreAccueil, fermerAiguillage, retourCorpus } from './util'
 
-type Sonde = { perte: 'aucune' | 'finale' | 'kill'; accepte: boolean; publies: string[]; probes: Array<{ methode: string; chemin: string; statut: number; authConforme: boolean }> }
+type Sonde = { perte: 'aucune' | 'finale' | 'kill' | 'prise'; accepte: boolean; publies: string[]; probes: Array<{ methode: string; chemin: string; statut: number; authConforme: boolean }> }
 async function instrumenter(app: ElectronApplication, racine: string, perte: Sonde['perte'] = 'aucune', retarderPremiereCible = false) {
   await app.evaluate((_electron, args) => {
     const g = globalThis as typeof globalThis & { sondeSuppression: Sonde }
@@ -27,6 +27,10 @@ async function instrumenter(app: ElectronApplication, racine: string, perte: Son
         const auth = new Headers(init?.headers ?? (url instanceof Request ? url.headers : undefined)).get('Authorization')
         s.probes.push({ methode, chemin: adresse.slice(args.racine.length), statut: r.status,
           authConforme: auth === `Basic ${Buffer.from('max:max-max-1234').toString('base64')}` })
+      }
+      if (s.perte === 'prise' && r.ok && (methode === 'LOCK' && id === 'e2.json'
+        || methode === 'PUT' && adresse === `${args.racine}/verrous/e2.lock.json`)) {
+        s.accepte = true; await r.body?.cancel(); await new Promise(() => {})
       }
       if (id && methode === 'PUT' && r.ok) {
         const retrait = id === 'corpus.crp' && !JSON.parse(init!.body as string).suppressionAnon
@@ -73,7 +77,9 @@ async function dialogue(page: Page) {
 async function preparer(page: Page) {
   const modal = await dialogue(page)
 
-  await expect(modal).toContainText('8 passages', { timeout: 90_000 }); return modal
+  await expect(modal).toContainText('Les noms d’origine pourront redevenir visibles', { timeout: 90_000 })
+  await expect(modal.getByRole('checkbox')).toHaveCount(0)
+  return modal
 }
 async function banc(port: number) {
   const base = `http://localhost:${port}`
@@ -106,40 +112,42 @@ for (const port of [8080, 8081]) test.describe(`suppression WebDAV :${port}`, ()
     const pret = await fetch(`http://localhost:${port}/status.php`, { signal: AbortSignal.timeout(800) }).then((r) => r.ok).catch(() => false)
     test.skip(!pret, 'Banc Nextcloud absent.')
   })
-  test('annulation, mémoire entière, cible tenue puis nouveaux usages sous consentement renouvelé', async ({}, info) => {
+  test('annulation, cible tenue puis nouveaux usages sous consentement renouvelé', async ({}, info) => {
     const b = await banc(port); let app: ElectronApplication | undefined, rendre: (() => Promise<void>) | undefined
     try {
       app = await b.lancement(); await instrumenter(app, b.client.config.baseUrl, 'aucune', port === 8081)
       const page = await app.firstWindow(); await connecter(page, b.client.config.baseUrl, true, app)
       let modal = await preparer(page)
-      await expect(modal).toContainText('En cas d’interruption, les changements déjà enregistrés seront conservés.')
+      await expect(modal).not.toContainText('8 passages')
       await page.screenshot({ path: info.outputPath('suppression-webdav-normale.png') })
       await page.setViewportSize({ width: 760, height: 700 }); await page.screenshot({ path: info.outputPath('suppression-webdav-reduite.png') })
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
       await modal.getByRole('button', { name: 'Annuler', exact: true }).click()
       expect(await app.evaluate(() => (globalThis as unknown as { sondeSuppression: Sonde }).sondeSuppression.publies)).toEqual([])
-      rendre = await b.tenir('e2'); modal = await preparer(page)
-      await modal.getByRole('checkbox').check(); await modal.getByRole('button', { name: 'Supprimer partout', exact: true }).click()
-      await expect(modal).toContainText('1 entretien mis à jour', { timeout: 120_000 })
-      await expect(modal).toHaveAccessibleName('Suppression à terminer')
-      await page.screenshot({ path: info.outputPath('suppression-webdav-partielle.png') })
-      const acquis = await b.client.getTexte('entretiens/e1.json')
+      modal = await preparer(page)
+      rendre = await b.tenir('e2')
+      await modal.getByRole('button', { name: 'Supprimer partout', exact: true }).click()
+      modal = page.getByRole('dialog', { name: 'Suppression impossible' })
+      await expect(modal).toContainText('Entretien e2 — olivier', { timeout: 90_000 })
+      await expect(modal).not.toContainText('Entretien e1')
+      await expect(modal).toContainText('Rien n’a été supprimé')
+      expect(await page.evaluate(() => window.sonal.corpus.suiviSuppressionAnon())).toBeNull()
+      expect(await app.evaluate(() => (globalThis as unknown as { sondeSuppression: Sonde }).sondeSuppression.publies)).toEqual([])
+      await page.screenshot({ path: info.outputPath('suppression-webdav-indisponible.png') })
       await rendre(); rendre = undefined
       const e3 = await b.tiers.getTexteAvecEtag('entretiens/e3.json')
       await b.tiers.putTexte('entretiens/e3.json', JSON.stringify(b.f.sources[0].data, null, 2), { ifMatch: e3.etag! })
-      await modal.getByRole('button', { name: 'Voir la suite', exact: true }).click()
-      await expect(modal).toContainText('8 passages', { timeout: 90_000 })
-      await expect(modal.getByRole('checkbox')).not.toBeChecked()
-      await expect(modal.getByRole('button', { name: 'Supprimer partout', exact: true })).toBeDisabled()
-      await modal.getByRole('checkbox').check(); await modal.getByRole('button', { name: 'Supprimer partout', exact: true }).click()
-      try { await expect(modal).toBeHidden({ timeout: 90_000 }) }
+      await modal.getByRole('button', { name: 'Vérifier à nouveau' }).click()
+      modal = page.getByRole('dialog', { name: /^Supprimer la règle/ })
+      await modal.getByRole('button', { name: 'Supprimer partout', exact: true }).click({ timeout: 90_000 })
+      // Sur le banc coopératif, le test retient volontairement la première réponse pendant 65 secondes.
+      try { await expect(modal).toBeHidden({ timeout: 90_000 + (port === 8081 ? 65_000 : 0) }) }
       catch (e) {
         const bilan = await page.evaluate(() => window.sonal.corpus.suiviSuppressionAnon())
         const sonde = await app.evaluate(() => (globalThis as unknown as { sondeSuppression: Sonde }).sondeSuppression)
-        throw new Error(`Reprise du banc incomplète : ${JSON.stringify({ bilan, sonde })} ; ${String(e)}`)
+        throw new Error(`Suppression incomplète (${bilan?.statut ?? 'sans suivi'}) : ${sonde.publies.length} envois acceptés. ${String(e)}`)
       }
-      expect(await b.client.getTexte('entretiens/e1.json')).toBe(acquis)
-      const e1 = JSON.parse(acquis)
+      const e1 = JSON.parse(await b.client.getTexte('entretiens/e1.json'))
       expect(e1.definitionsAnonLocales).toEqual(b.f.sources[0].data.definitionsAnonLocales)
       const attendu = structuredClone(b.f.sources[0].data); attendu.annotations = attendu.annotations.filter((a) => a.regle !== "personne"); attendu.lastModified = e1.lastModified
       expect(e1).toEqual(attendu)
@@ -165,7 +173,7 @@ for (const port of [8080, 8081]) test.describe(`suppression WebDAV :${port}`, ()
       await modal.getByRole('button', { name: 'Annuler', exact: true }).click()
       expect(await b.client.getTexte('entretiens/e1.json')).toBe(publie)
       const consentement = await preparer(page)
-      await consentement.getByRole('checkbox').check(); await consentement.getByRole('button', { name: 'Supprimer partout', exact: true }).click()
+      await consentement.getByRole('button', { name: 'Supprimer partout', exact: true }).click()
       await expect(consentement).toBeHidden({ timeout: 90_000 })
       const actuel = JSON.parse(await b.client.getTexte('entretiens/e1.json')), attendu = JSON.parse(publie)
       attendu.annotations = attendu.annotations.filter((a: { regle?: string }) => a.regle !== "personne"); attendu.lastModified = actuel.lastModified
@@ -177,7 +185,7 @@ for (const port of [8080, 8081]) test.describe(`suppression WebDAV :${port}`, ()
     try {
       app = await b.lancement(); await instrumenter(app, b.client.config.baseUrl, 'finale')
       const page = await app.firstWindow(); await connecter(page, b.client.config.baseUrl)
-      const modal = await preparer(page); await modal.getByRole('checkbox').check()
+      const modal = await preparer(page)
       await modal.getByRole('button', { name: 'Supprimer partout', exact: true }).click()
       await expect(modal).toContainText('Impossible de savoir si la dernière modification a été enregistrée', { timeout: 90_000 })
       await expect(modal.getByRole('button', { name: 'Voir la suite', exact: true })).toHaveCount(0)
@@ -189,15 +197,49 @@ for (const port of [8080, 8081]) test.describe(`suppression WebDAV :${port}`, ()
       expect(await app.evaluate(() => (globalThis as unknown as { sondeSuppression: Sonde }).sondeSuppression.publies)).toEqual(['barriere', 'e1.json', 'e2.json', 'retrait'])
     } finally { if (app) await app.close(); await b.nettoyer() }
   })
+  test('SIGKILL avant engagement : aucun retrait, nouvelle confirmation pour les deux cibles', async () => {
+    const b = await banc(port); let app: ElectronApplication | undefined
+    try {
+      const url = b.client.config.baseUrl, avant = await b.client.getTexte('corpus.crp')
+      app = await b.lancement(); await instrumenter(app, url, 'prise')
+      let page = await app.firstWindow(); await connecter(page, url)
+      const modal = await preparer(page)
+      await modal.getByRole('button', { name: 'Supprimer partout', exact: true }).click()
+      await expect.poll(() => app!.evaluate(() => (globalThis as unknown as { sondeSuppression: Sonde }).sondeSuppression.accepte), { timeout: 90_000 }).toBe(true)
+      const premiere = await observerInterruption(b.client, port, /^suppression-anon-/)
+      const seconde = await observerInterruption(b.client, port, /^suppression-anon-/, 'e2')
+      const processus = app.process(), sortie = new Promise<NodeJS.Signals | null>(resolve => processus.once('exit', (_, signal) => resolve(signal)))
+      processus.kill('SIGKILL'); expect(await sortie).toBe('SIGKILL'); app = undefined
+      app = await b.relance(); await instrumenter(app, url)
+      page = await app.firstWindow(); await connecter(page, url, false)
+      expect(await page.evaluate(() => window.sonal.corpus.suiviSuppressionAnon())).toBeNull()
+      await page.getByRole('button', { name: 'Supprimer partout Karine', exact: true }).click()
+      const boite = page.getByRole('dialog', { name: /^Suppression impossible|^Supprimer la règle/ })
+      if (port === 8080) {
+        await expect(boite).toContainText('Entretien e1 — max', { timeout: 90_000 })
+        await expect(boite).toContainText('Entretien e2 — max')
+        await premiere.rendreCibleNative(); await seconde.rendreCibleNative()
+        await boite.getByRole('button', { name: 'Vérifier à nouveau' }).click()
+      }
+      await expect(boite).toContainText('Les noms d’origine pourront redevenir visibles', { timeout: 90_000 })
+      expect(await b.client.getTexte('corpus.crp')).toBe(avant)
+      expect(await app.evaluate(() => (globalThis as unknown as { sondeSuppression: Sonde }).sondeSuppression.publies)).toEqual([])
+      await boite.getByRole('button', { name: 'Supprimer partout', exact: true }).click()
+      await expect(boite).toBeHidden({ timeout: 90_000 })
+      expect(await app.evaluate(() => (globalThis as unknown as { sondeSuppression: Sonde }).sondeSuppression.publies)).toEqual(['barriere', 'e1.json', 'e2.json', 'retrait'])
+      await premiere.verifierLiberation(); await seconde.verifierLiberation()
+    } finally { if (app) await app.close(); await b.nettoyer() }
+  })
   test('SIGKILL après premier retrait : vérification sans rejeu et accord pour la seule cible restante', async ({}, info) => {
     const b = await banc(port); let app: ElectronApplication | undefined
     try {
       app = await b.lancement(); await instrumenter(app, b.client.config.baseUrl, 'kill')
       let page = await app.firstWindow(); await connecter(page, b.client.config.baseUrl)
-      let modal = await preparer(page); await modal.getByRole('checkbox').check()
+      let modal = await preparer(page)
       await modal.getByRole('button', { name: 'Supprimer partout', exact: true }).click()
       await expect.poll(() => app!.evaluate(() => (globalThis as unknown as { sondeSuppression: Sonde }).sondeSuppression.accepte), { timeout: 90_000 }).toBe(true)
       const interruption = await observerInterruption(b.client, port, /^suppression-anon-/)
+      const suivante = port === 8080 ? await observerInterruption(b.client, port, /^suppression-anon-/, 'e2') : null
       const processus = app.process(), sortie = new Promise<NodeJS.Signals | null>((resolve) => processus.once('exit', (_code, signal) => resolve(signal)))
       processus.kill('SIGKILL'); expect(await sortie).toBe('SIGKILL'); app = undefined
       app = await b.relance(); await instrumenter(app, b.client.config.baseUrl)
@@ -214,6 +256,7 @@ for (const port of [8080, 8081]) test.describe(`suppression WebDAV :${port}`, ()
         await page.screenshot({ path: info.outputPath('suppression-webdav-bail-persistant.png') })
         await interruption.verifierRepriseCorpus()
         await interruption.rendreCibleNative()
+        await suivante!.rendreCibleNative()
         await verifier.click()
       }
       await expect(reprendre).toBeEnabled({ timeout: 90_000 })

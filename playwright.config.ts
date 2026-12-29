@@ -27,6 +27,8 @@ const PILE = [
 
 export default defineConfig({
   testDir: './e2e',
+  // Playwright vide ce dossier au démarrage. Garder les mesures de dimensionnement à part.
+  outputDir: 'test-results/playwright',
   testMatch: '**/*.e2e.ts',
   workers: 4,
   // 60s : absorbe le démarrage À FROID d'Electron (premier lancement de la suite

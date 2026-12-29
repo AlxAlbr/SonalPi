@@ -23,6 +23,13 @@ export function entretienSuppressionDefinitions(usage?: DefinitionSupprimee): En
   }
 }
 
+export function entretienAvecNote(usage?: DefinitionSupprimee) {
+  const entretien = entretienSuppressionDefinitions(usage)
+  entretien.notes = [{ id: 'note', categorieId: 'ncat_generale', titre: 'Observation', date: null, statut: 'prive',
+    corps: 'Texte initial', rang: 0, creeLe: entretien.lastModified, modifieLe: null }]
+  return entretien
+}
+
 /** La valeur historique est sans définition, et la catégorie à retirer est encore inutilisée. */
 export function publicationAvecAnomalie() {
   const corpus = corpusSuppressionDefinitions()
@@ -32,10 +39,8 @@ export function publicationAvecAnomalie() {
     { id: 'ncat_generale', nom: 'Générale', couleur: '#121212' },
     { id: 'essai', nom: 'Essai', couleur: '#789abc' },
   ]
-  const entretien = entretienSuppressionDefinitions()
+  const entretien = entretienAvecNote()
   entretien.meta.valeursGen.ancienne = 'archive'
-  entretien.notes = [{ id: 'note', categorieId: 'ncat_generale', titre: 'Observation', date: null, statut: 'prive',
-    corps: 'Texte initial', rang: 0, creeLe: entretien.lastModified, modifieLe: null }]
   return { corpus, entretien }
 }
 

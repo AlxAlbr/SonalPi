@@ -98,7 +98,6 @@ export class ServeurCollectif {
           if (chemin === 'verrous/corpus.lock.json') {
             if (this.dav.reservationDe(chemin)) {
               this.priseCatalogue ??= performance.now()
-              if (poste === 'D') this.catalogueOuverture.resolve()
             } else if (this.priseCatalogue !== undefined) {
               m.reservationCatalogueMs += Math.round(performance.now() - this.priseCatalogue)
               this.priseCatalogue = undefined
@@ -109,7 +108,11 @@ export class ServeurCollectif {
         if (methode === 'GET' && metier && r.ok) {
           const octets = Number(r.headers.get('content-length'))
           if (entretien) { m.lectures++; m.octetsLus += octets }
-          else m.lecturesCatalogue++
+          else {
+            m.lecturesCatalogue++
+            // La seconde lecture du catalogue suit l’installation du miroir.
+            if (poste === 'D' && m.lecturesCatalogue === 2) this.catalogueOuverture.resolve()
+          }
           await attendre(octets / debit)
         }
         if (methode === 'PUT' && metier && r.ok) {

@@ -111,6 +111,7 @@ import { ApercusRetraitAliasDistants } from './retraitAliasDistant'
 import { RetraitsAliasAnon } from './retraitsAliasAnon'
 import type { DemandeRetraitAliasAnon } from '../shared/corpus/retraitAliasAnon'
 import type { DemandeSuppressionAnon } from '../shared/corpus/suppressionAnon'
+import { RefusRetraitWebDAV } from './distant/ciblesRetraitWebDAV'
 import type { DemandeAjoutVarianteAnon } from '../shared/corpus/variantesAnon'
 import type { DemandeDissociationAnon } from '../shared/corpus/dissociationAnon'
 import type { DemandeRenommageAnon } from '../shared/corpus/renommageAnon'
@@ -1848,7 +1849,10 @@ function enregistrerIpcCorpus(): () => Promise<void> {
       }
       try { exigerGeste(fournisseurCourant(), 'anon.supprimer-partout') }
       catch (e) { contexte.oublierApercuSuppressionAnon(token); throw e }
-      return contexte.supprimerRegleAnonPartout(token, confirmee)
+      return contexte.supprimerRegleAnonPartout(token, confirmee).catch(erreur => {
+        if (erreur instanceof RefusRetraitWebDAV) return erreur.blocage
+        throw erreur
+      })
     })
     if (!execution) {
       contexte.oublierApercuSuppressionAnon(token)
@@ -1905,7 +1909,10 @@ function enregistrerIpcCorpus(): () => Promise<void> {
       }
       try { exigerGeste(fournisseurCourant(), 'anon.dissocier-globalement') }
       catch (e) { contexte.oublierApercuDissociationAnon(token); throw e }
-      return contexte.dissocierRegleAnon(token, confirmee)
+      return contexte.dissocierRegleAnon(token, confirmee).catch(erreur => {
+        if (erreur instanceof RefusRetraitWebDAV) return erreur.blocage
+        throw erreur
+      })
     })
     if (!execution) {
       contexte.oublierApercuDissociationAnon(token)

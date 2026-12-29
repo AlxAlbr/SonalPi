@@ -1,5 +1,11 @@
 import type { CibleRegleAnon, ResultatLotAnon } from '../format'
 
+export interface BlocageRetraitAnon {
+  statut: 'bloque'
+  liberationIncertaine?: boolean
+  occupes: Array<{ titre: string; utilisateur: string | null }>
+}
+
 /** Regroupe les diffs compatibles ; un doublon ambigu est refusé avant toute écriture. */
 export function regrouperCiblesAnon(cibles: CibleRegleAnon[]): {
   groupes: Map<string, CibleRegleAnon>

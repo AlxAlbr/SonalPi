@@ -66,8 +66,10 @@ réintroduit. Une création ou un import ne dispose d’aucun lien antérieur.
 
 Les [tests comparatifs](../../../test/publicationsEntretienDistant.test.ts) vérifient la conservation
 des saisies et du droit après refus. Cette tolérance ne concerne ni les identités, ni les
-règles de pseudonymisation, ni les protections temporaires des retraits. Un [test distinct](../../../test/referencesDefinitions.test.ts)
-montre un écart restant sur le pseudonyme nouvellement mémorisé par une exception.
+règles de pseudonymisation, ni les protections temporaires des retraits. Un [contrôle distinct](../../../test/referencesDefinitions.test.ts)
+refuse aussi un nouveau pseudonyme mémorisé dans une exception s’il n’est plus déclaré.
+Un choix historique inchangé peut rester sur la même occurrence liée à la même règle,
+sous réserve des protections en cours. [Parcours Nextcloud dans l’éditeur](../../../e2e/retrait-variante-webdav.e2e.ts).
 
 ## Miroir, bascule et récupération
 
