@@ -45,6 +45,35 @@ for (const natif of [false, true]) describe(`garde des nouveaux choix WebDAV —
     const ecrire = (data = structuredClone(f.sources[0].data)) => { writeFileSync(fichier, JSON.stringify(data)); sessions.noterSale('e1'); return data }
     return { f, serveur, client, garde, sessions, ecrire, identite, dir, pieges }
   }
+  test('une transaction commencée pendant la vérification garde son suivi exclusif sur ce poste', async () => {
+    const b = await banc()
+    const fournisseur = new ProviderPutConditionnel(b.client, b.identite)
+    const catalogue = 'verrous/corpus.lock.json', chemin = 'entretiens/e1.json'
+    const base = b.serveur.contenuDe(chemin)!
+    const correction = JSON.stringify({ ...b.f.sources[0].data, annotations: [] })
+    const envoyer = vi.fn(async () => {})
+    const debut = Promise.withResolvers<void>(), suite = Promise.withResolvers<void>()
+    expect((await fournisseur.acquerir(catalogue)).ok).toBe(true)
+    let transaction: Promise<void> | undefined
+    try {
+      const publication = b.garde.publier(correction, base, envoyer, chemin, {
+        cooperative: !natif, correctionLocale: true, revalider: async () => {
+          transaction = b.garde.publierSousVerrou(base, base, async () => {
+            debut.resolve(); await suite.promise
+          }, fournisseur, 'entretiens/e2.json')
+          await Promise.race([debut.promise, transaction])
+          return b.serveur.etagDe(chemin)!
+        },
+      })
+      await expect(publication).rejects.toThrow(/publication est en cours sur ce poste/)
+      expect(envoyer).not.toHaveBeenCalled()
+      expect(b.garde.lireEnvoi()?.chemin).toBe('entretiens/e2.json')
+    } finally {
+      suite.resolve(); await transaction
+      await fournisseur.liberer(catalogue)
+    }
+    expect(b.garde.lireEnvoi()).toBeNull()
+  })
   if (!natif) test('l’envoi périodique réutilise le battement sans relire ni réécrire la réservation', async () => {
     let maintenant = Date.now()
     const b = await banc(() => maintenant)

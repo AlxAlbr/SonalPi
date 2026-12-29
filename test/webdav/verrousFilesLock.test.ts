@@ -192,11 +192,13 @@ describe('Orphelins en variante A — détection par journal local', () => {
     expect(b.verrouNatif()).toBeTruthy() // toujours tenu côté serveur
   })
 
-  it('verrou libéré entre-temps : l\u2019entrée du journal est purgée silencieusement', async () => {
+  it('verrou libéré entre-temps : protéger la copie locale avant de retirer le suivi', async () => {
     const b = banc()
     await crash(b)
     b.serveur.oterVerrouDirect(`entretiens/${ID}.json`)
     expect(await b.sessions.orphelins()).toHaveLength(0)
+    const [copie] = b.sessions.listerDivergences()
+    expect(b.sessions.lireDivergence(copie.chemin)).toMatchObject({ lastModified: 'jamais-publié' })
     expect(readFileSync(b.journal(), 'utf8')).not.toContain(ID)
   })
 

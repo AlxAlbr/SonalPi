@@ -1064,11 +1064,13 @@ test('un verrou natif qui change l’ETag ne provoque qu’une relecture ciblée
   expect(lectures).toHaveLength(7)
 })
 
-test('les téléchargements restent linéaires : une lecture initiale puis une vérification finale des fichiers modifiés', async () => {
+test('sans cache, chaque cible est lue au bilan, sous réservation puis après publication', async () => {
   const b = banc(false, 20)
   await b.service.appliquer(b.commande())
   const lectures = b.requetes.filter((r) => r.method === 'GET' && /\/entretiens\//.test(new URL(r.url).pathname))
-  expect(lectures).toHaveLength(40)
+  const parCible = Map.groupBy(lectures, r => new URL(r.url).pathname)
+  expect(parCible.size).toBe(20)
+  for (const demandes of parCible.values()) expect(demandes).toHaveLength(3)
   expect(b.requetes.filter((r) => r.method === 'PUT' && /\/(corpus\.crp|entretiens\/[^/]+\.json)$/.test(new URL(r.url).pathname))).toHaveLength(21)
 })
 

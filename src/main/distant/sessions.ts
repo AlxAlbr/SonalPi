@@ -37,6 +37,7 @@ import { ProviderPutConditionnel, abandonneParCePoste, analyserContenu, editionR
 import { ecrireFichierDurable } from '../synchronisationDossier'
 import { ProviderFilesLock } from '../verrous/providerFilesLock'
 import { RefusAvantEnvoiWebDAV, type GardePublicationWebDAV } from './gardePublicationWebDAV'
+import { correctionLocaleWebDAV } from './correctionLocaleWebDAV'
 import type { VerrouProvider } from '../verrous/types'
 import type { SessionCorrectionLocuteursWebDAV, IdentiteCorrectionSession } from './sessionCorrectionLocuteurs'
 import { signaturePayloadEntretien } from '../../shared/entretien/renommageGlobal'
@@ -289,7 +290,8 @@ export class SessionsDEntretien {
     })
   }
 
-  /** Les publications passent par la même réservation du corpus. Ne pas interrompre un envoi. */
+  /** La reprise attend les opérations protégées par le catalogue.
+   *  Une correction indépendante retardée peut encore provoquer un conflit de versions. */
   private async reprendreEdition(id: string, observation: ObservationReservation, identifier: () => Promise<string>): Promise<EtatSession> {
     const moi = this.identite()
     if (await identifier() !== moi.userId) throw new Error('Nextcloud n’a pas confirmé votre compte. L’entretien reste en lecture seule.')
@@ -671,9 +673,11 @@ export class SessionsDEntretien {
     // À taille égale, Nextcloud peut conserver la même version pour deux écritures rapprochées.
     if (s.contenuPublie !== null && Buffer.byteLength(contenu) === Buffer.byteLength(s.contenuPublie)) contenu += '\n'
     const candidat: CandidatPublication = { contenu, revision }
-    // Le battement périodique vient de vérifier la réservation. Pour un envoi à la demande,
-    // la relire en parallèle de la vérification des définitions, sans la réécrire.
-    const preuve = !apresBattement && this.options.gardePublication && s.provider instanceof ProviderPutConditionnel
+    const correctionLocale = !!this.options.gardePublication && !providerCorpus && !s.correctionLocuteurs
+      && s.edition !== 'courte' && !s.envoiIncertain && !!s.contenuPublie && correctionLocaleWebDAV(s.contenuPublie, contenu)
+    // Les corrections indépendantes revérifient ensemble le droit et le contenu du fichier.
+    // Pour les autres, profiter du battement ou contrôler le droit en parallèle de la prise du catalogue.
+    const preuve = !correctionLocale && !apresBattement && this.options.gardePublication && s.provider instanceof ProviderPutConditionnel
       ? s.provider.verifierDetention(s.cheminVerrou).catch(() => null) : true
     const envoi = async (garantir: () => void) => {
       const confirme = await preuve
@@ -690,14 +694,15 @@ export class SessionsDEntretien {
       if (providerCorpus) return this.options.gardePublication.publierSousVerrou(contenu, base, envoi, providerCorpus, cheminFichier)
       return this.options.gardePublication.publier(contenu, base, envoi, cheminFichier, s.edition === 'courte' ? undefined : {
         cooperative: s.edition === 'cooperative',
-        revaliderApresAttente: () => this.revaliderApresAttente(id, s, base),
+        correctionLocale,
+        revalider: () => this.revaliderEdition(id, s, base),
       })
     }
     return envoi(() => {})
   }
 
   /** Une saisie plus récente peut attendre son tour, mais le droit et la base doivent toujours être les mêmes. */
-  private async revaliderApresAttente(id: string, s: SessionInterne, base: string): Promise<void> {
+  private async revaliderEdition(id: string, s: SessionInterne, base: string): Promise<string> {
     if (this.sessions.get(id) !== s || s.degrade || s.conflitDistant || s.envoiIncertain || s.contenuPublie !== base || this.droitExpire(s)) {
       throw new Error('L’édition a changé pendant l’attente. Vérifiez votre travail avant de publier.')
     }
@@ -712,9 +717,10 @@ export class SessionsDEntretien {
       await this.degraderInterne(id, true)
       throw new Error('Le droit de modifier cet entretien a changé. Rouvrez l’entretien.')
     }
-    if (!await this.comparerVersionServeur(id, s)) {
-      throw new Error('L’entretien a changé en ligne pendant l’attente. Vérifiez les deux versions avant de publier.')
+    if (!await this.comparerVersionServeur(id, s) || !etagWebDAVFort(s.etagServeur)) {
+      throw new Error('L’entretien a changé en ligne. Vérifiez les deux versions avant de publier.')
     }
+    return s.etagServeur
   }
 
   private async publierContenu(id: string, s: SessionInterne, candidat: CandidatPublication, garantir: () => void,
@@ -1197,10 +1203,8 @@ export class SessionsDEntretien {
     return { cheminVerrou, id, verrou }
   }
 
-  /** Orphelins VARIANTE A : entrées du journal local dont le fichier est
-   *  ENCORE verrouillé côté serveur (sinon : libéré entre-temps — entrée
-   *  purgée silencieusement). Le détenteur affiché est l'utilisateur Nextcloud
-   *  de notre propre identité (le serveur ne sait pas plus). */
+  /** Une édition native interrompue n’est proposée que si le fichier reste réservé.
+   *  Sinon, protéger la saisie locale avant toute actualisation du miroir. */
   private async orphelinsNatifs(): Promise<{
     cheminVerrou: string
     id: string
@@ -1217,6 +1221,15 @@ export class SessionsDEntretien {
         continue // réseau : retenter au prochain passage
       }
       if (!etat || !etat.verrouille) {
+        // La dernière publication peut être arrivée avant une nouvelle saisie locale.
+        const source = await this.client.getTexteAvecEtag(cheminFichier).catch(() => null)
+        let local: string | undefined
+        try { local = readFileSync(join(this.miroir.dirLocal, cheminFichier), 'utf8') }
+        catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e }
+        if (local !== undefined && local !== source?.contenu && local + '\n' !== source?.contenu
+          && !this.copies.contient(id, local) && !this.ecrireCopieRecuperation(id, local)) {
+          throw new Error('Impossible de protéger la copie locale. Vérifiez l’espace disponible sur ce poste et réessayez.')
+        }
         this.journal.retirer(id)
         continue
       }
@@ -1351,6 +1364,11 @@ export class SessionsDEntretien {
     if (!etagWebDAVFort(etagActuel) || etagActuel !== this.miroir.etagDistant(cheminFichier)
       || (!this.options.verrouNatif && (!edition || etagActuel !== edition.etag || empreinteEdition(base.contenu) !== edition.empreinte))) {
       return { ok: false, raison: 'divergence' }
+    }
+    // Une réponse perdue ne justifie pas de renvoyer un entretien déjà publié à l’identique.
+    if (this.options.verrouNatif && trace && (contenu === base.contenu || contenu + '\n' === base.contenu)) {
+      await this.libererVerrouOrphelin(cheminVerrou)
+      return { ok: true }
     }
     if (contenu !== base.contenu && Buffer.byteLength(contenu) === Buffer.byteLength(base.contenu)) contenu += '\n'
     try {

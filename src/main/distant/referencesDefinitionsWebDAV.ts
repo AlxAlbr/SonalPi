@@ -18,13 +18,14 @@ function avecAjouts<T>(publies: Record<string, T>, ajouts: Record<string, T> | u
   return definitions
 }
 
-/** Vérifie le candidat contre le catalogue protégé et la dernière version publiée de l’entretien. */
+/** Vérifie le candidat contre le catalogue relu et la dernière version publiée de l’entretien. */
 export function verifierReferencesWebDAV(source: {
   chemin: string
   contenu: string
   contenuAvant: string
   contenuCorpus: string
   ajouts: AjoutsDefinitionsWebDAV
+  exigerMembre?: boolean
 }): void {
   let corpus: CorpusFichier
   let avant: BaseReferences
@@ -43,6 +44,7 @@ export function verifierReferencesWebDAV(source: {
   const id = /^entretiens\/([^/]+)\.json$/.exec(source.chemin)?.[1]
   if (!id) throw new Error('La destination de publication d’entretien est invalide.')
 
+  if (source.exigerMembre && !Object.hasOwn(corpus.membership, id)) throw new Error('Cet entretien ne fait plus partie du corpus. Aucun envoi effectué.')
   const { ajouts } = source
   const locuteurs = avecAjouts(corpus.locuteurs, ajouts.locuteurs, 'Un locuteur importé existe déjà. Recalculez l’import.')
   verifierReferencesLocuteurs(candidat, { locuteurs })

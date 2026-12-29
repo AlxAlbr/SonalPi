@@ -154,7 +154,10 @@ dans la même seconde. La preuve du miroir lie aussi cette date au contenu quand
 elle est disponible. Sans cette garantie, le service retélécharge l’entretien.
 
 La comparaison de l’inventaire complet avec la confirmation reste obligatoire.
-Chaque cible issue du cache est relue après réservation, y compris sans verrou natif.
+Chaque cible nouvellement réservée est relue sous son droit, même si sa première
+lecture ne venait pas du cache. En effet, [une correction indépendante](../../../../src/main/distant/correctionLocaleWebDAV.ts)
+peut être publiée puis l’entretien fermé entre l’inventaire et la prise de la cible.
+En cas de changement, le responsable doit vérifier à nouveau le bilan avant toute écriture.
 Le second inventaire contrôle les autres entretiens : en cas de doute, relecture
 et nouvelle comparaison métier si le texte a changé. Le service vérifie aussi
 que `corpus.crp` n’a pas changé. Aucun de ces inventaires ne constitue une

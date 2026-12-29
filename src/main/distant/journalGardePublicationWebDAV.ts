@@ -9,6 +9,8 @@ export interface EnvoiGardePublicationWebDAV {
   version: 1; destination: string; chemin: string; contenu: string
   /** Seule une publication d’édition ordinaire peut retrouver sa propre réservation après un arrêt. */
   gardeEdition?: { sessionEdition: string; sessionGarde: string; etag: string }
+  /** Pour une correction indépendante, conserver la version remplacée, sans garde du catalogue. */
+  editionSeule?: { sessionEdition: string; etagAvant: string }
 }
 /** L’intention d’un PUT ordinaire incertain empêche de libérer prématurément sa garde corpus. */
 export class JournalGardePublicationWebDAV {
@@ -45,6 +47,9 @@ export class JournalGardePublicationWebDAV {
     const g = j.gardeEdition
     if (g !== undefined && (!g || typeof g.sessionEdition !== 'string' || !g.sessionEdition
       || typeof g.sessionGarde !== 'string' || !/^garde-[0-9a-f-]{36}$/.test(g.sessionGarde) || !etagWebDAVFort(g.etag))) throw new Error()
+    const seule = j.editionSeule
+    if (seule !== undefined && (g !== undefined || !seule || typeof seule.sessionEdition !== 'string'
+      || !seule.sessionEdition || !etagWebDAVFort(seule.etagAvant))) throw new Error()
     const data = JSON.parse(j.contenu)
     validerEntretienNatif(data)
   }

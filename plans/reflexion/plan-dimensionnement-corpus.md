@@ -992,3 +992,18 @@ Six simulations coopératives distinctes sur 200 membres, avec les mêmes comman
 | Retirer une variante | 150 | 2 725 | 600 | 1 057 | 308 | 304 | 152 |
 
 Le retrait de variante rend le catalogue entre les étapes puis le reprend. Sur 150 cibles, cela représente 302 écritures de réservation et 453 lectures de droits supplémentaires par rapport à la dissociation, **pas** davantage de téléchargements d’entretiens. Les 304 écritures correspondent à 152 prises et restitutions, pas à 304 renouvellements. Les deux autres gestes gardent le catalogue pendant le traitement. Ne pas aligner ces stratégies sur le seul nombre de requêtes : mesurer aussi la durée pendant laquelle un autre auteur ne peut pas publier, et la possibilité réelle pour un tiers de terminer entre deux étapes. Aucun renouvellement par ralentissement n’est provoqué ici.
+
+## 38. Corrections indépendantes sur Nextcloud
+
+`TMPDIR=/dev/shm npm run test:dimensionnement:collectif:webdav` : dix scénarios coopératifs simulés en 149,37 s, vingt publications des deux auteurs sans deuxième clic. Les huit cas précédents portent sur des notes **liées à une participation** et continuent de tester la réservation commune et l’attente. Deux nouveaux cas `independant` gardent les mêmes fichiers et les mêmes choix de pseudonymisation : A prolonge le dernier texte de `e001`, B corrige un commentaire dans `e003`, D ouvre le corpus à froid. C consulte et ne peut pas modifier la source de A. E prépare son bilan puis renomme le locuteur après les publications. Les cinq miroirs convergent.
+
+| Cas | Requêtes A / B | Lectures du catalogue A / B | Octets d’entretiens relus A / B | Écritures de droits A / B |
+|---|---:|---:|---:|---:|
+| Notes liées, 120 ordinaire | 7 / 13 | 2 / 2 | 0 / 116 025 | 2 / 2 |
+| Transcription et commentaire, 120 ordinaire | 4 / 4 | 1 / 1 | 105 500 / 116 025 | 0 / 0 |
+| Notes liées, 200 limité | 7 / 12 | 2 / 2 | 0 / 116 025 | 2 / 2 |
+| Transcription et commentaire, 200 limité | 4 / 4 | 1 / 1 | 105 500 / 116 025 | 0 / 0 |
+
+Périmètre : publication seule, hors prise initiale et battement suivant. Les quatre requêtes sont la lecture du catalogue, le contrôle du droit d’édition, la comparaison du contenu de l’entretien et son unique envoi. Ce n’est pas une économie systématique d’octets, ni une mesure de vitesse réelle : les gestes diffèrent. Le [test à quatre postes](../../test/webdav/famillesPublications.test.ts) vérifie séparément l’ordre de fin pendant la suspension du premier envoi.
+
+Contrepartie pour les corrections globales : une cible lue directement avant sa réservation peut changer entre-temps. Sans cache, le [test de renommage](../../test/correctionsLocuteursWebDAV.test.ts) de vingt cibles en coopératif passe de 40 à 60 téléchargements : bilan, contrôle sous réservation, puis vérification finale. Une cible déjà contrôlée sous réservation ne fait pas l’objet d’un second contrôle identique. Le chemin avec réutilisation des versions stables continue de télécharger seulement les cibles au contrôle sous réservation et à la vérification finale.

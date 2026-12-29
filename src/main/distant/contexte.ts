@@ -826,8 +826,10 @@ export async function preparerContexteNextcloud(
   const presence = new PresenceDistante(options.client, options.identite)
   const coordination = sessions.observationVerrous
   // Ne pas confondre une réponse perdue avec une nouvelle modification à publier.
-  const garde = envoiEntretien?.gardeEdition
-  const publicationConfirmee = !options.verrouNatif && garde && envoiEntretien && await gardePublication.reconnaitreEditionInterrompue(envoiEntretien)
+  const garde = envoiEntretien?.editionSeule ?? envoiEntretien?.gardeEdition
+  const publicationConfirmee = garde && envoiEntretien && (envoiEntretien.editionSeule
+    ? await gardePublication.reconnaitreCorrection(envoiEntretien)
+    : !options.verrouNatif && await gardePublication.reconnaitreEditionInterrompue(envoiEntretien))
     ? { chemin: envoiEntretien.chemin, sessionEdition: garde.sessionEdition } : undefined
   // Une reprise n’autorise ni migration ni archivage automatique des sources.
   if (!retraitEnAttente && !ajoutVariante && !transactions.lireSuiviSuppressionAnon() && !transactions.lireSuiviImportCorrespondances() && !transactions.lireSuiviRenommageAnon() && !transactions.lireSuiviDissociationAnon()

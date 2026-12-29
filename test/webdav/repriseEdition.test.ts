@@ -28,8 +28,8 @@ afterEach(async () => {
   for (const dir of dossiers.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 
-function banc() {
-  vi.useFakeTimers({ toFake: ['Date'] })
+function banc(verrouNatif = false) {
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
   vi.setSystemTime(depart + 421_000)
   const serveur = new ServeurWebDAVMemoire()
   serveur.creerDossierRelatif('verrous')
@@ -43,7 +43,7 @@ function banc() {
     dossiers.push(dir)
     const miroir = new MiroirWebDAV(client, dir, undefined, undefined, { fournisseur: 'webdav', destinationId: 'compte' })
     const gardePublication = new GardePublicationWebDAV(client, () => identite, dir, (chemin, contenu, etag) => sessions.confirmerSource(chemin, contenu, etag))
-    const sessions = new SessionsDEntretien(client, miroir, () => identite, undefined, undefined, { identifierCompte, gardePublication })
+    const sessions = new SessionsDEntretien(client, miroir, () => identite, undefined, undefined, { identifierCompte, gardePublication, verrouNatif })
     ouvertes.push(sessions)
     return { sessions, dir, miroir, gardePublication }
   }
@@ -59,7 +59,7 @@ function banc() {
   return { ...b, poste, client, serveur, proposer, identifierCompte, droits }
 }
 
-describe('reprise explicite d’une édition coopérative', () => {
+describe('reprise explicite d’une édition WebDAV', () => {
   test('seuil strict, autre poste du même compte, aucune opération technique', () => {
     expect(editionReprenable(ancien, moi, depart + 420_000)).toBe(false)
     expect(editionReprenable(ancien, moi, depart + 420_001)).toBe(true)
@@ -119,7 +119,106 @@ describe('reprise explicite d’une édition coopérative', () => {
     expect(JSON.stringify(b.sessions.lireDivergence(b.sessions.listerDivergences()[0].chemin))).toContain('Brouillon privé')
   })
 
-  test.each(['requête', 'réponse'])('la reprise attend la fin d’une publication dont la %s est retardée', async cas => {
+  test.each(['avant', 'après'])('ajout retardé : arrivée de A %s la publication du poste qui a repris l’édition', async ordre => {
+    const b = banc(), a = b.poste({ ...moi, machineId: 'poste-A', sessionId: 'session-A' })
+    vi.setSystemTime(depart)
+    await a.sessions.ouvrir('e1')
+    const saisir = (poste: typeof a, texte: string) => {
+      writeFileSync(join(poste.dir, chemin), base.replace('Texte conservé.', `Texte conservé. ${texte}`))
+      poste.sessions.noterSale('e1')
+    }
+    saisir(a, 'Suite A')
+    const envoyer = b.client.putTexte.bind(b.client)
+    const arrivee = Promise.withResolvers<void>(), suite = Promise.withResolvers<void>()
+    const envois = vi.spyOn(b.client, 'putTexte').mockImplementation(async (...args) => {
+      if (args[0] === chemin && args[1].includes('Suite A')) { arrivee.resolve(); await suite.promise }
+      return envoyer(...args)
+    })
+    const publication = a.sessions.publier('e1')
+    try {
+      await Promise.race([arrivee.promise, publication.then(() => { throw new Error('Envoi non observé.') })])
+      vi.setSystemTime(depart + 421_000)
+      expect(await b.sessions.ouvrir('e1', await b.proposer())).toMatchObject({ etat: 'a-nous' })
+      saisir(b, 'Suite B')
+      if (ordre === 'après') expect(await b.sessions.publier('e1')).toEqual({ ok: true })
+    } finally { suite.resolve() }
+    const resultat = await publication
+    if (ordre === 'avant') {
+      expect(resultat).toEqual({ ok: true })
+      await expect(b.sessions.publier('e1')).rejects.toThrow(/changé en ligne/)
+      expect(b.sessions.versionServeurEnConflit('e1')).toEqual(JSON.parse(b.serveur.contenuDe(chemin)!))
+      expect(b.serveur.contenuDe(chemin)).toContain('Suite A')
+      expect(readFileSync(join(b.dir, chemin), 'utf8')).toContain('Suite B')
+    } else {
+      expect(resultat.ok).toBe(false)
+      await a.sessions.tic()
+      expect(b.serveur.contenuDe(chemin)).toContain('Suite B')
+      const [copie] = a.sessions.listerDivergences()
+      expect(JSON.stringify(a.sessions.lireDivergence(copie.chemin))).toContain('Suite A')
+    }
+    expect(JSON.parse(b.serveur.contenuDe(reservation)!)).toMatchObject(moi)
+    expect(envois.mock.calls.filter(([nom, contenu]) => nom === chemin && contenu.includes('Suite A'))).toHaveLength(1)
+  })
+
+  test('réponse retardée après acceptation : la reprise part de la correction et la saisie suivante reste sur A', async () => {
+    const b = banc(), a = b.poste({ ...moi, machineId: 'poste-A', sessionId: 'session-A' })
+    vi.setSystemTime(depart)
+    await a.sessions.ouvrir('e1')
+    const premier = base.replace('Texte conservé.', 'Texte conservé. Suite A.')
+    const suivant = premier.replace('Suite A.', 'Suite A. Brouillon A.')
+    const second = premier.replace('Suite A.', 'Suite A. Suite B.')
+    writeFileSync(join(a.dir, chemin), premier)
+    a.sessions.noterSale('e1')
+    const envoyer = b.client.putTexte.bind(b.client)
+    const accepte = Promise.withResolvers<void>(), suite = Promise.withResolvers<void>()
+    const envois = vi.spyOn(b.client, 'putTexte').mockImplementation(async (...args) => {
+      const resultat = await envoyer(...args)
+      if (args[0] === chemin && args[1] === premier) { accepte.resolve(); await suite.promise }
+      return resultat
+    })
+    const publication = a.sessions.publier('e1')
+    try {
+      await Promise.race([accepte.promise, publication.then(() => { throw new Error('Envoi non observé.') })])
+      writeFileSync(join(a.dir, chemin), suivant)
+      a.sessions.noterSale('e1')
+      vi.setSystemTime(depart + 421_000)
+      expect(await b.sessions.ouvrir('e1', await b.proposer())).toMatchObject({ etat: 'a-nous' })
+      expect(readFileSync(join(b.dir, chemin), 'utf8')).toBe(premier)
+      writeFileSync(join(b.dir, chemin), second)
+      b.sessions.noterSale('e1')
+      expect(await b.sessions.publier('e1')).toEqual({ ok: true })
+    } finally { suite.resolve(); await publication }
+    await a.sessions.tic()
+    const [copie] = a.sessions.listerDivergences()
+    expect(a.sessions.lireDivergence(copie.chemin)).toEqual(JSON.parse(suivant))
+    expect(b.serveur.contenuDe(chemin)).toBe(second)
+    expect(JSON.parse(b.serveur.contenuDe(reservation)!)).toMatchObject(moi)
+    expect(envois.mock.calls.filter(([nom]) => nom === chemin).map(([, contenu]) => contenu)).toEqual([premier, second])
+  })
+
+  test('limite du serveur coopératif : après reprise sans saisie, la version de l’entretien ne protège pas un nouveau codage', async () => {
+    const b = banc()
+    b.serveur.poser(reservation, JSON.stringify(ancien))
+    const version = b.serveur.etagDe(chemin)!
+    const codage = entretienSuppressionDefinitions('thème')
+    expect(await b.sessions.ouvrir('e1', await b.proposer())).toMatchObject({ etat: 'a-nous' })
+    expect(await b.sessions.fermer('e1')).toEqual({ fermee: true })
+    const dirLocal = mkdtempSync(join(tmpdir(), 'sonal-retrait-theme-'))
+    dossiers.push(dirLocal)
+    const { contexte } = await preparerContexteNextcloud({ id: 'compte', dirLocal, client: b.client,
+      identite: () => ({ ...moi, sessionId: 'suppression' }), verrouNatif: false })
+    try {
+      const resultat = await contexte.executerSuppressionDefinitions(() => contexte.store.supprimerCategorie('theme'))
+      expect(resultat.ok).toBe(true)
+      expect(JSON.parse(b.serveur.contenuDe('corpus.crp')!).codebook.theme).toBeUndefined()
+      expect(b.serveur.etagDe(chemin)).toBe(version)
+      // Contre-épreuve du transport seul, sans la protection que SonalPi conserve pour le codage.
+      await b.client.putTexte(chemin, JSON.stringify(codage), { ifMatch: version })
+      expect(JSON.parse(b.serveur.contenuDe(chemin)!).annotations[0].code).toBe('theme')
+    } finally { await contexte.fermer() }
+  })
+
+  test.each(['requête', 'réponse'])('la reprise attend la fin d’une publication protégée dont la %s est retardée', async cas => {
     const b = banc()
     const a = b.poste({ ...moi, machineId: 'poste-A', sessionId: 'session-A' })
     vi.setSystemTime(depart)
@@ -200,6 +299,61 @@ describe('reprise explicite d’une édition coopérative', () => {
     expect(b.serveur.contenuDe(chemin)).toBe(contenu)
   })
 
+  const interruptions = ['acceptée', 'non arrivée', 'saisie ultérieure', 'version différente', 'natif expiré', 'natif maintenu']
+  test.each(interruptions)('correction indépendante interrompue puis relance : %s', async cas => {
+    const natif = cas.startsWith('natif')
+    const b = banc(natif)
+    await b.miroir.tirer()
+    await b.sessions.ouvrir('e1')
+    const fichier = join(b.dir, chemin), catalogue = 'verrous/corpus.lock.json'
+    const candidat = base.replace('Texte conservé.', 'Texte conservé. Ajout.')
+    const local = cas === 'saisie ultérieure' || cas === 'natif expiré' ? candidat.replace('Ajout.', 'Ajout. Suite.') : candidat
+    writeFileSync(fichier, candidat)
+    b.sessions.noterSale('e1')
+    const envoyer = b.client.putTexte.bind(b.client)
+    const put = vi.spyOn(b.client, 'putTexte').mockImplementation(async (...args) => {
+      if (args[0] !== chemin) return envoyer(...args)
+      if (cas !== 'non arrivée') await envoyer(...args)
+      vi.spyOn(b.client, 'getTexteAvecEtag').mockRejectedValueOnce(new TypeError('Hors ligne'))
+      throw new TypeError('Réponse perdue')
+    })
+    await expect(b.sessions.publier('e1')).rejects.toThrow('Réponse perdue')
+    expect(b.gardePublication.lireEnvoi()?.editionSeule?.sessionEdition).toBe(moi.sessionId)
+    writeFileSync(fichier, local)
+    if (cas === 'version différente') b.serveur.poser(chemin, candidat.replace('Ajout.', 'Autre.'))
+    // Simuler l’arrêt sans réexécuter la fermeture de l’ancienne session.
+    vi.clearAllTimers()
+    ouvertes.splice(ouvertes.indexOf(b.sessions), 1)
+    if (cas === 'natif expiré') b.serveur.oterVerrouDirect(chemin)
+    const { contexte } = await preparerContexteNextcloud({ id: 'compte', dirLocal: b.dir, client: b.client,
+      identite: () => ({ ...moi, sessionId: 'relance' }), verrouNatif: natif })
+    try {
+      if (cas === 'natif expiré') {
+        const copies = contexte.sessions.listerDivergences()
+        expect(copies).toHaveLength(1)
+        expect(contexte.sessions.lireDivergence(copies[0].chemin)).toEqual(JSON.parse(local))
+        expect(await contexte.listerOrphelins()).toEqual([])
+      } else expect(readFileSync(fichier, 'utf8')).toBe(local)
+      if (cas === 'natif maintenu') {
+        expect((await contexte.listerOrphelins()).map(o => o.id)).toEqual(['e1'])
+        expect(await contexte.reprendreOrphelin(chemin)).toEqual({ ok: true })
+        expect(b.serveur.verrouNatifDe(chemin)).toBeUndefined()
+      }
+      if (cas === 'non arrivée' || cas === 'version différente') {
+        expect(contexte.transactions.lirePublicationEntretien()?.contenu).toBe(candidat)
+        await expect(contexte.actualiser()).rejects.toThrow(/reste à vérifier/)
+        expect(b.serveur.reservationDe(reservation)).toBeDefined()
+      } else {
+        expect(contexte.transactions.lirePublicationEntretien()).toBeNull()
+        expect(b.serveur.contenuDe(chemin)).toBe(candidat)
+        if (cas === 'saisie ultérieure') expect((await contexte.listerOrphelins()).map(o => o.id)).toEqual(['e1'])
+        else expect(b.serveur.reservationDe(reservation)).toBeUndefined()
+      }
+      expect(put.mock.calls.filter(([nom]) => nom === chemin)).toHaveLength(1)
+      expect(put.mock.calls.some(([nom]) => nom === catalogue)).toBe(false)
+    } finally { await contexte.fermer() }
+  })
+
   test.each(['garde remplacée', 'envoi non arrivé', 'saisie ultérieure'])('publication interrompue au redémarrage : %s', async cas => {
     const b = banc()
     await b.miroir.tirer()
@@ -214,7 +368,7 @@ describe('reprise explicite d’une édition coopérative', () => {
       garantir()
       if (cas !== 'envoi non arrivé') b.serveur.poser(chemin, candidat)
       throw new Error('Transport interrompu')
-    }, chemin, { cooperative: true, revaliderApresAttente: async () => { throw new Error('Attente inattendue') } })).rejects.toThrow('Transport interrompu')
+    }, chemin, { cooperative: true, correctionLocale: false, revalider: async () => { throw new Error('Attente inattendue') } })).rejects.toThrow('Transport interrompu')
     if (cas === 'garde remplacée') b.serveur.poser(garde, JSON.stringify(contenuVerrou({ ...moi, sessionId: `garde-${randomUUID()}` })))
     const avant = b.serveur.contenuDe(garde)
     const put = vi.spyOn(b.client, 'putTexte')

@@ -30,6 +30,15 @@ export function entretienAvecNote(usage?: DefinitionSupprimee) {
   return entretien
 }
 
+/** Le même fichier contient une décision active et une exception dont le choix doit être conservé. */
+export function ajouterChoixPublies(corpus: ReturnType<typeof corpusSuppressionDefinitions>, entretien: EntretienFichier) {
+  corpus.reglesAnon.document = { id: 'document', entite: ['Texte', 'conservé'], pseudos: ['Document A', 'Document B'] }
+  entretien.annotations.push(
+    { id: 'actif', type: 'anon', auteur: 'test', from: 1, to: 6, regle: 'document', etat: 'anonymise', pseudo: 'Document A' },
+    { id: 'exception', type: 'anon', auteur: 'test', from: 7, to: 15, regle: 'document', etat: 'exception', pseudo: 'Document B' },
+  )
+}
+
 /** La valeur historique est sans définition, et la catégorie à retirer est encore inutilisée. */
 export function publicationAvecAnomalie() {
   const corpus = corpusSuppressionDefinitions()

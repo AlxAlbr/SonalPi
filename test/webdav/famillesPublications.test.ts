@@ -7,6 +7,7 @@ import { EditorState } from '@tiptap/pm/state'
 import { pluginRemap } from '../../src/renderer/editor/remap'
 import { creerReperePassage } from '../../src/shared/entretien/reperesPassages'
 import { RenommagesAnon } from '../../src/main/renommagesAnon'
+import { ApercusRetraitAliasDistants } from '../../src/main/retraitAliasDistant'
 import { preparerContexteNextcloud, type ContexteCorpusDistant } from '../../src/main/distant/contexte'
 import type { CorpusFichier, EntretienFichier, PayloadEntretien } from '../../src/shared/format'
 import { corpusReference } from '../fixtures/corpusReference'
@@ -16,7 +17,7 @@ const chemin = (id: string) => `entretiens/${id}.json`
 const reservation = 'verrous/corpus.lock.json'
 
 async function banc(verrouNatif: boolean, initialiser?: (e: EntretienFichier, chemin: string) => void) {
-  const serveur = new ServeurWebDAVMemoire({ alice: 'test', bernard: 'test' })
+  const serveur = new ServeurWebDAVMemoire({ alice: 'test', bernard: 'test', claire: 'test' })
   serveur.creerDossierRelatif('verrous')
   const { fichiers } = corpusReference(2)
   for (const [nom, contenu] of fichiers) {
@@ -47,7 +48,8 @@ async function banc(verrouNatif: boolean, initialiser?: (e: EntretienFichier, ch
   const lire = (id: string): EntretienFichier => JSON.parse(serveur.contenuDe(chemin(id))!)
   const catalogue = (): CorpusFichier => JSON.parse(serveur.contenuDe('corpus.crp')!)
   const renommerTheme = (id = 'theme30') => tiers.contexte.executerDefinitions(() => tiers.contexte.store.modifierCategorie(id, { nom: 'Après' }))
-  return { serveur, alice, bernard, tiers: tiers.contexte, clientTiers: tiers.client, lire, catalogue, renommerTheme }
+  return { serveur, alice, bernard, tiers: tiers.contexte, clientTiers: tiers.client, lire, catalogue, renommerTheme,
+    ouvrirEnConsultation: () => ouvrir('claire') }
 }
 
 const saisies = {
@@ -133,7 +135,8 @@ for (const natif of [false, true]) describe(`trois postes Nextcloud : ${natif ? 
     }
   })
 
-  test.each(Object.keys(saisies) as (keyof typeof saisies)[])('%s : seule la publication empêche actuellement le renommage d’un autre thème', async geste => {
+  test.each(Object.keys(saisies) as (keyof typeof saisies)[])('%s : vérifier si le renommage d’un autre thème peut finir avant la publication', async geste => {
+    const independante = ['transcription', 'commentaire', 'ancre', 'brouillon'].includes(geste)
     const { alice, serveur, renommerTheme, lire, catalogue } = await banc(natif, e => {
       if (geste === 'correction') saisies.repère(e)
     })
@@ -159,16 +162,133 @@ for (const natif of [false, true]) describe(`trois postes Nextcloud : ${natif ? 
     const publication = alice.contexte.publierEntretien('e001')
     try {
       await Promise.race([arrivee.promise, publication.then(() => { throw new Error('Envoi non observé.') })])
-      expect(serveur.reservationDe(reservation)).toBeDefined()
-      await expect(renommerTheme('theme3')).rejects.toThrow(/en cours de modification/)
-      expect(catalogue().codebook.theme3.nom).toBe('Thème 3')
+      if (independante) {
+        expect(serveur.reservationDe(reservation)).toBeUndefined()
+        await renommerTheme('theme3')
+        expect(catalogue().codebook.theme3.nom).toBe('Après')
+        expect(lire('e001')).toEqual(avant)
+      } else {
+        expect(serveur.reservationDe(reservation)).toBeDefined()
+        await expect(renommerTheme('theme3')).rejects.toThrow(/en cours de modification/)
+        expect(catalogue().codebook.theme3.nom).toBe('Thème 3')
+      }
     } finally { suite.resolve(); await publication }
     expect(lire('e001')).toEqual(candidat)
     expect(envois.mock.calls.filter(([nom]) => nom === chemin('e001'))).toHaveLength(1)
     expect(envois.mock.calls.some(([nom]) => nom === 'corpus.crp')).toBe(false)
     expect(serveur.reservationDe(reservation)).toBeUndefined()
-    await renommerTheme('theme3')
+    if (!independante) await renommerTheme('theme3')
     expect(catalogue().codebook.theme3.nom).toBe('Après')
+  })
+
+  test.each([['note', 'note'], ['transcription', 'commentaire'], ['ancre', 'brouillon']] as const)(
+    '%s suspendu : %s, ouverture du corpus et changement de thème terminés avant la première publication', async (premier, second) => {
+      const { alice, bernard, serveur, tiers, lire, catalogue, ouvrirEnConsultation } = await banc(natif, e => {
+        delete e.notes![0].participationIds
+      })
+      const avant = lire('e001')
+      const a = await modifier(alice.contexte, 'e001', premier)
+      const b = await modifier(bernard.contexte, 'e002', second)
+      const envoyer = alice.client.putTexte.bind(alice.client)
+      const arrivee = Promise.withResolvers<void>(), suite = Promise.withResolvers<void>()
+      const envoisA = vi.spyOn(alice.client, 'putTexte').mockImplementation(async (nom, contenu, conditions) => {
+        if (nom === chemin('e001')) { arrivee.resolve(); await suite.promise }
+        return envoyer(nom, contenu, conditions)
+      })
+      const envoisB = vi.spyOn(bernard.client, 'putTexte')
+      const publication = alice.contexte.publierEntretien('e001')
+      try {
+        await Promise.race([arrivee.promise, publication.then(() => { throw new Error('Envoi non observé.') })])
+        expect(serveur.reservationDe(reservation)).toBeUndefined()
+        const [publicationB, claire] = await Promise.all([bernard.contexte.publierEntretien('e002'), ouvrirEnConsultation()])
+        expect(publicationB).toEqual({ ok: true })
+        expect(lire('e002')).toEqual(b)
+        expect(claire.contexte.store.lireEntretien('e001')).toMatchObject({ ok: true, data: avant })
+        expect(serveur.contenuDe(reservation)).toBeUndefined()
+        await tiers.executerDefinitions(() => tiers.store.modifierCategorie('theme3', { couleur: '#1256ab' }))
+        expect(catalogue().codebook.theme3.couleur).toBe('#1256ab')
+        expect(lire('e001')).toEqual(avant)
+        const plusRecente = structuredClone(a)
+        plusRecente.annotations.find(c => c.type === 'commentaire')!.texte = 'Saisie suivante'
+        remplacerSaisie(alice.contexte, 'e001', plusRecente)
+      } finally { suite.resolve(); await publication }
+      expect(lire('e001')).toEqual(a)
+      expect(alice.contexte.sessions.etat('e001')).toMatchObject({ sale: true })
+      expect(envoisA.mock.calls.map(([nom]) => nom)).toEqual([chemin('e001')])
+      expect(envoisB.mock.calls.map(([nom]) => nom)).toEqual([chemin('e002')])
+      expect(await alice.contexte.fermerEntretien('e001')).toEqual({ fermee: true })
+      expect(lire('e001').annotations.some(c => c.texte === 'Saisie suivante')).toBe(true)
+      expect(catalogue().codebook.theme3.couleur).toBe('#1256ab')
+    })
+
+  test.each(['droit', 'même version', 'hors corpus'] as const)('correction indépendante refusée avant envoi : %s', async motif => {
+    const { alice, serveur, lire, catalogue } = await banc(natif, e => { e.annotations = e.annotations.filter(a => a.type !== 'anon') })
+    const id = 'e001', nom = chemin(id)
+    serveur.variantes.etagParSeconde = true
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const contenu = serveur.contenuDe(nom)!
+      serveur.poser(nom, contenu)
+      const saisie = await modifier(alice.contexte, id, 'commentaire')
+      const corpus = catalogue()
+      if (motif === 'droit') {
+        if (natif) serveur.poserVerrouDirect(nom, 'bernard')
+        else serveur.poser('verrous/e001.lock.json', JSON.stringify({ ...JSON.parse(serveur.contenuDe('verrous/e001.lock.json')!), userId: 'bernard' }))
+      } else if (motif === 'même version') {
+        const etag = serveur.etagDe(nom)
+        const autre = contenu.replace('À comparer', 'À discuter')
+        expect(autre === contenu).toBe(false)
+        serveur.poser(nom, autre)
+        expect(serveur.etagDe(nom)).toBe(etag)
+      } else {
+        const actuel = catalogue()
+        delete actuel.membership[id]
+        serveur.poser('corpus.crp', JSON.stringify(actuel))
+      }
+      const envois = vi.spyOn(alice.client, 'putTexte')
+      const motifAttendu = { droit: /droit de modifier/, 'même version': /changé en ligne/, 'hors corpus': /ne fait plus partie/ }
+      await expect(alice.contexte.publierEntretien(id)).rejects.toThrow(motifAttendu[motif])
+      expect(envois).not.toHaveBeenCalled()
+      expect(alice.contexte.transactions.lirePublicationEntretien()).toBeNull()
+      if (motif === 'droit') {
+        const [copie] = alice.contexte.sessions.listerDivergences()
+        expect(alice.contexte.sessions.lireDivergence(copie.chemin)).toEqual(saisie)
+      } else {
+        expect(alice.contexte.sessions.etat(id)).toMatchObject({ sale: true })
+        if (motif === 'même version') await alice.contexte.prendreVersionServeur(id)
+        else serveur.poser('corpus.crp', JSON.stringify(corpus))
+      }
+      expect(lire(id)).not.toEqual(saisie)
+    } finally { vi.useRealTimers() }
+  })
+
+  test('une cible publiée et fermée pendant la lecture du renommage est revérifiée avant tout envoi', async () => {
+    const { alice, tiers, clientTiers, lire, catalogue } = await banc(natif)
+    const saisie = await modifier(alice.contexte, 'e002', 'commentaire')
+    const { inventaire } = await tiers.lireDetailsLocuteursCorrection()
+    const renommer = () => tiers.corrigerLocuteurs({ type: 'renommerGlobal', locuteurId: 'temoin', nom: 'Louise', attendu: JSON.stringify(inventaire) })
+    // Sans preuve de version exploitable, le bilan télécharge directement les sources.
+    vi.spyOn(clientTiers, 'propfind').mockRejectedValueOnce(new Error('Liste indisponible'))
+    const lireSource = clientTiers.getTexteAvecEtag.bind(clientTiers)
+    let fermeture = false
+    vi.spyOn(clientTiers, 'getTexteAvecEtag').mockImplementation(async (...args) => {
+      const resultat = await lireSource(...args)
+      if (!fermeture && args[0] === chemin('e002')) {
+        fermeture = true
+        expect(await alice.contexte.fermerEntretien('e002')).toEqual({ fermee: true })
+      }
+      return resultat
+    })
+    const envois = vi.spyOn(clientTiers, 'putTexte')
+    await expect(renommer()).rejects.toThrow(/a changé/)
+    expect(fermeture).toBe(true)
+    expect(envois.mock.calls.filter(([nom]) => nom === 'corpus.crp' || nom.startsWith('entretiens/'))).toEqual([])
+    expect(tiers.lireSuiviCorrectionLocuteurs()).toBeNull()
+    expect(lire('e002')).toEqual(saisie)
+    expect(catalogue().locuteurs.temoin.nom).toBe('Lou')
+    await renommer()
+    expect(catalogue().locuteurs.temoin.nom).toBe('Louise')
+    expect(lire('e002').annotations).toEqual(saisie.annotations)
   })
 
   test('renommer un locuteur exige sa cible libre, pas la fermeture des autres entretiens', async () => {
@@ -228,6 +348,67 @@ for (const natif of [false, true]) describe(`trois postes Nextcloud : ${natif ? 
     expect(lire('e001').corpsTexte).toEqual(texte.corpsTexte)
     expect(lire('e001').annotations).toEqual(texte.annotations.map(a =>
       a.regle === 'ville' && a.pseudo === 'Ville A' && a.etat !== 'exception' ? { ...a, pseudo: 'Ville C' } : a))
+  })
+
+  test('un retrait d’alias peut finir si seule la fin du texte d’une non-cible change après le dernier contrôle', async () => {
+    const { alice, tiers, clientTiers, serveur, lire, catalogue } = await banc(natif, (e, nom) => {
+      if (nom === chemin('e001')) e.annotations = e.annotations.filter(a => a.regle !== 'bourg')
+    })
+    const cache = new ApercusRetraitAliasDistants<typeof tiers>()
+    const corpus = catalogue()
+    const apercu = cache.preparer(tiers, { corpus, entretiens: Object.keys(corpus.membership).map(id => ({
+      id, titre: corpus.membership[id].titre, ok: true, avant: lire(id), data: lire(id),
+    })) }, { regleAvant: corpus.reglesAnon.bourg, alias: 'Montval', mode: 'retirer' })
+    expect(apercu.entretiens.map(e => e.id)).toEqual(['e002'])
+    const avant = lire('e001')
+    const saisie = await modifier(alice.contexte, 'e001', 'transcription')
+    const arrivee = Promise.withResolvers<void>(), suite = Promise.withResolvers<void>()
+    const envoyer = clientTiers.putTexte.bind(clientTiers)
+    vi.spyOn(clientTiers, 'putTexte').mockImplementation(async (...args) => {
+      if (args[0] === 'corpus.crp') { arrivee.resolve(); await suite.promise }
+      return envoyer(...args)
+    })
+    const retrait = tiers.retirerAlias(cache.consommer(tiers, apercu.token, true).commande)
+    try {
+      await Promise.race([arrivee.promise, retrait.then(() => { throw new Error('Retrait non observé.') })])
+      expect(serveur.reservationDe(reservation)).toBeDefined()
+      expect(lire('e002').annotations.some(a => a.regle === 'bourg')).toBe(false)
+      expect(await alice.contexte.publierEntretien('e001')).toEqual({ ok: true })
+      expect(lire('e001').annotations).toEqual(avant.annotations)
+    } finally { suite.resolve(); await retrait }
+    expect(catalogue().reglesAnon.bourg.entite).toEqual(['Mont-Val'])
+    expect(lire('e001')).toEqual(saisie)
+    expect(tiers.lireSuiviCorrectionLocuteurs()).toBeNull()
+  })
+
+  test.each(['suppressionAnon', 'dissociationAnon', 'retraitVarianteAnon'] as const)('%s : protection posée par une ancienne version après le dernier contrôle', async operation => {
+    const { alice, lire, catalogue, serveur } = await banc(natif, memoriserVariante)
+    const avant = lire('e002'), corpus = catalogue()
+    const saisie = await modifier(alice.contexte, 'e002', 'commentaire')
+    const protection = {
+      suppressionAnon: { operationId: 'suppression-anon-ancien', regleId: 'site' },
+      dissociationAnon: { operationId: 'dissociation-ancien', fournisseur: 'webdav', regleId: 'site', cibles: ['e002'] },
+      retraitVarianteAnon: { operationId: 'retrait-variante-ancien', regleId: 'ville', pseudoRetire: 'Ville B', pseudoConserve: 'Ville A' },
+    }[operation]
+    const envoyer = alice.client.putTexte.bind(alice.client)
+    const ecritures = vi.spyOn(alice.client, 'putTexte').mockImplementation(async (...args) => {
+      if (args[0] === chemin('e002') && !serveur.reservationDe(reservation)) {
+        serveur.poser('corpus.crp', JSON.stringify({ ...corpus, [operation]: protection }))
+      }
+      return envoyer(...args)
+    })
+    try {
+      expect(await alice.contexte.publierEntretien('e002')).toEqual({ ok: true })
+      expect(lire('e002')).toEqual(saisie)
+      expect(lire('e002').annotations.filter(a => a.regle)).toEqual(avant.annotations.filter(a => a.regle))
+      expect(catalogue()[operation]).toEqual(protection)
+      const suite = structuredClone(saisie)
+      saisies.ancre(suite)
+      remplacerSaisie(alice.contexte, 'e002', suite)
+      await expect(alice.contexte.publierEntretien('e002')).rejects.toThrow(/en cours de/)
+      expect(ecritures.mock.calls.map(([nom]) => nom)).toEqual([chemin('e002')])
+      expect(alice.contexte.sessions.etat('e002')).toMatchObject({ etat: 'a-nous', sale: true })
+    } finally { serveur.poser('corpus.crp', JSON.stringify(corpus)) }
   })
 
   test('la transcription est prioritaire sur la dissociation, le codage sans lien ne la bloque pas', async () => {
@@ -358,7 +539,9 @@ for (const natif of [false, true]) describe(`trois postes Nextcloud : ${natif ? 
         await Promise.race([arrivee.promise, application.then(() => { throw new Error('Début du retrait non observé.') })])
         expect(catalogue()[operation]?.regleId).toBe(operation === 'retraitVarianteAnon' ? 'ville' : 'site')
         expect(serveur.reservationDe(reservation)).toBeDefined()
-        await expect(bernard.contexte.publierEntretien('e001')).rejects.toThrow(/en cours/)
+        expect(await bernard.contexte.publierEntretien('e001')).toEqual({ ok: true })
+        expect(lire('e001')).toEqual(autre)
+        expect(serveur.reservationDe(reservation)).toBeDefined()
         expect(await alice.contexte.ouvrirEntretienPourEdition('e002')).toMatchObject({ acces: 'lecture-seule' })
         expect(lire('e002')).toEqual(avant)
       } finally { suite.resolve() }

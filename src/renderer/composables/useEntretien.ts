@@ -253,7 +253,8 @@ export function useEntretien(deps: {
   const meta = reactive<{
     valeursGen: Record<string, string>
     audioRef: string | null
-    audioDistant?: ReferenceMediaDistant | null // transporté tel quel par payloadCourant
+    audioDistant?: ReferenceMediaDistant | null
+    sourceV1?: EntretienFichier['meta']['sourceV1']
   }>({
     valeursGen: {},
     audioRef: null,
@@ -1268,6 +1269,7 @@ export function useEntretien(deps: {
     meta.valeursGen = { ...data.meta.valeursGen }
     meta.audioRef = data.meta.audioRef
     meta.audioDistant = data.meta.audioDistant ?? null
+    meta.sourceV1 = data.meta.sourceV1
     anonymisationEntretien.reinitialiser()
     anonymisationEntretien.charger(data.brouillonsAnon, data.pseudosDeclares, data.definitionsAnonLocales)
     notesEntretien.charger(data.notes)

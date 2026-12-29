@@ -45,8 +45,8 @@ signalée périmée strictement après 300 + 120 secondes sans renouvellement.
 La fenêtre locale de publication est de 300 secondes à partir du début de
 l’échange, pas de la réception. Après une veille qui dépasse cette fenêtre,
 la session est suspendue sans renouvellement automatique. Revenir avant le
-début du dernier échange invalide également le droit local. La publication
-périodique réutilise le battement qui la précède ; pour un envoi à la demande,
+début du dernier échange invalide également le droit local. Avec réservation du
+catalogue, la publication périodique réutilise le battement qui la précède ; pour un envoi à la demande,
 la vérification de signature se fait en parallèle de la coordination avec les
 définitions. Les badges réutilisent les lectures de même ETag et recalculent
 l’expiration localement. La recherche d’éditions coopératives interrompues alimente
@@ -69,7 +69,31 @@ un ETag distinct. La base est relue après la prise, avant de rendre l’éditeu
 modifiable. Une tentative interrompue ne rend jamais l’ancien miroir publiable.
 Une suppression bloquée reste à redemander séparément.
 
-**Deux éditions sur deux postes.** La [garde de publication](../../../src/main/distant/gardePublicationWebDAV.ts)
+**Corrections indépendantes.** [Comparer toute la révision](../../../src/main/distant/correctionLocaleWebDAV.ts)
+à la base confirmée, jamais au seul geste annoncé. En édition ordinaire : corps
+d’une note sans participation, texte d’un commentaire existant, temps d’une ancre,
+brouillon d’anonymisation, ajout à la fin du dernier texte. Seules certaines
+initialisations vides de l’éditeur sont admises. Les décisions liées à des règles
+peuvent rester dans l’entretien si le lien, le choix, l’état et le passage couvert
+restent identiques. Un ajout en fin de texte est exclu si une plage liée dépasse
+l’ancienne fin. Un déplacement, un nouvel usage commun ou un autre écart dans la
+même révision maintient la réservation du catalogue.
+
+La session lit `corpus.crp` sans le réserver, vérifie l’appartenance et les
+références, contrôle la réservation de l’entretien, puis compare les octets du
+fichier distant à sa base. Elle inscrit l’intention et publie sous `If-Match`.
+Ce parcours ajoute donc une relecture de l’entretien, pas une deuxième copie de travail.
+La file locale et le compteur de révisions ne changent pas. Vérifier la disponibilité
+du journal juste avant de l’écrire : une transaction locale peut avoir démarré
+pendant les lectures. Une [reprise coopérative](../../../test/webdav/repriseEdition.test.ts)
+peut désormais devancer un envoi indépendant très retardé : si l’ancienne version
+arrive la première, le nouveau poste conserve sa saisie et voit le conflit ; si la
+nouvelle version arrive la première, l’ancienne requête est refusée par le serveur
+et le travail du poste expiré est isolé en copie de récupération. Ce mécanisme
+suppose que le serveur respecte les écritures conditionnelles ; il ne rend pas
+atomiques une vérification et une écriture sur deux fichiers différents.
+
+**Autres publications.** La [garde de publication](../../../src/main/distant/gardePublicationWebDAV.ts)
 reste exclusive pendant l’envoi. Une édition ordinaire peut attendre une autre garde
 courte d’un poste identifié. Trois pauses maximales (120, 300, 650 ms, plus 0 à 50 %
 de décalage) et deux secondes pour commencer les nouvelles demandes après le refus.
@@ -84,7 +108,16 @@ les définitions et les retraits en cours comme pour une prise immédiate. La r�
 capturée ne change pas. Une saisie ultérieure reste à publier. Ni les transactions
 sur entretiens fermés ni la reprise d’une édition interrompue n’utilisent cette attente.
 
-**Arrêt pendant une publication.** Pour une édition coopérative ordinaire,
+**Arrêt pendant une publication.** Pour une correction indépendante, le champ
+facultatif `editionSeule` du même journal indique la session et la version remplacée.
+`reconnaitreCorrection` exige une version forte différente et les octets envoyés
+à l’identique. Sinon le suivi reste à vérifier, sans rejeu et sans acquisition du
+catalogue. En natif, si le fichier reste réservé, la reprise explicite d’une
+copie identique au serveur rend le droit sans renvoyer le contenu. Si le droit
+a disparu, la recherche d’éditions interrompues protège d’abord une copie locale
+différente ou impossible à comparer, avant d’enlever la trace de session.
+
+Pour une édition coopérative ayant réservé le catalogue,
 le [journal](../../../src/main/distant/journalGardePublicationWebDAV.ts) de [GardePublicationWebDAV](../../../src/main/distant/gardePublicationWebDAV.ts)
 conserve son nom historique `.publication-pseudos-webdav.json` et mémorise les identifiants
 de session d’édition et de réservation du corpus, ainsi que l’ETag de cette

@@ -515,9 +515,9 @@ export class CorrectionsLocuteursWebDAV {
         else {
           const droit = this.deps.verrouEntretien(id)
           await prendre(droit)
-          // Une cible issue du cache doit être relue sous son droit, même sans verrou natif.
+          // Une correction indépendante a pu être publiée entre la lecture et la réservation.
           const chemin = `entretiens/${id}.json`
-          if (courants && (droit.chemin === chemin || reutilises?.has(id) || controleSystematique)) {
+          if (courants) {
             const frais = await this.lire(chemin)
             if (frais.contenu !== courants.get(chemin)?.contenu) throw new Error('Cet entretien a changé. Actualisez avant de confirmer la correction.')
             courants.set(chemin, frais)

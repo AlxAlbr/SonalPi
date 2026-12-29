@@ -11,7 +11,9 @@ import { TransactionsCorpus } from '../../src/main/distant/transactions'
 import { ProviderPutConditionnel } from '../../src/main/verrous/providerPutConditionnel'
 import { ProviderFilesLock } from '../../src/main/verrous/providerFilesLock'
 import { GardePublicationWebDAV } from '../../src/main/distant/gardePublicationWebDAV'
-import { corpusSuppressionDefinitions, definitionsSupprimees, entretienAvecNote, entretienSuppressionDefinitions, supprimerDefinitionTest } from '../fixtures/suppressionDefinitions'
+import { JournalSessionsWebDAV } from '../../src/main/distant/journalSessionsWebDAV'
+import { preparerContexteNextcloud } from '../../src/main/distant/contexte'
+import { ajouterChoixPublies, corpusSuppressionDefinitions, definitionsSupprimees, entretienAvecNote, entretienSuppressionDefinitions, supprimerDefinitionTest } from '../fixtures/suppressionDefinitions'
 
 for (const port of [8080, 8081]) {
   const base = `http://localhost:${port}`
@@ -27,12 +29,30 @@ for (const port of [8080, 8081]) {
         return { parent, dossier, client, tiers }
     }
 
-    test('deux notes publiées au premier clic malgré une collision sur le catalogue', { timeout: 120_000 }, async () => {
+    test.each(['deux notes', 'transcription et commentaire', 'notes et codage'] as const)('deux auteurs : %s', { timeout: 120_000 }, async cas => {
       const { parent, dossier, client, tiers } = await installer()
       const dir = mkdtempSync(join(tmpdir(), 'sonal-duo-'))
       const catalogue = 'verrous/corpus.lock.json'
       const sessions: SessionsDEntretien[] = []
-      const ouvrir = async (poste: ClientWebDAV, id: string) => {
+      const mixte = cas === 'notes et codage'
+      const base = entretienAvecNote(), definitions = corpusSuppressionDefinitions()
+      base.annotations.push({ id: 'commentaire', type: 'commentaire', auteur: 'test', texte: 'Observation', from: 1, to: 5 })
+      if (cas === 'transcription et commentaire') ajouterChoixPublies(definitions, base)
+      const correction = (id: string) => {
+        const e = structuredClone(base)
+        if (cas === 'transcription et commentaire') {
+          if (id === 'e1') e.corpsTexte = JSON.parse(JSON.stringify(e.corpsTexte).replace('Texte conservé.', 'Texte conservé. Suite.'))
+          else e.annotations[0].texte = 'Commentaire corrigé'
+        } else {
+          e.notes![0].corps = `Correction ${id}`
+          e.notes![0].modifieLe = new Date().toISOString()
+          if (mixte) e.annotations.push(...entretienSuppressionDefinitions('thème').annotations)
+        }
+        e.lastModified = new Date().toISOString()
+        return e
+      }
+      const candidats = { e1: correction('e1'), e2: correction('e2') }
+      const ouvrir = async (poste: ClientWebDAV, id: keyof typeof candidats) => {
         const moi = { userId: poste.config.identifiants.utilisateur, machineId: id, sessionId: randomUUID() }
         const local = join(dir, id)
         const gardePublication = new GardePublicationWebDAV(poste, () => moi, local)
@@ -40,55 +60,119 @@ for (const port of [8080, 8081]) {
           { verrouNatif: port === 8080, gardePublication })
         sessions.push(s)
         expect((await s.ouvrir(id)).etat).toBe('a-nous')
-        const e = entretienAvecNote('thème')
-        e.notes![0].corps = `Correction ${id}`
-        e.lastModified = e.notes![0].modifieLe = new Date().toISOString()
-        writeFileSync(join(local, `entretiens/${id}.json`), JSON.stringify(e))
+        writeFileSync(join(local, `entretiens/${id}.json`), JSON.stringify(candidats[id]))
         s.noterSale(id)
         return s
       }
       try {
         await client.creerDossier('entretiens')
         await client.creerDossier('verrous')
-        const corpus = JSON.stringify(corpusSuppressionDefinitions())
+        const corpus = JSON.stringify(definitions)
         await client.putTexte('corpus.crp', corpus, { ifNoneMatch: '*' })
-        for (const id of ['e1', 'e2']) await client.putTexte(`entretiens/${id}.json`, JSON.stringify(entretienAvecNote('thème')), { ifNoneMatch: '*' })
+        for (const id of ['e1', 'e2']) await client.putTexte(`entretiens/${id}.json`, JSON.stringify(base), { ifNoneMatch: '*' })
         const a = await ouvrir(client, 'e1'), b = await ouvrir(tiers, 'e2')
-        // Retenir la réponse du premier envoi jusqu’à ce que le second poste rencontre la réservation.
+        // Retenir le premier envoi jusqu’à la publication du second ou sa rencontre avec la réservation.
         const prise = Promise.withResolvers<void>(), suite = Promise.withResolvers<void>()
         const envoyer = client.putTexte.bind(client)
         const premier = vi.spyOn(client, 'putTexte').mockImplementation(async (nom, ...args) => {
-          const etag = await envoyer(nom, ...args)
-          if (nom === 'entretiens/e1.json') { prise.resolve(); await suite.promise }
-          return etag
+          if (nom !== 'entretiens/e1.json') return envoyer(nom, ...args)
+          // Pour le cas mixte, provoquer la collision en ne retardant que la réponse.
+          const resultat = mixte ? await envoyer(nom, ...args) : undefined
+          prise.resolve()
+          await suite.promise
+          return mixte ? resultat! : envoyer(nom, ...args)
         })
         const second = vi.spyOn(tiers, 'putTexte')
-        const demander = ProviderPutConditionnel.prototype.acquerirSiRendu
-        const attente = vi.spyOn(ProviderPutConditionnel.prototype, 'acquerirSiRendu').mockImplementationOnce(async function (this: ProviderPutConditionnel, ...args) {
-          suite.resolve()
-          return demander.apply(this, args)
+        const attente = vi.spyOn(ProviderPutConditionnel.prototype, 'acquerirSiRendu')
+        const demander = ProviderPutConditionnel.prototype.acquerir
+        vi.spyOn(ProviderPutConditionnel.prototype, 'acquerir').mockImplementation(async function (this: ProviderPutConditionnel, ...args) {
+          const resultat = await demander.apply(this, args)
+          // Dès le refus initial, laisser A rendre le catalogue sans attendre la première relance de B.
+          if (mixte && args[0] === catalogue && !resultat.ok) suite.resolve()
+          return resultat
         })
         const publication = a.publier('e1')
-        await Promise.race([prise.promise, publication])
-        const resultats = await Promise.allSettled([publication, b.publier('e2').finally(() => suite.resolve())])
-        expect(attente).toHaveBeenCalled()
-        for (const r of resultats) {
-          if (r.status === 'rejected') throw r.reason
-          expect(r.value.ok).toBe(true)
-        }
+        try {
+          await Promise.race([prise.promise, publication.then(() => { throw new Error('Premier envoi non observé.') })])
+          expect(await b.publier('e2')).toEqual({ ok: true })
+          if (mixte) expect(attente).toHaveBeenCalled()
+          else {
+            expect(attente).not.toHaveBeenCalled()
+            expect(JSON.parse(await client.getTexte('entretiens/e1.json'))).toEqual(base)
+            expect(JSON.parse(await client.getTexte('entretiens/e2.json'))).toEqual(candidats.e2)
+          }
+        } finally { suite.resolve(); expect(await publication).toEqual({ ok: true }) }
         for (const [envois, id] of [[premier, 'e1'], [second, 'e2']] as const) {
           const nom = `entretiens/${id}.json`
           expect(envois.mock.calls.filter(([p]) => p === nom)).toHaveLength(1)
-          expect(JSON.parse(await client.getTexte(nom)).notes[0].corps).toBe(`Correction ${id}`)
+          expect(JSON.parse(await client.getTexte(nom))).toEqual(candidats[id])
+          if (!mixte) expect(envois.mock.calls.map(([p]) => p)).toEqual([nom])
         }
         expect(await client.getTexte('corpus.crp')).toBe(corpus)
-        expect(JSON.parse(await tiers.getTexte(catalogue)).libre).toBe(true)
+        if (mixte) expect(JSON.parse(await tiers.getTexte(catalogue)).libre).toBe(true)
       } finally {
         vi.restoreAllMocks()
         for (const s of sessions) {
           const fin = await s.fermerToutes()
           if (!fin.bloquees.length) s.dispose()
         }
+        await parent.supprimer(dossier)
+        rmSync(dir, { recursive: true, force: true })
+      }
+    })
+
+    if (port === 8080) test.each(['maintenue', 'rendue'] as const)('relance native après acceptation, réservation %s', { timeout: 120_000 }, async cas => {
+      const { parent, dossier, client, tiers } = await installer()
+      const dir = mkdtempSync(join(tmpdir(), 'sonal-relance-'))
+      const chemin = 'entretiens/e1.json'
+      const identite = { userId: 'max', machineId: 'poste-a', sessionId: randomUUID() }
+      try {
+        for (const nom of ['entretiens', 'verrous', 'presence']) await client.creerDossier(nom)
+        const definitions = corpusSuppressionDefinitions(), e = entretienAvecNote()
+        ajouterChoixPublies(definitions, e)
+        await client.putTexte('corpus.crp', JSON.stringify(definitions), { ifNoneMatch: '*' })
+        for (const id of ['e1', 'e2']) await client.putTexte(`entretiens/${id}.json`, JSON.stringify(e), { ifNoneMatch: '*' })
+        const miroir = new MiroirWebDAV(client, dir, undefined, undefined, { fournisseur: 'webdav', destinationId: 'relance' })
+        await miroir.tirer()
+        await client.verrouiller(chemin)
+        const source = await client.getTexteAvecEtag(chemin)
+        new JournalSessionsWebDAV(dir, client.config.baseUrl).ajouter('e1', null, source.contenu, source.etag!)
+        const garde = new GardePublicationWebDAV(client, () => identite, dir)
+        e.notes![0].corps = 'Correction acceptée'
+        const candidat = JSON.stringify(e)
+        writeFileSync(join(dir, chemin), candidat)
+        const envois = vi.spyOn(client, 'putTexte')
+        // Le serveur a accepté le fichier, le poste s’arrête sans enregistrer la réponse.
+        await expect(garde.publier(candidat, source.contenu, async () => {
+          await client.putTexte(chemin, candidat, { ifMatch: source.etag! })
+          throw new TypeError('Réponse perdue')
+        }, chemin, { cooperative: false, correctionLocale: true, revalider: async () => source.etag! })).rejects.toThrow('Réponse perdue')
+        if (cas === 'rendue') {
+          e.notes![0].corps = 'Correction acceptée et nouvelle saisie privée'
+          writeFileSync(join(dir, chemin), JSON.stringify(e))
+          await client.deverrouiller(chemin)
+        }
+        const sessionId = randomUUID()
+        const { contexte } = await preparerContexteNextcloud({ id: 'relance', dirLocal: dir, client, verrouNatif: true,
+          identite: () => ({ ...identite, sessionId }) })
+        try {
+          expect(contexte.transactions.lirePublicationEntretien()).toBeNull()
+          if (cas === 'maintenue') {
+            expect((await contexte.listerOrphelins()).map(o => o.id)).toEqual(['e1'])
+            expect(await contexte.reprendreOrphelin(chemin)).toEqual({ ok: true })
+          } else {
+            expect(await contexte.listerOrphelins()).toEqual([])
+            const copies = contexte.sessions.listerDivergences()
+            expect(copies).toHaveLength(1)
+            expect(contexte.sessions.lireDivergence(copies[0].chemin)).toEqual(e)
+          }
+          expect(envois.mock.calls.filter(([nom]) => nom === chemin)).toHaveLength(1)
+          expect(await tiers.getTexte(chemin)).toBe(candidat)
+          expect((await tiers.etatVerrouNatif(chemin))?.verrouille).not.toBe(true)
+        } finally { await contexte.fermer() }
+      } finally {
+        vi.restoreAllMocks()
+        await client.deverrouiller(chemin).catch(() => {})
         await parent.supprimer(dossier)
         rmSync(dir, { recursive: true, force: true })
       }

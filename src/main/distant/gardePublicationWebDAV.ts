@@ -16,7 +16,8 @@ const droitsIncertains = new WeakSet<ProviderPutConditionnel>()
 
 interface EditionWebDAV {
   cooperative: boolean
-  revaliderApresAttente: () => Promise<void>
+  correctionLocale: boolean
+  revalider: () => Promise<string>
 }
 
 /** Seule une publication ordinaire peut attendre la fin d’une autre garde courte.
@@ -32,8 +33,8 @@ async function attendreRestitution(provider: ProviderPutConditionnel, titulaire:
   return null
 }
 
-/** Protège le catalogue pendant la publication d’un entretien.
- *  Si la réponse est perdue, la réservation reste en place jusqu’à vérification. */
+/** Les corrections indépendantes gardent seulement la réservation de l’entretien.
+ *  Pour les autres envois, le catalogue reste réservé jusqu’à vérification du résultat. */
 export class GardePublicationWebDAV {
   private readonly journal: JournalGardePublicationWebDAV
   private readonly destination: string
@@ -74,12 +75,29 @@ export class GardePublicationWebDAV {
       return true
     } finally { this.enCours = false }
   }
+  /** Une réponse perdue ne vaut confirmation que si le fichier contient exactement l’envoi. */
+  async reconnaitreCorrection(j: EnvoiGardePublicationWebDAV): Promise<boolean> {
+    if (!j.editionSeule || this.enCours || this.retenu) return false
+    this.enCours = true
+    try {
+      const source = await this.client.getTexteAvecEtag(j.chemin)
+      if (!etagWebDAVFort(source.etag) || source.etag === j.editionSeule.etagAvant || source.contenu !== j.contenu) return false
+      if (JSON.stringify(this.journal.lire()) !== JSON.stringify(j)) throw new Error('La publication a changé pendant la vérification. Rouvrez le corpus.')
+      this.surConfirmation?.(j.chemin, j.contenu, source.etag)
+      this.journal.effacer()
+      return true
+    } finally { this.enCours = false }
+  }
   /** Reconnaît seulement l’image acceptée ; l’original ne prouve jamais un refus. */
   async reconcilier(): Promise<void> {
     const j = this.journal.lire()
     if (!j) return
     if (this.enCours) throw new Error('Une publication d’entretien WebDAV est en cours. Attendez son issue.')
     if (this.retenu && JSON.stringify(this.retenu.envoi) !== JSON.stringify(j)) throw new Error('L’intention de publication a changé. Aucun rejeu autorisé.')
+    if (j.editionSeule) {
+      if (await this.reconnaitreCorrection(j)) return
+      throw new Error('L’envoi reste à vérifier. Votre travail est conservé sur ce poste. Aucun nouvel envoi effectué.')
+    }
     if (j.gardeEdition && await this.reconnaitreEditionInterrompue(j)) return
     const provider = this.retenu?.provider ?? this.provider()
     if (!this.retenu) {
@@ -116,6 +134,14 @@ export class GardePublicationWebDAV {
   private fileEnvois: Promise<void> = Promise.resolve()
   private async publierSeul<T>(contenu: string, contenuAvant: string, envoi: (garantir: () => void) => Promise<T>, chemin: string, edition?: EditionWebDAV): Promise<T> {
     await this.reconcilier()
+    if (edition?.correctionLocale) {
+      const source = await this.client.getTexteAvecEtag('corpus.crp')
+      if (!etagWebDAVFort(source.etag)) throw new Error('Impossible de vérifier le corpus. Aucun envoi effectué.')
+      verifierReferencesWebDAV({ chemin, contenu, contenuAvant, contenuCorpus: source.contenu, ajouts: {}, exigerMembre: true })
+      const etagAvant = await edition.revalider()
+      const editionSeule = { sessionEdition: this.identite().sessionId, etagAvant }
+      return this.envoyer({ version: 1, destination: this.destination, chemin, contenu, editionSeule }, envoi, () => {})
+    }
     const sessionGarde = `garde-${randomUUID()}`
     const provider = this.provider(sessionGarde)
     const debut = Date.now()
@@ -136,7 +162,7 @@ export class GardePublicationWebDAV {
       ? { sessionEdition: this.identite().sessionId, sessionGarde, etag: acquisition.etag } : undefined
     const droitFrais = { debut, dureeGarantieMs: acquisition.dureeGarantieMs, gardeEdition }
     try {
-      if (!premiere.ok && edition) await edition.revaliderApresAttente()
+      if (!premiere.ok && edition) await edition.revalider()
       return await this.publierSousVerrou(contenu, contenuAvant, envoi, provider, chemin, {}, droitFrais)
     } finally { if (!this.verrouIncertain(provider)) await provider.liberer(cheminCorpus).catch(() => {}) }
   }
@@ -157,24 +183,36 @@ export class GardePublicationWebDAV {
     if (frais.etag !== source.etag || frais.contenu !== source.contenu) throw new Error('Les définitions ont changé. Aucun PUT envoyé.')
     if (Date.now() + 60_000 >= debut + preuve.dureeGarantieMs) throw new Error('Le verrou des définitions va expirer. Aucun PUT envoyé.')
     const intention: EnvoiGardePublicationWebDAV = { version: 1, destination: this.destination, chemin, contenu, gardeEdition: droitFrais?.gardeEdition }
-    try { this.journal.ecrire(intention) } catch (e) {
-      try { this.journal.effacer() } catch { this.retenu = { provider, envoi: intention }; droitsIncertains.add(provider) }
-      throw e
+    return this.envoyer(intention, envoi, () => {
+      if (Date.now() + 60_000 >= debut + preuve.dureeGarantieMs) throw new RefusAvantEnvoiWebDAV('Le verrou des définitions va expirer. Aucun PUT envoyé.')
+    }, provider)
+  }
+
+  /** Les deux parcours partagent le journal et la règle de non-rejeu. */
+  private async envoyer<T>(intention: EnvoiGardePublicationWebDAV, envoi: (garantir: () => void) => Promise<T>,
+    garantir: () => void, provider?: ProviderPutConditionnel): Promise<T> {
+    // Une transaction de ce poste a pu commencer pendant les dernières lectures.
+    // Ne jamais remplacer son intention, ni l’effacer en cas de refus.
+    if (this.enCours) throw new Error('Une autre publication est en cours sur ce poste. Réessayez après sa fin.')
+    this.exigerDisponible()
+    const retenir = () => {
+      if (!provider) return
+      this.retenu = { provider, envoi: intention }
+      droitsIncertains.add(provider)
     }
-    if (Date.now() + 60_000 >= debut + preuve.dureeGarantieMs) {
-      this.journal.effacer()
-      throw new Error('Le verrou des définitions va expirer. Aucun PUT envoyé.')
+    try { this.journal.ecrire(intention) } catch (e) {
+      try { this.journal.effacer() } catch { retenir() }
+      throw e
     }
     this.enCours = true
     try {
-      const resultat = await envoi(() => {
-        if (Date.now() + 60_000 >= debut + preuve.dureeGarantieMs) throw new RefusAvantEnvoiWebDAV('Le verrou des définitions va expirer. Aucun PUT envoyé.')
-      })
+      garantir()
+      const resultat = await envoi(garantir)
       this.journal.effacer()
       return resultat
     } catch (e) {
       if (e instanceof RefusAvantEnvoiWebDAV || (e instanceof ErreurHttp && [400, 401, 403, 404, 409, 412, 413, 423].includes(e.statut))) this.journal.effacer()
-      else { this.retenu = { provider, envoi: intention }; droitsIncertains.add(provider) }
+      else retenir()
       throw e
     } finally { this.enCours = false }
   }

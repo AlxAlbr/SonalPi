@@ -47,9 +47,10 @@ portent sur l’entretien entier et le catalogue applicable, parfois aussi sur l
 version confirmée. L’ordre des contrôles et les protections du transport restent propres au fournisseur.
 
 - **WebDAV** : [la session](../../../src/main/distant/sessions.ts) associe le contenu à sa révision.
-  [La garde](../../../src/main/distant/gardePublicationWebDAV.ts) réserve le catalogue ou utilise
-  la réservation de la transaction, fait [vérifier le candidat](../../../src/main/distant/referencesDefinitionsWebDAV.ts),
-  puis encadre l’envoi et sa reconnaissance. En cas d’arrêt, commencer par `preparerContexteNextcloud`,
+  [La garde](../../../src/main/distant/gardePublicationWebDAV.ts) fait [vérifier le candidat](../../../src/main/distant/referencesDefinitionsWebDAV.ts),
+  puis encadre l’envoi et sa reconnaissance. Les [corrections indépendantes](../../../src/main/distant/correctionLocaleWebDAV.ts)
+  relisent le catalogue sans le réserver. Les autres publications le réservent ou utilisent la réservation de la transaction.
+  En cas d’arrêt, commencer par `preparerContexteNextcloud`, `reconnaitreCorrection`,
   `reconnaitreEditionInterrompue` et `isolerCopiesSansReservation`. Ne pas supprimer le suivi privé.
 - **GitLab** : [l’assemblage](../../../src/main/gitlab/assemblageSession.ts) lit le catalogue et
   [contrôle les références](../../../src/main/gitlab/referencesDefinitions.ts). La [session](../../../src/main/gitlab/session.ts)

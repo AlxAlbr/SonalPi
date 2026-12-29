@@ -61,7 +61,8 @@ import { test, expect, type ElectronApplication, type Page } from '@playwright/t
 import { randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { preparerContexteNextcloud } from '../src/main/distant/contexte'
-import { publicationAvecAnomalie } from '../test/fixtures/suppressionDefinitions'
+import { ajouterChoixPublies, publicationAvecAnomalie } from '../test/fixtures/suppressionDefinitions'
+import { ProviderPutConditionnel } from '../src/main/verrous/providerPutConditionnel'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { lancer, attendreAccueil, attendreCorpus, ouvrirPremierCompteDistant } from './util'
@@ -269,6 +270,75 @@ async function taperFin(page: Page, phrase: string): Promise<void> {
 }
 
 for (const port of [8080, 8081]) {
+  test(`note et transcription pendant une autre publication, Nextcloud :${port}`, async () => {
+    test.setTimeout(120_000)
+    const site = `http://localhost:${port}`
+    const pret = await fetch(`${site}/status.php`, { signal: AbortSignal.timeout(800) }).then(r => r.ok).catch(() => false)
+    test.skip(!pret, 'Banc Nextcloud absent.')
+    const parent = new ClientWebDAV({ baseUrl: `${site}/remote.php/dav/files/max/MonCorpus`, identifiants: MAX })
+    const racine = `sonde/independance-${randomUUID()}`
+    await parent.creerDossier('sonde')
+    await parent.creerDossier(racine)
+    const profil = mkdtempSync(join(tmpdir(), 'sonal-independance-'))
+    let app: ElectronApplication | undefined
+    try {
+      const client = new ClientWebDAV({ baseUrl: `${parent.config.baseUrl}/${racine}`, identifiants: MAX })
+      const tiers = new ClientWebDAV({ baseUrl: `${site}/remote.php/dav/files/olivier/MonCorpus/${racine}`, identifiants: OLIVIER })
+      const { corpus, entretien } = publicationAvecAnomalie()
+      entretien.meta.sourceV1 = { rtrPath: 'origine.sonal' }
+      ajouterChoixPublies(corpus, entretien)
+      const chemin = 'entretiens/e1.json', reservation = 'verrous/corpus.lock.json'
+      for (const nom of ['entretiens', 'verrous', 'presence']) await client.creerDossier(nom)
+      await client.putTexte('corpus.crp', JSON.stringify(corpus), { ifNoneMatch: '*' })
+      await client.putTexte(chemin, JSON.stringify(entretien), { ifNoneMatch: '*' })
+      app = await lancer(join(profil, 'max'))
+      const page = await app.firstWindow()
+      await connecterEtOuvrir(page, 'Max', parent.config.baseUrl, MAX.utilisateur, MAX.motDePasse, racine)
+      await ouvrirEntretien(page)
+      const identite = { userId: 'olivier', machineId: 'poste-b', sessionId: `garde-${randomUUID()}` }
+      const garde = new ProviderPutConditionnel(tiers, () => identite)
+      expect((await garde.acquerir(reservation)).ok).toBe(true)
+      try {
+        const avant = await tiers.getTexteAvecEtag(reservation)
+        const publier = async () => {
+          await expect(page.locator('.statut-session.sale')).toBeVisible()
+          const meta = await page.evaluate(async () => {
+            const lecture = await window.sonal.corpus.lireEntretien('e1')
+            if (!lecture.ok) throw new Error('Entretien indisponible')
+            return lecture.data.meta
+          })
+          expect(meta.sourceV1).toEqual(entretien.meta.sourceV1)
+          await page.getByRole('button', { name: 'Publier maintenant' }).click()
+          await expect(page.locator('.statut-session.publie')).toBeVisible({ timeout: 15_000 })
+          expect(await tiers.getTexteAvecEtag(reservation)).toEqual(avant)
+          return JSON.parse(await tiers.getTexte(chemin))
+        }
+        await page.locator('.volet-notes button[data-onglet="notes"]').click()
+        await page.locator('.carte-note').getByTitle('Éditer', { exact: true }).click()
+        const modale = page.locator('.modale-note-fenetre')
+        await modale.locator('.zone-corps-note').fill('Correction indépendante')
+        await modale.getByRole('button', { name: 'Valider', exact: true }).click()
+        const note = await publier()
+        expect(note.notes[0].corps).toBe('Correction indépendante')
+        await taperFin(page, ' Suite.')
+        const texte = await publier()
+        expect(JSON.stringify(texte.corpsTexte)).toContain('Texte conservé. Suite.')
+        expect(texte.notes).toEqual(note.notes)
+        expect(note.annotations).toEqual(entretien.annotations)
+        expect(texte.annotations).toEqual(entretien.annotations)
+        expect(texte.meta.valeursGen).toEqual(entretien.meta.valeursGen)
+        expect(texte.meta.sourceV1).toEqual(entretien.meta.sourceV1)
+        expect(JSON.parse(await tiers.getTexte('corpus.crp'))).toEqual(corpus)
+      } finally { await garde.liberer(reservation) }
+      await retourAuCorpus(page)
+    } finally {
+      try { await app?.close() } finally {
+        rmSync(profil, { recursive: true, force: true })
+        await parent.supprimer(racine)
+      }
+    }
+  })
+
   test(`note sur catalogue périmé : correction sans perdre la saisie, Nextcloud :${port}`, async () => {
     test.setTimeout(180_000)
     const site = `http://localhost:${port}`
@@ -323,7 +393,8 @@ for (const port of [8080, 8081]) {
       await modale.getByLabel(/^Catégorie/).selectOption('ncat_generale')
       await valider.click()
       await publier.click()
-      await expect.poll(async () => JSON.parse(await tiers.getTexte(chemin)), { timeout: 30_000 }).toMatchObject({
+      await expect(page.locator('.statut-session.publie')).toBeVisible({ timeout: 30_000 })
+      expect(JSON.parse(await tiers.getTexte(chemin))).toMatchObject({
         notes: [{ corps: 'Texte corrigé', categorieId: 'ncat_generale' }], meta: { valeursGen: { ancienne: 'archive' } },
       })
       await retourAuCorpus(page)
