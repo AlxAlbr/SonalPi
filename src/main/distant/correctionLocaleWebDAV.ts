@@ -37,9 +37,53 @@ function dernierTexte(doc: unknown) {
   if (fin?.type === 'text' && typeof fin.text === 'string') return fin
 }
 
+type Annotation = EntretienFichier['annotations'][number]
+const champsCodage = new Set(['id', 'type', 'code', 'from', 'to', 'auteur'])
+
+function codageSimple(a: Annotation) {
+  return a.type === 'codage' && typeof a.code === 'string' && !!a.code.trim() && typeof a.auteur === 'string'
+    && Number.isInteger(a.from) && Number.isInteger(a.to) && a.from > 0 && a.from < a.to
+    && Object.keys(a).every(cle => champsCodage.has(cle))
+}
+
+/** Sans invalidation des anciens envois à la reprise, exiger un usage déjà publié dans cet entretien.
+ *  Les deux parcours vérifient ensuite les définitions du catalogue. */
+function comparerAnnotations(avant: Annotation[], apres: Annotation[], premierUsage: boolean): boolean | null {
+  const publiees = new Map(avant.map(a => [a.id, a]))
+  const conservees = new Set(apres.map(a => a.id))
+  if (publiees.size !== avant.length || conservees.size !== apres.length) return null
+  const themes = premierUsage ? null : new Set(avant.filter(codageSimple).map(a => a.code))
+  const admissible = (a: Annotation) => codageSimple(a) && (!themes || themes.has(a.code))
+  const restantes = avant.filter(a => conservees.has(a.id))
+  if (avant.some(a => !conservees.has(a.id) && !codageSimple(a))) return null
+  let changement = restantes.length !== avant.length
+  let i = 0
+  for (const suite of apres) {
+    if (!suite.id.trim()) return null
+    const a = publiees.get(suite.id)
+    if (!a) {
+      if (!admissible(suite)) return null
+      changement = true
+      continue
+    }
+    if (a !== restantes[i++]) return null
+    if (a.type === 'commentaire' && typeof suite.texte === 'string' && a.texte !== suite.texte) {
+      a.texte = suite.texte
+      changement = true
+    }
+    if (a.type === 'codage' && a.code !== suite.code) {
+      if (!codageSimple(a) || !admissible(suite)) return null
+      a.code = suite.code
+      changement = true
+    }
+    if (!identique(a, suite)) return null
+  }
+  return changement
+}
+
 /** Ne modifier que les copies décodées pour cette comparaison.
  *  Tout écart restant impose la réservation commune, même après une correction de texte. */
-export function correctionLocaleWebDAV(base: string, candidat: string): boolean {
+export function correctionLocaleWebDAV(base: string, candidat: string, edition: 'native' | 'cooperative' = 'native'): boolean {
   try {
     const avant: unknown = JSON.parse(base), apres: unknown = JSON.parse(candidat)
     validerEntretienNatif(avant)
@@ -48,23 +92,17 @@ export function correctionLocaleWebDAV(base: string, candidat: string): boolean 
     // Une décision liée doit rester identique, y compris le choix mémorisé dans une exception.
     if (avant.annotations.some(a => !a.id || !['codage', 'commentaire', 'anon'].includes(a.type)
       || (a.regle !== undefined && (a.type !== 'anon' || !a.regle.trim())))) return false
-    if (new Set(avant.annotations.map(a => a.id)).size !== avant.annotations.length
-      || new Set(avant.notes?.map(n => n.id)).size !== (avant.notes?.length ?? 0)) return false
+    if (new Set(avant.notes?.map(n => n.id)).size !== (avant.notes?.length ?? 0)) return false
     initialiserChampsVides(avant, apres)
     avant.lastModified = apres.lastModified
-    let changement = false
+    let changement = comparerAnnotations(avant.annotations, apres.annotations, edition === 'cooperative')
+    if (changement === null) return false
+    avant.annotations = apres.annotations
     for (const [i, note] of (avant.notes ?? []).entries()) {
       const suite = apres.notes?.[i]
       if (suite && !note.participationIds?.length && note.corps !== suite.corps) {
         note.corps = suite.corps
         note.modifieLe = suite.modifieLe
-        changement = true
-      }
-    }
-    for (const [i, a] of avant.annotations.entries()) {
-      const texte = apres.annotations[i]?.texte
-      if (a.type === 'commentaire' && typeof texte === 'string' && a.texte !== texte) {
-        a.texte = texte
         changement = true
       }
     }

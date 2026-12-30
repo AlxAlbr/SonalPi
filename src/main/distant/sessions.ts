@@ -290,8 +290,8 @@ export class SessionsDEntretien {
     })
   }
 
-  /** La reprise attend les opérations protégées par le catalogue.
-   *  Une correction indépendante retardée peut encore provoquer un conflit de versions. */
+  /** Invalider les envois de l’ancien poste avant de lui retirer la réservation.
+   *  Une interruption à cette étape laisse l’entretien réservé et les données intactes. */
   private async reprendreEdition(id: string, observation: ObservationReservation, identifier: () => Promise<string>): Promise<EtatSession> {
     const moi = this.identite()
     if (await identifier() !== moi.userId) throw new Error('Nextcloud n’a pas confirmé votre compte. L’entretien reste en lecture seule.')
@@ -312,17 +312,47 @@ export class SessionsDEntretien {
     const prise = await garde.acquerir(corpus, true)
     if (!prise.ok) throw new Error('Une modification du corpus reste en cours. Attendez sa fin, puis rouvrez l’entretien.')
     try {
-      const [source, base] = await Promise.all([this.client.getTexteAvecEtag('corpus.crp'), this.client.getTexteAvecEtag(chemin)])
+      const [source, base, droit] = await Promise.all([
+        this.client.getTexteAvecEtag('corpus.crp'), this.client.getTexteAvecEtag(chemin),
+        this.client.getTexteAvecEtag(this.cheminVerrouDe(id)),
+      ])
+      if (droit.etag !== observation.etag || droit.contenu !== observation.brut) {
+        throw new Error('La réservation a changé. Fermez puis rouvrez l’entretien pour vérifier son état.')
+      }
       const donnees = JSON.parse(source.contenu)
       validerCorpusNatif(donnees)
       validerEntretienNatif(JSON.parse(base.contenu))
-      if (!Object.hasOwn(donnees.membership, id) || !etagWebDAVFort(base.etag) || version !== base.etag
-        || this.maintenant() < debut || this.maintenant() + 60_000 >= this.echeance(debut, prise.dureeGarantieMs)) {
+      const valide = () => this.maintenant() >= debut && this.maintenant() + 60_000 < this.echeance(debut, prise.dureeGarantieMs)
+      if (!Object.hasOwn(donnees.membership, id) || !etagWebDAVFort(base.etag) || version !== base.etag || !valide()) {
         throw new Error('L’entretien a changé ou n’est plus disponible. Actualisez le corpus.')
       }
       this.options.gardePublication?.exigerDisponible()
-      return await this.ouvrirInterne(id, true, { observation, base: { contenu: base.contenu, etag: base.etag } })
+      const nouvelleBase = await this.changerVersionPourReprise(chemin, base.contenu, base.etag)
+      if (!await garde.verifierDetention(corpus) || !valide()) {
+        throw new Error('La reprise a été interrompue. Fermez puis rouvrez l’entretien pour réessayer.')
+      }
+      this.options.gardePublication?.exigerDisponible()
+      return await this.ouvrirInterne(id, true, { observation, base: nouvelleBase })
     } finally { await garde.liberer(corpus).catch(() => {}) }
+  }
+
+  /** Le saut de ligne change la taille sans modifier le JSON ni sa date métier.
+   *  Même après une réponse perdue, seule la relecture peut autoriser le transfert. */
+  private async changerVersionPourReprise(chemin: string, avant: string, version: string) {
+    const contenu = avant + '\n'
+    let annonce: string | null = null
+    try {
+      annonce = await this.client.putTexte(chemin, contenu, { ifMatch: version, memeVersionAcceptee: true })
+    } catch (e) {
+      if (e instanceof ErreurHttp && e.statut >= 400 && e.statut < 500) {
+        throw new Error('L’entretien a changé ou n’est pas disponible. Fermez puis rouvrez-le avant de reprendre l’édition.')
+      }
+    }
+    const etag = await this.confirmerPublicationIncertaine(chemin, contenu, version)
+    if (!etag || (annonce !== null && annonce !== etag)) {
+      throw new Error('Impossible de confirmer la version de l’entretien. Fermez puis rouvrez-le pour vérifier son état.')
+    }
+    return { contenu, etag }
   }
 
   private async ouvrirInterne(id: string, edition = true, reprise?: RepriseEdition): Promise<EtatSession> {
@@ -674,7 +704,7 @@ export class SessionsDEntretien {
     if (s.contenuPublie !== null && Buffer.byteLength(contenu) === Buffer.byteLength(s.contenuPublie)) contenu += '\n'
     const candidat: CandidatPublication = { contenu, revision }
     const correctionLocale = !!this.options.gardePublication && !providerCorpus && !s.correctionLocuteurs
-      && s.edition !== 'courte' && !s.envoiIncertain && !!s.contenuPublie && correctionLocaleWebDAV(s.contenuPublie, contenu)
+      && s.edition !== 'courte' && !s.envoiIncertain && !!s.contenuPublie && correctionLocaleWebDAV(s.contenuPublie, contenu, s.edition)
     // Les corrections indépendantes revérifient ensemble le droit et le contenu du fichier.
     // Pour les autres, profiter du battement ou contrôler le droit en parallèle de la prise du catalogue.
     const preuve = !correctionLocale && !apresBattement && this.options.gardePublication && s.provider instanceof ProviderPutConditionnel
@@ -686,7 +716,7 @@ export class SessionsDEntretien {
         await this.degraderInterne(id, true)
         return { ok: false, raison: 'divergence' }
       }
-      return this.publierContenu(id, s, candidat, garantir)
+      return this.publierContenu(id, s, candidat, garantir, correctionLocale ? 'independante' : 'protegee')
     }
     if (this.options.gardePublication) {
       if (s.contenuPublie === null) throw new Error('La base publiée de l’entretien est indisponible. Aucun PUT envoyé.')
@@ -724,7 +754,7 @@ export class SessionsDEntretien {
   }
 
   private async publierContenu(id: string, s: SessionInterne, candidat: CandidatPublication, garantir: () => void,
-    nouvelleVersion = false): Promise<{ ok: boolean; raison?: string }> {
+    tentative: 'independante' | 'protegee' | 'nouvelle-version'): Promise<{ ok: boolean; raison?: string }> {
     const cheminFichier = CHEMIN_ENTRETIEN(id)
     const { contenu } = candidat
     if (this.droitExpire(s)) {
@@ -750,10 +780,13 @@ export class SessionsDEntretien {
     } catch (e) {
       if (e instanceof ErreurHttp && e.statut === 412) {
         delete s.envoiIncertain
-        // Certains serveurs changent la version annoncée sans que le contenu change :
-        // si le serveur porte toujours notre dernière publication, on renvoie sur sa version actuelle.
         const memeContenu = await this.comparerVersionServeur(id, s).catch(() => false)
-        if (memeContenu && !nouvelleVersion) return this.publierContenu(id, s, candidat, garantir, true)
+        // Sans réservation commune, la reprise sur un autre poste a pu changer la version seule.
+        // La prochaine publication devra vérifier de nouveau les droits et le catalogue.
+        if (memeContenu && tentative === 'independante') {
+          return { ok: false, raison: 'La version en ligne a changé. Votre travail est conservé sur ce poste. Réessayez de publier.' }
+        }
+        if (memeContenu && tentative === 'protegee') return this.publierContenu(id, s, candidat, garantir, 'nouvelle-version')
         // Modifié ailleurs : la version locale est gardée et l'utilisateur choisira.
         if (s.conflitDistant) return { ok: false, raison: 'conflit-distant' }
         await this.degraderInterne(id, false, 'conflit')
@@ -827,7 +860,7 @@ export class SessionsDEntretien {
       return { fermee: false, raison: 'publication', message: 'Impossible de protéger la copie locale. Vérifiez l’espace disponible sur ce poste et réessayez.' }
     }
     try {
-      await this.libererSession(s)
+      await this.libererSession(id, s)
     } catch (e) {
       return {
         fermee: false,
@@ -1025,9 +1058,15 @@ export class SessionsDEntretien {
   }
 
   /** Après une veille ou une suspension, une autre session peut déjà avoir repris l’entretien. */
-  private async libererSession(s: SessionInterne): Promise<void> {
+  private async libererSession(id: string, s: SessionInterne): Promise<void> {
     if (s.provider instanceof ProviderPutConditionnel && (s.degrade || this.droitExpire(s))
       && !await s.provider.verifierDetention(s.cheminVerrou)) return
+    // Après une veille, ne pas rendre libre un entretien dont un envoi peut encore arriver.
+    if (s.edition === 'cooperative' && s.envoiIncertain) {
+      const garde = this.options.gardePublication
+      const envoi = garde?.lireEnvoi()
+      if (garde && envoi?.editionSeule && envoi.chemin === CHEMIN_ENTRETIEN(id)) await garde.reconcilier()
+    }
     await s.provider.liberer(s.cheminVerrou)
   }
 
@@ -1090,7 +1129,7 @@ export class SessionsDEntretien {
       return
     }
     try {
-      await this.libererSession(s)
+      await this.libererSession(id, s)
       this.retirerSession(id)
     } catch {
       // La session active reste suivie afin que la fermeture retente la libération.

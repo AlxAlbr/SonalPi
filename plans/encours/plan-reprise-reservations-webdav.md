@@ -322,11 +322,19 @@ expire après 300 secondes depuis le début de l’échange. Au réveil après c
 délai, A suspend l’édition et protège sa copie au lieu de renouveler. B ne
 propose la reprise qu’après 420 secondes, sans retenir de réservation pendant
 la réflexion. Il prend ensuite la garde des publications sans forçage, vérifie
-la version présentée et le contenu brut, enregistre la tentative avant un seul
-PUT conditionnel, puis exige une signature conforme et une version distincte.
-L’entretien est comparé avant/après transfert. Une publication qui retient la
-garde bloque la reprise. La réutilisation d’un ETag dans une course ou un PUT
-déjà envoyé hors de cette coordination ne sont pas résolus par cette stratégie.
+la version présentée et le contenu brut. Une publication qui retient la garde
+bloque la reprise.
+
+**Extension pour les publications indépendantes V2.** Avant le transfert,
+changer la version de l’entretien par une écriture conditionnelle ajoutant un
+saut de ligne, sans changer les données métier. Exiger la relecture exacte et
+une version forte distincte ; sans preuve ou si le serveur refuse, l’ancien
+poste garde sa réservation. Ne pas réessayer automatiquement. Vérifier ensuite
+la garde et la réservation d’origine, enregistrer la tentative avant un seul
+remplacement conditionnel de la réservation, exiger une signature conforme et
+une version distincte, puis comparer l’entretien à sa nouvelle base. La
+réutilisation d’une version dans une course demeure une limite du serveur.
+[Essais de reprise et de transfert ralenti](plan-publications-collectives.md#codages-thématiques--distinguer-le-premier-usage-b).
 
 ### Lot D — préparer et confirmer la récupération d’un entretien
 
@@ -404,7 +412,7 @@ des garanties du protocole.
 | A revient après reprise puis libération par B sans modification | Ancienne copie découverte sans l’ancienne réservation ; aucun envoi implicite. |
 | Disque plein, journal corrompu ou arrêt entre copie et mise à jour du journal | Original protégé après redémarrage ; aucune purge ou réécriture silencieuse. |
 | Plusieurs copies de récupération du même entretien | Chaque version distincte reste retrouvable sans écraser les précédentes. |
-| PUT de A retardé avant traitement, puis réponse retardée après traitement | Reprise bloquée si la garde est retenue ou si la base change pendant la reprise. Pas de révocation serveur d’un ancien envoi. |
+| PUT de A retardé avant traitement, puis réponse retardée après traitement | Reprise bloquée si la garde est retenue ou si la base change pendant la reprise. Après transfert confirmé, l’ancienne condition d’écriture est périmée ; si seule la réponse tarde, B conserve les données déjà publiées. |
 | Battement tardif, veille ou décalage d’horloge | Droit mesuré depuis le début de l’échange ; arrêt si l’horloge revient avant cet échange. Reprise après 420 secondes révolues pour le poste et le serveur, avec au plus 120 secondes d’écart. |
 | ETag conservé après battement ou acquisition | Relecture du contenu brut ; refus si le remplacement ne change pas la version. |
 | B arrêté après acquisition, avant lecture ou avant ouverture | Reprise de la tentative sans publication d’un ancien miroir ni perte de copie. |
@@ -454,8 +462,12 @@ avant optimisation, pas avec une version publiée. Médianes indicatives :
 Le contrôle manuel est une lecture en parallèle, pas un renouvellement en
 série. La publication périodique réutilise le battement. L’ouverture ordinaire
 reste à trois requêtes sur ce cas. La reprise sur deux profils isolés avec
-veille simulée a pris environ 2,5 s à la confirmation (10 requêtes DAV et
-une identification OCS). Les temps varient avec la charge. La vérification de
+veille simulée a pris initialement environ 2,5 s à la confirmation (10 requêtes
+DAV et une identification OCS). Après changement de version avant transfert :
+3,95 s sur B (14 requêtes DAV et une identification OCS). Les quatre échanges
+supplémentaires sont la lecture préalable de la réservation observée, l’écriture
+neutre, sa relecture et la vérification de la garde du catalogue. Ce coût est
+réservé à la reprise explicite. Les temps varient avec la charge. La vérification de
 l’heure exploite la réponse de contrôle des droits, sans requête additionnelle.
 
 ### Bilan de qualification

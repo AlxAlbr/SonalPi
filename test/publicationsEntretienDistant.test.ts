@@ -76,7 +76,7 @@ async function bancWebDAV(dir: string, fichiers: Map<string, string>, verrouNati
     periodique: () => a.sessions.tic(),
     fermer: () => a.fermerEntretien(id),
     verifierEdition: (sale: boolean) => expect(a.sessions.etat(id)).toMatchObject({ etat: 'a-nous', sale }),
-    mesurer() {
+    mesurer(codage = false) {
       requetes.length = 0
       return (envoi: boolean, controleAttendu = false) => {
         if (controleAttendu) expect(requetes).toContain(`GET ${catalogue}`)
@@ -85,6 +85,10 @@ async function bancWebDAV(dir: string, fichiers: Map<string, string>, verrouNati
         expect(serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
         expect(a.transactions.lirePublicationEntretien()).toBeNull()
         if (!envoi) return
+        if (codage && !verrouNatif) {
+          expect(requetes).toEqual([`GET ${catalogue}`, `GET verrous/${id}.lock.json`, `GET ${cible}`, `PUT ${cible}`])
+          return
+        }
         const attendues = [
           'GET verrous/corpus.lock.json', 'PUT verrous/corpus.lock.json', 'PUT verrous/corpus.lock.json',
           `GET ${catalogue}`, `GET ${catalogue}`, `PUT ${cible}`,
@@ -210,11 +214,11 @@ for (const mode of ['WebDAV coopératif', 'WebDAV natif', 'GitLab']) describe(mo
     ['note', note], ['codage', retraits[0].utiliser], ['choix lié', variante],
     ['note et choix lié', e => { note(e); variante(e) }],
   ]
-  test.each(gestes)('%s : un seul envoi, catalogue inchangé', async (_, modifier) => {
+  test.each(gestes)('%s : un seul envoi, catalogue inchangé', async (geste, modifier) => {
     const b = await banc()
     await b.ouvrir()
     const avant = b.serveur(catalogue)
-    const verifier = b.mesurer()
+    const verifier = b.mesurer(geste === 'codage')
     await b.saisir(modifier)
     const candidat = b.local()
     expect(await b.publier()).toMatchObject({ ok: true })
@@ -271,7 +275,7 @@ for (const mode of ['WebDAV coopératif', 'WebDAV natif', 'GitLab']) describe(mo
     ['variable', e => { e.meta.valeursGen.absente = 'jour' }, e => { delete e.meta.valeursGen.absente }],
     ['modalité', e => { e.participations[1].valeursLoc.equipe = 'absente' }, retraits[3].utiliser],
   ]
-  test.each(anomalies)('%s déjà invalide sur le serveur : correction de note puis réparation', async (_, introduire, reparer) => {
+  test.each(anomalies)('%s déjà invalide sur le serveur : correction de note puis réparation', async (reference, introduire, reparer) => {
     const b = await banc(introduire)
     await b.ouvrir()
     const avant = b.serveur(cible)
@@ -289,7 +293,7 @@ for (const mode of ['WebDAV coopératif', 'WebDAV natif', 'GitLab']) describe(mo
     b.verifierEdition(false)
 
     await b.saisir(reparer)
-    const verifierReparation = b.mesurer()
+    const verifierReparation = b.mesurer(reference === 'thème')
     expect(await b.publier()).toMatchObject({ ok: true })
     verifierReparation(true)
     expect(JSON.parse(b.serveur(cible))).toEqual(JSON.parse(b.local()))

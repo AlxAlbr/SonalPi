@@ -18,13 +18,19 @@ async function ensemble(actions: Promise<unknown>[]) {
   for (const resultat of resultats) if (resultat.status === 'rejected') throw resultat.reason
 }
 
-async function saisir(c: ContexteCorpusDistant, id: string, independant: boolean) {
+type Geste = 'note-liee' | 'independant' | 'recodage' | 'premier-usage'
+
+async function saisir(c: ContexteCorpusDistant, id: string, geste: Geste) {
   const ouverture = await c.ouvrirEntretienPourEdition(id)
   assert.ok(ouverture.ok && ouverture.acces === 'edition')
   await c.noterEntretienOuvert(id)
   const { formatVersion: _format, lastModified: _date, ...saisie } = structuredClone(ouverture.data)
-  if (!independant) saisie.notes![0].corps = `Note collective ${id}`
-  else if (id === 'e001') {
+  if (geste === 'note-liee') saisie.notes![0].corps = `Note collective ${id}`
+  else if (geste === 'recodage' || geste === 'premier-usage') {
+    const code = geste === 'recodage' ? 'theme4' : 'theme30'
+    assert.equal(saisie.annotations.some(a => a.type === 'codage' && a.code === code), geste === 'recodage')
+    saisie.annotations.push({ id: `nouveau-${id}`, type: 'codage', code, from: 1, to: 6, auteur: 'Équipe' })
+  } else if (id === 'e001') {
     const doc = saisie.corpsTexte as { content: { content: { text: string }[] }[] }
     doc.content.at(-1)!.content.at(-1)!.text += ' Fin de la transcription.'
   } else saisie.annotations.find(a => a.type === 'commentaire')!.texte = 'Préciser le contexte.'
@@ -38,7 +44,8 @@ async function saisir(c: ContexteCorpusDistant, id: string, independant: boolean
 
 type Declencheur = 'sans-ouverture' | 'telechargement' | 'catalogue'
 
-async function simuler(nombre: number, profil: Profil, declencheur: Declencheur, independant: boolean) {
+async function simuler(nombre: number, profil: Profil, declencheur: Declencheur, geste: Geste) {
+  const independant = geste !== 'note-liee'
   const avecOuverture = declencheur !== 'sans-ouverture'
   const { fichiers, manifeste } = corpusReference(nombre)
   const serveur = new ServeurCollectif(profil, fichiers)
@@ -65,8 +72,8 @@ async function simuler(nombre: number, profil: Profil, declencheur: Declencheur,
   try {
     const a = await ouvrir('A'), b = await ouvrir('B'), c = await ouvrir('C'), e = await ouvrir('E')
     const editions = [
-      { poste: 'A', contexte: a, id: 'e001', saisie: await saisir(a, 'e001', independant) },
-      { poste: 'B', contexte: b, id: 'e003', saisie: await saisir(b, 'e003', independant) },
+      { poste: 'A', contexte: a, id: 'e001', saisie: await saisir(a, 'e001', geste) },
+      { poste: 'B', contexte: b, id: 'e003', saisie: await saisir(b, 'e003', geste) },
     ] as const
     const differes = new Map<Poste, string>()
     const progression: Record<string, number> = {}
@@ -193,7 +200,7 @@ async function simuler(nombre: number, profil: Profil, declencheur: Declencheur,
         for (const [poste, contexte] of postes) assert.ok(readFileSync(join(contexte.store.repertoire, p), 'utf8') === distant, `${phase} ${poste} ${p}`)
       }
     }
-    return { nombre, profil, declencheur, independant, progression, differes: Object.fromEntries(differes),
+    return { nombre, profil, declencheur, geste, independant, progression, differes: Object.fromEntries(differes),
       simultaneesMax: serveur.maximum, fileMax: serveur.fileMax, mesures }
   } finally {
     try { for (const contexte of postes.values()) await contexte.fermer() }
@@ -208,11 +215,14 @@ const scenarios: [string, number, Profil, Declencheur][] = [
   ['limite-429', 120, { ...limite, surcharge: 429 }, 'telechargement'],
   ['limite', 200, limite, 'telechargement'], ['limite-503', 200, { ...limite, surcharge: 503 }, 'telechargement'],
   ['independant', 120, ordinaire, 'telechargement'], ['independant', 200, limite, 'telechargement'],
+  ['recodage', 120, ordinaire, 'telechargement'], ['recodage', 200, limite, 'telechargement'],
+  ['premier-usage', 120, ordinaire, 'telechargement'], ['premier-usage', 200, limite, 'telechargement'],
 ]
 
 test.runIf(import.meta.env.MODE === 'dimensionnement-collectif').each(scenarios)(
   'travail collectif WebDAV : %s sur %i entretiens', { timeout: 120_000 }, async (cas, nombre, profil, ouverture) => {
-    const rapport = await simuler(nombre, profil, ouverture, cas === 'independant')
+    const geste = cas === 'independant' || cas === 'recodage' || cas === 'premier-usage' ? cas : 'note-liee'
+    const rapport = await simuler(nombre, profil, ouverture, geste)
     assert.deepEqual(rapport.differes, {}, 'Les deux publications doivent aboutir sans deuxième clic.')
     const sortie = 'test-results/dimensionnement'
     mkdirSync(sortie, { recursive: true })

@@ -51,6 +51,51 @@ test.each(Object.keys(ecarts))('la correction ne dissimule pas un autre changeme
   expect(locale(a, b)).toBe(false)
 })
 
+test('coder à nouveau, réunir ou retirer des passages sans introduire de thème dans cet entretien', () => {
+  const a = source(), b = source()
+  b.annotations.push({ ...a.annotations[0], from: 7, to: 14, id: 'suite' })
+  expect(locale(a, b)).toBe(true)
+  const fusion = source()
+  fusion.annotations = [fusion.annotations[1], { ...a.annotations[0], id: 'fusion', to: 14 }]
+  expect(locale(b, fusion)).toBe(true)
+  const retrait = source()
+  retrait.annotations.shift()
+  expect(locale(a, retrait)).toBe(true)
+  expect(locale(retrait, a)).toBe(false)
+  b.annotations[1].texte = 'Précision'
+  expect(locale(a, b)).toBe(true)
+  b.annotations.push({ ...a.annotations[0], code: 'autre', id: 'premier' })
+  expect(locale(a, b)).toBe(false)
+})
+
+test('le premier usage coopératif reste soumis à la comparaison du reste du fichier', () => {
+  const a = source(), b = source()
+  const comparer = () => correctionLocaleWebDAV(JSON.stringify(a), JSON.stringify(b), 'cooperative')
+  b.annotations.push({ ...a.annotations[0], code: 'nouveau', id: 'premier', from: 7, to: 14 })
+  expect(comparer()).toBe(true)
+  b.annotations[0].code = 'autre'
+  expect(comparer()).toBe(true)
+  b.meta.valeursGen.v = 'autre'
+  expect(comparer()).toBe(false)
+})
+
+test('en natif, la réaffectation ne peut viser qu’un thème déjà présent, sans déplacer le passage', () => {
+  const a = source()
+  a.annotations.push({ ...a.annotations[0], from: 7, to: 14, code: 'autre', id: 'suite' })
+  const b = structuredClone(a)
+  b.annotations[0].code = 'autre'
+  expect(locale(a, b)).toBe(true)
+  b.annotations[0].from++
+  expect(locale(a, b)).toBe(false)
+})
+
+test.each([{ id: 'commentaire' }, { id: 'a' }, { id: ' ' }, { futur: 1 }, { regle: 'ville' }, { from: 12, to: 12 }])(
+  'un nouveau codage ambigu reste protégé : %o', ecart => {
+    const a = source(), b = source()
+    b.annotations.push({ ...a.annotations[0], id: 'suite', from: 7, to: 14, ...ecart })
+    expect(locale(a, b)).toBe(false)
+  })
+
 test('une exception inchangée est admise, jamais un changement de choix ou du texte couvert', () => {
   const a = source()
   a.annotations.push({ id: 'pseudo', type: 'anon', regle: 'ville', pseudo: 'Lieu A', etat: 'exception', auteur: 'Alice', from: 1, to: 5 })

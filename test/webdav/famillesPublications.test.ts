@@ -77,6 +77,11 @@ const saisies = {
   ancre(e) { e.ancres[1].t += 0.1 },
   brouillon(e) { e.brouillonsAnon = [{ entite: 'Lieu à vérifier' }] },
   codage(e) { e.annotations.find(a => a.type === 'codage')!.code = 'theme30' },
+  recodage(e) {
+    const code = e.annotations.find(a => a.type === 'codage')!.code
+    e.annotations.push({ id: 'nouveau', type: 'codage', code, from: 1, to: 6, auteur: 'Équipe' })
+  },
+  retraitCodage(e) { e.annotations.splice(e.annotations.findIndex(a => a.type === 'codage'), 1) },
   modalité(e) {
     const valeurs = e.participations[1].valeursLoc
     valeurs.equipe = valeurs.equipe === 'jour' ? 'nuit' : 'jour'
@@ -136,7 +141,8 @@ for (const natif of [false, true]) describe(`trois postes Nextcloud : ${natif ? 
   })
 
   test.each(Object.keys(saisies) as (keyof typeof saisies)[])('%s : vérifier si le renommage d’un autre thème peut finir avant la publication', async geste => {
-    const independante = ['transcription', 'commentaire', 'ancre', 'brouillon'].includes(geste)
+    const independante = ['transcription', 'commentaire', 'ancre', 'brouillon', 'recodage', 'retraitCodage'].includes(geste)
+      || (!natif && geste === 'codage')
     const { alice, serveur, renommerTheme, lire, catalogue } = await banc(natif, e => {
       if (geste === 'correction') saisies.repère(e)
     })
@@ -181,11 +187,17 @@ for (const natif of [false, true]) describe(`trois postes Nextcloud : ${natif ? 
     expect(catalogue().codebook.theme3.nom).toBe('Après')
   })
 
-  test.each([['note', 'note'], ['transcription', 'commentaire'], ['ancre', 'brouillon']] as const)(
+  const paires: [keyof typeof saisies, keyof typeof saisies][] = [
+    ['note', 'note'], ['transcription', 'commentaire'], ['ancre', 'brouillon'], ['recodage', 'recodage'],
+  ]
+  if (!natif) paires.push(['codage', 'codage'])
+  test.each(paires)(
     '%s suspendu : %s, ouverture du corpus et changement de thème terminés avant la première publication', async (premier, second) => {
       const { alice, bernard, serveur, tiers, lire, catalogue, ouvrirEnConsultation } = await banc(natif, e => {
         delete e.notes![0].participationIds
+        if (premier === 'recodage') e.annotations.find(a => a.type === 'codage')!.code = 'theme3'
       })
+      const theme = premier === 'codage' ? 'theme30' : 'theme3'
       const avant = lire('e001')
       const a = await modifier(alice.contexte, 'e001', premier)
       const b = await modifier(bernard.contexte, 'e002', second)
@@ -205,8 +217,11 @@ for (const natif of [false, true]) describe(`trois postes Nextcloud : ${natif ? 
         expect(lire('e002')).toEqual(b)
         expect(claire.contexte.store.lireEntretien('e001')).toMatchObject({ ok: true, data: avant })
         expect(serveur.contenuDe(reservation)).toBeUndefined()
-        await tiers.executerDefinitions(() => tiers.store.modifierCategorie('theme3', { couleur: '#1256ab' }))
-        expect(catalogue().codebook.theme3.couleur).toBe('#1256ab')
+        await tiers.executerDefinitions(() => tiers.store.modifierCategorie(theme, { couleur: '#1256ab' }))
+        expect(catalogue().codebook[theme].couleur).toBe('#1256ab')
+        if (premier === 'codage') {
+          await expect(tiers.executerSuppressionDefinitions(() => tiers.store.supprimerCategorie(theme))).rejects.toThrow(/ouvert/)
+        }
         expect(lire('e001')).toEqual(avant)
         const plusRecente = structuredClone(a)
         plusRecente.annotations.find(c => c.type === 'commentaire')!.texte = 'Saisie suivante'
@@ -218,8 +233,67 @@ for (const natif of [false, true]) describe(`trois postes Nextcloud : ${natif ? 
       expect(envoisB.mock.calls.map(([nom]) => nom)).toEqual([chemin('e002')])
       expect(await alice.contexte.fermerEntretien('e001')).toEqual({ fermee: true })
       expect(lire('e001').annotations.some(c => c.texte === 'Saisie suivante')).toBe(true)
-      expect(catalogue().codebook.theme3.couleur).toBe('#1256ab')
+      expect(catalogue().codebook[theme].couleur).toBe('#1256ab')
     })
+
+  test('après retrait du dernier usage, réintroduire ce thème suit le parcours du premier usage', async () => {
+    const { alice, tiers, lire, serveur } = await banc(natif, (e, nom) => {
+      if (nom === chemin('e001')) e.annotations.find(a => a.type === 'codage')!.code = 'theme30'
+    })
+    const avant = lire('e001')
+    const retrait = await modifier(alice.contexte, 'e001', 'retraitCodage')
+    const envois = vi.spyOn(alice.client, 'putTexte')
+    expect(await alice.contexte.publierEntretien('e001')).toEqual({ ok: true })
+    expect(envois.mock.calls.map(([nom]) => nom)).toEqual([chemin('e001')])
+    expect(lire('e001')).toEqual(retrait)
+    const supprimer = () => tiers.executerSuppressionDefinitions(() => tiers.store.supprimerCategorie('theme30'))
+    await expect(supprimer()).rejects.toThrow(/ouvert/)
+    remplacerSaisie(alice.contexte, 'e001', avant)
+    expect(await alice.contexte.publierEntretien('e001')).toEqual({ ok: true })
+    expect(envois.mock.calls.filter(([nom]) => nom === reservation)).toHaveLength(natif ? 2 : 0)
+    expect(serveur.reservationDe(reservation)).toBeUndefined()
+    expect(await alice.contexte.fermerEntretien('e001')).toEqual({ fermee: true })
+    expect(await supprimer()).toMatchObject({ ok: false, usages: 1 })
+  })
+
+  test('un thème historiquement absent ne peut pas être copié sur un nouveau passage', async () => {
+    const { alice, lire } = await banc(natif, e => { e.annotations.find(a => a.type === 'codage')!.code = 'absent' })
+    const avant = lire('e001')
+    const copie = await modifier(alice.contexte, 'e001', 'recodage')
+    const envois = vi.spyOn(alice.client, 'putTexte')
+    try {
+      await expect(alice.contexte.publierEntretien('e001')).rejects.toThrow(/thème supprimé/)
+      expect(envois).not.toHaveBeenCalled()
+      expect(lire('e001')).toEqual(avant)
+      expect(alice.contexte.store.lireEntretien('e001')).toMatchObject({ ok: true, data: copie })
+    } finally { remplacerSaisie(alice.contexte, 'e001', avant) }
+  })
+
+  test('un refus sur une nouvelle version identique ne réautorise pas le codage de l’ancien poste', async () => {
+    const { alice, serveur, lire } = await banc(natif)
+    const id = 'e001', nom = chemin(id), avant = lire(id)
+    const saisie = await modifier(alice.contexte, id, 'recodage')
+    const envoyer = alice.client.putTexte.bind(alice.client)
+    const envois = vi.spyOn(alice.client, 'putTexte').mockImplementationOnce(async (fichier, ...args) => {
+      expect(fichier).toBe(nom)
+      serveur.poser(nom, serveur.contenuDe(nom)!)
+      if (natif) serveur.oterVerrouDirect(nom)
+      else {
+        const droit = 'verrous/e001.lock.json'
+        serveur.poser(droit, JSON.stringify({ ...JSON.parse(serveur.contenuDe(droit)!), machineId: 'poste-reprise' }))
+      }
+      return envoyer(fichier, ...args)
+    })
+    expect(await alice.contexte.publierEntretien(id)).toMatchObject({ ok: false })
+    expect(envois).toHaveBeenCalledTimes(1)
+    expect(lire(id)).toEqual(avant)
+    expect(alice.contexte.transactions.lirePublicationEntretien()).toBeNull()
+    expect(alice.contexte.sessions.etat(id)).toMatchObject({ sale: true })
+    await expect(alice.contexte.publierEntretien(id)).rejects.toThrow(/droit de modifier/)
+    const [copie] = alice.contexte.sessions.listerDivergences()
+    expect(alice.contexte.sessions.lireDivergence(copie.chemin)).toEqual(saisie)
+    expect(envois).toHaveBeenCalledTimes(1)
+  })
 
   test.each(['droit', 'même version', 'hors corpus'] as const)('correction indépendante refusée avant envoi : %s', async motif => {
     const { alice, serveur, lire, catalogue } = await banc(natif, e => { e.annotations = e.annotations.filter(a => a.type !== 'anon') })

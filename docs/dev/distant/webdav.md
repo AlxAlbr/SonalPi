@@ -63,9 +63,14 @@ PROPFIND. L’expiration doit être acquise pour les deux horloges. Une heure
 serveur absente ou un écart supérieur à deux minutes bloque la reprise. Le
 main prend la réservation du corpus sans forcer une opération en cours, puis
 contrôle l’appartenance au corpus et la base.
-`reprendreEdition()` relit l’observation exacte, consigne la tentative localement,
-envoie un seul remplacement conditionnel et relit sa propre signature avec
-un ETag distinct. La base est relue après la prise, avant de rendre l’éditeur
+Avant le transfert coopératif, `changerVersionPourReprise()` ajoute un saut de
+ligne après le JSON par un seul envoi conditionnel. Les données et `lastModified`
+restent identiques. Exiger les octets attendus et une version forte distincte
+à la relecture, même après réponse perdue. Sans confirmation, ne pas transférer
+ni rendre l’ancien droit. Si l’envoi précédent est arrivé le premier, repartir
+d’une nouvelle lecture. Vérifier la garde du catalogue, puis `reprendreEdition()`
+relit l’observation exacte, consigne la tentative localement, envoie un seul
+remplacement de la réservation et relit sa propre signature avec un ETag distinct. La base est relue après la prise, avant de rendre l’éditeur
 modifiable. Une tentative interrompue ne rend jamais l’ancien miroir publiable.
 Une suppression bloquée reste à redemander séparément.
 
@@ -76,20 +81,27 @@ brouillon d’anonymisation, ajout à la fin du dernier texte. Seules certaines
 initialisations vides de l’éditeur sont admises. Les décisions liées à des règles
 peuvent rester dans l’entretien si le lien, le choix, l’état et le passage couvert
 restent identiques. Un ajout en fin de texte est exclu si une plage liée dépasse
-l’ancienne fin. Un déplacement, un nouvel usage commun ou un autre écart dans la
-même révision maintient la réservation du catalogue.
+l’ancienne fin. Le [codage thématique](../traiter/thematiques/fournisseurs.md)
+peut aussi emprunter ce parcours, y compris pour un premier usage en coopératif.
+En natif, exiger un usage déjà publié du thème dans la base de cet entretien.
+Un déplacement de transcription ou un autre écart non reconnu maintient la
+réservation du catalogue.
 
 La session lit `corpus.crp` sans le réserver, vérifie l’appartenance et les
 références, contrôle la réservation de l’entretien, puis compare les octets du
 fichier distant à sa base. Elle inscrit l’intention et publie sous `If-Match`.
 Ce parcours ajoute donc une relecture de l’entretien, pas une deuxième copie de travail.
+Après un refus HTTP 412, même si les octets de la base sont identiques, ne pas
+renvoyer directement sur la nouvelle version : la réservation a pu changer de
+poste. La saisie reste à publier et la prochaine tentative reprend tous les contrôles.
 La file locale et le compteur de révisions ne changent pas. Vérifier la disponibilité
 du journal juste avant de l’écrire : une transaction locale peut avoir démarré
 pendant les lectures. Une [reprise coopérative](../../../test/webdav/repriseEdition.test.ts)
-peut désormais devancer un envoi indépendant très retardé : si l’ancienne version
-arrive la première, le nouveau poste conserve sa saisie et voit le conflit ; si la
-nouvelle version arrive la première, l’ancienne requête est refusée par le serveur
-et le travail du poste expiré est isolé en copie de récupération. Ce mécanisme
+confirmée invalide l’ancien envoi même si le second poste ferme sans saisir.
+Au réveil, le poste expiré protège sa copie. S’il ignore encore le résultat
+d’un envoi indépendant et détient toujours le droit, il ne le restitue pas
+avant d’avoir reconnu le résultat. Une reprise explicite reste possible sur un
+autre poste après expiration. Ce mécanisme
 suppose que le serveur respecte les écritures conditionnelles ; il ne rend pas
 atomiques une vérification et une écriture sur deux fichiers différents.
 

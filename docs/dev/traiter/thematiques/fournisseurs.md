@@ -7,6 +7,28 @@ propres aux thématiques ; les transports généraux sont détaillés dans
 [GitLab](../../distant/gitlab.md) et
 [WebDAV](../../distant/webdav.md).
 
+## Coder dans un entretien Nextcloud
+
+En édition ordinaire, retirer un codage, en poser un autre du même thème ou
+réunir deux passages peut se publier sans réserver le catalogue. Un changement
+de thème à plage constante suit la même règle pour la destination.
+
+- **Coopératif** : un premier usage peut aussi être publié sans réserver le
+  catalogue. La reprise exceptionnelle change la version de l’entretien avant
+  de transférer le droit. La suppression d’un thème exige toujours le contrôle
+  des entretiens, y compris ceux où aucun usage n’est encore publié.
+- **Natif** : le premier usage exige la réservation du catalogue. Un thème doit
+  avoir un usage dans la dernière version **publiée de cet entretien** pour être
+  réutilisé sans cette réservation. Après publication du retrait du dernier usage,
+  le remettre redevient un premier usage.
+
+La suppression d’un thème utilisé est déjà refusée sur Nextcloud. Les transferts
+et divisions conservent la définition source et vérifient la cible réservée contre
+l’aperçu. Le [comparateur](../../../../src/main/distant/correctionLocaleWebDAV.ts)
+examine le fichier complet : un autre changement peut imposer la publication
+protégée. Les deux parcours vérifient les définitions en ligne ; un ancien codage
+sans définition ne permet pas de copier ce thème sur un nouveau passage.
+
 ## Nom et couleur d’un thème
 
 Renommer ou recolorer un thème ne réaffecte aucun passage. Les codages gardent

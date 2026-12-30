@@ -78,7 +78,7 @@ test.skipIf(!pret)('trafic courant puis reprise sur deux profils isolés sur Nex
     expect(posteA.etat('e2').etat).toBe('degrade')
     expect(JSON.stringify(posteA.lireDivergence(posteA.listerDivergences()[0].chemin))).toContain('Brouillon privé de A')
     expect(JSON.parse(await client.getTexte('verrous/e2.lock.json'))).toMatchObject(identite)
-    expect(await client.getTexte(fichier)).toBe(JSON.stringify(source))
+    expect(await client.getTexte(fichier)).toBe(JSON.stringify(source) + '\n')
   } finally {
     await posteA.fermerToutes().catch(() => {})
     await sessions.fermerToutes().catch(() => {})

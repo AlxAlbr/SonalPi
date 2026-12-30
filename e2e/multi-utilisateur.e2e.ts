@@ -65,7 +65,7 @@ import { ajouterChoixPublies, publicationAvecAnomalie } from '../test/fixtures/s
 import { ProviderPutConditionnel } from '../src/main/verrous/providerPutConditionnel'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { lancer, attendreAccueil, attendreCorpus, ouvrirPremierCompteDistant } from './util'
+import { lancer, attendreAccueil, attendreCorpus, ouvrirPremierCompteDistant, selectionner } from './util'
 import { ClientWebDAV } from '../src/main/webdav/client'
 import { FORMAT_VERSION, type CorpusFichier } from '../src/shared/format'
 
@@ -270,7 +270,7 @@ async function taperFin(page: Page, phrase: string): Promise<void> {
 }
 
 for (const port of [8080, 8081]) {
-  test(`note et transcription pendant une autre publication, Nextcloud :${port}`, async () => {
+  test(`note et transcription puis codage pendant une autre publication, Nextcloud :${port}`, async () => {
     test.setTimeout(120_000)
     const site = `http://localhost:${port}`
     const pret = await fetch(`${site}/status.php`, { signal: AbortSignal.timeout(800) }).then(r => r.ok).catch(() => false)
@@ -286,6 +286,8 @@ for (const port of [8080, 8081]) {
       const tiers = new ClientWebDAV({ baseUrl: `${site}/remote.php/dav/files/olivier/MonCorpus/${racine}`, identifiants: OLIVIER })
       const { corpus, entretien } = publicationAvecAnomalie()
       entretien.meta.sourceV1 = { rtrPath: 'origine.sonal' }
+      // Premier usage en coopératif, thème déjà publié en natif.
+      if (port === 8080) entretien.annotations.push({ id: 'initial', type: 'codage', code: 'theme', auteur: 'Max', from: 1, to: 6 })
       ajouterChoixPublies(corpus, entretien)
       const chemin = 'entretiens/e1.json', reservation = 'verrous/corpus.lock.json'
       for (const nom of ['entretiens', 'verrous', 'presence']) await client.creerDossier(nom)
@@ -328,6 +330,14 @@ for (const port of [8080, 8081]) {
         expect(texte.annotations).toEqual(entretien.annotations)
         expect(texte.meta.valeursGen).toEqual(entretien.meta.valeursGen)
         expect(texte.meta.sourceV1).toEqual(entretien.meta.sourceV1)
+        await page.locator('.onglets button[data-onglet="themes"]').click()
+        await selectionner(page, 'Suite')
+        await page.locator('.theme-coder', { hasText: /^Thème$/ }).click()
+        const code = await publier()
+        expect(code.annotations).toHaveLength(entretien.annotations.length + 1)
+        expect(code.annotations.at(-1)).toMatchObject({ type: 'codage', code: 'theme', from: 17 })
+        expect(code.annotations.slice(0, -1)).toEqual(entretien.annotations)
+        expect(code.notes).toEqual(note.notes)
         expect(JSON.parse(await tiers.getTexte('corpus.crp'))).toEqual(corpus)
       } finally { await garde.liberer(reservation) }
       await retourAuCorpus(page)
