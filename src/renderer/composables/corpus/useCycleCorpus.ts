@@ -595,17 +595,11 @@ export function useCycleCorpus(deps: {
 
   async function retourCorpus(): Promise<void> {
     await fermerEntretienPourNavigation()
-    if (deps.distant.idCourant.value) {
-      void window.sonal.distant.noterEntretienOuvert(null)
-    }
     deps.vue.value = 'corpus'
   }
 
   async function allerAccueil(): Promise<void> {
     await fermerEntretienPourNavigation()
-    if (deps.distant.idCourant.value) {
-      void window.sonal.distant.noterEntretienOuvert(null)
-    }
     deps.vue.value = 'accueil'
   }
 
@@ -618,9 +612,6 @@ export function useCycleCorpus(deps: {
     // Un verrou laissé par une session interrompue de ce poste doit proposer la reprise, pas la lecture seule.
     if (deps.distant.idCourant.value && deps.entretien.verrouAutrui() && !deps.entretien.repriseAutrePoste?.()) {
       await deps.distant.rafraichirOrphelins().catch(() => {})
-    }
-    if (deps.distant.idCourant.value) {
-      void window.sonal.distant.noterEntretienOuvert(id)
     }
     await deps.effets.apresOuvertureEntretien(id)
     await deps.medias.majAudioEntretien(id)

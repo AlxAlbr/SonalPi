@@ -63,7 +63,7 @@ prouve donc pas qu’une commande est livrée.
 ## Les protections se complètent
 
 1. Le renderer combine `CapacitesCorpus`, réseau, consultation et session pour
-   présenter les actions possibles. Un badge de présence n’accorde aucun droit.
+   présenter les actions possibles. L’absence de cadenas n’accorde aucun droit.
 2. Le main classe la variante et exige le geste autorisé, y compris pour un
    appel IPC direct. Un geste inconnu est refusé, même en local.
 3. Le store protège l’écriture ordinaire du miroir.

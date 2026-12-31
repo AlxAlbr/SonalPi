@@ -12,7 +12,7 @@ import { corpusImportWebDAV, entretienImportWebDAV, preparationImportWebDAV, doc
 const dossiers: string[] = []
 const contextes: ContexteCorpusDistant[] = []
 afterEach(() => {
-  for (const contexte of contextes.splice(0)) { contexte.sessions.dispose(); contexte.arreterPresence() }
+  for (const contexte of contextes.splice(0)) contexte.sessions.dispose()
   for (const dir of dossiers.splice(0)) rmSync(dir, { recursive: true, force: true })
 })
 function attente() {

@@ -835,8 +835,8 @@ test('entretien : effacer ou renommer une variante d’une ligne propre à l’e
     const saisie = page.locator('.ligne-anon.saisie-anon').first()
     await saisie.locator('.nom-saisie').fill('Lyon')
     await saisie.locator('.pseudo-anon').fill('Ville / Cité')
-    // Maj+Entrée choisit la portée de l'entretien (la priorité par défaut est le corpus).
-    await saisie.locator('.pseudo-anon').press('Shift+Enter')
+    // Sans préférence enregistrée, Entrée valide dans l'entretien.
+    await saisie.locator('.pseudo-anon').press('Enter')
     const ligne = page.locator('.ligne-anon[data-cle-anon="lyon"]')
     await expect(ligne).toHaveClass(/etat-entretien/)
     const champ = ligne.locator('.pseudo-anon')

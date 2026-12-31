@@ -30,7 +30,7 @@ test.each([
   'corpus:analyserOperationTheme', 'corpus:apercuRenommageAnon', 'corpus:apercuImportCorrespondances',
   'corpus:lireSuiviOperationTheme', 'corpus:suiviCorrectionLocuteurs', 'corpus:suiviImportCorrespondances',
   'corpus:suiviRenommageAnon', 'corpus:suiviDissociationAnon', 'corpus:suiviSuppressionAnon', 'corpus:suiviRetraitVarianteAnon',
-  'distant:etatSession', 'distant:listerDossier', 'distant:noterEntretienOuvert',
+  'distant:etatSession', 'distant:listerDossier',
 ])('%s : pas de bilan supplémentaire pour consulter ou enregistrer seulement en local', (canal) => {
   expect(doitRelireSuivi(canal, false, false)).toBe(false)
   expect(doitRelireSuivi(canal, true, true)).toBe(false)

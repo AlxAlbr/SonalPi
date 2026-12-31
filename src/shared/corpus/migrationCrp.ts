@@ -18,7 +18,7 @@
 import type { Categorie, Variable, RegleAnon, ParamsAnon } from '../format'
 import type { ImportTraitementsLexicoV1 } from '../lexico/traitements'
 import type { TraitementsLexico } from '../lexico/types'
-import { THEMATIQUES_DEFAUT } from '../format'
+import { paramsAnonDefaut, THEMATIQUES_DEFAUT } from '../format'
 import { parentsDepuisRangs, scinderNomDescriptionTheme } from './categories'
 import { importerVariables } from './eav'
 
@@ -364,9 +364,9 @@ export function mapperTabAnon(tabAnon: unknown, genId: () => string): RegleAnon[
  *  motsLiaisonActif, thematiques{actif,liste}, prioriteValidation}) ; absent/malformé →
  *  priorité par défaut, champs optionnels omis (les défauts V2 s'appliqueront à la lecture). */
 export function mapperParamsAnon(raw: unknown): ParamsAnon {
-  if (!raw || typeof raw !== 'object') return { prioriteValidation: 'corpus' }
+  const out: ParamsAnon = { prioriteValidation: paramsAnonDefaut().prioriteValidation }
+  if (!raw || typeof raw !== 'object') return out
   const p = raw as Record<string, unknown>
-  const out: ParamsAnon = { prioriteValidation: 'corpus' }
   if (Array.isArray(p.motsLiaison)) {
     const liste = p.motsLiaison.filter((m): m is string => typeof m === 'string' && m.trim() !== '')
     out.motsLiaison = { actif: p.motsLiaisonActif !== false, liste }
@@ -382,8 +382,6 @@ export function mapperParamsAnon(raw: unknown): ParamsAnon {
   }
   if (p.prioriteValidation === 'corpus' || p.prioriteValidation === 'entretien') {
     out.prioriteValidation = p.prioriteValidation
-  } else {
-    out.prioriteValidation = 'corpus' // défaut V2 (absent ou valeur inconnue)
   }
   return out
 }

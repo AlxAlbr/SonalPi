@@ -47,7 +47,8 @@ describe('PublieurCorpus.publierSquelette', () => {
     // Les dossiers techniques existent (PROPFIND de la racine du corpus).
     const entrees = await clientCible.propfind('')
     const noms = entrees.filter((e) => e.dossier).map((e) => e.chemin)
-    expect(noms).toEqual(expect.arrayContaining(['entretiens', 'verrous', 'presence', 'corbeille', 'DocsPrepaProjet']))
+    expect(noms).toEqual(expect.arrayContaining(['entretiens', 'verrous', 'corbeille', 'DocsPrepaProjet']))
+    expect(noms).not.toContain('presence')
   })
 
   it('crée les dossiers dont le nom contient des espaces et des accents sous leur vrai nom', async () => {

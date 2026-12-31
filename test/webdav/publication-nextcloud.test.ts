@@ -70,7 +70,7 @@ async function scenarioPublication(base: string) {
   expect(contenu.nom).toBe('Terrain P3')
   const dossiers = (await client.propfind('')).filter((e) => e.dossier).map((e) => e.chemin)
   expect(dossiers).toEqual(
-    expect.arrayContaining(['entretiens', 'verrous', 'presence', 'corbeille']),
+    expect.arrayContaining(['entretiens', 'verrous', 'corbeille']),
   )
 
   // 2. Garde réelle : republication → 412 traduit en ErreurDejaCorpus.

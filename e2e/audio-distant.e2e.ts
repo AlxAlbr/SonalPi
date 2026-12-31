@@ -82,12 +82,6 @@ function entretienInitial(designation?: { chemin: string }): string {
   })
 }
 
-async function purgerPresence(c: ClientWebDAV): Promise<void> {
-  for (const e of await c.propfind('presence').catch(() => [])) {
-    if (e.chemin !== '') await c.supprimer(`presence/${e.chemin}`).catch(() => {})
-  }
-}
-
 async function amorcer(): Promise<{ original: string | null }> {
   const c = client(URL_MAX, MAX)
   let original: string | null = null
@@ -101,7 +95,7 @@ async function amorcer(): Promise<{ original: string | null }> {
   // Désignation SANS fichier derrière : le cas « inaccessible » (droits ou
   // fichier disparu) — matière de l'étiquette du lecteur côté olivier.
   await c.putTexte(`entretiens/${ID_SANS_SON}.json`, entretienInitial({ chemin: 'audios/manquant.mp3' }))
-  // Résidus d'un passage antérieur : audios/, verrous, présences.
+  // Résidus d'un passage antérieur : audios et verrous.
   for (const e of await c.propfind('audios').catch(() => [])) {
     if (!e.dossier) await c.supprimer(`audios/${e.chemin}`).catch(() => {})
   }
@@ -113,7 +107,6 @@ async function amorcer(): Promise<{ original: string | null }> {
   // Verrou CORPUS (définitions) laissé par un passage interrompu : sans nettoyage
   // il bloque toute mutation du corpus partagé (< 24 h).
   await c.supprimer('verrous/corpus.lock.json').catch(() => {})
-  await purgerPresence(c)
   return { original }
 }
 

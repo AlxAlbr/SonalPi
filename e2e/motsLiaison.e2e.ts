@@ -19,7 +19,7 @@ async function validerLigne(
   const ligne = page.locator('.ligne-anon.saisie-anon').first()
   await ligne.locator('.nom-saisie').fill(entite)
   await ligne.locator('.pseudo-anon').fill(pseudo)
-  await ligne.locator('.pseudo-anon').press('Enter')
+  await ligne.locator('.pseudo-anon').press('Shift+Enter')
 }
 
 test('validation de « à Lyon » → modale, Oui crée « Lyon » ; « de Lyon » ne re-propose PAS', async () => {
@@ -30,7 +30,7 @@ test('validation de « à Lyon » → modale, Oui crée « Lyon » ; « de Lyon 
   await ed.click({ position: { x: 6, y: 14 } })
   await page.keyboard.type('J’habite à Lyon et je suis de Lyon.')
 
-  // Ouvrir le panneau Pseudonymisation et valider « à Lyon » (Entrée → corpus).
+  // Ouvrir le panneau Pseudonymisation et valider « à Lyon » (Maj+Entrée → corpus).
   await page.locator('[data-onglet="anon"]').click()
   await validerLigne(page, 'à Lyon', 'dans une grande ville')
 

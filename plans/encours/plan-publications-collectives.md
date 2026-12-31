@@ -381,7 +381,7 @@ Un prototype WebDAV a été mis de côté pour reprendre d’abord le diagnostic
 
 ### Présences
 
-- [ ] Isoler le coût de [la liste des présences](../../src/main/distant/presence.ts) avec postes actifs, anciens fichiers et rafraîchissements décalés ou simultanés. Mesurer d’abord sans charger 40 corpus. Vérifier qu’une optimisation conserve l’expiration et les changements d’entretien affichés. Un badge ne donne jamais le droit d’écrire.
+- [x] Isoler le coût des présences. Le [scénario à 30 comptes](plan-classe-30-etudiants-nextcloud.md) a conduit à retirer le suivi des consultations, pas les réservations d’édition. Les anciens fichiers restent ignorés et une actualisation stable passe de 990 à 90 requêtes.
 
 ## 6. Qualification et critères de décision
 

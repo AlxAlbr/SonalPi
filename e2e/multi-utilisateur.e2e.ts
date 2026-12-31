@@ -6,8 +6,7 @@
  *
  *  1. chaque poste se connecte au serveur (« Corpus distant… ») et ouvre ;
  *  2. Max ouvre l'entretien (verrou acquis) et tape une phrase ;
- *  3. Olivier actualise : il VOIT le badge 🔒 max et le badge 👁 max
- *  (« ouvert par ») ; il ouvre l'entretien en LECTURE SEULE (bandeau) ;
+ *  3. Olivier voit le cadenas de Max et ouvre l'entretien en lecture seule ;
  *  4. Max retourne au Corpus : publication finale + verrou libéré ;
  *  5. Olivier re-vérifie : plus de badge — il ouvre, édite à son tour,
  *  publie en fermant ;
@@ -202,7 +201,7 @@ async function amorcer(): Promise<void> {
   dossier = `sonde/multi-${randomUUID()}`
   await parent.creerDossier(dossier)
   const c = clientMax()
-  for (const nom of ['entretiens', 'verrous', 'presence', 'sessions']) await c.creerDossier(nom)
+  for (const nom of ['entretiens', 'verrous', 'sessions']) await c.creerDossier(nom)
   await c.putTexte('corpus.crp', corpusInitial())
   await c.putTexte(`entretiens/${ID}.json`, entretienInitial())
   await c.putTexte(`entretiens/${ID2}.json`, entretienInitial())
@@ -270,6 +269,63 @@ async function taperFin(page: Page, phrase: string): Promise<void> {
 }
 
 for (const port of [8080, 8081]) {
+  test(`partage compatible pendant une autre publication, Nextcloud :${port}`, async () => {
+    test.setTimeout(90_000)
+    const site = `http://localhost:${port}`
+    const pret = await fetch(`${site}/status.php`, { signal: AbortSignal.timeout(800) }).then(r => r.ok).catch(() => false)
+    test.skip(!pret, 'Banc Nextcloud absent.')
+    const parent = new ClientWebDAV({ baseUrl: `${site}/remote.php/dav/files/max/MonCorpus`, identifiants: MAX })
+    const racine = `sonde/partage-${randomUUID()}`
+    await parent.creerDossier('sonde')
+    await parent.creerDossier(racine)
+    const profil = mkdtempSync(join(tmpdir(), 'sonal-partage-'))
+    let app: ElectronApplication | undefined
+    try {
+      const client = new ClientWebDAV({ baseUrl: `${parent.config.baseUrl}/${racine}`, identifiants: MAX })
+      const tiers = new ClientWebDAV({ baseUrl: `${site}/remote.php/dav/files/olivier/MonCorpus/${racine}`, identifiants: OLIVIER })
+      const { corpus, entretien } = publicationAvecAnomalie()
+      corpus.reglesAnon.ville = { id: 'ville', entite: ['Valmont'], pseudos: ['Belleville', 'Montfleury'] }
+      entretien.corpsTexte = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Valmont et Valmont.' }] }] }
+      entretien.definitionsAnonLocales = [{ entite: ['Valmont'], pseudos: ['Montfleury'], etat: 'declaration' }]
+      entretien.annotations = [
+        { id: 'choix', type: 'anon', auteur: 'Max', from: 1, to: 8, etat: 'anonymise', pseudo: 'Montfleury' },
+        { id: 'exception', type: 'anon', auteur: 'Max', from: 12, to: 19, etat: 'exception', pseudo: 'Montfleury' },
+      ]
+      const chemin = 'entretiens/e1.json', reservation = 'verrous/corpus.lock.json'
+      for (const nom of ['entretiens', 'verrous']) await client.creerDossier(nom)
+      await client.putTexte('corpus.crp', JSON.stringify(corpus), { ifNoneMatch: '*' })
+      await client.putTexte(chemin, JSON.stringify(entretien), { ifNoneMatch: '*' })
+      app = await lancer(join(profil, 'max'))
+      const page = await app.firstWindow()
+      await connecterEtOuvrir(page, 'Max', parent.config.baseUrl, MAX.utilisateur, MAX.motDePasse, racine)
+      await ouvrirEntretien(page)
+      // Une autre publication ordinaire ne retire aucune règle du corpus.
+      const identite = { userId: 'olivier', machineId: 'poste-b', sessionId: `garde-${randomUUID()}` }
+      const garde = new ProviderPutConditionnel(tiers, () => identite)
+      expect((await garde.acquerir(reservation)).ok).toBe(true)
+      try {
+        const avant = await tiers.getTexteAvecEtag('corpus.crp')
+        await page.locator('[data-onglet="anon"]').click()
+        const ligne = page.locator('.ligne-anon[data-cle-anon="valmont"]')
+        await ligne.locator('.portee-cran.corpus').click()
+        await expect(ligne).toHaveClass(/etat-corpus/, { timeout: 15_000 })
+        await expect(page.locator('.portee-dialogue-overlay')).toHaveCount(0)
+        await retourAuCorpus(page)
+        expect(JSON.parse(await tiers.getTexte(chemin)).annotations).toEqual(entretien.annotations.map(a => ({ ...a, regle: 'ville' })))
+        expect(await tiers.getTexteAvecEtag('corpus.crp')).toEqual(avant)
+      } finally { await garde.liberer(reservation) }
+      await ouvrirEntretien(page)
+      await page.locator('[data-onglet="anon"]').click()
+      await expect(page.locator('.ligne-anon.etat-corpus .pseudo-anon')).toHaveValue('Belleville / Montfleury')
+      await retourAuCorpus(page)
+    } finally {
+      try { await app?.close() } finally {
+        rmSync(profil, { recursive: true, force: true })
+        await parent.supprimer(racine)
+      }
+    }
+  })
+
   test(`note et transcription puis codage pendant une autre publication, Nextcloud :${port}`, async () => {
     test.setTimeout(120_000)
     const site = `http://localhost:${port}`
@@ -297,7 +353,7 @@ for (const port of [8080, 8081]) {
       ajouterChoixPublies(corpus, entretien)
       entretien.annotations.find(a => a.id === 'exception')!.pseudo = 'Document A'
       const chemin = 'entretiens/e1.json', reservation = 'verrous/corpus.lock.json'
-      for (const nom of ['entretiens', 'verrous', 'presence']) await client.creerDossier(nom)
+      for (const nom of ['entretiens', 'verrous']) await client.creerDossier(nom)
       await client.putTexte('corpus.crp', JSON.stringify(corpus), { ifNoneMatch: '*' })
       await client.putTexte(chemin, JSON.stringify(entretien), { ifNoneMatch: '*' })
       app = await lancer(join(profil, 'max'))
@@ -445,7 +501,7 @@ for (const port of [8080, 8081]) {
       const client = new ClientWebDAV({ baseUrl: `${parent.config.baseUrl}/${racine}`, identifiants: MAX })
       const { corpus, entretien } = publicationAvecAnomalie()
       const chemin = 'entretiens/e1.json'
-      for (const nom of ['entretiens', 'verrous', 'presence']) await client.creerDossier(nom)
+      for (const nom of ['entretiens', 'verrous']) await client.creerDossier(nom)
       await client.putTexte('corpus.crp', JSON.stringify(corpus), { ifNoneMatch: '*' })
       await client.putTexte(chemin, JSON.stringify(entretien), { ifNoneMatch: '*' })
       app = await lancer(join(profil, 'max'))
@@ -553,14 +609,12 @@ test('démo visible : deux postes, un verrou, zéro écrasement', async ({ }, te
     await taperFin(pMax, ' Phrase ajoutée par Max.')
     await pMax.waitForTimeout(PAUSE)
 
-    /* 3. Olivier actualise : badges 🔒 (verrou) ET 👁 (présence) visibles ;
-     *  l'ouverture passe en LECTURE SEULE avec bandeau nominatif. */
-    console.log("③ Olivier voit 🔒 max et 👁 max, puis l'ouvre en lecture seule…")
+    console.log("③ Olivier voit 🔒 max, puis ouvre l'entretien en lecture seule…")
     await narrer(pOli, 'Olivier clique « Actualiser » pour voir l’état du serveur…')
     await pOli.locator('.btn-table', { hasText: 'Actualiser' }).click()
     await expect(pOli.locator('.badge-verrou', { hasText: 'max' })).toBeVisible({ timeout: 20_000 })
-    await expect(pOli.locator('.badge-presence', { hasText: 'max' })).toBeVisible({ timeout: 20_000 })
-    await pause(pOli, 'Olivier VOIT le verrou 🔒 de max ET sa présence 👁 (« ouvert par »)…')
+    await expect(pOli.locator('.badge-presence')).toHaveCount(0)
+    await pause(pOli, 'Olivier voit le cadenas de Max…')
     // Écran étroit : le badge du titre peut être tronqué —
     // le CRAYON devient verrou, l'explication passe au tooltip.
     await expect(pOli.locator('.carte-ent .crayon').first()).toContainText('🔒', { timeout: 20_000 })
@@ -571,16 +625,17 @@ test('démo visible : deux postes, un verrou, zéro écrasement', async ({ }, te
     // Le texte de Max n'est PAS encore publié : olivier voit l'ancienne version.
     await expect(pOli.locator('.editeur')).not.toContainText('Phrase ajoutée par Max.')
     await pause(pOli, 'Lecture seule avec bandeau nominatif — et le texte de Max n’est pas encore publié…')
-    await retourAuCorpus(pOli)
 
-    /* 4. Max retourne au Corpus : publication FINALE puis libération. */
+    /* 4. Max publie et libère tandis qu'Olivier garde l'entretien ouvert. */
     console.log('④ Max ferme : publication finale + libération du verrou…')
     const copies = await clientMax().propfind('sessions').catch(() => [] as { chemin: string }[])
     if (copies.length > 0) console.log('⚠️ copies de divergence déjà là:', JSON.stringify(copies))
     await narrer(pMax, 'Max retourne au corpus : publication FINALE puis libération du verrou…')
     await retourAuCorpus(pMax)
     const verrouApres = await clientMax().etatVerrouNatif(`entretiens/${ID}.json`)
-    if (verrouApres?.verrouille) console.log('⚠️ verrou ENCORE tenu après fermeture de max:', JSON.stringify(verrouApres))
+    expect(verrouApres).toBeNull()
+    await expect(pOli.locator('.editeur')).toHaveAttribute('contenteditable', 'false')
+    await retourAuCorpus(pOli)
     await pause(pMax, 'Le verrou est rendu — l’entretien redevient libre pour olivier…')
 
     /* 5. Olivier re-vérifie : plus de badge 🔒 — il édite à son tour. */

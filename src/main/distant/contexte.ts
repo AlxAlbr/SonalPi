@@ -22,7 +22,6 @@ import {
   type IdentiteSession,
 } from './sessions'
 import { TransactionsCorpus } from './transactions'
-import { PresenceDistante } from './presence'
 import { LecteurWebDAV } from './lecteurWebDAV'
 import { TransfertWebDAV } from './transfertWebDAV'
 import type {
@@ -54,7 +53,6 @@ import { JournalRetraitVarianteAnonWebDAV } from './journalRetraitVarianteAnonWe
 
 /** Services d'un corpus distant assemblés pour une même destination. */
 export class ContexteCorpusDistant {
-  private demarre = false
   private termine = false
   private operationsSessions = 0
   private readonly operationsParEntretien = new Map<string, number>()
@@ -74,7 +72,6 @@ export class ContexteCorpusDistant {
     public readonly miroir: MiroirWebDAV,
     public readonly sessions: SessionsDEntretien,
     public readonly transactions: TransactionsCorpus,
-    public readonly presence: PresenceDistante,
     private readonly coordination: ObservationCoordinationDistante,
   ) {}
 
@@ -389,13 +386,6 @@ export class ContexteCorpusDistant {
     if (this.sessions.etat(id).etat !== 'a-nous') throw new Error('La session WebDAV ne permet pas cette écriture.')
   }
 
-  /** Active les tâches de fond seulement après la bascule vers ce contexte. */
-  demarrer(): void {
-    if (this.demarre || this.termine) return
-    this.demarre = true
-    this.presence.demarrer()
-  }
-
   /** Actualise le miroir sans toucher aux copies détenues par une session. */
   async actualiser(progression?: ProgressionLectures): Promise<ResultatTiragePublic> {
     return this.avecSession(() => this.tirerMiroir(progression))
@@ -430,7 +420,6 @@ export class ContexteCorpusDistant {
       corbeille: tirage.corbeille,
       verrous: observation.entrees,
       verrousIndisponibles: observation.indisponible || undefined,
-      presences: await this.presence.lister(),
       inaccessibles: tirage.inaccessibles.length > 0 ? tirage.inaccessibles : undefined,
       date: tirage.date,
     }
@@ -673,12 +662,6 @@ export class ContexteCorpusDistant {
     return true
   }
 
-  /** Met à jour la présence informative du poste. */
-  async noterEntretienOuvert(id: string | null): Promise<void> {
-    if (this.termine) throw new Error('Le contexte distant est fermé.')
-    await this.presence.noterEntretienOuvert(id)
-  }
-
   /** Publie et libère toutes les sessions avant de terminer le contexte. */
   async fermer(): Promise<void> {
     if (this.termine) return
@@ -703,7 +686,6 @@ export class ContexteCorpusDistant {
         .join(', ')
       throw new Error(`Changement de corpus refusé : sessions non fermées : ${detail}.`)
     }
-    this.presence.arreter()
     this.sessions.dispose()
     this.transactions.viderApercusOperationTheme()
     this.transactions.viderApercusDissociationAnon()
@@ -711,11 +693,6 @@ export class ContexteCorpusDistant {
     this.transactions.viderApercusRetraitVarianteAnon()
     this.transactions.arreterRepriseVerrousPerimes()
     this.termine = true
-  }
-
-  /** Arrête la présence lors d'une fermeture forcée, sans masquer les sessions. */
-  arreterPresence(): void {
-    this.presence.arreter()
   }
 }
 
@@ -823,7 +800,6 @@ export async function preparerContexteNextcloud(
   const sessionInterrompue = transactions.sessionCorrectionLocuteursInterrompue()
   if (sessionInterrompue) await sessions.isolerCorrectionInterrompue(sessionInterrompue)
   await transactions.reconcilierAjoutVariante()
-  const presence = new PresenceDistante(options.client, options.identite)
   const coordination = sessions.observationVerrous
   // Ne pas confondre une réponse perdue avec une nouvelle modification à publier.
   const garde = envoiEntretien?.editionSeule ?? envoiEntretien?.gardeEdition
@@ -847,7 +823,6 @@ export async function preparerContexteNextcloud(
       miroir,
       sessions,
       transactions,
-      presence,
       coordination,
     )
 

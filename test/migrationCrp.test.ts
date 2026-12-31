@@ -409,9 +409,9 @@ describe('E4 — mapping tabAnon + paramsAnonCorpus du .crp', () => {
       thematiques: { actif: true, liste: ['PER'] },
     })
     // Absent → priorité par défaut, champs optionnels omis.
-    expect(mapperParamsAnon(undefined)).toEqual({ prioriteValidation: 'corpus' })
+    expect(mapperParamsAnon(undefined)).toEqual({ prioriteValidation: 'entretien' })
     // Valeur inconnue → défaut ; liste thématiques absente → défauts V1.
-    expect(mapperParamsAnon({ prioriteValidation: 'bizarre' }).prioriteValidation).toBe('corpus')
+    expect(mapperParamsAnon({ prioriteValidation: 'bizarre' }).prioriteValidation).toBe('entretien')
     expect(mapperParamsAnon({ thematiques: { actif: true } }).thematiques?.liste).toEqual([
       'PER', 'LOC', 'ORG', 'DAT',
     ])

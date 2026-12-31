@@ -22,7 +22,7 @@ function banc() {
     distant: { id: 'nextcloud-test1', fournisseur: 'webdav' }, verrous: [],
   } as OuvertureDistante
   const webdav = { ouvrir: vi.fn(async () => ouverture) }
-  const gitlab = { ouvrir: vi.fn(async () => { throw new Error(erreurAncienCorpus) }) }
+  const gitlab = { ouvrir: vi.fn(async (): Promise<OuvertureDistante> => { throw new Error(erreurAncienCorpus) }) }
   vi.stubGlobal('window', { sonal: {
     ouverture: { surDemande: () => () => {} },
     corpus: { surSuppressionCourant: () => () => {} },
@@ -69,10 +69,29 @@ function banc() {
   const scope = effectScope()
   scopes.push(scope)
   const cycle = scope.run(() => useCycleCorpus(deps))!
-  return { cycle, deps, webdav, gitlab, corpus }
+  return { cycle, deps, webdav, gitlab, corpus, ouverture }
 }
 
 const recentNextcloud = { type: 'distant' as const, id: 'nextcloud-test1', nom: 'Test1', url: 'https://cloud.example.org/Test1' }
+
+describe.each(['local', 'webdav', 'gitlab'] as const)('portée de pseudonymisation à l’ouverture : %s', fournisseur => {
+  test.each(['neuf', 'sans préférence', 'corpus', 'entretien'] as const)('%s : ne réécrit pas le corpus', async cas => {
+    const { cycle, deps, gitlab, corpus, ouverture } = banc()
+    if (cas === 'corpus' || cas === 'entretien') corpus.paramsAnon = { prioriteValidation: cas }
+    if (cas === 'sans préférence') {
+      Object.assign(corpus, { paramsAnon: { thematiques: { actif: true, liste: ['LOC'] } } })
+      corpus.reglesAnon.r = { id: 'r', entite: ['Valmont'], pseudos: ['Montfleury'] }
+    }
+    const avant = structuredClone(corpus)
+    if (fournisseur === 'gitlab') {
+      gitlab.ouvrir.mockResolvedValueOnce({ ...ouverture, distant: { ...ouverture.distant, fournisseur, baseMedia: null } } as OuvertureDistante)
+    }
+    await cycle.ouvrirRecent(fournisseur === 'local' ? { type: 'local', dir: '/test', nom: 'Test' } : { ...recentNextcloud, fournisseur })
+    expect(deps.corpus.paramsAnon.value.prioriteValidation).toBe(cas === 'corpus' ? 'corpus' : 'entretien')
+    expect(deps.corpus.reglesAnon.value).toEqual(Object.values(avant.reglesAnon))
+    expect(corpus).toEqual(avant)
+  })
+})
 
 describe('erreurs après changement de corpus', () => {
   test('retire le refus GitLab après l’ouverture réussie d’un récent Nextcloud', async () => {

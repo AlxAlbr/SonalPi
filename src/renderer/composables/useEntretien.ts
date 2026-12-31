@@ -182,6 +182,7 @@ export function useEntretien(deps: {
   /** Priorité de validation définie dans `corpus.crp.paramsAnon` : la portée
    *  qu'applique ENTRÉE sur une ligne du tableau ; Maj+Entrée fait l'inverse. */
   prioriteAnon: () => 'corpus' | 'entretien'
+  estNextcloud?: () => boolean
   /** Réglage mots de liaison (corpus.crp.paramsAnon.motsLiaison) :
    *  suggestion d'entité-cœur à la validation (« à Lyon » → proposer « Lyon »).
    *  Absent → aucune proposition (tests PUR). */
@@ -304,6 +305,7 @@ export function useEntretien(deps: {
     demanderDissociationCorpus: deps.demanderDissociationCorpus,
     demanderEditionRegleCorpus: deps.demanderEditionRegleCorpus,
     prioriteAnon: deps.prioriteAnon,
+    estNextcloud: deps.estNextcloud,
     motsLiaison: deps.motsLiaison,
     thematiques: deps.thematiques,
     categoriserRegle: deps.categoriserRegle,

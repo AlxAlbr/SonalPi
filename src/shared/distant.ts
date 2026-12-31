@@ -131,19 +131,7 @@ export interface ResultatTiragePublic {
    *  matière des badges « audio inaccessible ». Non bloquant : le prochain tirage re-tentera.
    *  Absent si corpus local ou rien à signaler. */
   inaccessibles?: { chemin: string; raison: string }[]
-  /** Présences vivantes des autres postes — informatif, jamais décisionnel.
-   *  Absent si corpus local. */
-  presences?: PresencePublic[]
   date: string
-}
-
-/** Présence informative : qui consulte quoi, SANS valeur décisionnelle (la décision,
- *  c'est le verrou). Une présence > 10 min est morte (filtrée). */
-export interface PresencePublic {
-  userId: string
-  machineId: string
-  entretienOuvert: string | null
-  refreshedAt: string // ISO
 }
 
 /** Verrou orphelin détecté à l'ouverture du corpus (crash sans libération),
@@ -260,5 +248,4 @@ export interface ApiDistant {
   listerDivergences(): Promise<DivergenceDistante[]>
   lireDivergence(chemin: string): Promise<unknown>
   supprimerDivergence(chemin: string): Promise<void>
-  noterEntretienOuvert(id: string | null): Promise<void>
 }

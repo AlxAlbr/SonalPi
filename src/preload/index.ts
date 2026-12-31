@@ -599,7 +599,6 @@ contextBridge.exposeInMainWorld('sonal', {
     listerDivergences: () => invoquer('distant:listerDivergences'),
     lireDivergence: (chemin) => invoquer('distant:lireDivergence', chemin),
     supprimerDivergence: (chemin) => invoquer('distant:supprimerDivergence', chemin),
-    noterEntretienOuvert: (id) => invoquer('distant:noterEntretienOuvert', id),
   } satisfies ApiDistant,
   media: {
     /** Largeur (px) du panneau vidéo mémorisée pour un corpus (dir), ou null. */

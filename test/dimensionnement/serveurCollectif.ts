@@ -2,7 +2,8 @@ import { setTimeout as attendre } from 'node:timers/promises'
 import { ClientWebDAV } from '../../src/main/webdav/client'
 import { ServeurWebDAVMemoire } from '../webdav/serveurWebdavMemoire'
 
-export type Poste = 'A' | 'B' | 'C' | 'D' | 'E'
+export type Poste = 'A' | 'B' | 'C' | 'D' | 'E' | `Eleve${number}`
+export const classe = Array.from({ length: 30 }, (_, i) => `Eleve${i + 1}` as const)
 export interface Profil {
   places: number
   delaiMs: number
@@ -12,14 +13,16 @@ export interface Profil {
 
 function compteurs() {
   return { requetes: 0, listes: 0, controles: 0, lectures: 0, octetsLus: 0, lecturesCatalogue: 0,
-    presencesLues: 0, ecrituresDroits: 0, annonces: 0, reservationCatalogueMs: 0, refusConditionnels: 0,
+    requetesPresence: 0, ecrituresDroits: 0, annonces: 0, reservationCatalogueMs: 0, refusConditionnels: 0,
     surcharges: 0, publications: [] as string[],
     octetsPublies: 0, attenteMaxMs: 0, ms: 0 }
 }
 
 /** Chaque poste a son propre client. Le serveur partage les fichiers et les places disponibles. */
 export class ServeurCollectif {
-  readonly dav = new ServeurWebDAVMemoire({ A: 'a', B: 'b', C: 'c', D: 'd', E: 'e' })
+  readonly dav = new ServeurWebDAVMemoire({ A: 'a', B: 'b', C: 'c', D: 'd', E: 'e',
+    ...Object.fromEntries(classe.map(p => [p, p.toLowerCase()])),
+  })
   readonly mesures: Record<string, ReturnType<typeof compteurs>> = {}
   private readonly phases = new Map<Poste, ReturnType<typeof compteurs>>()
   private readonly file: Array<() => void> = []
@@ -92,7 +95,7 @@ export class ServeurCollectif {
         r.headers.set('Date', new Date().toUTCString())
         if (methode === 'PROPFIND') m.listes++
         if (methode === 'HEAD') m.controles++
-        if (methode === 'GET' && chemin.startsWith('presence/') && r.ok) m.presencesLues++
+        if (chemin === 'presence' || chemin.startsWith('presence/')) m.requetesPresence++
         if (methode === 'PUT' && chemin.startsWith('verrous/') && r.ok) {
           if (chemin.startsWith('verrous/usage-regle-') && !chemin.endsWith('.lock.json')) m.annonces++
           else m.ecrituresDroits++

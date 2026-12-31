@@ -5,7 +5,6 @@ import type {
   EtatSessionPublic,
   EtatVerrouPublic,
   OrphelinDistant,
-  PresencePublic,
   ProgressionMiroir,
   ProgressionTransfert,
 } from '../../../shared/distant'
@@ -114,7 +113,6 @@ export function useDistantCorpus(deps: {
   /** L'observation des détenteurs a échoué : aucun badge n'est fiable, et
    *  l'absence de badge ne prouve rien. Ne décide jamais d'une écriture. */
   const verrousIndisponibles = ref(false)
-  const presences = ref<PresencePublic[]>([])
   const orphelinsDistants = ref<OrphelinDistant[]>([])
   const statutSession = ref<EtatSessionPublic>({ etat: 'aucune' })
   const publiErreur = ref<string | null>(null)
@@ -170,14 +168,6 @@ export function useDistantCorpus(deps: {
     return badgesVerrous.value[id] ?? null
   }
 
-  function absorberPresences(liste?: PresencePublic[]): void {
-    presences.value = liste ?? []
-  }
-
-  function presencesSur(id: string): PresencePublic[] {
-    return presences.value.filter((presence) => presence.entretienOuvert === id)
-  }
-
   function activerDistant(
     id: string,
     verrous: EntreeVerrouPublic[],
@@ -196,6 +186,7 @@ export function useDistantCorpus(deps: {
     etatBaseMedia.value = baseMedia
     dernierTirage.value = new Date().toISOString()
     derniereSynchro.value = dernierTirage.value
+    if (fournisseur === 'webdav') reprogrammerTirage()
     verrousIndisponibles.value = observationIndisponible
     absorberVerrous(verrous)
     deps.effets.majAudiosInaccessibles(inaccessibles)
@@ -211,7 +202,6 @@ export function useDistantCorpus(deps: {
     derniereSynchro.value = null
     badgesVerrous.value = {}
     verrousIndisponibles.value = false
-    presences.value = []
     orphelinsDistants.value = []
     statutSession.value = { etat: 'aucune' }
     publiErreur.value = null
@@ -290,7 +280,6 @@ export function useDistantCorpus(deps: {
       enLigne.value = true
       verrousIndisponibles.value = tirage.verrousIndisponibles === true
       absorberVerrous(tirage.verrous)
-      absorberPresences(tirage.presences)
       deps.effets.majAudiosInaccessibles(tirage.inaccessibles ?? [])
       if (tirage.telecharges.includes('corpus.crp') && deps.entretien.ouvertId.value) {
         deps.effets.detecterDivergencesAnon()
@@ -301,6 +290,7 @@ export function useDistantCorpus(deps: {
       }
       dernierTirage.value = tirage.date
       noterSynchro(tirage.date)
+      if (fournisseurCourant.value === 'webdav') reprogrammerTirage()
       return true
     } catch (erreur) {
       // Un tirage refusé le temps qu'une autre opération se termine ne signifie pas que le serveur est injoignable.
@@ -465,7 +455,8 @@ export function useDistantCorpus(deps: {
   const arreterReveilSysteme = window.sonal.application.surReveilSysteme
     ? window.sonal.application.surReveilSysteme(async () => {
       const id = deps.entretien.ouvertId.value
-      if (!idDistantCourant.value || !id) return
+      if (!idDistantCourant.value) return
+      if (!id) { retourPremierPlan(); return }
       deps.effets.rendreEditeurEditable(false)
       try {
         await deps.entretien.viderSauvegarde()
@@ -484,9 +475,28 @@ export function useDistantCorpus(deps: {
   const arreterRetourCorpus = watch(() => deps.vue.value, (vue, avant) => {
     if (vue === 'corpus' && avant === 'entretien' && idDistantCourant.value) void actualiserDistant(true)
   })
-  const minuteurTirage = setInterval(() => {
-    if (deps.vue.value === 'corpus' && idDistantCourant.value) void actualiserDistant(true)
-  }, 60_000)
+  const periodeTirage = 60_000
+  function corpusAuPremierPlan() {
+    return deps.vue.value === 'corpus' && !window.document.hidden && window.document.hasFocus()
+  }
+  function retourPremierPlan() {
+    if (fournisseurCourant.value !== 'webdav' || !corpusAuPremierPlan()) return
+    const age = Date.now() - Date.parse(dernierTirage.value ?? '')
+    if (!Number.isFinite(age) || age < 0 || age > periodeTirage) void actualiserDistant(true)
+  }
+  function tiragePeriodique() {
+    if (!idDistantCourant.value || deps.vue.value !== 'corpus') return
+    if (fournisseurCourant.value !== 'webdav' || corpusAuPremierPlan()) void actualiserDistant(true)
+  }
+  // Repartir du dernier succès évite un second tirage juste après un retour au premier plan.
+  let minuteurTirage: ReturnType<typeof setInterval> | undefined = setInterval(tiragePeriodique, periodeTirage)
+  function reprogrammerTirage() {
+    if (!minuteurTirage) return
+    clearInterval(minuteurTirage)
+    minuteurTirage = setInterval(tiragePeriodique, periodeTirage)
+  }
+  window.addEventListener('focus', retourPremierPlan)
+  window.document.addEventListener('visibilitychange', retourPremierPlan)
   const minuteurSession = setInterval(() => {
     if (deps.vue.value === 'entretien' && idDistantCourant.value) {
       void rafraichirStatutSession()
@@ -495,6 +505,9 @@ export function useDistantCorpus(deps: {
 
   onScopeDispose(() => {
     clearInterval(minuteurTirage)
+    minuteurTirage = undefined
+    window.removeEventListener('focus', retourPremierPlan)
+    window.document.removeEventListener('visibilitychange', retourPremierPlan)
     clearInterval(minuteurSession)
     arreterProgression()
     arreterPreparationFermeture()
@@ -528,8 +541,6 @@ export function useDistantCorpus(deps: {
     enLigne,
     badgesVerrous,
     badgeVerrou,
-    presences,
-    presencesSur,
     orphelinsDistants,
     statutSession,
     publiErreur,

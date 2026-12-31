@@ -1275,22 +1275,22 @@ describe('CorpusStore — garde lectureSeule (E0 corpus distant)', () => {
 })
 
 describe('CorpusStore — paramètres de pseudonymisation (étape 4a)', () => {
-  test('absents → défauts (priorité corpus, motsLiaison actifs) ; écriture persistée et relue', () => {
+  test.each(['entretien', 'corpus'] as const)('priorité entretien par défaut ; choix explicite relu : %s', (prioriteValidation) => {
     const { store, dir } = storeNeuf()
     store.ouvrir()
     const defauts = store.lireParamsAnon()
-    expect(defauts.prioriteValidation).toBe('corpus')
+    expect(defauts.prioriteValidation).toBe('entretien')
     expect(defauts.motsLiaison?.actif).toBe(true)
     expect(defauts.motsLiaison?.liste.length).toBeGreaterThan(0)
     const ecrit = store.ecrireParamsAnon({
-      prioriteValidation: 'entretien',
+      prioriteValidation,
       motsLiaison: { actif: false, liste: ['à', 'de'] },
     })
-    expect(ecrit.prioriteValidation).toBe('entretien')
+    expect(ecrit.prioriteValidation).toBe(prioriteValidation)
     expect(ecrit.motsLiaison).toEqual({ actif: false, liste: ['à', 'de'] })
     // Persisté dans corpus.crp (relecture par un nouveau store).
     const relu = new CorpusStore(dir).lireParamsAnon()
-    expect(relu.prioriteValidation).toBe('entretien')
+    expect(relu.prioriteValidation).toBe(prioriteValidation)
     expect(relu.motsLiaison?.actif).toBe(false)
   })
 })

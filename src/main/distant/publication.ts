@@ -91,8 +91,7 @@ export class PublieurCorpus {
 
   /** Publie un corpus neuf à la racine visée :
    *  1. chaîne de dossiers (`preparerRacine`) ;
-   *  2. dossiers techniques (`entretiens/`, `verrous/`, `presence/`,
-   *     `corbeille/`) ;
+   *  2. dossiers techniques (`entretiens/`, `verrous/`, `corbeille/`) ;
    *  3. PUT `corpus.crp` sous `If-None-Match: *`, garde atomique qui refuse
    *     tout écrasement d'un corpus existant.
    *  Pas de verrou à la naissance : le corpus naît complet en un PUT, rien
@@ -103,7 +102,6 @@ export class PublieurCorpus {
     const client = this.client()
     await client.mkcol('entretiens')
     await client.mkcol('verrous')
-    await client.mkcol('presence')
     await client.mkcol('corbeille')
     // Les documents de préparation sont ajoutés par l'utilisateur dans Nextcloud.
     await client.mkcol(DOSSIER_DOCS_PROJET)

@@ -49,17 +49,22 @@ function banc() {
   const serveur = new ServeurWebDAVMemoire()
   serveur.poser('corpus.crp', JSON.stringify(corpus()))
   serveur.poser(`entretiens/${ID}.json`, JSON.stringify(entretien('serveur')))
+  const requetes: string[] = []
   const client = new ClientWebDAV(
     { baseUrl: serveur.baseUrl, identifiants: serveur.identifiants },
-    serveur.fetch,
+    (url, init) => {
+      requetes.push(`${init?.method} ${new URL(String(url)).pathname.slice(serveur.racineDav.length + 1)}`)
+      return serveur.fetch(url, init)
+    },
   )
   const dirLocal = mkdtempSync(join(tmpdir(), 'sonal-contexte-distant-'))
-  return { serveur, client, dirLocal }
+  return { serveur, client, dirLocal, requetes }
 }
 
 describe('contexte de corpus distant', () => {
-  test('prépare toute l’ouverture sans activer la présence', async () => {
+  test('ignore les anciens fichiers de présence à l’ouverture, à l’actualisation et à la fermeture', async () => {
     const b = banc()
+    b.serveur.poser('presence/autre.json', 'ancien')
 
     const preparation = await preparerContexteNextcloud({
       id: 'compte-1',
@@ -75,18 +80,35 @@ describe('contexte de corpus distant', () => {
     expect(preparation.contexte.sessions.idsTenus()).toEqual([])
     expect(b.serveur.contenuDe('presence/max-poste-max.json')).toBeUndefined()
 
-    preparation.contexte.demarrer()
-    await preparation.contexte.presence.battre()
-    expect(b.serveur.contenuDe('presence/max-poste-max.json')).toContain('poste-max')
     await expect(preparation.contexte.actualiser()).resolves.toMatchObject({
       telecharges: [],
       corbeille: [],
       verrous: [],
-      presences: [],
     })
 
     await preparation.contexte.fermer()
+    expect(b.requetes.filter(r => r.includes('presence'))).toEqual([])
+    expect(b.serveur.contenuDe('presence/autre.json')).toBe('ancien')
     await expect(preparation.contexte.actualiser()).rejects.toThrow('fermé')
+  })
+
+  test.each([false, true])('partage sans réservation : vérifie la règle publiée et refuse sa disparition (natif : %s)', async verrouNatif => {
+    const b = banc(), regle = { id: 'r', entite: ['Valmont'], pseudos: ['Belleville', 'Montfleury'] }
+    const initial = { ...corpus(), reglesAnon: { r: regle } }
+    b.serveur.poser('corpus.crp', JSON.stringify(initial))
+    const { contexte } = await preparerContexteNextcloud({ id: 'test', dirLocal: b.dirLocal, client: b.client, identite, verrouNatif })
+    try {
+      expect(contexte.store.lireParamsAnon().prioriteValidation).toBe('entretien')
+      expect(b.serveur.contenuDe('corpus.crp')).toBe(JSON.stringify(initial))
+      b.requetes.length = 0
+      await expect(contexte.transactions.reglePourPartage('Valmont')).resolves.toEqual(regle)
+      b.serveur.poser('corpus.crp', JSON.stringify({ ...initial, reglesAnon: { r: { ...regle, pseudos: ['Belleville'] } } }))
+      await expect(contexte.transactions.reglePourPartage('Valmont')).rejects.toThrow('changé')
+      b.serveur.poser('corpus.crp', JSON.stringify(corpus()))
+      await expect(contexte.transactions.reglePourPartage('Valmont')).rejects.toThrow('changé')
+      expect(b.requetes).toEqual(Array(3).fill('GET corpus.crp'))
+      expect(contexte.store.regleAnonParEntite('Valmont')).toEqual(regle)
+    } finally { await contexte.fermer() }
   })
 
   test('un inventaire de verrous en panne n’empêche pas le tirage', async () => {

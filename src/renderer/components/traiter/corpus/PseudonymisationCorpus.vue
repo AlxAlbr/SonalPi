@@ -211,7 +211,7 @@ function entToutTraite(anon: number, exc: number, incl: number, non: number): bo
 // Paramètres de pseudonymisation propres au corpus.
 const parametresOuverts = ref(false)
 const legendeOuverte = ref(false)
-const prioriteLocale = ref<'corpus' | 'entretien'>('corpus')
+const prioriteLocale = ref(paramsAnon.value.prioriteValidation)
 const motsLiaisonActif = ref(true)
 const motsLiaisonListe = ref('')
 const thematiquesActif = ref(false)

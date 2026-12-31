@@ -276,7 +276,7 @@ for (const natif of [false, true]) describe(`retrait WebDAV : ${natif ? 'natif' 
     const demandes: string[] = []; b.pieges.avant = async (p) => { demandes.push(p); throw new Error('Réseau interdit à ouverture') }
     const ouvert = await preparerContexteNextcloud({ id: 'synthetique', dirLocal: b.dir, client: b.client, verrouNatif: natif, identite: () => ({ userId: 'olivier', machineId: 'neuf', sessionId: 'neuf' }) })
     expect(demandes).toEqual([]); expect(ouvert.verrousIndisponibles).toBe(true); expect(ouvert.contexte.lireSuiviRetraitVarianteAnon()?.annotations).toBe(3)
-    ouvert.contexte.arreterPresence(); ouvert.contexte.sessions.dispose()
+    ouvert.contexte.sessions.dispose()
     writeFileSync(join(b.dir, '.retrait-variante-anon-webdav.json'), '{}')
     await expect(preparerContexteNextcloud({ id: 'synthetique', dirLocal: b.dir, client: b.client, verrouNatif: natif, identite: () => ({ userId: 'olivier', machineId: 'neuf', sessionId: 'neuf' }) })).rejects.toThrow('invalide')
     expect(demandes).toEqual([])

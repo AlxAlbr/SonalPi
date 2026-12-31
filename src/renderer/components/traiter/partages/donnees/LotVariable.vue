@@ -8,9 +8,8 @@ import type { ItemLotValeur } from '../../../../../shared/format'
  *  de portée ENTRETIEN, choisir UNE valeur et l'appliquer à tous les entretiens.
  *  Côté main, un verrou court par entretien tranche au moment de l'exécution :
  *  tout refus ponctuel (entretien ouvert entre-temps par autrui, divergence…)
- *  revient NOMMÉMENT dans le récapitulatif, sans jamais bloquer les autres
- *  entretiens du lot. Les badges 🔒/👁 de la liste sont purement informatifs —
- *  la décision reste celle du serveur (la présence 👁 n'est jamais décisionnelle).
+ *  figure dans le récapitulatif sans bloquer les autres entretiens du lot.
+ *  Les cadenas sont informatifs : la décision reste celle du serveur.
  */
 const props = defineProps<{ idVar: string }>()
 const emit = defineEmits<{ fermer: [] }>()
@@ -21,7 +20,6 @@ const {
   matrice,
   modalitesDe,
   badgeVerrou,
-  presencesSur,
   modaliteParLibelle,
   poserValeurLot,
   rafraichirMatrice,
@@ -155,8 +153,6 @@ async function appliquer() {
             <!-- Informatif uniquement : la décision reste au moment du lot. -->
             <span v-if="badgeVerrou(c.id)" class="badge-verrou"
                   :title="`Verrou tenu par ${badgeVerrou(c.id)!.userId} — ce refus est probable.`">🔒 {{ badgeVerrou(c.id)!.userId }}</span>
-            <span v-for="p in presencesSur(c.id)" :key="p.machineId" class="badge-presence"
-                  :title="`Consulté par ${p.userId} (autre poste)`">👁 {{ p.userId }}</span>
           </li>
           <li v-if="ciblesFiltrees.cibles.length === 0" class="aucune-cible">
             Aucune cible — décochez le filtre pour cibler tout le monde.
@@ -297,21 +293,14 @@ async function appliquer() {
   border-bottom: none;
 }
 /* Badges : même sémantique visuelle que ceux de la table. */
-.badge-verrou,
-.badge-presence {
+.badge-verrou {
   font-size: 0.68rem;
   padding: 0 0.35rem;
   border-radius: 8px;
   margin-left: 0.35rem;
   white-space: nowrap;
-}
-.badge-verrou {
   background: #fff3cd;
   color: #7a5c00;
-}
-.badge-presence {
-  background: #e2ecff;
-  color: #1d4fa1;
 }
 .actions-lot {
   display: flex;

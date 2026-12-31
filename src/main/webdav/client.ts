@@ -703,7 +703,7 @@ export class ClientWebDAV {
 
   /** MKCOL : crée une COLLECTION (dossier).
    *  Un PUT WebDAV ne crée jamais les parents (409 Conflict sur serveur réel) —
-   *  les dossiers techniques (`presence/`…) doivent être créés explicitement.
+   *  les dossiers techniques (`verrous/`…) doivent être créés explicitement.
    *  405 = existe déjà. */
   async mkcol(cheminRelatif: string): Promise<void> {
     await this.requete('MKCOL', cheminRelatif, { statutsOk: [201, 405] })

@@ -90,14 +90,18 @@ suppression s'arrête également sans rien modifier.
 |---|---|---|
 | 🔒 Max (carte ou ligne de tableau) | Max tient le verrou de l'entretien | l'ouvrir en lecture seule ; le verrou se libère quand il ferme |
 | 🔒 Max · expirée (Nextcloud) | La réservation n’a pas été renouvelée ; des modifications peuvent rester sur l’autre ordinateur | Si c’est votre compte, ouvrez l’entretien pour voir si vous pouvez reprendre l’édition. Sinon, demandez à Max de la terminer. |
-| 👁 Olivier | Olivier **consulte** cet entretien sans forcément l'éditer | rien à faire — purement informatif |
 | « publié à HH:MM » / « ● non publiées » | état de VOS modifications dans l'entretien ouvert | « Publier maintenant » pour forcer l'envoi |
 
 Ces indicateurs viennent du serveur, jamais d'une supposition.
 
-Le badge 👁 n'existe que sur Nextcloud : sur GitLab, un écrit par poste
-représenterait des milliers de commits par jour. Le badge 🔒, lui, est présent sur
-les deux, et il reste informatif partout.
+Le cadenas indique qui a réservé l’entretien pour l’éditer, pas qui est en train
+de taper. Une simple consultation n’est pas signalée et ne bloque personne.
+
+Sur Nextcloud, la vue Corpus s’actualise chaque minute au premier plan et dès
+que vous revenez d’un entretien. Si vous revenez dans la fenêtre après plus
+d’une minute sans actualisation, SonalPi vérifie les changements. Vous pouvez
+aussi cliquer sur **Actualiser** à tout moment. En arrière-plan, les réservations
+et la publication périodique de vos modifications continuent.
 
 Si l'app n'a **pas** pu savoir qui tient quoi (serveur injoignable, droits
 insuffisants, coupure pendant l'actualisation), la barre de synchronisation
@@ -229,7 +233,7 @@ aucun entretien n'est ouvert chez vous :
   UNE valeur et elle est appliquée à tous les entretiens non ouverts, l'un après l'autre,
   avec un verrou bref par entretien (quelques millisecondes). Un entretien ouvert entre-temps
   par quelqu'un d'autre est **refusé nommément** dans le récapitulatif (« Entretien partagé —
-  ouvert par max… ») sans bloquer les autres. Les badges 🔒/👁 affichés dans la modale sont
+  ouvert par max… ») sans bloquer les autres. Les cadenas 🔒 affichés dans la fenêtre sont
   indicatifs : la décision a lieu au moment où le lot s'exécute. Une case « Seulement les
   entretiens **sans valeur** » permet de ne cibler que les cases vides : les exclus restent
   listés grisés avec leur raison (« verrou tenu par max », « valeur déjà présente »).
@@ -240,8 +244,6 @@ l'autre — utilisez le bouton de ligne pour ces cas. Si une divergence survient
 
 ## Ce qui diffère sur GitLab
 
-- **Pas de 👁.** Le badge d'écriture 🔒 est là ; la simple consultation d'un
-  entretien par un collègue ne se voit pas.
 - **La fusion après divergence n'existe pas encore.** Si quelqu'un a modifié un
   entretien hors de l'application, la réouverture est bloquée et votre copie est
   mise de côté : comparez avec l'historique du projet et reprenez à la main.

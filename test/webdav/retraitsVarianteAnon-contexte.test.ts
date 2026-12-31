@@ -14,7 +14,7 @@ import { ServeurWebDAVMemoire } from './serveurWebdavMemoire'
 const dirs: string[] = [], contextes: ContexteCorpusDistant[] = [], portees = [...PORTEES_OUVERTES_WEBDAV]
 afterEach(async () => {
   PORTEES_OUVERTES_WEBDAV.splice(0, PORTEES_OUVERTES_WEBDAV.length, ...portees)
-  for (const c of contextes.splice(0)) { await c.fermer(); c.arreterPresence() }
+  for (const c of contextes.splice(0)) await c.fermer()
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }))
 })
 function attente() {

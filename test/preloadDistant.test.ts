@@ -118,7 +118,6 @@ describe('pont IPC des corpus distants', () => {
     { canal: 'distant:listerDivergences', appeler: () => api.distant.listerDivergences(), arguments: [] },
     { canal: 'distant:lireDivergence', appeler: () => api.distant.lireDivergence('sessions/copie.json'), arguments: ['sessions/copie.json'] },
     { canal: 'distant:supprimerDivergence', appeler: () => api.distant.supprimerDivergence('sessions/copie.json'), arguments: ['sessions/copie.json'] },
-    { canal: 'distant:noterEntretienOuvert', appeler: () => api.distant.noterEntretienOuvert(null), arguments: [null] },
   ]
 
   it.each(cas)('transmet $canal et ses arguments sans transformation', async (cas) => {

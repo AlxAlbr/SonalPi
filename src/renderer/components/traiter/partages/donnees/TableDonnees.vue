@@ -24,7 +24,6 @@ const {
   lectureSeule,
   tableLigneEditable,
   badgeVerrou,
-  presencesSur,
   idDistantCourant,
   allerSaisieDonnees,
   rafraichirMatrice,
@@ -431,12 +430,6 @@ function tabCellule(cle: string, evt: KeyboardEvent) {
                     class="badge-verrou"
                     :title="`Verrou tenu par ${badgeVerrou(e.entretienId)!.userId} — ouverture en lecture seule.`"
                   >🔒 {{ badgeVerrou(e.entretienId)!.userId }}</span>
-                  <span
-                    v-for="p in presencesSur(e.entretienId)"
-                    :key="p.machineId"
-                    class="badge-presence"
-                    :title="`Consulté par ${p.userId} (autre poste)`"
-                  >👁 {{ p.userId }}</span>
                   <button
                     v-if="idDistantCourant && !lectureSeule"
                     class="aller-saisie"
@@ -818,21 +811,14 @@ function tabCellule(cle: string, evt: KeyboardEvent) {
   border-color: #d9534f !important;
   background: #fff5f5;
 }
-.badge-verrou,
-.badge-presence {
+.badge-verrou {
   font-size: 0.72rem;
   padding: 0 0.4rem;
   border-radius: 8px;
   margin-left: 0.35rem;
   white-space: nowrap;
-}
-.badge-verrou {
   background: #fff3cd;
   color: #7a5c00;
-}
-.badge-presence {
-  background: #e2ecff;
-  color: #1d4fa1;
 }
 .aller-saisie {
   font-size: 0.72rem;

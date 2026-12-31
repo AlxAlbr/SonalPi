@@ -38,15 +38,16 @@ function banc(
   } } })
   let anon!: ReturnType<typeof useAnonymisationEntretien>
   const sauvegarder = vi.fn()
+  const estNextcloud = vi.fn(() => false)
   const locuteurs = ref<ParticipationLocuteur[]>([])
   anon = useAnonymisationEntretien({
     entretien, locuteurs, ouvertId: ref('e1'), lireEditeur: () => ed,
-    reglesAnon: () => regles, prioriteAnon: () => 'corpus', demanderDissociationCorpus,
+    reglesAnon: () => regles, prioriteAnon: () => 'corpus', demanderDissociationCorpus, estNextcloud,
     rafraichirReglesCorpus: vi.fn(async () => {}),
     rafraichirProjections: () => anon.rafraichirLignesAnon(),
     rafraichirDecorations: vi.fn(), planifierSauvegarde: sauvegarder,
   })
-  return { ed, entretien, locuteurs, anon, creer, ajouterPseudo, sauvegarder }
+  return { ed, entretien, locuteurs, anon, creer, ajouterPseudo, sauvegarder, estNextcloud }
 }
 
 describe('règles du corpus à traiter dans un autre entretien', () => {
@@ -96,6 +97,68 @@ describe('règles du corpus à traiter dans un autre entretien', () => {
     expect(b.anon.lignesAnon.value.map((l) => l.etat)).toEqual(['brouillon', 'entretien'])
     expect(Object.keys(b.anon.hitsAAnonymiserParCle.value)).toEqual(['lyon', 'karine'])
   })
+})
+
+describe('partage explicite sur Nextcloud', () => {
+  function local(pseudos: string[], entite = ['Valmont']) {
+    const b = banc('Valmont et Valmont.', [{ id: 'r', entite, pseudos }])
+    b.estNextcloud.mockReturnValue(true)
+    b.anon.validerAnon('Valmont', 'Montfleury')
+    b.entretien.annotations[1].etat = 'exception'
+    b.anon.rafraichirLignesAnon()
+    b.sauvegarder.mockClear()
+    return b
+  }
+
+  test.each([
+    { pseudos: ['Montfleury'] },
+    { pseudos: ['Belleville', 'Montfleury'] },
+    { pseudos: ['Montfleury'], entite: ['Valmont', 'Val-Mont'] },
+  ])('une règle compatible ne change aucun choix et ne demande aucune création : %o', async ({ pseudos, entite }) => {
+    const b = local(pseudos, entite)
+    const avant = structuredClone(b.entretien.annotations)
+    await b.anon.changerPorteeAnon('Valmont', 'corpus')
+    expect(b.anon.dialoguePorteeCorpus.value).toBeNull()
+    expect(b.creer).not.toHaveBeenCalled()
+    expect(b.ajouterPseudo).not.toHaveBeenCalled()
+    expect(b.entretien.annotations).toEqual(avant.map(a => ({ ...a, regle: 'r' })))
+    expect(b.anon.definitionsAnonLocales.value).toEqual([])
+    expect(b.sauvegarder).toHaveBeenCalledOnce()
+  })
+
+  test('un brouillon garde le pseudonyme saisi même s’il est second dans le corpus', async () => {
+    const b = banc('Valmont.', [{ id: 'r', entite: ['Valmont'], pseudos: ['Belleville', 'Montfleury'] }])
+    b.estNextcloud.mockReturnValue(true)
+    b.anon.creerBrouillon('Valmont', 'Montfleury')
+    await b.anon.changerPorteeAnon('Valmont', 'corpus')
+    expect(b.creer).not.toHaveBeenCalled()
+    expect(b.entretien.annotations).toMatchObject([{ regle: 'r', pseudo: 'Montfleury' }])
+  })
+
+  test('une variante absente laisse le choix à l’auteur', async () => {
+    const b = local(['Belleville'])
+    await b.anon.changerPorteeAnon('Valmont', 'corpus')
+    expect(b.anon.dialoguePorteeCorpus.value).toMatchObject({ pseudosCible: ['Montfleury'] })
+    expect(b.sauvegarder).not.toHaveBeenCalled()
+    expect(b.creer).not.toHaveBeenCalled()
+  })
+
+  test.each(['exception', 'categorie', 'disparition', 'lecture impossible'])(
+    'garde toute la saisie si le rattachement est incertain : %s', async cas => {
+      const b = local(['Montfleury'])
+      if (cas === 'exception') b.entretien.annotations[1].pseudo = 'Bourg'
+      if (cas === 'categorie') await b.anon.categoriserLigne('Valmont', 'LOC')
+      if (cas === 'disparition') vi.mocked(window.sonal.corpus.regleAnonParEntite).mockResolvedValueOnce(undefined)
+      if (cas === 'lecture impossible') vi.mocked(window.sonal.corpus.regleAnonParEntite).mockRejectedValueOnce(new Error())
+      b.sauvegarder.mockClear()
+      const avant = JSON.stringify([b.entretien, b.anon.definitionsAnonLocales.value])
+      await b.anon.changerPorteeAnon('Valmont', 'corpus')
+      expect(b.anon.hintAnon.value).toBeTruthy()
+      expect(JSON.stringify([b.entretien, b.anon.definitionsAnonLocales.value])).toBe(avant)
+      expect(b.creer).not.toHaveBeenCalled()
+      expect(b.sauvegarder).not.toHaveBeenCalled()
+    },
+  )
 })
 
 describe('affichage et applications réussies', () => {

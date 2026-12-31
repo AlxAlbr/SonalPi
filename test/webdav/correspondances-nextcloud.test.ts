@@ -159,7 +159,7 @@ for (const port of [8080, 8081]) {
         expect(b.puts).toHaveLength(2)
         expect(contexte.lireSuiviImportCorrespondances()).toBeNull()
         await contexte.fermer()
-      } finally { contexte?.sessions.dispose(); contexte?.arreterPresence(); await b.nettoyer() }
+      } finally { contexte?.sessions.dispose(); await b.nettoyer() }
     })
     test('SIGKILL : verrous persistants refusés, libération extérieure puis reprise sans rejeu', { timeout: 180_000 }, async () => {
       const b = await banc()

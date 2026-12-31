@@ -121,7 +121,8 @@ export function creerSonal() {
     publierAvantSuppressionDefinition: () => publierAvantSuppressionDefinition(),
     demanderDissociationCorpus: (id, cible, entite) => demanderDissociationCorpus(id, cible, entite),
     demanderEditionRegleCorpus: (demande) => demanderEditionRegleCorpus(demande),
-    prioriteAnon: () => corpus.paramsAnon.value.prioriteValidation, // étape 4a : portée d'Entrée
+    prioriteAnon: () => corpus.paramsAnon.value.prioriteValidation,
+    estNextcloud: () => fournisseurCourant.value === 'webdav',
     // Mots de liaison : suggestion d'entité-cœur à la validation d'une entité à affixe.
     motsLiaison: () =>
       corpus.paramsAnon.value.motsLiaison ?? { actif: true, liste: [...MOTS_LIAISON_DEFAUT] },
@@ -480,8 +481,6 @@ export function creerSonal() {
     enLigne,
     badgesVerrous,
     badgeVerrou,
-    presences,
-    presencesSur,
     orphelinsDistants,
     statutSession,
     publiErreur,
@@ -1936,8 +1935,6 @@ export function creerSonal() {
     enLigne,
     badgesVerrous,
     badgeVerrou,
-    presences,
-    presencesSur,
     orphelinsDistants,
     reprendreOrphelin,
     abandonnerOrphelin,

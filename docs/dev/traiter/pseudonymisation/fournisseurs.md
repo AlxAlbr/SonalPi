@@ -12,6 +12,10 @@ pas automatiquement les autres.
 La matrice publique reste définie dans `src/main/politiqueGestes.ts` et
 expliquée dans [gestes par fournisseur](../../distant/gestes.md).
 
+Sans `paramsAnon.prioriteValidation`, Entrée valide un brouillon dans l’entretien,
+quel que soit le fournisseur. Maj+Entrée inverse la portée. La lecture ne persiste
+pas cette valeur de repli et ne remplace aucune préférence explicite.
+
 ## Cycle commun d’une opération globale
 
 ```text
@@ -213,6 +217,13 @@ Partager une règle depuis un entretien rattache les décisions choisies dans ce
 entretien. Dans les autres, le repérage propose les passages une fois les règles
 actualisées. Aucune annotation n’est ajoutée sans décision ou application explicite
 en lot. Recalculer le repérage local ne télécharge pas le catalogue distant.
+
+Lors d’un partage explicite, `reglePourPartage` vérifie la règle connue du miroir
+sur le serveur, sans réservation. Si tous les alias et pseudonymes locaux sont
+couverts et que la catégorie locale éventuelle correspond, la promotion évite
+`regleAnonCreer`. Une variante supplémentaire, même en tête, n’est pas appliquée.
+Les choix restent attachés à chaque passage, exceptions comprises. Cette première
+vérification ne remplace ni l’annonce d’usage ni les contrôles à la publication.
 
 En édition ordinaire, le [comparateur](../../../../src/main/distant/occurrencesAnonWebDAV.ts)
 compare les décisions à celles déjà publiées **dans cet entretien**. En coopératif

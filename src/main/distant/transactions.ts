@@ -29,7 +29,9 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { CorbeilleWebDAV } from './corbeilleWebDAV'
 import { etagWebDAVFort, idWebDAVSain } from '../webdav/validation'
 import { verifierUsagesEnCours } from './usagesReglesWebDAV'
-import { decoderEntretienAnon, lireSourceAnonWebDAV } from './inventaireAnonWebDAV'
+import { decoderCorpusAnon, decoderEntretienAnon, lireSourceAnonWebDAV } from './inventaireAnonWebDAV'
+import { trouverRegleParEntite } from '../../shared/corpus/reglesAnon'
+import { isDeepStrictEqual } from 'node:util'
 import { ClientWebDAV, ErreurDelaiWebDAV, ErreurHttp } from '../webdav/client'
 import type { MiroirWebDAV } from './miroirWebDAV'
 import type { CorpusStore } from '../corpusStore'
@@ -776,6 +778,20 @@ export class TransactionsCorpus {
       }
       this.ecrireEntretienLocal(chemin, contenu)
     }
+  }
+
+  /** Vérifie la règle affichée sans réserver le catalogue ni remplacer le miroir.
+   *  La publication de l'entretien contrôlera à nouveau les liens créés. */
+  async reglePourPartage(entite: string): Promise<RegleAnon | undefined> {
+    const locale = this.getStore().regleAnonParEntite(entite)
+    if (!locale) return undefined
+    const source = await this.client.getTexteAvecEtag(CHEMIN_CORPUS)
+    const corpus = decoderCorpusAnon(source.contenu)
+    const publiee = trouverRegleParEntite(corpus, entite)
+    if (!publiee || corpus.reglesAnon[locale.id] !== publiee || !isDeepStrictEqual(locale, publiee)) {
+      throw new Error('La règle a changé. Actualisez le corpus avant de partager ces passages.')
+    }
+    return publiee
   }
 
   /** Valide le format du miroir sans publier de conversion sur le serveur. */

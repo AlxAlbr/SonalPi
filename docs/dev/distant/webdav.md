@@ -1,7 +1,7 @@
 # WebDAV / Nextcloud — repères développeur
 
 WebDAV fournit des fichiers, des ETags et des écritures conditionnelles.
-`ContexteCorpusDistant` assemble miroir, sessions, transactions et présence.
+`ContexteCorpusDistant` assemble miroir, sessions et transactions.
 Le [cycle commun](README.md) reste distinct du protocole de chaque requête.
 
 ## Verrou et garde de version sont complémentaires
@@ -261,9 +261,14 @@ une compensation aveugle : un résultat inconnu doit d’abord être vérifié.
 Voir [pseudonymisation](../traiter/pseudonymisation/fournisseurs.md) et
 [thématiques](../traiter/thematiques/fournisseurs.md).
 
-## Présence, médias et documents
+## Actualisation, médias et documents
 
-- La présence décrit les consultations ; elle ne remplace jamais un verrou.
+- La vue Corpus actualise données et réservations chaque minute au premier plan.
+  Le retour au premier plan rattrape une lecture absente ou vieille de plus d’une minute.
+  Le retour d’un entretien et le bouton Actualiser n’attendent pas cette échéance.
+  Les renouvellements et les publications des sessions restent indépendants de la fenêtre.
+- Les consultations ne sont plus suivies. Les anciens fichiers `presence/` sont ignorés,
+  sans suppression. Les réservations et annonces de règles dans `verrous/` restent nécessaires.
 - Une association audio locale reste propre au poste dans `audio-locaux.json`.
   Elle référence le fichier sans publier son chemin dans les données partagées.
 - Une référence média partagée et son accès local sont deux informations séparées.
@@ -288,13 +293,13 @@ les identifiants vers une URL reçue sans contrôle.
 | Candidat et protection de l’envoi | `src/main/distant/referencesDefinitionsWebDAV.ts`, `gardePublicationWebDAV.ts` |
 | Transactions et lots | `src/main/distant/transactions.ts`, `corbeilleWebDAV.ts` |
 | Assemblage et exclusions de tirage | `src/main/distant/contexte.ts` |
-| Présence | `src/main/distant/presence.ts` |
+| Actualisation | `src/renderer/composables/corpus/useDistantCorpus.ts` |
 | Médias distants | `src/main/medias/`, `src/main/webdav/lectureMedia.ts` |
 
 Tests mémoire : `test/webdav/session.test.ts`, `test/webdav/transactions.test.ts`,
 `test/webdav/coordination.test.ts`, `test/webdav/gardePublication.test.ts`, `test/webdav/repriseEdition.test.ts`,
 `test/webdav/verrous.test.ts`, `test/webdav/verrousFilesLock.test.ts` et
-`test/webdav/presence.test.ts`. Tests réels des deux variantes :
+`test/distantRenderer.test.ts`. Tests réels des deux variantes :
 `test/webdav/contrat-nextcloud.test.ts`, `test/webdav/scenario-deux-postes.test.ts`,
 `test/webdav/scenario-e3b-divergence.test.ts` et `e2e/multi-utilisateur.e2e.ts`.
 Préparer les bancs avant ces tests et respecter leur exécution séquentielle.

@@ -615,7 +615,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
     instances: new InstancesGitLab(join(app.getPath('userData'), 'instances-gitlab.json')),
     ouvrirNavigateur: (url) => shell.openExternal(url),
   })
-  // Le contexte assemble un seul miroir avec ses sessions, transactions et présence.
+  // Le contexte assemble un seul miroir avec ses sessions et transactions.
   // Il n'est remplacé qu'après fermeture réussie de l'ancien.
   type ContexteDistantActif = ContexteCorpusDistant | ContexteGitLab
   const contextesDistants = new RegistreContexteCourant<ContexteDistantActif>()
@@ -1711,7 +1711,10 @@ function enregistrerIpcCorpus(): () => Promise<void> {
     }
     return store.journalCorpusAnnuler(id)
   })
-  ipcMain.handle('corpus:regleAnonParEntite', (_e, entite: string) => store.regleAnonParEntite(entite))
+  ipcMain.handle('corpus:regleAnonParEntite', (_e, entite: string) =>
+    estContexteNextcloud(contextesDistants.actuel)
+      ? executerIntentionDistante(courant => courant.transactions.reglePourPartage(entite))
+      : store.regleAnonParEntite(entite))
   const tablesCorrespondance = new TablesCorrespondance({ store: () => store, lecture: () => contextesDistants.actuel ? 'miroir' : 'local' })
   ipcMain.handle('corpus:apercuExportCorrespondances', (_e, options: OptionsTableCorrespondance) => tablesCorrespondance.preparerExport(options))
   ipcMain.handle('corpus:exporterCorrespondances', async (e, token: string, format: 'v2' | 'v1', confidentielConfirme: boolean, limitesConfirmees: boolean, v1Confirme: boolean) => {
@@ -2966,7 +2969,6 @@ function enregistrerIpcCorpus(): () => Promise<void> {
       contextesDistants.remplacer(preparation.contexte)
       const captureInstallee = contextesDistants.capturer()!
       evenementDuContexteCourant = () => contextesDistants.estCourante(captureInstallee)
-      preparation.contexte.demarrer()
       ajouterRecentDistant(id)
       return {
         dir: dirMiroir,
@@ -3304,18 +3306,6 @@ function enregistrerIpcCorpus(): () => Promise<void> {
   ipcMain.handle('distant:abandonnerOrphelin', async (_e, cheminVerrou: string) => {
     const execution = executerContexteDistant((contexte) =>
       contexte.abandonnerOrphelin(cheminVerrou))
-    if (execution) await execution
-  })
-
-  /* ── Présence ────────────────────────────────────────────────────────── */
-
-  /** Le renderer signale l'entretien qu'il ouvre/ferme.
-   *  La présence est publiée immédiatement, sans attendre le prochain battement. */
-  ipcMain.handle('distant:noterEntretienOuvert', async (_e, id: string | null) => {
-    const contexte = contextesDistants.actuel
-    if (!estContexteNextcloud(contexte)) return
-    const execution = executerContexteDistant((courant) =>
-      courant.noterEntretienOuvert(id))
     if (execution) await execution
   })
 
@@ -3692,7 +3682,6 @@ function enregistrerIpcCorpus(): () => Promise<void> {
     powerMonitor.removeListener('suspend', surSuspensionSysteme)
     powerMonitor.removeListener('resume', surReveilSysteme)
     const contexte = contextesDistants.actuel
-    if (estContexteNextcloud(contexte)) contexte.arreterPresence()
     relaisMediaDistant.invaliderTout()
     await contexte?.fermer()
   }

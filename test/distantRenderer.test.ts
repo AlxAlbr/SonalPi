@@ -63,7 +63,8 @@ function creerContexte(tirer: () => Promise<ResultatTiragePublic | null>) {
 
   Object.defineProperty(globalThis, 'window', {
     configurable: true,
-    value: {
+    value: Object.assign(new EventTarget(), {
+      document: Object.assign(new EventTarget(), { hidden: false, hasFocus: vi.fn(() => true) }),
       sonal: {
         distant: {
           tirer,
@@ -94,14 +95,15 @@ function creerContexte(tirer: () => Promise<ResultatTiragePublic | null>) {
           }),
         },
       },
-    },
+    }),
   })
 
+  const vue = ref<'accueil' | 'corpus' | 'entretien'>('corpus')
   const ouvertId = ref<string | null>(null), correctionLocuteursEnCours = ref(false)
   const scope = effectScope()
   scopes.push(scope)
   const distant = scope.run(() => useDistantCorpus({
-    vue: ref<'accueil' | 'corpus' | 'entretien'>('corpus'),
+    vue,
     entretien: {
       ouvertId,
       verrouAutrui: () => false,
@@ -115,7 +117,7 @@ function creerContexte(tirer: () => Promise<ResultatTiragePublic | null>) {
   }))!
 
   return {
-    distant,
+    distant, vue,
     effets,
     ouvertId,
     correctionLocuteursEnCours,
@@ -163,7 +165,7 @@ const verrou = {
 }
 
 test('un blocage levé pendant la vérification laisse partir le tirage', async () => {
-  const tirer = vi.fn(async (): Promise<ResultatTiragePublic> => ({ telecharges: [], corbeille: [], verrous: [], presences: [], date: '2026-12-03' }))
+  const tirer = vi.fn(async (): Promise<ResultatTiragePublic> => ({ telecharges: [], corbeille: [], verrous: [], date: '2026-12-03' }))
   const b = creerContexte(tirer); b.distant.activerDistant('webdav', [])
   b.effets.actualisationBloqueeParSuivi.mockImplementation(async () => false)
   expect(await b.distant.actualiserDistant()).toBe(true)
@@ -198,7 +200,7 @@ test('la reprise explicite peut réessayer le réseau, jamais contourner le mode
 })
 
 test('le tirage automatique attend une correction depuis l’entretien sans déclarer le serveur hors ligne', async () => {
-  const tirer = vi.fn(async (): Promise<ResultatTiragePublic> => ({ telecharges: [], corbeille: [], verrous: [], presences: [], date: '2026-11-21' }))
+  const tirer = vi.fn(async (): Promise<ResultatTiragePublic> => ({ telecharges: [], corbeille: [], verrous: [], date: '2026-11-21' }))
   const b = creerContexte(tirer); b.distant.activerDistant('destination', [], [])
   b.correctionLocuteursEnCours.value = true
   expect(await b.distant.actualiserDistant(true)).toBe(false)
@@ -210,7 +212,7 @@ test('le tirage automatique attend une correction depuis l’entretien sans déc
 describe('orchestration distante du renderer', () => {
   test('le tirage automatique attend les publications sans déclarer le réseau hors ligne', async () => {
     vi.useFakeTimers()
-    const tirer = vi.fn(async (): Promise<ResultatTiragePublic> => ({ telecharges: [], corbeille: [], verrous: [], presences: [], date: '2026-10-10' }))
+    const tirer = vi.fn(async (): Promise<ResultatTiragePublic> => ({ telecharges: [], corbeille: [], verrous: [], date: '2026-10-10' }))
     const b = creerContexte(tirer)
     b.distant.activerDistant('d1', [], [])
     const reprendre1 = suspendreTirageAutomatique(), reprendre2 = suspendreTirageAutomatique()
@@ -227,18 +229,67 @@ describe('orchestration distante du renderer', () => {
     } finally { reprendre1(); reprendre2() }
     expect(tirageAutomatiqueSuspendu.value).toBe(false)
   })
+  test('Nextcloud : une seule actualisation au retour après une minute, sans décaler une demande explicite', async () => {
+    vi.useFakeTimers()
+    const tirer = vi.fn(async () => ({ telecharges: [], corbeille: [], verrous: [], date: new Date().toISOString() }))
+    const b = creerContexte(tirer)
+    b.distant.activerDistant('d1', [])
+    const focus = vi.mocked(window.document.hasFocus)
+    focus.mockReturnValue(false)
+    await vi.advanceTimersByTimeAsync(15_000)
+    focus.mockReturnValue(true)
+    window.dispatchEvent(new Event('focus'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(tirer).not.toHaveBeenCalled()
+    focus.mockReturnValue(false)
+    await vi.advanceTimersByTimeAsync(100_000)
+    expect(tirer).not.toHaveBeenCalled()
+    focus.mockReturnValue(true)
+    window.dispatchEvent(new Event('focus'))
+    window.document.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(tirer).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(55_000)
+    expect(tirer).toHaveBeenCalledTimes(2)
+    await b.distant.actualiserDistant()
+    b.vue.value = 'entretien'; await nextTick()
+    b.vue.value = 'corpus'; await vi.advanceTimersByTimeAsync(0)
+    expect(tirer).toHaveBeenCalledTimes(4)
+    b.scope.stop()
+    b.distant.dernierTirage.value = null
+    window.dispatchEvent(new Event('focus'))
+    await vi.advanceTimersByTimeAsync(61_000)
+    expect(tirer).toHaveBeenCalledTimes(4)
+  })
+
+  test('Nextcloud : la fenêtre masquée attend, la vue Entretien aussi ; un échec ne rajeunit pas la copie', async () => {
+    vi.useFakeTimers()
+    const tirer = vi.fn(async () => ({ telecharges: [], corbeille: [], verrous: [], date: new Date().toISOString() }))
+      .mockRejectedValueOnce(new Error('réseau indisponible'))
+    const b = creerContexte(tirer)
+    b.distant.activerDistant('d1', [])
+    Object.assign(window.document, { hidden: true })
+    await vi.advanceTimersByTimeAsync(125_000)
+    b.vue.value = 'entretien'
+    Object.assign(window.document, { hidden: false })
+    window.document.dispatchEvent(new Event('visibilitychange'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(tirer).not.toHaveBeenCalled()
+    b.vue.value = 'corpus'; await vi.advanceTimersByTimeAsync(0)
+    expect(b.distant.enLigne.value).toBe(false)
+    window.dispatchEvent(new Event('focus')); await vi.advanceTimersByTimeAsync(0)
+    expect(b.distant.enLigne.value).toBe(true)
+    b.distant.dernierTirage.value = null
+    window.dispatchEvent(new Event('focus')); await vi.advanceTimersByTimeAsync(0)
+    expect(tirer).toHaveBeenCalledTimes(3)
+  })
+
   test('absorbe un tirage et déclenche seulement les projections concernées', async () => {
     const tirer = vi.fn(async (): Promise<ResultatTiragePublic> => ({
       telecharges: ['corpus.crp'],
       corbeille: [],
       verrous: [verrou],
       inaccessibles: [{ chemin: 'audio/test.mp3', raison: '403' }],
-      presences: [{
-        userId: 'olivier',
-        machineId: 'poste-2',
-        entretienOuvert: 'e1',
-        refreshedAt: '2026-01-01T10:01:00.000Z',
-      }],
       date: '2026-01-01T10:02:00.000Z',
     }))
     const contexte = creerContexte(tirer)
@@ -249,7 +300,6 @@ describe('orchestration distante du renderer', () => {
 
     expect(contexte.distant.dernierTirage.value).toBe('2026-01-01T10:02:00.000Z')
     expect(contexte.distant.badgeVerrou('e1')).toEqual(verrou.contenu)
-    expect(contexte.distant.presencesSur('e1')).toHaveLength(1)
     expect(contexte.effets.majAudiosInaccessibles).toHaveBeenLastCalledWith([
       { chemin: 'audio/test.mp3', raison: '403' },
     ])

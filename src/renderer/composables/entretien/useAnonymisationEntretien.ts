@@ -52,6 +52,7 @@ export function useAnonymisationEntretien(deps: {
   /** Ouvre, depuis l'entretien, le bilan d'une modification globale de la règle dans l'écran Corpus. */
   demanderEditionRegleCorpus?: (demande: DemandeEditionRegleCorpus) => Promise<boolean>
   prioriteAnon: () => 'corpus' | 'entretien'
+  estNextcloud?: () => boolean
   motsLiaison?: () => MotsLiaisonParams
   thematiques?: () => { actif: boolean; liste: string[] }
   categoriserRegle?: (regleId: string, categorie: string | null) => Promise<void>
@@ -656,10 +657,7 @@ export function useAnonymisationEntretien(deps: {
     }
   }
 
-  /** La validation d'une ligne par ENTRÉE applique la portée
-   *  prioritaire (paramsAnon.prioriteValidation, défaut « corpus »), Maj+Entrée
-   *  l'autre portée. La ligne doit exister (brouillon ou entretien ; une ligne
-   *  corpus est déjà au-delà). Le slider 3 crans reste le geste explicite. */
+  /** Entrée applique la préférence du corpus, Maj+Entrée l'autre portée. */
   async function validerAvecPriorite(entite: string, majuscule: boolean) {
     const ligne = lignesAnon.value.find((l) => l.cle === cleEntite(entite))
     if (!ligne || ligne.etat === 'corpus') return
@@ -721,8 +719,7 @@ export function useAnonymisationEntretien(deps: {
     return ed ? cleEntite(ed.state.doc.textBetween(a.from, a.to, ' ')) : ''
   }
 
-  /** Fichier ou entretien vers corpus. Crée la règle si absente ; sinon, si
-   *  pseudos identiques → réutilise ; sinon → dialogue de divergence. */
+  /** Le partage porte sur cette ligne, pas sur les autres entretiens. */
   async function promouvoirCorpus(ligne: LigneAnon, couvertureConfirmee?: string) {
     hintAnon.value = null
     try { await preparerPromotionCorpus(ligne, couvertureConfirmee) }
@@ -751,7 +748,13 @@ export function useAnonymisationEntretien(deps: {
     }
     if (cas === 'brouillon' && !autoriserCouvertureCorpus(ligne, couvertureConfirmee, (empreinte) => promouvoirCorpus(ligne, empreinte))) return
     const versionEdition = empreinteEdition(ligne.entite)
+    const nextcloud = deps.estNextcloud?.()
+    const affichees = nextcloud ? deps.reglesAnon().filter(r => aliasesCommuns(r.entite, [ligne.entite])) : []
     const existante = await window.sonal.corpus.regleAnonParEntite(ligne.entite)
+    if (nextcloud && (affichees.length > 1 || affichees[0]?.id !== existante?.id)) {
+      hintAnon.value = 'Vérifiez les règles et leurs alias dans le corpus avant de partager ces passages.'
+      return
+    }
     if (versionEdition !== empreinteEdition(ligne.entite)) {
       hintAnon.value = ligneModifiee
       return
@@ -762,9 +765,23 @@ export function useAnonymisationEntretien(deps: {
       hintAnon.value = commun ? `« ${commun} » appartient déjà à la règle « ${existante.entite.join(' / ')} → ${existante.pseudos.join(' / ')} ». Vérifiez ses alias dans le corpus.` : 'Vérifiez les alias de cette règle dans le corpus.'
       return
     }
-    const memesPseudos = existante &&
+    const memesPseudos = existante && !nextcloud &&
       existante.pseudos.length === pseudosCible.length &&
       pseudosCible.every((p) => existante.pseudos.some((q) => q.toLowerCase() === p.toLowerCase()))
+    if (nextcloud && existante) {
+      const categorie = categorieDeLigne(ligne.entite)
+      if (categorie && categorie !== existante.categorie) {
+        hintAnon.value = 'Les catégories diffèrent. Vérifiez la catégorie de cette ligne avant de la partager.'
+        return
+      }
+      if (pseudosCible.every(p => existante.pseudos.includes(p))) {
+        const choix = cas === 'brouillon' ? pseudosCible[0] : undefined
+        if (await appliquerCorpus(ligne, existante.id, cas, choix, couvertureConfirmee, existante)) {
+          proposerCoeur(ligne.entite, cas === 'brouillon' ? pseudoSaisi : pseudosCible.join(' / '), 'corpus')
+        }
+        return
+      }
+    }
     if (!existante || memesPseudos) {
       const res = await window.sonal.corpus.regleAnonCreer(ligne.entite, pseudosCible, categorieDeLigne(ligne.entite) || undefined)
       // Course multi-user : la transaction peut révéler une règle posée par
@@ -803,7 +820,7 @@ export function useAnonymisationEntretien(deps: {
 
   /** Applique la portée corpus (create/reuse) : poser (brouillon) ou relier
    *  (fichier). `pseudoAppli` non vide = « aligner » vers ce pseudo de la règle. */
-  async function appliquerCorpus(ligne: LigneAnon, regleId: string, cas: 'brouillon' | 'fichier', pseudoAppli?: string, couvertureConfirmee?: string): Promise<boolean> {
+  async function appliquerCorpus(ligne: LigneAnon, regleId: string, cas: 'brouillon' | 'fichier', pseudoAppli?: string, couvertureConfirmee?: string, attendue?: RegleAnon): Promise<boolean> {
     const ed = deps.lireEditeur()
     if (!ed) return false
     const versionEdition = empreinteEdition(ligne.entite)
@@ -811,6 +828,18 @@ export function useAnonymisationEntretien(deps: {
     if (versionEdition !== empreinteEdition(ligne.entite)) {
       hintAnon.value = ligneModifiee
       return false
+    }
+    if (deps.estNextcloud?.()) {
+      const regle = deps.reglesAnon().find(r => r.id === regleId)
+      if (!regle || (attendue && JSON.stringify(regle) !== JSON.stringify(attendue))) {
+        hintAnon.value = 'La règle a changé. Actualisez le corpus avant de partager ces passages.'
+        return false
+      }
+      if (cas === 'fichier' && entretien.annotations.some(a => a.type === 'anon' && annotationDeLigne(a, ligne)
+        && ((a.regle && a.regle !== regleId) || (a.etat === 'exception' && a.pseudo && !regle.pseudos.includes(a.pseudo))))) {
+        hintAnon.value = 'Vérifiez les passages déjà liés et les pseudonymes des exceptions avant de partager cette ligne.'
+        return false
+      }
     }
     let nbAppliquees = 0
     if (cas === 'brouillon') {

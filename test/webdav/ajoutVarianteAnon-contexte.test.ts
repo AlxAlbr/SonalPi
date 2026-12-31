@@ -10,7 +10,7 @@ import { gesteAutorise } from '../../src/main/politiqueGestes'
 
 const dossiers: string[] = [], contextes: ContexteCorpusDistant[] = []
 afterEach(async () => {
-  for (const c of contextes.splice(0)) { await c.fermer(); c.arreterPresence() }
+  for (const c of contextes.splice(0)) await c.fermer()
   for (const d of dossiers.splice(0)) rmSync(d, { recursive: true, force: true })
 })
 function attente() { let terminer!: () => void; const promise = new Promise<void>((r) => { terminer = r }); return { promise, terminer } }

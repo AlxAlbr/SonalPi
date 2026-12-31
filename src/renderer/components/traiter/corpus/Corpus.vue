@@ -100,7 +100,6 @@ const {
   designationMediaPossible,
   renommagePossible,
   suppressionPossible,
-  presencesSur,
   transcriptionEnCours,
   transcriptionPossible,
   demanderTranscription,
@@ -849,12 +848,6 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
                           :title="detentionDe(badgeVerrou(e.id)!)">
                       🔒 {{ badgeVerrou(e.id)!.userId }}{{ badgeVerrou(e.id)!.perime ? ' · expirée' : '' }}
                     </span>
-                    <!-- Présence : « consulté par X » — informatif, JAMAIS décisionnel,
-                         la décision, c'est le verrou ci-dessus. -->
-                    <span v-for="p in presencesSur(e.id)" :key="p.machineId"
-                          class="badge-presence" :title="`Consulté par ${p.userId} (autre poste)`">
-                      👁 {{ p.userId }}
-                    </span>
                   </div>
                   <div class="carte-actions">
                     <!-- Si l'entretien est verrouillé par autrui, le CRAYON devient VERROU,
@@ -1417,14 +1410,6 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
 .carte-ent .badge-verrou {
   flex-shrink: 0; /* le badge ne se fait pas manger par l'ellipse du titre */
 }
-.badge-presence {
-  flex-shrink: 0;
-  font-size: 0.72rem;
-  padding: 0 0.4rem;
-  border-radius: 8px;
-  background: #e2ecff;
-  color: #1d4fa1;
-}
 .assigner-audio {
   margin-top: 0.6rem;
   width: 100%;
@@ -1745,7 +1730,6 @@ const ONGLETS: { id: OngletCorpus; libelle: string; icone: string }[] = [
 .densite-tres-compact .carte-actions {
   display: none;
 }
-.densite-tres-compact .badge-presence,
 .densite-tres-compact .badge-verrou {
   font-size: 0.65rem;
 }

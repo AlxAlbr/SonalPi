@@ -96,8 +96,7 @@ export interface CorpusFichier {
   /** Rôles & permissions : userId Nextcloud → rôle 'propriétaire' | 'editeur' | 'lecteur', champ RÉSERVÉ mais qui voyage déjà pour éviter une migration.
    *  Champ ADDITIF optionnel. */
   roles?: Record<string, string>
-  /** Paramètres de pseudonymisation (étape 4). Absent = défauts (`prioriteValidation: 'corpus'`).
-   *  CORPUS-ONLY : ne fuit jamais dans le `.sonal` d'un entretien. Champ ADDITIF optionnel. */
+  /** Réglages du corpus, non exportés dans le fichier d'un entretien. */
   paramsAnon?: ParamsAnon
   /** Catégories de note : typologie partagée par tout le corpus, comme le codebook ; un corpus existant sans ce champ est normalisé en bacs par défaut.
    *  Champ ADDITIF optionnel. */
@@ -117,7 +116,7 @@ export interface CorpusFichier {
   lexico?: TraitementsLexico
 }
 
-/** Paramètres de pseudonymisation au niveau corpus : `prioriteValidation` est la portée appliquée par ENTRÉE à la validation d'une ligne du tableau anon (Maj+Entrée = l'autre ; défaut 'corpus').
+/** Entrée valide dans l'entretien sauf préférence explicite. Maj+Entrée choisit l'autre portée.
  *  `motsLiaison` : liste partagée + interrupteur — à la validation d'une entité à affixe (« à Lyon »), l'actif suggère l'entité-cœur (« Lyon »). */
 export interface ParamsAnon {
   prioriteValidation: 'corpus' | 'entretien'
@@ -147,7 +146,7 @@ export const THEMATIQUES_DEFAUT = ['PER', 'LOC', 'ORG', 'DAT']
 /** Défauts des paramètres anon : utilisés si `paramsAnon` manque, ou si un champ ajouté plus tard est absent (lecture tolérante). */
 export function paramsAnonDefaut(): ParamsAnon {
   return {
-    prioriteValidation: 'corpus',
+    prioriteValidation: 'entretien',
     motsLiaison: { actif: true, liste: [...MOTS_LIAISON_DEFAUT] },
     thematiques: { actif: false, liste: [...THEMATIQUES_DEFAUT] },
   }

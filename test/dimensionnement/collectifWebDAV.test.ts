@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test } from 'vitest'
 import { preparerContexteNextcloud, type ContexteCorpusDistant } from '../../src/main/distant/contexte'
 import { corpusReference } from '../fixtures/corpusReference'
-import { ServeurCollectif, type Poste, type Profil } from './serveurCollectif'
+import { classe, ServeurCollectif, type Poste, type Profil } from './serveurCollectif'
 
 const chemin = (id: string) => `entretiens/${id}.json`
 const nom = 'Lou Martin'
@@ -23,7 +23,6 @@ type Geste = 'note-liee' | 'participation' | 'role' | 'decalage' | 'occurrence' 
 async function saisir(c: ContexteCorpusDistant, id: string, geste: Geste) {
   const ouverture = await c.ouvrirEntretienPourEdition(id)
   assert.ok(ouverture.ok && ouverture.acces === 'edition')
-  await c.noterEntretienOuvert(id)
   const { formatVersion: _format, lastModified: _date, ...saisie } = structuredClone(ouverture.data)
   if (geste === 'role') saisie.participations[1].interviewer = true
   else if (geste === 'variante') {
@@ -87,7 +86,6 @@ async function simuler(nombre: number, profil: Profil, declencheur: Declencheur,
     })
     postes.set(poste, contexte)
     assert.equal(inaccessibles, undefined)
-    await contexte.presence.battre()
     return contexte
   }
   try {
@@ -180,7 +178,6 @@ async function simuler(nombre: number, profil: Profil, declencheur: Declencheur,
         assert.deepEqual(JSON.parse(serveur.dav.contenuDe(chemin(id))!), saisie)
         await serveur.mesurer(poste, 'fermeture', async () => {
           assert.ok((await contexte.fermerEntretien(id)).fermee)
-          await contexte.noterEntretienOuvert(null)
         })
       }
     }
@@ -207,13 +204,12 @@ async function simuler(nombre: number, profil: Profil, declencheur: Declencheur,
       await ensemble([...postes].map(([poste, contexte]) => serveur.mesurer(poste, phase, async () => {
         const resultat = await contexte.actualiser()
         assert.equal(resultat.inaccessibles, undefined)
-        assert.deepEqual(resultat.presences?.map(p => p.userId).sort(), [...postes.keys()].filter(p => p !== poste).sort())
         assert.ok(resultat.telecharges.every(p => attendus.includes(p)))
         if (phase === 'stable') {
           assert.deepEqual(resultat.telecharges, [])
           const stable = mesures[`${poste}-stable`]
           assert.equal(stable.lectures + stable.lecturesCatalogue, 0)
-          assert.equal(stable.presencesLues, postes.size - 1)
+          assert.equal(stable.requetesPresence, 0)
         }
       })))
       for (const [p, original] of fichiers) {
@@ -229,6 +225,109 @@ async function simuler(nombre: number, profil: Profil, declencheur: Declencheur,
     finally { rmSync(racine, { recursive: true, force: true }) }
   }
 }
+
+// Les postes partent de décisions locales, dont une exception avec choix mémorisé.
+async function seanceClasse(verrouNatif: boolean, variante: boolean) {
+  const { corpus, entretiens, fichiers } = corpusReference(classe.length)
+  const regle = { id: 'localite', entite: ['Valbois'], pseudos: variante ? ['Belleville', 'Montfleury'] : ['Montfleury'] }
+  corpus.reglesAnon.localite = regle
+  fichiers.set('corpus.crp', JSON.stringify(corpus, null, 2))
+  const serveur = new ServeurCollectif(ordinaire, fichiers)
+  serveur.dav.variantes.identifierPriseNative = verrouNatif
+  serveur.dav.creerDossierRelatif('presence')
+  const racine = mkdtempSync(join(tmpdir(), 'sonal-classe-'))
+  const postes = new Map<Poste, ContexteCorpusDistant>()
+  const bilan: Record<string, unknown> = {}
+  const eleves = classe.map((poste, i) => {
+    const { id, data } = entretiens[i]
+    const doc = data.corpsTexte as { content: { type: string; content: { type: string; text: string }[] }[] }
+    const debut = 1 + doc.content.reduce((n, p) => n + p.content[0].text.length + 2, 0)
+    doc.content.push({ type: 'paragraph', content: [{ type: 'text', text: 'Valbois et Valbois.' }] })
+    const choix = (['anonymise', 'exception'] as const).map((etat, rang) => {
+      const from = debut + rang * 11
+      return { type: 'anon' as const, id: `decision-${rang}`, auteur: poste, from, to: from + 7, etat, pseudo: 'Montfleury' }
+    })
+    data.annotations.push(...choix)
+    data.definitionsAnonLocales = [{ entite: ['Valbois'], pseudos: ['Montfleury'], etat: 'declaration' }]
+    serveur.dav.poser(chemin(id), JSON.stringify(data, null, 2))
+    serveur.dav.poser(`presence/${poste}.json`, '{}')
+    return { poste, id, choix }
+  })
+  async function phase(nom: string, action: (eleve: typeof eleves[number]) => Promise<void>) {
+    const debut = performance.now()
+    await ensemble(eleves.map(e => serveur.mesurer(e.poste, nom, () => action(e))))
+    const mesures = classe.map(p => serveur.mesures[`${p}-${nom}`])
+    const durees = mesures.map(m => m.ms).sort((a, b) => a - b)
+    assert.ok(mesures.every(m => !m.requetesPresence))
+    bilan[nom] = { ms: Math.round(performance.now() - debut), mediane: (durees[14] + durees[15]) / 2,
+      p95: durees[28], max: durees[29], requetes: mesures.reduce((n, m) => n + m.requetes, 0),
+      octetsEntretiens: mesures.reduce((n, m) => n + m.octetsLus, 0) }
+  }
+  async function ouvrir({ poste }: typeof eleves[number]) {
+    const dirLocal = join(racine, poste)
+    mkdirSync(dirLocal, { recursive: true })
+    const sessionId = `session-${poste}-${postes.has(poste) ? 'retour' : 'debut'}`
+    const { contexte } = await preparerContexteNextcloud({ dirLocal, id: 'classe', client: serveur.client(poste), verrouNatif,
+      identite: () => ({ userId: poste, machineId: `poste-${poste}`, sessionId }) })
+    postes.set(poste, contexte)
+  }
+  try {
+    await phase('ouverture', ouvrir)
+    await phase('edition', async ({ poste, id }) => {
+      const ouverture = await postes.get(poste)!.ouvrirEntretienPourEdition(id)
+      assert.ok(ouverture.ok && ouverture.acces === 'edition')
+    })
+    await phase('partage', async ({ poste, id, choix }) => {
+      const c = postes.get(poste)!
+      assert.deepEqual(await c.transactions.reglePourPartage('Valbois'), regle)
+      const lecture = c.store.lireEntretien(id)
+      assert.ok(lecture.ok)
+      const { formatVersion: _format, lastModified: _date, ...saisie } = lecture.data
+      saisie.definitionsAnonLocales = []
+      for (const a of saisie.annotations) if (choix.some(ch => ch.id === a.id)) a.regle = regle.id
+      c.exigerEcritureEntretien(id)
+      c.store.ecrireEntretien(id, saisie)
+      c.sessions.noterSale(id)
+      assert.deepEqual(await c.publierEntretien(id), { ok: true })
+      const m = serveur.mesures[`${poste}-partage`]
+      assert.equal(m.annonces, 1)
+      assert.equal(m.ecrituresDroits, 0)
+      assert.deepEqual(m.publications, [chemin(id)])
+    })
+    await phase('renouvellement', ({ poste }) => postes.get(poste)!.sessions.tic())
+    await phase('fermeture', async ({ poste, id }) => { assert.ok((await postes.get(poste)!.fermerEntretien(id)).fermee) })
+    for (const cycle of ['retour', 'stable1', 'stable2', 'stable3']) {
+      await phase(cycle, async ({ poste }) => {
+        const tirage = await postes.get(poste)!.actualiser()
+        assert.deepEqual(tirage.verrous, [])
+        assert.ok(!tirage.verrousIndisponibles)
+        if (cycle !== 'retour') assert.deepEqual(tirage.telecharges, [])
+      })
+    }
+    for (const { id } of eleves) {
+      const publie = serveur.dav.contenuDe(chemin(id))!
+      for (const c of postes.values()) assert.equal(readFileSync(join(c.store.repertoire, chemin(id)), 'utf8'), publie)
+    }
+    await ensemble([...postes.values()].map(c => c.fermer()))
+    await phase('reouverture', ouvrir)
+    for (const { poste, id, choix } of eleves) {
+      const lecture = postes.get(poste)!.store.lireEntretien(id)
+      assert.ok(lecture.ok)
+      assert.deepEqual(lecture.data.annotations.slice(-2), choix.map(a => ({ ...a, regle: regle.id })))
+    }
+    assert.equal(serveur.dav.contenuDe('corpus.crp'), fichiers.get('corpus.crp'))
+    const sortie = 'test-results/dimensionnement'
+    mkdirSync(sortie, { recursive: true })
+    writeFileSync(join(sortie, `classe-${verrouNatif ? 'natif' : 'cooperatif'}-${variante ? 'variante' : 'identique'}.json`), JSON.stringify(bilan, null, 2))
+  } finally {
+    try { await ensemble([...postes.values()].map(c => c.fermer())) }
+    finally { rmSync(racine, { recursive: true, force: true }) }
+  }
+}
+
+test.runIf(import.meta.env.MODE === 'dimensionnement-collectif').each([[false, false], [false, true], [true, false], [true, true]])(
+  'classe de 30 : natif %s, variante supplémentaire %s', { timeout: 120_000 }, seanceClasse,
+)
 
 const scenarios: [string, number, Profil, Declencheur][] = [
   ['temoin', 120, ordinaire, 'sans-ouverture'], ['ordinaire', 120, ordinaire, 'telechargement'],

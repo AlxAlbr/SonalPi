@@ -210,7 +210,7 @@ n'est appliquée ; attendez la fin des autres publications puis réessayez.
 ## Au quotidien
 
 - Vos corpus d'équipe portent l'icône 🌐 dans « Récents » : un clic les rouvre.
-- Les règles de travail à plusieurs (un éditeur à la fois, badges 🔒/👁,
+- Les règles de travail à plusieurs (un éditeur à la fois par entretien, cadenas 🔒,
   publication, reprise après crash) sont décrites dans
   [multi-utilisateur.md](multi-utilisateur.md).
 - Un corpus distant n'enferme en rien : rien n'empêche de continuer à consulter

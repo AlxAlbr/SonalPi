@@ -142,7 +142,7 @@ export async function copierVersNextcloud(p: {
 }): Promise<BilanConversion> {
   const { source, client } = p
   const bilan = bilanVide()
-  for (const dossier of ['entretiens', 'verrous', 'presence', 'corbeille', DOSSIER_DOCS_PROJET]) {
+  for (const dossier of ['entretiens', 'verrous', 'corbeille', DOSSIER_DOCS_PROJET]) {
     await client.mkcol(dossier)
   }
 
