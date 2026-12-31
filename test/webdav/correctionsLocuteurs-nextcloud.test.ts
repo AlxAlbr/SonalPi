@@ -7,6 +7,8 @@ import { ClientWebDAV } from '../../src/main/webdav/client'
 import { MiroirWebDAV } from '../../src/main/distant/miroirWebDAV'
 import { CorpusStore } from '../../src/main/corpusStore'
 import { TransactionsCorpus } from '../../src/main/distant/transactions'
+import { SessionsDEntretien } from '../../src/main/distant/sessions'
+import { GardePublicationWebDAV } from '../../src/main/distant/gardePublicationWebDAV'
 import { ProviderFilesLock } from '../../src/main/verrous/providerFilesLock'
 import { ProviderPutConditionnel } from '../../src/main/verrous/providerPutConditionnel'
 import { fixtureLocuteursDistants } from '../fixtures/locuteursDistants'
@@ -193,6 +195,69 @@ for (const port of [8080, 8081]) {
         }
         expect(repris.lireSuiviCorrectionLocuteurs()).toBeNull()
       } finally { await b.nettoyer() }
+    })
+
+    test.each(['note liée', 'valeur non choisie', 'valeur choisie'] as const)('reprise d’informations pendant la publication dans la source : %s', { timeout: 120_000 }, async cas => {
+      const b = await banc(port), local = join(b.dir, 'autre-poste')
+      const moi = { userId: 'olivier', machineId: 'autre-poste', sessionId: randomUUID() }
+      const session = new SessionsDEntretien(b.tiers, new MiroirWebDAV(b.tiers, local), () => moi, undefined, undefined,
+        { verrouNatif: port === 8080, gardePublication: new GardePublicationWebDAV(b.tiers, () => moi, local) })
+      const source = 'entretiens/B.json', cible = 'entretiens/A.json'
+      try {
+        const edition = structuredClone(b.f.entretiens[1].data), variables: string[] = []
+        if (cas === 'note liée') {
+          const categorie = await b.tx.executer(() => b.store.ajouterCategorieNote('Analyse', '#123456'))
+          const note = edition.notes![0]
+          edition.notes = [
+            { ...note, id: 'nouvelle', corps: 'Nouvelle note liée', categorieId: categorie.id },
+            { ...note, rang: 1, participationIds: [], modifieLe: new Date().toISOString() },
+          ]
+        } else {
+          const { id } = await b.tx.executer(() => b.store.ajouterVariable('Équipe', 'participation'))
+          const corpus = await b.tx.executer(() => b.store.ajouterModalite(id, 'Nuit'))
+          edition.participations[0].valeursLoc[id] = corpus.variables[id].modalites[0].id
+          if (cas === 'valeur choisie') variables.push(id)
+        }
+        expect(await session.ouvrir('B')).toMatchObject({ etat: 'a-nous' })
+        const attendu = JSON.stringify((await b.tx.lireDetailsLocuteursCorrection()).inventaire)
+        writeFileSync(join(local, source), JSON.stringify(edition))
+        session.noterSale('B')
+        const envois = vi.spyOn(b.tiers, 'putTexte')
+        const lire = b.client.getTexteAvecEtag.bind(b.client), observation = b.reserve('olivier', b.tiers)
+        let publiee = false
+        vi.spyOn(b.client, 'getTexteAvecEtag').mockImplementation(async (nom, ...args) => {
+          // Attendre que la correction réserve la cible, avant son dernier contrôle de la source.
+          if (nom === cible && !publiee && (await observation.etat(b.chemin))?.userId === 'max') {
+            expect(await session.publier('B')).toEqual({ ok: true })
+            publiee = true
+          }
+          return lire(nom, ...args)
+        })
+        const copier = (attendu: string) => b.tx.corrigerLocuteurs({ type: 'reprendreInformations', attendu,
+          reference: { entretienId: 'A', participationId: 'local' }, source: { entretienId: 'B', participationId: 'local' },
+          choix: { pseudo: true, variables, remplacer: true } })
+        const avantCopie = b.putsA()
+        if (cas === 'valeur choisie') {
+          await expect(copier(attendu)).rejects.toThrow('ont changé')
+          expect(b.putsA()).toBe(avantCopie)
+          expect(JSON.parse(await b.client.getTexte(cible))).toEqual(b.f.entretiens[0].data)
+          expect(b.tx.lireSuiviCorrectionLocuteurs()).toBeNull()
+          await copier(JSON.stringify((await b.tx.lireDetailsLocuteursCorrection()).inventaire))
+        } else await copier(attendu)
+        expect(b.putsA()).toBe(avantCopie + 1)
+        expect(publiee).toBe(true)
+        expect(envois.mock.calls.map(([p]) => p)).toEqual([source])
+        expect(JSON.parse(await b.client.getTexte(source))).toEqual(edition)
+        const a = b.f.entretiens[0].data
+        expect(JSON.parse(await b.client.getTexte(cible))).toEqual({ ...a, lastModified: expect.any(String),
+          participations: [{ ...a.participations[0], pseudo: 'Pseudo B', pseudoEtat: 'confirme',
+            valeursLoc: cas === 'valeur choisie' ? edition.participations[0].valeursLoc : {} }] })
+        expect(b.tx.lireSuiviCorrectionLocuteurs()).toBeNull()
+      } finally {
+        vi.restoreAllMocks()
+        await session.fermerToutes()
+        await b.nettoyer()
+      }
     })
 
     test('reprise d’informations : la source réservée par un tiers reste intacte', { timeout: 120_000 }, async () => {

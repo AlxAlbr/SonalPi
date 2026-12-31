@@ -9,11 +9,12 @@ export interface TraceEdition {
   sessionId: string
   etag: string
   empreinte: string
+  priseNative?: string
   /** Tant que l’ouverture n’est pas confirmée, le miroir n’est pas une copie à publier. */
   repriseEnCours?: string
 }
 
-/** Le verrou natif conserve sa date seule. Le protocole coopératif suit aussi la base publiée. */
+/** Les anciennes éditions natives ne conservaient que la date. */
 type Journal = Record<string, string | TraceEdition>
 
 export function empreinteEdition(texte: string): string {
@@ -43,6 +44,7 @@ export class JournalSessionsWebDAV {
         const date = typeof v === 'string' ? v : v.date
         if (typeof date !== 'string' || !Number.isFinite(Date.parse(date))) throw new Error()
         if (typeof v !== 'string' && (v.destination !== this.destination || typeof v.sessionId !== 'string' || !v.sessionId
+          || (v.priseNative !== undefined && (typeof v.priseNative !== 'string' || !/^[a-f0-9]{64}$/.test(v.priseNative)))
           || (v.repriseEnCours !== undefined && (typeof v.repriseEnCours !== 'string' || !Number.isFinite(Date.parse(v.repriseEnCours))))
           || typeof v.etag !== 'string' || !v.etag || typeof v.empreinte !== 'string' || !/^[a-f0-9]{64}$/.test(v.empreinte))) throw new Error()
       }
@@ -62,11 +64,11 @@ export class JournalSessionsWebDAV {
     return typeof v === 'string' ? v : v?.date
   }
 
-  ajouter(id: string, sessionId: string | null, contenu: string, etag: string, repriseEnCours?: string): void {
+  ajouter(id: string, sessionId: string | null, contenu: string, etag: string, repriseEnCours?: string, priseNative?: string): void {
     const j = this.lire()
     if (j[id]) throw new Error('Une édition interrompue doit être récupérée avant de rouvrir cet entretien.')
     const date = new Date().toISOString()
-    j[id] = sessionId ? { date, sessionId, destination: this.destination, etag, empreinte: empreinteEdition(contenu), repriseEnCours } : date
+    j[id] = sessionId ? { date, sessionId, destination: this.destination, etag, empreinte: empreinteEdition(contenu), repriseEnCours, priseNative } : date
     this.ecrire(j)
   }
 

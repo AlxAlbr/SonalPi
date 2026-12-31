@@ -5,7 +5,7 @@ import { validerCommandeCorrectionLocuteurs, validerOperationNommageLocuteurs } 
 import { appliquerCorrectionLocuteurs } from '../shared/corpus/correctionsLocuteurs'
 import { identifierParticipationNommage, rapprocherParticipationsNommage } from '../shared/corpus/nommageLocuteurs'
 import { renommerParticipationDansEntretien } from '../shared/entretien/renommageGlobal'
-import { inventorierLocuteurs } from '../shared/corpus/inventaireLocuteurs'
+import { inventaireLocuteursConforme, inventorierLocuteurs, repriseVariablesLocuteurs } from '../shared/corpus/inventaireLocuteurs'
 import { validerCorpusNatif, validerEntretienNatif } from '../shared/natif/validation'
 
 export interface SourceCorrectionLocuteurs {
@@ -21,6 +21,7 @@ export interface PlanCorrectionLocuteurs {
 }
 
 interface OptionsPreparation {
+  webdav?: boolean
   genererId?: () => string
   maintenant?: () => string
 }
@@ -39,7 +40,7 @@ export function preparerCorrectionLocuteurs(
 ): PlanCorrectionLocuteurs {
   validerCommandeCorrectionLocuteurs(commande)
   return preparerPlan(contenuCorpus, sources, options, (corpus, fichiers) => {
-    verifierInventaire(corpus, fichiers, commande.attendu)
+    verifierInventaire(corpus, fichiers, commande.attendu, options, commande)
     if (commande.type === 'reprendreInformations' && commande.choix.variables.some((id) =>
       !Object.hasOwn(corpus.variables, id) || corpus.variables[id].portee !== 'participation')) {
       throw new Error('La définition de ces données a changé. Actualisez les détails avant de reprendre les informations.')
@@ -61,15 +62,15 @@ export function preparerNommageLocuteurs(
       return identifierParticipationNommage(corpus, fichiers[0].data, operation.demande, options.genererId ?? genererId)
     }
     if (operation.type === 'renommerParticipation') return renommerParticipationDansEntretien(corpus, fichiers[0].data, operation.demande)
-    verifierInventaire(corpus, fichiers, operation.demande.attendu)
+    verifierInventaire(corpus, fichiers, operation.demande.attendu, options, operation)
     return rapprocherParticipationsNommage(corpus, fichiers, operation.demande)
   }, operation.type !== 'rapprocherAuNommage' ? operation.demande.entretienId : undefined)
 }
 
 function genererId(): string { return `pers-${randomUUID()}` }
-function verifierInventaire(corpus: CorpusFichier, fichiers: FichierPreparation[], attendu: string) {
-  const inventaire = { ...inventorierLocuteurs(corpus, fichiers), indisponibles: [] }
-  if (JSON.stringify(inventaire) !== attendu) {
+function verifierInventaire(corpus: CorpusFichier, fichiers: FichierPreparation[], attendu: string, options: OptionsPreparation,
+  commande: CommandeCorrectionLocuteurs | OperationNommageLocuteurs) {
+  if (!inventaireLocuteursConforme(inventorierLocuteurs(corpus, fichiers), attendu, options.webdav, repriseVariablesLocuteurs(commande))) {
     throw new Error('Les locuteurs ou les entretiens ont changé entre-temps. Rien n’a été modifié.')
   }
 }

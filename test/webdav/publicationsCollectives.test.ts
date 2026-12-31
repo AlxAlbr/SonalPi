@@ -43,6 +43,8 @@ async function banc(natif: boolean) {
     expect(await sessions.ouvrir(id)).toMatchObject({ etat: 'a-nous' })
     const saisir = (texte: string) => {
       const entretien = JSON.parse(readFileSync(fichier, 'utf8'))
+      // Le changement de rôle maintient le parcours protégé pour éprouver l’attente.
+      entretien.participations[1].interviewer = !entretien.participations[1].interviewer
       entretien.notes[0].corps = texte
       entretien.notes[0].modifieLe = entretien.lastModified = new Date().toISOString()
       writeFileSync(fichier, JSON.stringify(entretien))
@@ -72,7 +74,7 @@ function pendantAttente(action: () => Promise<void>) {
   })
 }
 
-for (const natif of [false, true]) describe(`publications de notes : ${natif ? 'natif' : 'coopératif'}`, () => {
+for (const natif of [false, true]) describe(`publications de notes avec changement de rôle : ${natif ? 'natif' : 'coopératif'}`, () => {
   test('un seul clic par auteur et aucune saisie plus récente déclarée publiée à tort', async () => {
     const { serveur, b, ouvrir, publications } = await banc(natif)
     const a = await ouvrir('e001')

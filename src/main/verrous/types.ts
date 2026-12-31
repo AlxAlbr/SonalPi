@@ -17,6 +17,8 @@
 export interface ContenuVerrou {
   /** Seules les sessions ordinaires marquent leur réservation comme récupérable. */
   nature?: 'edition'
+  /** Règle en cours de transformation, ou null pour une modification sans retrait. */
+  regleProtegee?: string | null
   userId: string
   machineId: string
   sessionId: string

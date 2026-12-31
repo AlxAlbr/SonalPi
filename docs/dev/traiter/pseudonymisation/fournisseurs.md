@@ -200,6 +200,59 @@ Services principaux : `src/main/gitlab/*Anon.ts` et leurs fichiers
 WebDAV prépare depuis le serveur et exige des ETags forts. Le miroir local ne sert
 jamais de source de secours pour autoriser une mutation.
 
+### Occurrences dans un entretien ouvert
+
+Le catalogue définit la règle, ses alias et les pseudonymes proposés. Dans la
+transcription, une annotation peut masquer un passage ou le laisser en clair
+(exception). Une exception peut mémoriser le choix précédent. « À pseudonymiser »
+est un résultat du [repérage](../../../../src/shared/entretien/anon/classification.ts),
+pas un troisième état enregistré. Retirer une décision rend le passage disponible
+au repérage si le texte correspond toujours et qu’aucune autre décision ne le couvre.
+
+Partager une règle depuis un entretien rattache les décisions choisies dans cet
+entretien. Dans les autres, le repérage propose les passages une fois les règles
+actualisées. Aucune annotation n’est ajoutée sans décision ou application explicite
+en lot. Recalculer le repérage local ne télécharge pas le catalogue distant.
+
+En édition ordinaire, le [comparateur](../../../../src/main/distant/occurrencesAnonWebDAV.ts)
+compare les décisions à celles déjà publiées **dans cet entretien**. En coopératif
+et en natif avec prise identifiable et changement de version, tous les gestes
+ci-dessous peuvent se passer de réservation du catalogue. Seuls ceux qui peuvent
+ajouter une cible à un retrait ou à un renommage nécessitent une annonce.
+
+| Geste | Sans annonce |
+|---|---|
+| Gérer une décision ou une déclaration propre à l’entretien | Oui, sans changer la règle commune remplacée. |
+| Rattacher la première décision à une règle existante, y compris depuis une déclaration locale | Non, même pour une exception. |
+| Retirer une décision liée ou laisser en clair en conservant le choix | Oui. Le retrait de variante tient déjà compte du choix mémorisé. |
+| Pseudonymiser de nouveau ou changer de pseudonyme actif | Si cette règle a déjà un usage actif du pseudonyme choisi parmi les annotations publiées conservées. Le renommage ne vise pas les exceptions. |
+| Modifier le choix mémorisé d’une exception | Si cette règle utilise déjà le choix dans une décision active ou une exception conservée. |
+| Traiter un nouveau passage avec une règle commune | Mêmes conditions sur le choix, et le même alias doit déjà être lié à cette règle sur un passage conservé. Un autre alias peut être retiré séparément. |
+
+Deux auteurs peuvent [annoncer la même règle](../../distant/webdav.md#publication-des-entretiens)
+sans attendre l’autre. Si le retrait a déjà commencé, une nouvelle décision sur
+cette règle peut devoir attendre. Si la décision est en cours d’envoi, le retrait
+s’arrête avant de modifier les données : refaire le bilan après publication.
+La suppression simple d’une règle inutilisée vérifie les envois et relit les
+entretiens publiés sans les réserver. Une seule décision liée suffit pour la refuser.
+Elle ne se transforme jamais en suppression globale.
+
+Sans garantie d’invalidation des anciens envois, les gestes nécessitant une annonce
+réservent le catalogue à la place. Une révision contenant aussi un geste protégé
+reste protégée en entier. Dans tous les cas, [relire les règles et les protections](../../../../src/main/distant/referencesDefinitionsWebDAV.ts)
+avant l’envoi. Pour un lien nouveau, contrôler aussi le nom couvert : après le
+retrait d’un alias, la règle et le pseudonyme peuvent encore exister. Une nouvelle
+décision devenue invalide ne part pas et la saisie reste à corriger. Une simple
+correction de texte peut déplacer une décision mais la modification de l’extrait
+lié reste protégée. L’application en lot sur des entretiens fermés ne passe pas
+par ce comparateur.
+
+[Concurrence simulée](../../../../test/webdav/famillesPublications.test.ts),
+[premiers liens simultanés](../../../../test/webdav/suppressionDefinitions-nextcloud.test.ts) et
+[retrait concurrent sur Nextcloud](../../../../test/webdav/retraitsVarianteAnon-nextcloud.test.ts).
+
+### Opérations globales WebDAV
+
 Le protocole habituel est :
 
 1. lire le corpus et tous les membres nécessaires ;

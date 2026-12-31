@@ -191,17 +191,22 @@ for (const natif of [false, true]) describe(`raccordement renommage WebDAV — $
     expect(await b.contexte.transactions.importerEntretien('Nouvelle définition', data, [], [], [regle])).toHaveProperty('id')
     expect(JSON.parse(b.serveur.contenuDe('corpus.crp')!).reglesAnon['nouvelle-regle']).toEqual(regle)
   })
-  test('sauvegarde incertaine : garde corpus conservée, renommage bloqué, autosave plus récente préservée', async () => {
-    const b = await banc(natif); const a = await b.preparer(); await b.contexte.ouvrirEntretienPourEdition('e3')
+  test.each([true, false])('sauvegarde incertaine : protection conservée, renommage bloqué, saisie préservée (révision mixte : %s)', async mixte => {
+    const b = await banc(natif); const a = await b.preparer()
+    b.serveur.variantes.identifierPriseNative = natif
+    await b.contexte.ouvrirEntretienPourEdition('e3')
     const fichier = join(b.dirLocal, 'entretiens/e3.json')
     const candidat = JSON.parse(readFileSync(fichier, 'utf8'))
     candidat.annotations.push({ ...b.f.sources[0].data.annotations[0], id: 'nouvelle' })
+    if (mixte) candidat.participations[0].interviewer = true
     writeFileSync(fichier, JSON.stringify(candidat)); b.contexte.sessions.noterSale('e3')
     let perdu = false
     b.pieges.apres = async (chemin, init) => { if (chemin === 'entretiens/e3.json' && init?.method === 'PUT') { perdu = true; throw new Error('réponse perdue') } }
     b.pieges.avant = async (chemin, init) => { if (perdu && chemin === 'entretiens/e3.json' && init?.method === 'GET') throw new Error('relecture perdue') }
     await expect(b.contexte.publierEntretien('e3')).rejects.toThrow()
-    expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeTruthy()
+    expect(!!b.serveur.reservationDe('verrous/corpus.lock.json')).toBe(mixte)
+    const annonces = async () => (await b.client.propfind('verrous')).filter(f => f.chemin.startsWith('usage-regle-'))
+    expect(await annonces()).toHaveLength(mixte ? 0 : 1)
     expect(b.contexte.transactions.lirePublicationEntretien()).toMatchObject({ chemin: 'entretiens/e3.json' })
     await expect(b.appliquer(a.token)).rejects.toThrow('publication d’entretien WebDAV reste indéterminée')
     expect(b.puts).toEqual(['entretiens/e3.json'])
@@ -212,6 +217,7 @@ for (const natif of [false, true]) describe(`raccordement renommage WebDAV — $
     expect(JSON.parse(readFileSync(fichier, 'utf8')).participations[0].pseudo).toBe('Autosave ultérieure')
     expect(b.contexte.transactions.lirePublicationEntretien()).toBeNull()
     expect(await b.appliquer((await b.preparer()).token)).toMatchObject({ statut: 'partiel', annotations: 4 })
+    expect(await annonces()).toEqual([])
     expect(await b.contexte.publierEntretien('e3')).toEqual({ ok: true })
     await b.contexte.fermerEntretien('e3')
     expect(await b.reprendre()).toMatchObject({ statut: 'termine', annotations: 5 })
@@ -242,17 +248,20 @@ for (const natif of [false, true]) describe(`raccordement renommage WebDAV — $
     expect(c.store.lireEntretien('e3')).toMatchObject({ ok: true, data: { annotations: expect.arrayContaining([expect.objectContaining({ id: 'nouvelle', pseudo: 'Claire' })]) } })
     expect(b.puts).toEqual(['entretiens/e3.json'])
   })
-  test('original relu après sauvegarde incertaine : jamais une autorisation de rejeu', async () => {
-    const b = await banc(natif); await b.contexte.ouvrirEntretienPourEdition('e3')
+  test.each([true, false])('original relu après sauvegarde incertaine : jamais une autorisation de rejeu (révision mixte : %s)', async mixte => {
+    const b = await banc(natif)
+    b.serveur.variantes.identifierPriseNative = natif
+    await b.contexte.ouvrirEntretienPourEdition('e3')
     const fichier = join(b.dirLocal, 'entretiens/e3.json')
     const data = JSON.parse(readFileSync(fichier, 'utf8')); data.annotations.push({ ...b.f.sources[0].data.annotations[0], id: 'nouvelle' })
+    if (mixte) data.participations[0].interviewer = true
     writeFileSync(fichier, JSON.stringify(data)); b.contexte.sessions.noterSale('e3')
     b.pieges.avant = async (chemin, init) => { if (chemin === 'entretiens/e3.json' && init?.method === 'PUT') throw new Error('transport inconnu') }
     await expect(b.contexte.publierEntretien('e3')).rejects.toThrow()
     b.pieges.avant = async () => {}
-    await expect(b.contexte.actualiser()).rejects.toThrow('publication reste indéterminée')
+    await expect(b.contexte.actualiser()).rejects.toThrow(mixte ? 'publication reste indéterminée' : 'envoi reste à vérifier')
     expect(b.puts).toEqual([])
-    expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeTruthy()
+    expect(!!b.serveur.reservationDe('verrous/corpus.lock.json')).toBe(mixte)
     // Le serveur mémoire simule enfin l’arrivée tardive du PUT, uniquement pour terminer la fixture.
     const j = b.contexte.transactions.lirePublicationEntretien()!
     b.serveur.poser(j.chemin, j.contenu)

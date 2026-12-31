@@ -614,6 +614,7 @@ export function analyserContenu(brut: string): ContenuVerrou | null {
     ) {
       return {
         ...(v.nature === 'edition' && { nature: 'edition' as const }),
+        ...((v.regleProtegee === null || typeof v.regleProtegee === 'string' && v.regleProtegee.trim()) && { regleProtegee: v.regleProtegee }),
         userId: v.userId,
         machineId: typeof v.machineId === 'string' ? v.machineId : '',
         sessionId: v.sessionId,

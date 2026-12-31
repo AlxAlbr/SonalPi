@@ -17,10 +17,12 @@ de thème à plage constante suit la même règle pour la destination.
   catalogue. La reprise exceptionnelle change la version de l’entretien avant
   de transférer le droit. La suppression d’un thème exige toujours le contrôle
   des entretiens, y compris ceux où aucun usage n’est encore publié.
-- **Natif** : le premier usage exige la réservation du catalogue. Un thème doit
-  avoir un usage dans la dernière version **publiée de cet entretien** pour être
-  réutilisé sans cette réservation. Après publication du retrait du dernier usage,
-  le remettre redevient un premier usage.
+- **Natif** : le premier usage est également indépendant si la prise est
+  identifiable et change la version de l’entretien. Sinon, le catalogue reste
+  réservé pour tout thème absent de la dernière version **publiée de cet
+  entretien**. Après publication du retrait du dernier usage, le remettre
+  redevient un premier usage. Une réservation native active reste bloquante,
+  même depuis un autre poste du même compte.
 
 La suppression d’un thème utilisé est déjà refusée sur Nextcloud. Les transferts
 et divisions conservent la définition source et vérifient la cible réservée contre

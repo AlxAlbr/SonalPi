@@ -182,6 +182,21 @@ describe('Orphelins en variante A — détection par journal local', () => {
     b.identite.value = { userId: 'max', machineId: 'poste-1', sessionId: 's-NOUVELLE' }
   }
 
+  it('après un arrêt, une nouvelle prise du même compte ne peut pas être récupérée par l’ancien poste', async () => {
+    const b = banc()
+    b.serveur.variantes.identifierPriseNative = true
+    await crash(b)
+    const [ancienne] = await b.sessions.orphelins()
+    const nom = ancienne.cheminVerrou
+    expect(readFileSync(b.journal(), 'utf8')).not.toContain('prise-')
+    b.serveur.poserVerrouDirect(nom, 'max')
+    await expect(b.sessions.reprendreOrphelin(nom)).rejects.toThrow(/réservation/)
+    expect(await b.sessions.orphelins()).toEqual([])
+    expect(b.verrouNatif()).toMatchObject({ utilisateur: 'max' })
+    expect(b.serveur.contenuDe(nom)).not.toContain('jamais-publié')
+    expect(b.sessions.lireDivergence(b.sessions.listerDivergences()[0].chemin)).toMatchObject({ lastModified: 'jamais-publié' })
+  })
+
   it('détection : verrou encore posé + présent au journal → orphelin proposé', async () => {
     const b = banc()
     await crash(b)

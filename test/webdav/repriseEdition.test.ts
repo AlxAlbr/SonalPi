@@ -288,7 +288,10 @@ describe('reprise explicite d’une édition WebDAV', () => {
     const a = b.poste({ ...moi, machineId: 'poste-A', sessionId: 'session-A' })
     vi.setSystemTime(depart)
     await a.sessions.ouvrir('e1')
-    writeFileSync(join(a.dir, chemin), base.replace('Texte conservé.', 'Envoi en attente de A'))
+    // Une nouvelle voix, contrairement à une correction de transcription, réserve le catalogue.
+    const candidat = entretienSuppressionDefinitions()
+    candidat.participations.push({ id: 'voix', nom: 'Envoi en attente de A', index: 1, locuteurRef: null, valeursLoc: {} })
+    writeFileSync(join(a.dir, chemin), JSON.stringify(candidat))
     a.sessions.noterSale('e1')
     const envoyer = b.client.putTexte.bind(b.client)
     let signaler!: () => void, debloquer!: () => void
@@ -303,7 +306,8 @@ describe('reprise explicite d’une édition WebDAV', () => {
     })
     const publication = a.sessions.publier('e1')
     try {
-      await arrivee
+      await Promise.race([arrivee, publication.then(() => { throw new Error('Envoi non observé.') })])
+      expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeDefined()
       vi.setSystemTime(depart + 421_000)
       const cle = await b.proposer()
       await expect(b.sessions.ouvrir('e1', cle)).rejects.toThrow('en cours')

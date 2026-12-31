@@ -9,13 +9,15 @@ import type { DetailsLocuteurs } from '../../shared/corpus/detailsLocuteurs'
 import type { SuiviCorrectionLocuteurs } from '../../shared/corpus/suiviCorrectionsLocuteurs'
 import type { CommandeCorrectionLocuteurs, CommandeRenommageLocuteur, OperationNommageLocuteurs } from '../../shared/corpus/contratsLocuteurs'
 import { validerOperationNommageLocuteurs, validerCommandeCorrectionLocuteurs } from '../../shared/corpus/contratsLocuteurs'
-import { inventorierLocuteurs } from '../../shared/corpus/inventaireLocuteurs'
+import { inventorierLocuteurs, repriseVariablesLocuteurs } from '../../shared/corpus/inventaireLocuteurs'
+import { verifierReferencesVariables } from '../../shared/corpus/referencesDefinitions'
 import { normaliserCategoriesNote } from '../../shared/entretien/notes'
 import { validerCorpusNatif, validerEntretienNatif } from '../../shared/natif/validation'
 import { exigerAbsenceDissociationWebDAV } from '../../shared/corpus/barriereDissociationWebDAV'
 import { referencesLocuteurs } from './planCorrectionsLocuteursWebDAV'
 import { planRetraitAliasDistant, type CommandeRetraitAliasDistant } from '../retraitAliasDistant'
 import { inventorierRetraitAliasAnon } from '../../shared/corpus/retraitAliasAnon'
+import { verifierUsagesEnCours } from './usagesReglesWebDAV'
 import { lireInventaireRetraitWebDAV } from './inventaireAnonWebDAV'
 import { preparerNommageLocuteurs, preparerCorrectionLocuteurs } from '../preparationCorrectionsLocuteurs'
 import { JournalCorrectionsLocuteursWebDAV, idSourceLocuteursValide, type JournalCorrectionLocuteursWebDAV, type FichierCorrectionLocuteurs } from './journalCorrectionsLocuteursWebDAV'
@@ -26,7 +28,7 @@ interface Dependances {
   utilisateur: () => string
   sessionsLocales: () => string[]
   verifierContexte: (session?: ContexteSessionLocuteursWebDAV, cibles?: readonly string[]) => void
-  verrouCorpus: () => Reservation
+  verrouCorpus: (regle?: string) => Reservation
   verrouEntretien: (id: string) => Reservation
   miroir: (chemin: string, contenu: string, etag: string) => void
 }
@@ -43,6 +45,19 @@ export function destinationCorrectionLocuteurs(baseUrl: string, utilisateur: str
 function sourcesEntretiens(courants: Map<string, Lecture>) {
   return [...courants].filter(([chemin]) => chemin !== 'corpus.crp')
     .map(([chemin, s]) => ({ id: chemin.slice(11, -5), contenu: s.contenu }))
+}
+
+/** Refaire les mêmes contrôles avant et après la réservation des cibles. */
+function preparerCorrection(corpus: string, sources: ReturnType<typeof sourcesEntretiens>,
+  commande: JournalCorrectionLocuteursWebDAV['commande'], genererId?: () => string) {
+  if (commande.type === 'retirerAlias') return { ...planRetraitAliasDistant(corpus, sources, commande), locuteurId: '' }
+  const options = { webdav: true, genererId }
+  const plan = commande.type === 'identifierAuNommage' || commande.type === 'renommerParticipation' || commande.type === 'rapprocherAuNommage'
+    ? preparerNommageLocuteurs(corpus, sources, commande, options)
+    : preparerCorrectionLocuteurs(corpus, sources, commande, options)
+  // Une ancienne modalité absente du catalogue ne doit pas être copiée sur une autre voix.
+  for (const e of plan.entretiens) verifierReferencesVariables(e.apres, plan.corpusApres, e.avant)
+  return plan
 }
 
 function compterSource(octets: number, source: Lecture): number {
@@ -150,10 +165,7 @@ export class CorrectionsLocuteursWebDAV {
       return await this.avecProtections({ bilan }, async (courants, reservations, reserver) => {
         const corpus = courants.get('corpus.crp')!
         const sources = sourcesEntretiens(courants)
-        const plan = commande.type === 'retirerAlias'
-          ? { ...planRetraitAliasDistant(corpus.contenu, sources, commande), locuteurId: '' }
-          : local || commande.type === 'rapprocherAuNommage' ? preparerNommageLocuteurs(corpus.contenu, sources, commande)
-          : preparerCorrectionLocuteurs(corpus.contenu, sources, commande)
+        const plan = preparerCorrection(corpus.contenu, sources, commande)
         if (this.sessionCourante) {
           const id = this.sessionCourante.identite.entretienId
           const avant = sources.find((s) => s.id === id)?.contenu
@@ -467,11 +479,14 @@ export class CorrectionsLocuteursWebDAV {
   private async confirmerBilan(commande: CorrectionAvecBilan, courants: Map<string, Lecture>, ids: string[], nouvellesIdentites: string[]) {
     const corpus = courants.get('corpus.crp')!, cibles = new Set(ids)
     const confirme = await verifierVersionsPublieesWebDAV(this.deps.client)
+    const reprise = commande.type === 'retirerAlias' ? undefined : repriseVariablesLocuteurs(commande)
     let changement = false, octets = compterSource(0, corpus)
     for (const [chemin, avant] of courants) {
       if (chemin === 'corpus.crp') continue
       const id = chemin.slice(11, -5)
-      if (!cibles.has(id) && !confirme?.(id, avant)) {
+      // Les valeurs à copier peuvent changer sans changement visible de la version du fichier.
+      const relire = id === reprise?.source.entretienId || id === reprise?.cible.entretienId
+      if (!cibles.has(id) && (relire || !confirme?.(id, avant))) {
         const frais = await this.lire(chemin)
         if (frais.contenu !== avant.contenu) changement = true
         courants.set(chemin, frais)
@@ -484,9 +499,7 @@ export class CorrectionsLocuteursWebDAV {
       const sources = sourcesEntretiens(courants)
       // La vérification reprend les identités préparées dans l’ordre de la sélection, sans en créer d’autres.
       let prochaine = 0
-      const plan = commande.type === 'retirerAlias' ? planRetraitAliasDistant(corpus.contenu, sources, commande)
-        : commande.type === 'rapprocherAuNommage' ? preparerNommageLocuteurs(corpus.contenu, sources, commande)
-        : preparerCorrectionLocuteurs(corpus.contenu, sources, commande, { genererId: () => nouvellesIdentites[prochaine++] })
+      const plan = preparerCorrection(corpus.contenu, sources, commande, () => nouvellesIdentites[prochaine++])
       if (prochaine !== nouvellesIdentites.length || plan.entretiens.length !== cibles.size || plan.entretiens.some(e => !cibles.has(e.id))) {
         throw new Error('Les entretiens concernés ont changé. Actualisez avant de confirmer.')
       }
@@ -530,7 +543,10 @@ export class CorrectionsLocuteursWebDAV {
     }
     try {
       this.verifierSession()
-      await prendre(this.deps.verrouCorpus())
+      const commande = j?.commande ?? bilan
+      const regle = commande?.type === 'retirerAlias' ? commande.demande.regleAvant.id : undefined
+      await prendre(this.deps.verrouCorpus(regle))
+      if (regle) await verifierUsagesEnCours(this.deps.client, regle)
       if (j?.envoi !== undefined) {
         j.verrouCorpus = await this.preuveCorpus(reservations[0]); this.journal.ecrire(j)
         this.publicationIncertaine = true

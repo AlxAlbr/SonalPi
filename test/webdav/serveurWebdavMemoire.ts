@@ -51,6 +51,8 @@ export interface VariantesServeur {
   coupureMilieu: boolean
   /** Annonce la taille en octets et les droits de lecture et d’écriture avec la version. */
   proprietesNextcloud?: boolean
+  /** Le serveur identifie chaque prise native et conserve cette identité au renouvellement. */
+  identifierPriseNative?: boolean
   /** Délai avant l'envoi de la réponse. */
   delaiMs: number
 }
@@ -58,6 +60,7 @@ export interface VariantesServeur {
 /** Verrou natif posé sur un fichier (émulation files_lock, variante A) :
  *  le détenteur est l'UTILISATEUR authentifié (comme le vrai plugin). */
 interface VerrouNatif {
+  prise?: string
   utilisateur: string
   time: number
   timeout: number
@@ -70,6 +73,7 @@ export class ServeurWebDAVMemoire {
   private readonly entrees = new Map<string, Entree>()
   private readonly verrousNatifs = new Map<string, VerrouNatif>()
   private compteurEtag = 0
+  private compteurPrise = 0
 
   readonly racineDav = '/remote.php/dav/files/max/MonCorpus'
   /** Branche compte du serveur émulé :
@@ -169,6 +173,7 @@ export class ServeurWebDAVMemoire {
    *  simuler qu'un tiers a pris/relâché le verrou sans passer par le client). */
   poserVerrouDirect(cheminRelatif: string, utilisateur: string): void {
     this.verrousNatifs.set(this.absolu(cheminRelatif), {
+      prise: this.variantes.identifierPriseNative ? `prise-${++this.compteurPrise}` : undefined,
       utilisateur,
       time: Math.floor(Date.now() / 1000),
       timeout: 300,
@@ -458,12 +463,17 @@ export class ServeurWebDAVMemoire {
     const utilisateur = this.utilisateurDe(requete)
     const existant = this.verrousNatifs.get(chemin)
     if (existant && existant.utilisateur !== utilisateur) return this.erreur(423)
+    const refus = this.verifierIfMatch(requete, e.etag)
+    if (refus) return refus
+    const prise = this.variantes.identifierPriseNative ? existant?.prise ?? `prise-${++this.compteurPrise}` : undefined
+    if (prise && !existant) e.etag = this.prochainEtag()
     this.verrousNatifs.set(chemin, {
-      utilisateur,
+      prise, utilisateur,
       time: Math.floor(Date.now() / 1000),
       timeout: 300,
     })
-    return new Response(null, {
+    const corps = prise ? `<d:prop xmlns:d="DAV:" xmlns:nc="http://nextcloud.org/ns"><nc:lock-token>${prise}</nc:lock-token></d:prop>` : null
+    return new Response(corps, {
       status: 200,
       headers: { 'Lock-Token': `<opaquelocktoken:${this.compteurEtag}-${Date.now()}>` },
     })
@@ -474,6 +484,12 @@ export class ServeurWebDAVMemoire {
     const existant = this.verrousNatifs.get(chemin)
     if (!existant) return this.erreur(412)
     if (existant.utilisateur !== this.utilisateurDe(requete)) return this.erreur(423)
+    const e = this.entrees.get(chemin)
+    if (e) {
+      const refus = this.verifierIfMatch(requete, e.etag)
+      if (refus) return refus
+      if (existant.prise) e.etag = this.prochainEtag()
+    }
     this.verrousNatifs.delete(chemin)
     return new Response(null, { status: 204 })
   }
@@ -502,7 +518,8 @@ export class ServeurWebDAVMemoire {
       const propsVerrou = verrou
         ? `<nc:lock>1</nc:lock><nc:lock-owner>${verrou.utilisateur}</nc:lock-owner>` +
           `<nc:lock-owner-displayname>${verrou.utilisateur}</nc:lock-owner-displayname>` +
-          `<nc:lock-time>${verrou.time}</nc:lock-time><nc:lock-timeout>${verrou.timeout}</nc:lock-timeout>`
+          `<nc:lock-time>${verrou.time}</nc:lock-time><nc:lock-timeout>${verrou.timeout}</nc:lock-timeout>` +
+          (verrou.prise ? `<nc:lock-token>${verrou.prise}</nc:lock-token>` : '')
         : ''
       return `<d:response>
   <d:href>${href}${estDossier ? '/' : ''}</d:href>

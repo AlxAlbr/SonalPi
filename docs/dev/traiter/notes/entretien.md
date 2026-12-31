@@ -7,9 +7,9 @@ l’entretien ; le composant n’écrit aucun fichier lui-même.
 ## Créer, modifier et ordonner
 
 Une création prépare un brouillon avec la catégorie par défaut du corpus, la
-date du jour, le statut privé et un rang après la dernière note. La validation
-nettoie le corps, retire les espaces périphériques du titre et ne conserve que
-les identifiants de locuteurs encore présents dans l’entretien.
+date du jour et le statut privé. La validation nettoie le corps, retire les espaces
+périphériques du titre et ne conserve que les identifiants de participations
+encore présents dans l’entretien. La nouvelle note est placée en tête.
 
 L’annulation du brouillon ne modifie pas la note enregistrée. Les saisies
 directes de titre ou de corps dans la feuille, elles, planifient une sauvegarde
@@ -22,6 +22,12 @@ indépendant du tri choisi dans la vue corpus.
 
 La création d’une catégorie et le changement de sa couleur passent par les commandes
 corpus immédiatement : annuler le brouillon de note ne revient pas sur ces définitions.
+Sur Nextcloud, modifier une note existante (corps, titre, statut, date, voix associées),
+la déplacer ou la supprimer peut [se publier sans réserver le catalogue](../../distant/webdav.md#publication-des-entretiens).
+Créer une note ou changer sa catégorie suit le même parcours si la session peut
+invalider les anciens envois. La catégorie choisie doit exister dans le catalogue
+en ligne. Une révision qui modifie aussi des données protégées reste protégée en entier.
+
 La croix d’une carte supprime la note sans confirmation, contrairement à la vue corpus.
 Les cartes avec titre n’affichent pas le corps ; la vue feuille permet de le consulter
 et de le corriger directement. Ne pas interpréter cette absence d’aperçu comme une perte.
@@ -66,6 +72,9 @@ pour la résolution des libellés et des temps audio.
 `participationIds` contient les identifiants `ParticipationLocuteur.id` du même
 entretien, ni les index des paragraphes ni les identifiants communs du corpus.
 Une note peut concerner plusieurs participations sans dupliquer son corps.
+Avant publication, Nextcloud exige que chaque nouveau lien désigne une seule
+participation de cet entretien. Un ancien lien déjà introuvable peut rester sur
+la même note, mais pas être copié sur une autre. Le refus conserve la saisie locale.
 
 Supprimer une participation retire son identifiant des notes de l’entretien.
 La dissocier d’une identité commune conserve ces liens locaux : seule

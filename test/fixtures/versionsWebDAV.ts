@@ -17,6 +17,8 @@ export function simulerVersionsWebDAV(client: ClientWebDAV, serveur: ServeurWebD
   })
   const versions = () => membres.map(({ id }) => ({ chemin: `${id}.json`, dossier: false,
     etag: serveur.etagDe(`entretiens/${id}.json`) ?? null, dernierModifie, lectureAutorisee: true }))
-  const liste = vi.spyOn(client, 'propfind').mockImplementation(async () => versions())
+  const consulter = client.propfind.bind(client)
+  const liste = vi.fn<ClientWebDAV['propfind']>(async () => versions())
+  vi.spyOn(client, 'propfind').mockImplementation((...args) => args[0] === 'entretiens' ? liste(...args) : consulter(...args))
   return { liste, versions }
 }

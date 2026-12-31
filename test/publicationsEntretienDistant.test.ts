@@ -40,6 +40,7 @@ function fichiersInitiaux() {
 
 async function bancWebDAV(dir: string, fichiers: Map<string, string>, verrouNatif: boolean) {
   const serveur = new ServeurWebDAVMemoire({ alice: 'test' })
+  serveur.variantes.identifierPriseNative = verrouNatif
   serveur.creerDossierRelatif('verrous')
   for (const [chemin, contenu] of fichiers) serveur.poser(chemin, contenu)
   const requetes: string[] = []
@@ -76,7 +77,7 @@ async function bancWebDAV(dir: string, fichiers: Map<string, string>, verrouNati
     periodique: () => a.sessions.tic(),
     fermer: () => a.fermerEntretien(id),
     verifierEdition: (sale: boolean) => expect(a.sessions.etat(id)).toMatchObject({ etat: 'a-nous', sale }),
-    mesurer(codage = false) {
+    mesurer(independante = false, annonce = false) {
       requetes.length = 0
       return (envoi: boolean, controleAttendu = false) => {
         if (controleAttendu) expect(requetes).toContain(`GET ${catalogue}`)
@@ -85,15 +86,20 @@ async function bancWebDAV(dir: string, fichiers: Map<string, string>, verrouNati
         expect(serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
         expect(a.transactions.lirePublicationEntretien()).toBeNull()
         if (!envoi) return
-        if (codage && !verrouNatif) {
-          expect(requetes).toEqual([`GET ${catalogue}`, `GET verrous/${id}.lock.json`, `GET ${cible}`, `PUT ${cible}`])
+        const droit = verrouNatif ? `PROPFIND ${cible}` : `GET verrous/${id}.lock.json`
+        if (independante) {
+          const edition = [`GET ${catalogue}`, droit, `GET ${cible}`, `PUT ${cible}`]
+          if (annonce) {
+            expect(requetes[0]).toMatch(/^PUT verrous\/usage-regle-/)
+            expect(requetes).toEqual([requetes[0], 'GET verrous/corpus.lock.json', ...edition, requetes[0].replace('PUT ', 'DELETE ')])
+          } else expect(requetes).toEqual(edition)
           return
         }
         const attendues = [
           'GET verrous/corpus.lock.json', 'PUT verrous/corpus.lock.json', 'PUT verrous/corpus.lock.json',
           `GET ${catalogue}`, `GET ${catalogue}`, `PUT ${cible}`,
         ]
-        if (!verrouNatif) attendues.push(`GET verrous/${id}.lock.json`)
+        attendues.push(droit)
         expect([...requetes].sort()).toEqual(attendues.sort())
       }
     },
@@ -218,7 +224,7 @@ for (const mode of ['WebDAV coopératif', 'WebDAV natif', 'GitLab']) describe(mo
     const b = await banc()
     await b.ouvrir()
     const avant = b.serveur(catalogue)
-    const verifier = b.mesurer(geste === 'codage')
+    const verifier = b.mesurer(true, geste.includes('choix lié'))
     await b.saisir(modifier)
     const candidat = b.local()
     expect(await b.publier()).toMatchObject({ ok: true })
@@ -285,7 +291,7 @@ for (const mode of ['WebDAV coopératif', 'WebDAV natif', 'GitLab']) describe(mo
     note(attendu)
     attendu.lastModified = JSON.parse(candidat).lastModified
     expect(JSON.parse(candidat)).toEqual(attendu)
-    const verifier = b.mesurer()
+    const verifier = b.mesurer(true)
     expect(await b.publier()).toMatchObject({ ok: true })
     verifier(true)
     expect(b.serveur(cible)).toBe(candidat)
@@ -293,7 +299,7 @@ for (const mode of ['WebDAV coopératif', 'WebDAV natif', 'GitLab']) describe(mo
     b.verifierEdition(false)
 
     await b.saisir(reparer)
-    const verifierReparation = b.mesurer(reference === 'thème')
+    const verifierReparation = b.mesurer(true)
     expect(await b.publier()).toMatchObject({ ok: true })
     verifierReparation(true)
     expect(JSON.parse(b.serveur(cible))).toEqual(JSON.parse(b.local()))
@@ -337,13 +343,42 @@ for (const mode of ['WebDAV coopératif', 'WebDAV natif', 'GitLab']) describe(mo
       corrige.notes![0].corps = e.notes![0].corps
       Object.assign(e, corrige)
     })
-    const verifierCorrection = b.mesurer()
+    const verifierCorrection = b.mesurer(true)
     expect(await b.publier()).toMatchObject({ ok: true })
     verifierCorrection(true)
     expect(b.serveur(cible)).toBe(b.local())
     expect(JSON.parse(b.serveur(cible)).notes[0].corps).toBe('Texte corrigé')
     b.verifierEdition(false)
   })
+
+  if (mode !== 'GitLab') test.each(['catégorie supprimée', 'voix absente', 'ancien lien recopié'] as const)(
+    'nouvelle note : %s, conserver la saisie et ne publier qu’après correction', async cas => {
+      const b = await banc(e => {
+        if (cas === 'ancien lien recopié') e.notes![0].participationIds = ['absente']
+      })
+      if (cas === 'catégorie supprimée') expect(await b.supprimer(retraits[1].retirer)).toMatchObject({ ok: true })
+      await b.ouvrir()
+      const base = b.serveur(cible)
+      await b.saisir(e => {
+        const nouvelle = { ...e.notes![0], id: 'nouvelle', corps: 'Saisie à conserver', rang: 1 }
+        if (cas === 'catégorie supprimée') nouvelle.categorieId = 'essai'
+        else nouvelle.participationIds = ['absente']
+        e.notes!.push(nouvelle)
+      })
+      const candidat = b.local(), refus = b.mesurer()
+      expect(await b.publier()).toMatchObject({ ok: false, raison: 'references',
+        message: expect.stringContaining(cas === 'catégorie supprimée' ? 'catégorie de note' : 'locuteur introuvable') })
+      refus(false, true)
+      expect(b.serveur(cible)).toBe(base)
+      expect(b.local()).toBe(candidat)
+      b.verifierEdition(true)
+      await b.saisir(e => Object.assign(e.notes![1], { categorieId: 'ncat_generale', participationIds: ['voix-0'] }))
+      const verifier = b.mesurer(true)
+      expect(await b.publier()).toMatchObject({ ok: true })
+      verifier(true)
+      expect(b.serveur(cible)).toBe(b.local())
+      expect(JSON.parse(b.serveur(cible)).notes[1].corps).toBe('Saisie à conserver')
+    })
 
   test('publication périodique et fermeture : aucune partie du candidat invalide ne part', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
@@ -365,7 +400,7 @@ for (const mode of ['WebDAV coopératif', 'WebDAV natif', 'GitLab']) describe(mo
     expect(b.serveur(cible)).toBe(base)
     b.verifierEdition(true)
     await b.saisir(e => { e.notes![0].categorieId = 'ncat_generale' })
-    const verifierCorrection = b.mesurer()
+    const verifierCorrection = b.mesurer(true)
     expect(await b.publier()).toMatchObject({ ok: true })
     verifierCorrection(true)
     expect(await b.fermer()).toMatchObject({ fermee: true })

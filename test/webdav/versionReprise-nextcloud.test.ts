@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { setTimeout as pause } from 'node:timers/promises'
 import { expect, test } from 'vitest'
 import { parentNextcloudLocal } from '../fixtures/nextcloudLocal'
 import { entretienSuppressionDefinitions } from '../fixtures/suppressionDefinitions'
@@ -13,13 +14,43 @@ for (const port of [8080, 8081]) {
     const source = JSON.stringify(entretienSuppressionDefinitions())
     await client.putTexte(chemin, source, { ifNoneMatch: '*' })
     try {
-      await client.verrouiller(chemin)
-      const ancien = await client.getTexteAvecEtag(chemin)
-      expect(ancien.etag).toBeTruthy()
-      const tardif = () => client.putTexte(chemin, JSON.stringify(entretienSuppressionDefinitions('thème')), { ifMatch: ancien.etag! })
+      const version = async () => {
+        const lu = await client.getTexteAvecEtag(chemin)
+        expect(lu.contenu).toBe(source)
+        expect(lu.etag).toBeTruthy()
+        return lu.etag!
+      }
+      const initiale = await version()
+      const identite = await client.verrouiller(chemin)
+      expect(!!identite).toBe(true)
+      const prise = await version()
+      const droit = await client.etatVerrouNatif(chemin, true)
+      expect(droit?.empreintePrise === identite).toBe(true)
+      expect(droit?.etagFichier).toBe(prise)
+      expect(droit?.time).toBeGreaterThan(0)
+      await pause(2100)
+      expect(await client.verrouiller(chemin) === identite).toBe(true)
+      const battement = await version()
+      const renouvele = await client.etatVerrouNatif(chemin, true)
+      expect(renouvele?.empreintePrise === identite).toBe(true)
+      const tardif = (ifMatch = battement) => client.putTexte(chemin, JSON.stringify(entretienSuppressionDefinitions('thème')), { ifMatch })
+      await expect(tardif(initiale)).rejects.toMatchObject({ statut: 412 })
       await client.deverrouiller(chemin)
+      const liberee = await version()
       await expect(tardif()).rejects.toMatchObject({ statut: 412 })
-      await client.verrouiller(chemin)
+      const suivante = await client.verrouiller(chemin)
+      expect(!!suivante && suivante !== identite).toBe(true)
+      const reprise = await version()
+      console.info('Changement de version native', { prise: initiale !== prise, battement: battement !== prise,
+        liberation: liberee !== battement, reprise: reprise !== liberee, timeout: droit?.timeout,
+        dateRenouvelee: droit?.time !== renouvele?.time })
+      expect(prise).not.toBe(initiale)
+      expect(liberee).not.toBe(battement)
+      expect(reprise).not.toBe(liberee)
+      await expect(client.verrouiller(chemin, battement)).rejects.toMatchObject({ statut: 412 })
+      await expect(client.deverrouiller(chemin, battement)).rejects.toMatchObject({ statut: 412 })
+      expect((await client.etatVerrouNatif(chemin, true))?.empreintePrise === suivante).toBe(true)
+      await expect(tardif(liberee)).rejects.toMatchObject({ statut: 412 })
       await expect(tardif()).rejects.toMatchObject({ statut: 412 })
       expect(await client.getTexte(chemin)).toBe(source)
     } finally {
@@ -40,6 +71,9 @@ for (const port of [8080, 8081]) {
         if (natif) await client.verrouiller(chemin)
         const actuel = await client.getTexteAvecEtag(chemin)
         expect(actuel.etag).toBeTruthy()
+        // En natif, deux écritures rapprochées peuvent partager un numéro malgré le changement de taille.
+        // Espacer les écritures de cette sonde, distincte du contrôle de prise sans écriture ci-dessus.
+        if (natif) await pause(1100)
         const tardif = () => client.putTexte(chemin, codage, { ifMatch: actuel.etag!, memeVersionAcceptee: true })
         const renouveler = () => client.putTexte(chemin, actuel.contenu + '\n', { ifMatch: actuel.etag!, memeVersionAcceptee: true })
         if (ordre === 'avant') {
@@ -55,6 +89,7 @@ for (const port of [8080, 8081]) {
           expect(relu.contenu).toBe(actuel.contenu + '\n')
           expect(JSON.parse(relu.contenu)).toEqual(original)
           await expect(tardif()).rejects.toMatchObject({ statut: 412 })
+          if (natif) await pause(1100)
           const suivant = relu.contenu + '\n'
           const version = await client.putTexte(chemin, suivant, { ifMatch: relu.etag!, memeVersionAcceptee: true })
           expect(version).toBeTruthy()

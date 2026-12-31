@@ -27,7 +27,9 @@
 import { dirname, join } from 'node:path'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { CorbeilleWebDAV } from './corbeilleWebDAV'
-import { idWebDAVSain } from '../webdav/validation'
+import { etagWebDAVFort, idWebDAVSain } from '../webdav/validation'
+import { verifierUsagesEnCours } from './usagesReglesWebDAV'
+import { decoderEntretienAnon, lireSourceAnonWebDAV } from './inventaireAnonWebDAV'
 import { ClientWebDAV, ErreurDelaiWebDAV, ErreurHttp } from '../webdav/client'
 import type { MiroirWebDAV } from './miroirWebDAV'
 import type { CorpusStore } from '../corpusStore'
@@ -246,8 +248,8 @@ export class TransactionsCorpus {
   private reservationsPour(operation: OperationSuivie) {
     const nouvelleIdentite = () => ({ ...this.identite(), sessionId: `${operation}-${randomUUID()}` })
     return {
-      verrouCorpus: () => {
-        const identite = nouvelleIdentite()
+      verrouCorpus: (regleProtegee?: string) => {
+        const identite = { ...nouvelleIdentite(), regleProtegee: regleProtegee ?? (operation === 'locuteurs' ? null : undefined) }
         return { provider: new ProviderPutConditionnel(this.client, () => identite), chemin: CHEMIN_VERROU_CORPUS }
       },
       verrouEntretien: (id: string) => {
@@ -571,8 +573,8 @@ export class TransactionsCorpus {
     return this.avecMutation(() => this.executerSousVerrou(mutation))
   }
 
-  private async executerSousVerrou<T>(mutation: () => T): Promise<T> {
-    const provider = new ProviderPutConditionnel(this.client, this.identite)
+  private async executerSousVerrou<T>(mutation: () => T, regleProtegee: string | null = null): Promise<T> {
+    const provider = new ProviderPutConditionnel(this.client, () => ({ ...this.identite(), regleProtegee }))
     let verrouTenu = false
     try {
       const acquisition = await provider.acquerir(CHEMIN_VERROU_CORPUS)
@@ -583,13 +585,37 @@ export class TransactionsCorpus {
       // on télécharge AVANT de muter — jamais de transformation posée sur une copie périmée.
       const etagServeur = await this.rafraichirCorpusLocal(true)
       const contenuAvant = readFileSync(join(this.miroir.dirLocal, CHEMIN_CORPUS), 'utf8')
+      const avant: CorpusFichier = JSON.parse(contenuAvant)
+      if (regleProtegee !== null) {
+        if (!etagWebDAVFort(etagServeur) || !Object.hasOwn(avant.reglesAnon, regleProtegee)) {
+          throw new Error('Impossible de vérifier la règle à supprimer. Actualisez le corpus.')
+        }
+        await this.verifierRegleInutilisee(avant, regleProtegee, provider)
+      }
 
       const store = this.getStore()
       const gardePrecedente = store.lectureSeule
       store.lectureSeule = false // levée PENDANT la mutation seulement (sync)
       let resultat: T
+      let contenuTente: string
       try {
         resultat = mutation()
+        contenuTente = readFileSync(join(this.miroir.dirLocal, CHEMIN_CORPUS), 'utf8')
+        const apres: CorpusFichier = JSON.parse(contenuTente)
+        // Seuls les retraits contrôlés peuvent invalider une décision annoncée par un autre poste.
+        for (const [id, regle] of Object.entries(avant.reglesAnon ?? {})) {
+          if (id === regleProtegee && !Object.hasOwn(apres.reglesAnon, id)) continue
+          const suite = apres.reglesAnon?.[id]
+          if (!suite || suite.id !== regle.id || regle.entite.some(n => !suite.entite.includes(n)) || regle.pseudos.some(p => !suite.pseudos.includes(p))) {
+            throw new Error('Utilisez la commande de retrait ou de renommage pour modifier cette règle.')
+          }
+        }
+        // Un autre poste peut publier une valeur pendant cette modification du catalogue.
+        for (const [id, variable] of Object.entries(avant.variables)) {
+          if (Object.hasOwn(apres.variables, id) && apres.variables[id].portee !== variable.portee) {
+            throw new Error('Dans un corpus partagé, créez une autre variable pour changer de portée.')
+          }
+        }
       } catch (e) {
         this.ecrireCorpusLocal(contenuAvant)
         throw e
@@ -597,7 +623,6 @@ export class TransactionsCorpus {
         store.lectureSeule = gardePrecedente
       }
 
-      const contenuTente = readFileSync(join(this.miroir.dirLocal, CHEMIN_CORPUS), 'utf8')
       try {
         await this.publierCorpus(etagServeur)
       } catch (e) {
@@ -630,8 +655,24 @@ export class TransactionsCorpus {
     )
   }
 
-  /** Relit tous les entretiens fermés avant de retirer une définition partagée. */
-  executerSuppressionDefinitions<T>(mutation: () => T): Promise<T> {
+  /** La suppression simple ne réécrit aucun entretien, même si un usage est découvert. */
+  private async verifierRegleInutilisee(corpus: CorpusFichier, regle: string, provider: ProviderPutConditionnel) {
+    await verifierUsagesEnCours(this.client, regle)
+    for (const id of Object.keys(corpus.membership)) {
+      if (!idWebDAVSain(id)) throw new Error('Impossible de vérifier un entretien du corpus.')
+      const source = await lireSourceAnonWebDAV(this.client, CHEMIN_ENTRETIEN(id), 'suppression')
+      if (decoderEntretienAnon(source.contenu).annotations.some(a => a.regle === regle)) {
+        throw new Error('Cette règle d’anonymisation est encore utilisée dans un entretien.')
+      }
+    }
+    if (!(await provider.battre(CHEMIN_VERROU_CORPUS)).ok) throw new Error('Le corpus a changé. Recommencez la suppression.')
+  }
+
+  executerSuppressionDefinitions<T>(mutation: () => T, regle?: string): Promise<T> {
+    if (regle !== undefined) {
+      if (typeof regle !== 'string' || !regle.trim()) throw new Error('Indiquez la règle à supprimer.')
+      return this.avecMutation(() => this.executerSousVerrou(mutation, regle))
+    }
     return this.executerCorrectionEntretiens(
       { corpus: true, entretiens: [], suppressionDefinition: true },
       () => Object.keys(this.getStore().ouvrir().membership),

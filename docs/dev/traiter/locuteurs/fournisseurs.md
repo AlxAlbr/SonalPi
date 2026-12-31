@@ -181,10 +181,33 @@ Les cibles sont les entretiens qui portent effectivement un refus à modifier.
 
 Pour `reprendreInformations`, la source reste en lecture seule, même si elle est
 ouverte sur un autre poste. Le second contrôle couvre aussi cette source : si
-son pseudonyme ou une note liée change, la confirmation ne vaut plus. Un simple
-changement de transcription hors cible est conservé. Seuls les champs choisis
-sont copiés, en respectant le choix de remplacement. Sans changement, aucun
-entretien n’est réservé et aucune donnée n’est publiée.
+son pseudonyme ou son association à une identité change, la confirmation ne vaut
+plus. Seuls les champs choisis sont copiés, en respectant le choix de remplacement.
+Sans changement, aucun entretien n’est réservé et aucune donnée n’est publiée.
+
+Sur Nextcloud, les valeurs des variables de locuteur sont propres à chaque voix.
+La [comparaison du bilan](../../../../src/shared/corpus/inventaireLocuteurs.ts)
+retient les variables sélectionnées de la cible et de la source, pour une reprise
+directe ou lors d’un rapprochement au nommage. Si la cible est déjà renseignée
+et que le remplacement n’est pas demandé, la valeur source est sans effet.
+Une autre variable, ou la même variable sur une autre voix, ne périme pas le bilan.
+
+Après réservation des entretiens à écrire, la source des valeurs est relue directement,
+même si la liste des fichiers annonce la même version. Une valeur à copier modifiée
+depuis la confirmation impose une actualisation avant tout envoi. Une modalité
+absente ne peut pas être recopiée. La copie est ponctuelle : un changement de la
+source après cette relecture n’est pas répercuté. Une reprise après interruption
+conserve le contenu déjà préparé, sans recopier une valeur plus récente.
+
+Les [notes liées](../../../../src/shared/corpus/inventaireLocuteurs.ts) sont affichées,
+mais aucune correction de locuteurs ne les copie. Sur Nextcloud seulement, les
+notes sont donc exclues de la comparaison des bilans, y compris les ajouts,
+suppressions, changements de rang et de voix associées. Les participations
+elles-mêmes restent comparées. La préparation conserve les notes publiées. Si un
+entretien à réécrire change ensuite, sa relecture sous réservation interdit tout
+écrasement. Sur une source non réécrite, la note peut encore changer pendant la
+[reprise d’informations](../../../../test/webdav/correctionsLocuteurs-nextcloud.test.ts).
+Le retrait d’alias conserve ses propres contrôles.
 
 Avant de retirer une identité, la réunion et la suppression d’un locuteur vide
 vérifient les participations et les rapprochements refusés de tous les membres.

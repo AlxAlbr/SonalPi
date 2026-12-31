@@ -111,13 +111,31 @@ test.each([false, true])('renommage natif=%s : les deux contrôles encadrent la 
   expect(b.lectures().filter(p => /^[ABC]\.json$/.test(p!))).toEqual(['A.json', 'B.json', 'A.json', 'B.json'])
 })
 
-test.each(['ajout', 'retrait', 'note', 'nom', 'pseudo'] as const)('renommage : un changement de l’inventaire (%s) reste bloquant', async cas => {
+test.each([false, true])('renommage natif=%s : les notes publiées depuis l’aperçu restent intactes, y compris sur une cible', async natif => {
+  const b = bancAvecVersions(natif), commande = b.commande()
+  await b.service.lireDetails()
+  for (const e of b.fixture.entretiens) {
+    Object.assign(e.data.notes![0], { titre: 'Nouveau titre', corps: `Correction ${e.id}`, statut: 'public' })
+    if (e.id === 'A') e.data.notes!.push({ ...e.data.notes![0], id: 'nouvelle', rang: 1 })
+    if (e.id === 'B') e.data.notes = []
+    if (e.id === 'C') e.data.notes![0].participationIds = []
+    b.serveur.poser(`entretiens/${e.id}.json`, JSON.stringify(e.data))
+  }
+  await b.service.appliquer(commande)
+  for (const e of b.fixture.entretiens) {
+    const resultat = JSON.parse(b.serveur.contenuDe(`entretiens/${e.id}.json`)!)
+    expect(resultat.notes).toEqual(e.data.notes)
+    if (e.id === 'C') expect(resultat).toEqual(e.data)
+    else expect(resultat.participations[0].nom).toBe(commande.nom)
+  }
+})
+
+test.each(['ajout', 'retrait', 'nom', 'pseudo'] as const)('renommage : un changement de l’inventaire (%s) reste bloquant', async cas => {
   const b = bancAvecVersions(), commande = b.commande()
   await b.service.lireDetails(); b.lectures()
   const e = b.fixture.entretiens[cas === 'retrait' ? 0 : 2]
   if (cas === 'ajout') e.data.participations[0].locuteurRef = 'a'
   if (cas === 'retrait') e.data.participations[0].locuteurRef = 'b'
-  if (cas === 'note') e.data.notes![0].corps = 'Note modifiée ailleurs'
   if (cas === 'pseudo') e.data.participations[0].pseudo = 'Autre pseudonyme'
   if (cas === 'nom') e.data.participations[0].nom = 'Nom modifié ailleurs'
   b.serveur.poser(`entretiens/${e.id}.json`, JSON.stringify(e.data))
@@ -148,6 +166,20 @@ test.each(['transcription', 'participation', 'corpus'] as const)('pendant les r�
     expect(b.service.lireSuivi()).toBeNull()
   }
   expect(b.serveur.reservationDe('verrous/corpus.lock.json')).toBeUndefined()
+})
+
+test.each([false, true])('renommage natif=%s : ne pas écraser une note publiée après la préparation de la cible', async natif => {
+  const b = bancAvecVersions(natif), commande = b.commande()
+  await b.service.lireDetails()
+  const cible = structuredClone(b.fixture.entretiens[1].data)
+  cible.notes![0].corps = 'Correction concurrente'
+  b.intercepter(async r => {
+    if (r.method === 'GET' && b.cible(r, 'A')) b.serveur.poser('entretiens/B.json', JSON.stringify(cible))
+  })
+  await expect(b.service.appliquer(commande)).rejects.toThrow('Cet entretien a changé')
+  expect(b.puts()).toHaveLength(0)
+  expect(b.service.lireSuivi()).toBeNull()
+  expect(b.serveur.contenuDe('entretiens/B.json')).toBe(JSON.stringify(cible))
 })
 
 test('la transcription récente d’une cible est conservée et un cache trompeur ne peut pas écraser une saisie', async () => {
@@ -472,19 +504,25 @@ test('reprise d’informations : si le droit de lecture de la source est incerta
   expect(b.service.lireSuivi()).toBeNull()
 })
 
-test.each(['pseudo', 'note', 'illisible', 'transcription'] as const)('reprise d’informations : source modifiée pendant la réservation (%s)', async cas => {
+test.each(['pseudo', 'note', 'lien', 'création', 'suppression', 'valeur', 'illisible', 'transcription'] as const)('reprise d’informations : source modifiée pendant la réservation (%s)', async cas => {
   const b = await bancDetails(false, 'reprendreInformations')
   const autre = structuredClone(b.fixture.entretiens[1].data)
   if (cas === 'pseudo') autre.participations[0].pseudo = 'Pseudo concurrent'
   else if (cas === 'note') autre.notes![0].corps = 'Note modifiée'
+  else if (cas === 'lien') autre.notes![0].participationIds = []
+  else if (cas === 'création') autre.notes!.push({ ...autre.notes![0], id: 'autre', rang: 1 })
+  else if (cas === 'suppression') autre.notes = []
+  else if (cas === 'valeur') autre.participations[0].valeursLoc.equipe = 'jour'
   else autre.annotations[0].auteur = 'Autre poste'
   b.intercepter(async r => {
     if (r.method === 'GET' && b.cible(r, 'A')) b.serveur.poser('entretiens/B.json', JSON.stringify(autre))
     if (cas === 'illisible' && r.method === 'GET' && b.cible(r, 'B')) return new Response(null, { status: 403 })
   })
-  if (cas === 'transcription') {
+  if (['transcription', 'note', 'lien', 'création', 'suppression', 'valeur'].includes(cas)) {
     await b.appliquer()
-    expect(JSON.parse(b.serveur.contenuDe('entretiens/A.json')!).participations[0].pseudo).toBe('Pseudo B')
+    const cible = JSON.parse(b.serveur.contenuDe('entretiens/A.json')!)
+    expect(cible.participations[0].pseudo).toBe('Pseudo B')
+    expect(cible.notes).toEqual(b.fixture.entretiens[0].data.notes)
   } else {
     await expect(b.appliquer()).rejects.toThrow()
     expect(b.puts()).toEqual([])
@@ -493,6 +531,54 @@ test.each(['pseudo', 'note', 'illisible', 'transcription'] as const)('reprise d�
   expect(b.service.lireSuivi()).toBeNull()
   expect(b.serveur.reservationDe('verrous/A.lock.json')).toBeUndefined()
 })
+
+test.each(['avant contrôle', 'après contrôle', 'autre variable', 'sans remplacement', 'modalité inconnue'] as const)(
+  'copie de la variable Équipe : %s', async cas => {
+    const b = bancAvecVersions()
+    const equipe = { id: 'equipe', lib: 'Équipe', portee: 'participation' as const, priv: false, ordre: 0, vExport: 1,
+      modalites: [{ id: 'jour', lib: 'Jour', mExport: 1 }, { id: 'nuit', lib: 'Nuit', mExport: 2 }] }
+    b.fixture.corpus.variables = { equipe, autre: { ...equipe, id: 'autre', lib: 'Autre', vExport: 2 } }
+    b.serveur.poser('corpus.crp', JSON.stringify(b.fixture.corpus))
+    const [a, source] = b.fixture.entretiens.map(e => e.data)
+    if (cas === 'sans remplacement') {
+      delete a.participations[0].pseudo
+      a.participations[0].valeursLoc.equipe = 'nuit'
+    }
+    source.participations[0].valeursLoc.equipe = cas === 'modalité inconnue' ? 'ancienne' : 'jour'
+    b.serveur.poser('entretiens/A.json', JSON.stringify(a))
+    b.serveur.poser('entretiens/B.json', JSON.stringify(source))
+    const attendu = JSON.stringify((await b.service.lireDetails()).inventaire)
+    b.lectures()
+    // La liste du dossier peut encore annoncer la version de l’aperçu.
+    b.liste.mockResolvedValue(b.versions())
+    const nouvelle = structuredClone(source)
+    nouvelle.participations[0].valeursLoc[cas === 'autre variable' ? 'autre' : 'equipe'] = 'nuit'
+    let publiee = false
+    b.intercepter(async r => {
+      if (!publiee && b.cible(r, 'A') && r.method === (cas === 'après contrôle' ? 'PUT' : 'GET')) {
+        b.serveur.poser('entretiens/B.json', JSON.stringify(nouvelle))
+        publiee = true
+      }
+    })
+    const copie = b.service.appliquer({ type: 'reprendreInformations', attendu,
+      reference: { entretienId: 'A', participationId: 'local' }, source: { entretienId: 'B', participationId: 'local' },
+      choix: { pseudo: true, variables: ['equipe'], remplacer: cas !== 'sans remplacement' } })
+    if (cas === 'avant contrôle' || cas === 'modalité inconnue') {
+      await expect(copie).rejects.toThrow(cas === 'avant contrôle' ? 'ont changé' : 'modalité supprimée')
+      expect(b.puts()).toHaveLength(0)
+      expect(b.serveur.contenuDe('entretiens/A.json')).toBe(JSON.stringify(a))
+    } else {
+      await copie
+      expect(JSON.parse(b.serveur.contenuDe('entretiens/A.json')!).participations[0].valeursLoc)
+        .toEqual({ equipe: cas === 'sans remplacement' ? 'nuit' : 'jour' })
+    }
+    if (cas !== 'modalité inconnue') {
+      expect(publiee).toBe(true)
+      expect(b.lectures()).toContain('B.json')
+      expect(b.serveur.contenuDe('entretiens/B.json')).toBe(JSON.stringify(nouvelle))
+    }
+    expect(b.service.lireSuivi()).toBeNull()
+  })
 
 async function bancCreationIdentites(natif: boolean, type: 'dissocierSelection' | 'individualiserSelection') {
   const b = bancAvecVersions(natif)
@@ -545,7 +631,7 @@ for (const geste of ['dissocierSelection', 'individualiserSelection'] as const) 
       if (r.method === 'GET' && b.cible(r, 'A') && b.liste.mock.calls.length === 1) b.serveur.poser(chemin, JSON.stringify(tiers.data))
       if (cas === 'illisible' && r.method === 'GET' && b.cible(r, 'C')) return new Response(null, { status: 403 })
     })
-    if (cas === 'transcription') {
+    if (cas === 'transcription' || cas === 'note') {
       await b.appliquer()
       expect(b.puts()).toHaveLength(4)
       expect(b.miroir.has(chemin)).toBe(false)

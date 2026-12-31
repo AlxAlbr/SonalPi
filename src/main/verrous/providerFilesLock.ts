@@ -22,7 +22,8 @@
  *   UNLOCK + X-User-Lock:1 → 200 libéré / 423 autrui / 412 pas verrouillé
  */
 
-import { ClientWebDAV, ErreurHttp } from '../webdav/client'
+import { ClientWebDAV, ErreurHttp, type EtatVerrouNatif } from '../webdav/client'
+import { etagWebDAVFort } from '../webdav/validation'
 import type {
   ContenuVerrou,
   ResultatAcquisition,
@@ -37,64 +38,96 @@ import { MARGE_DERIVE_S } from './types'
 const TTL_PAR_DEFAUT_S = 3600
 
 export class ProviderFilesLock implements VerrouProvider {
+  private readonly prises = new Map<string, { empreinte: string; versionAvant?: string }>()
+
   constructor(
     private readonly client: ClientWebDAV,
     /** Notre identité — sert au contenu affiché ; le serveur, lui,
      *  n'enregistre que l'utilisateur Nextcloud. */
     private readonly identite: () => { userId: string; machineId: string; sessionId: string },
+    private readonly suivreEdition = false,
   ) {}
+
+  priseEdition(chemin: string) { return this.prises.get(chemin) }
+
+  /** Un second ordinateur du même compte peut avoir repris le fichier. */
+  async verifierDetention(chemin: string) {
+    const prise = this.prises.get(chemin)
+    const etat = await this.client.etatVerrouNatif(chemin, !!prise)
+    if (!etat?.verrouille) return null
+    if (!etat.owner || (prise && (!etat.empreintePrise || !etagWebDAVFort(etat.etagFichier)))) {
+      throw new Error('Impossible de vérifier la réservation de cet entretien. Réessayez.')
+    }
+    if (etat.owner !== this.identite().userId || (prise && prise.empreinte !== etat.empreintePrise)) return null
+    return etat
+  }
 
   /** Test-and-set : refus si le fichier est DÉJÀ verrouillé, y compris par le même utilisateur Nextcloud via une AUTRE session/poste.
    *  Le serveur ne distingue pas ; notre garde protège le mono-écrivain intra-utilisateur.
    *  Puis LOCK atomique ; 423 = perdu la course. */
   async acquerir(cheminVerrou: string): Promise<ResultatAcquisition> {
-    const dejaLa = await this.etat(cheminVerrou)
+    const observation = this.suivreEdition ? await this.client.observerVerrouNatif(cheminVerrou, true) : null
+    const dejaLa = observation ? this.titulaire(observation.etat) : await this.etat(cheminVerrou)
     if (dejaLa) return { ok: false, tenuPar: dejaLa }
+    const versionAvant = etagWebDAVFort(observation?.version) ? observation.version : undefined
     try {
-      await this.client.verrouiller(cheminVerrou)
+      const empreinte = await this.client.verrouiller(cheminVerrou, versionAvant)
+      if (this.suivreEdition && empreinte) this.prises.set(cheminVerrou, { empreinte, versionAvant })
       return {
         ok: true,
         etag: 'files-lock',
         dureeGarantieMs: (TTL_PAR_DEFAUT_S + MARGE_DERIVE_S) * 1000,
       }
     } catch (e) {
-      if (e instanceof ErreurHttp && e.statut === 423) {
+      if (e instanceof ErreurHttp && (e.statut === 423 || e.statut === 412)) {
         return { ok: false, tenuPar: await this.etat(cheminVerrou) }
       }
       throw e
     }
   }
 
-  /** Battement = re-LOCK (renouvelle `lock-time`, vérifié réel).
-   *  Échec → le verrou n'est plus le nôtre (libéré/repris) → rétrogradation. */
+  /** Le renouvellement peut réussir pour une autre prise du même compte.
+   *  Vérifier la prise avant la demande et dans sa réponse. */
   async battre(cheminVerrou: string): Promise<ResultatBattement> {
     try {
-      await this.client.verrouiller(cheminVerrou)
+      const prise = this.prises.get(cheminVerrou)
+      const etat = prise ? await this.verifierDetention(cheminVerrou) : null
+      if (prise && !etat) return { ok: false }
+      const actuelle = await this.client.verrouiller(cheminVerrou, etat?.etagFichier)
+      if (prise && actuelle !== prise.empreinte) return { ok: false }
       return {
         ok: true,
+        etag: etat?.etagFichier,
         dureeGarantieMs: (TTL_PAR_DEFAUT_S + MARGE_DERIVE_S) * 1000,
       }
     } catch (e) {
-      if (e instanceof ErreurHttp && (e.statut === 423 || e.statut === 404)) {
+      if (e instanceof ErreurHttp && (e.statut === 423 || e.statut === 404 || e.statut === 412)) {
         return { ok: false }
       }
       throw e // réseau : le TTL + marge tolère plusieurs échecs consécutifs
     }
   }
 
-  /** Libération conditionnelle — idempotent (412 = déjà parti). */
+  /** Ne pas libérer une nouvelle prise arrivée entre la vérification et la fermeture. */
   async liberer(cheminVerrou: string): Promise<void> {
+    const suivie = this.prises.has(cheminVerrou)
+    const etat = suivie ? await this.verifierDetention(cheminVerrou) : null
+    if (suivie && !etat) return
     try {
-      await this.client.deverrouiller(cheminVerrou)
+      await this.client.deverrouiller(cheminVerrou, etat?.etagFichier)
     } catch (e) {
-      if (e instanceof ErreurHttp && (e.statut === 412 || e.statut === 404)) return
+      if (e instanceof ErreurHttp && e.statut === 404) return
+      if (e instanceof ErreurHttp && e.statut === 412 && (!suivie || !await this.verifierDetention(cheminVerrou))) return
       throw e
     }
   }
 
   /** Qui tient le verrou (null = libre), lu sur les props PROPFIND. */
   async etat(cheminVerrou: string): Promise<ContenuVerrou | null> {
-    const brut = await this.client.etatVerrouNatif(cheminVerrou)
+    return this.titulaire(await this.client.etatVerrouNatif(cheminVerrou))
+  }
+
+  private titulaire(brut: EtatVerrouNatif | null): ContenuVerrou | null {
     if (!brut) return null
     const iso = brut.time ? new Date(brut.time * 1000).toISOString() : new Date().toISOString()
     return {

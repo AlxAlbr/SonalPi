@@ -4,7 +4,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { utiliserSonal } from '../../../composables/sonal'
 import type { LigneRepertoireLocuteurs } from '../../../../shared/corpus/repertoireLocuteurs'
 import type { Variable, NoteCategory } from '../../../../shared/format'
-import type { InventaireIdentitesLocuteurs } from '../../../../shared/corpus/inventaireLocuteurs'
+import { inventaireLocuteursConforme, type InventaireIdentitesLocuteurs } from '../../../../shared/corpus/inventaireLocuteurs'
 import type { ReferenceParticipation } from '../../../../shared/locuteurs'
 import type { CommandeCorrectionLocuteurs } from '../../../../shared/corpus/contratsLocuteurs'
 import { examinerLocuteurs, notesSelectionLocuteurs } from '../../../../shared/corpus/detailsLocuteurs'
@@ -15,7 +15,7 @@ import { libelleRole } from '../../../../shared/entretien/locuteurs'
 const props = defineProps<{ actif: boolean; selection: LigneRepertoireLocuteurs[] }>()
 const emit = defineEmits<{ fermer: []; selectionner: [references: ReferenceParticipation[]]; termine: [references: ReferenceParticipation[]] }>()
 const { lireDetailsLocuteurs, corrigerLocuteurs, dossierCourantDir, revisionLocuteursCorpus, dernierTirage, vue, idDistantCourant,
-  lectureSeule, gesteDisponible, suiviLocuteurs, erreurSuiviLocuteurs, suiviLocuteursCharge, allerNotes } = utiliserSonal()
+  lectureSeule, fournisseurCourant, gesteDisponible, suiviLocuteurs, erreurSuiviLocuteurs, suiviLocuteursCharge, allerNotes } = utiliserSonal()
 const vide = (): InventaireIdentitesLocuteurs => ({ locuteurs: [], participations: [], notes: [], indisponibles: [] })
 const inventaire = ref(vide()), charge = ref(false), lecture = ref(false), preparation = ref(false), enregistrement = ref(false)
 const erreur = ref(''), message = ref(''), limite = ref(100)
@@ -81,8 +81,10 @@ async function preparer(titre: string, texte: string, commande: CommandeCorrecti
   try {
     const details = await lireDetailsLocuteurs(true), frais = details.inventaire
     if (courant !== contexte || jeton !== preparations || !visible.value) return
-    if (frais.indisponibles.length || JSON.stringify(frais) !== attendu || JSON.stringify([details.variables, details.categories]) !== catalogue) throw new Error('La liste a changé. Actualisez les détails puis vérifiez à nouveau votre choix.')
-    confirmation.value = { titre, texte, commande: JSON.parse(JSON.stringify({ ...commande, attendu })), references: (resultat.length ? resultat : references.value).map((r) => ({ entretienId: r.entretienId, participationId: r.participationId })) }
+    if (frais.indisponibles.length || !inventaireLocuteursConforme(frais, attendu, fournisseurCourant.value === 'webdav')
+      || JSON.stringify([details.variables, details.categories]) !== catalogue) throw new Error('La liste a changé. Actualisez les détails puis vérifiez à nouveau votre choix.')
+    inventaire.value = frais
+    confirmation.value = { titre, texte, commande: JSON.parse(JSON.stringify({ ...commande, attendu: JSON.stringify(frais) })), references: (resultat.length ? resultat : references.value).map((r) => ({ entretienId: r.entretienId, participationId: r.participationId })) }
     await nextTick()
     if (courant !== contexte || jeton !== preparations) return
     dialogue.value?.showModal(); annuler.value?.focus()

@@ -12,10 +12,10 @@ une seconde base à maintenir.
 | Variable | `corpus.crp.variables` | `id`, `lib`, `portee`, `priv`, `ordre`, `vExport` et `modalites`. |
 | Modalité | Dans sa variable | `id`, `lib` et `mExport`. |
 | Valeur d’entretien | `EntretienFichier.meta.valeursGen` | Association `idVar → idMod`. |
-| Valeur de locuteur | `Locuteur.valeursLoc` | Association `idVar → idMod`. |
+| Valeur de locuteur | `EntretienFichier.participations[].valeursLoc` | Association `idVar → idMod` pour une voix de cet entretien. |
 | Matrice corpus | Rien | Lecture des valeurs des entretiens et de leurs locuteurs. |
 
-`portee` vaut `entretien` ou `locuteur` et détermine le propriétaire. La valeur
+`portee` vaut `entretien` ou `participation` et détermine le propriétaire. La valeur
 ne répète ni cette portée ni les libellés. Renommer une variable ou une modalité
 ne réécrit donc aucun entretien.
 
@@ -24,8 +24,8 @@ Les ids déterministes `v{n}` et `v{n}m{m}` concernent le mapping historique de
 SonalPi1, pas toutes les nouvelles variables. `vExport` et `mExport` sont des
 codes numériques de compatibilité, distincts des identités.
 
-Un locuteur lié à une personne conserve ses propres valeurs. Une liaison ne
-propage pas la donnée dans les autres entretiens de cette personne.
+Deux participations de la même personne peuvent avoir des valeurs différentes.
+Leur association à une identité commune ne propage pas une saisie aux autres entretiens.
 
 ## Éditer les définitions
 
@@ -101,6 +101,12 @@ valeurs relève du geste `valeurs.lot`, ouvert sur les trois fournisseurs.
 - **WebDAV** : une session déjà détenue est réutilisée. Sinon, un verrou court,
   une lecture serveur fraîche et une publication conditionnelle protègent
   l’entretien ; le miroir est actualisé après la réussite de cette publication.
+  En édition ordinaire, le choix ou le retrait d’une valeur d’entretien ou de locuteur peut
+  [se publier sans réserver le catalogue](../distant/webdav.md#publication-des-entretiens).
+  La définition reste vérifiée et sa portée ne peut pas être changée par une
+  modification ordinaire du catalogue partagé. Créer une modalité reste une
+  modification du catalogue. La [reprise d’informations](locuteurs/fournisseurs.md)
+  contrôle les valeurs choisies avant de les copier dans un autre entretien.
 - **GitLab** : une session éditable détenue est utilisée et publiée. Hors session,
   la transaction ciblée protège et publie l’entretien depuis sa version courante.
 

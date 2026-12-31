@@ -12,7 +12,7 @@ import { ReservationsRegleWebDAV, RefusRetraitWebDAV, type DroitRetrait as Verro
 
 interface Dependances {
   client: ClientWebDAV; dirLocal: string; utilisateur: () => string; sessionsLocales: () => string[]
-  verrouCorpus: () => Verrou; verrouEntretien: (id: string) => Verrou
+  verrouCorpus: (regle?: string) => Verrou; verrouEntretien: (id: string) => Verrou
   /** Identifiant de ce poste, pour dire si un verrou refusé vient de lui. */
   machineId?: () => string
   miroir: (chemin: string, contenu: string, etag: string) => void; maintenant?: () => number
@@ -120,7 +120,7 @@ export class DissociationsAnonWebDAV {
     if (j?.envoi) throw new Error('La publication reste indéterminée. Aucun rejeu autorisé.')
     if (!j && this.lireSuivi()) throw new Error('Un lot de dissociation reste à reprendre.')
     let refus: RefusRetraitWebDAV | undefined
-    this.enCours = true; this.cibles.commencer()
+    this.enCours = true; this.cibles.commencer(p.plan.inventaire.regle.id)
     try {
       const ids = new Set(p.plan.entretiens.map(e => e.id))
       const mode = p.reprise ? 'reprise' : { cibles: ids }

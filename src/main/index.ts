@@ -989,6 +989,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
   function executerDefinitions<T>(
     geste: GesteCorpus,
     fn: (cible: CorpusStore) => T,
+    regleASupprimer?: string,
   ): Promise<T> | T {
     const execution = executerContexteCommun((contexte) => {
       if (contexte instanceof ContexteGitLab) {
@@ -996,7 +997,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
       }
       exigerGeste('webdav', geste)
       if (porteeGeste(geste) === 'suppression-definition') {
-        return contexte.executerSuppressionDefinitions(() => fn(store))
+        return contexte.executerSuppressionDefinitions(() => fn(store), regleASupprimer)
       }
       return contexte.executerDefinitions(() => fn(store))
     })
@@ -1997,7 +1998,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
     store.regleAnonUtiliseeAilleurs(id, exceptId),
   )
   ipcMain.handle('corpus:regleAnonSupprimer', (_e, id: string) =>
-    executerDefinitions('anon.supprimer-regle', (cible) => cible.regleAnonSupprimer(id)),
+    executerDefinitions('anon.supprimer-regle', (cible) => cible.regleAnonSupprimer(id), id),
   )
   // Paramètres de pseudonymisation (étape 4) : lecture directe, écriture sous transaction de définitions (corpus.crp est un fichier partagé).
   ipcMain.handle('corpus:paramsAnonLire', () => store.lireParamsAnon())

@@ -78,6 +78,21 @@ export function verifierCategoriesNotes(entretien: EntretienFichier, corpus: Cor
   }
 }
 
+/** Une note ne peut désigner qu’une voix de son entretien.
+ *  Un lien ancien déjà absent peut rester sur la même note, mais pas être recopié. */
+export function verifierParticipationsNotes(entretien: EntretienFichier, avant: BaseReferences): void {
+  if (!entretien.notes?.length) return
+  const voix = Map.groupBy(entretien.participations, p => p.id)
+  const retrouver = proprietairePublie(avant.notes, entretien.notes)
+  for (const note of entretien.notes) {
+    for (const id of note.participationIds ?? []) {
+      if (voix.get(id)?.length === 1) continue
+      if (!voix.has(id) && retrouver(note.id)?.participationIds?.includes(id) && !avant.participations?.some(p => p.id === id)) continue
+      throw new ReferencesDefinitionsInvalidesError('Une note désigne un locuteur introuvable dans cet entretien. Vérifiez les locuteurs associés à la note avant de publier.')
+    }
+  }
+}
+
 export function verifierReferencesVariables(entretien: EntretienFichier, corpus: CorpusFichier, avant?: BaseReferences): void {
   verifierValeurs(entretien.meta?.valeursGen ?? {}, corpus, 'entretien', avant?.meta?.valeursGen)
   const retrouver = proprietairePublie(avant?.participations, entretien.participations)

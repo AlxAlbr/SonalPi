@@ -90,6 +90,7 @@ interface SessionInterne {
    *  `VerrouProvider`, jamais la variante concrète. */
   provider: VerrouProvider
   edition: 'cooperative' | 'native' | 'courte'
+  nouveauxUsagesIndependants?: boolean
   cheminVerrou: string
   etagServeur: string | null // ETag du FICHIER entretien côté serveur (garde de publication)
   contenuPublie: string | null
@@ -204,7 +205,7 @@ export class SessionsDEntretien {
 
   private fabriquerProvider(edition: boolean): VerrouProvider {
     return this.options.verrouNatif
-      ? new ProviderFilesLock(this.client, this.identite)
+      ? new ProviderFilesLock(this.client, this.identite, edition)
       : new ProviderPutConditionnel(this.client, () => edition ? { ...this.identite(), nature: 'edition' } : this.identite())
   }
 
@@ -415,7 +416,12 @@ export class SessionsDEntretien {
       if (reprise && (reprise.base.contenu !== contenu || reprise.base.etag !== etag)) {
         throw new Error('Une modification est arrivée pendant la reprise. Fermez puis rouvrez cet entretien.')
       }
-      if (!reprise) this.journal.ajouter(id, this.options.verrouNatif ? null : this.identite().sessionId, contenu, etag)
+      const prise = provider instanceof ProviderFilesLock ? provider.priseEdition(chemin) : undefined
+      session.nouveauxUsagesIndependants = session.edition === 'cooperative' || (!!prise?.versionAvant && prise.versionAvant !== etag)
+      if (!reprise) {
+        const sessionId = this.options.verrouNatif && !prise ? null : this.identite().sessionId
+        this.journal.ajouter(id, sessionId, contenu, etag, undefined, prise?.empreinte)
+      }
       session.contenuPublie = contenu
       this.ecrireLocalFichier(join(this.miroir.dirLocal, cheminFichier), contenu)
       this.miroir.noterEtagPublie(cheminFichier, etag)
@@ -509,11 +515,11 @@ export class SessionsDEntretien {
   /** Regarde si l'entretien ouvert a été modifié ailleurs, par exemple sur le site Nextcloud.
    *  Une simple requête sur la version suffit d'ordinaire ; le contenu n'est relu que si elle a changé.
    *  Une modification réelle est seulement notée : l'entretien ouvert n'est jamais remplacé sans choix de l'utilisateur. */
-  private async verifierVersionDistante(id: string, s: SessionInterne): Promise<void> {
+  private async verifierVersionDistante(id: string, s: SessionInterne, versionObservee?: string): Promise<void> {
     if (s.conflitDistant || !s.etagServeur || s.contenuPublie === null || s.envoiIncertain) return
     let etag: string | null
     try {
-      etag = (await this.client.informationFichier(CHEMIN_ENTRETIEN(id))).etag
+      etag = versionObservee ?? (await this.client.informationFichier(CHEMIN_ENTRETIEN(id))).etag
     } catch {
       return // serveur muet : la vérification reprendra au tic suivant
     }
@@ -527,9 +533,11 @@ export class SessionsDEntretien {
 
   /** Relit l'entretien sur le serveur. S'il porte toujours notre dernière publication, seule sa version a changé :
    *  on la retient et on renvoie vrai. Sinon il a été modifié ailleurs : on note le conflit et on renvoie faux. */
-  private async comparerVersionServeur(id: string, s: SessionInterne): Promise<boolean> {
+  private async comparerVersionServeur(id: string, s: SessionInterne, versionPrise?: string): Promise<boolean> {
     const source = await this.client.getTexteAvecEtag(CHEMIN_ENTRETIEN(id))
     if (source.etag && source.contenu === s.contenuPublie) {
+      // Une autre prise peut avoir remplacé la nôtre depuis la vérification du droit.
+      if (versionPrise && source.etag !== versionPrise) return false
       this.journal.noterBase(id, source.contenu, source.etag)
       this.miroir.noterEtagPublie(CHEMIN_ENTRETIEN(id), source.etag)
       s.etagServeur = source.etag
@@ -703,12 +711,15 @@ export class SessionsDEntretien {
     // À taille égale, Nextcloud peut conserver la même version pour deux écritures rapprochées.
     if (s.contenuPublie !== null && Buffer.byteLength(contenu) === Buffer.byteLength(s.contenuPublie)) contenu += '\n'
     const candidat: CandidatPublication = { contenu, revision }
+    const regles = new Set<string>()
     const correctionLocale = !!this.options.gardePublication && !providerCorpus && !s.correctionLocuteurs
-      && s.edition !== 'courte' && !s.envoiIncertain && !!s.contenuPublie && correctionLocaleWebDAV(s.contenuPublie, contenu, s.edition)
+      && s.edition !== 'courte' && !s.envoiIncertain && !!s.contenuPublie && etagWebDAVFort(s.etagServeur)
+      && correctionLocaleWebDAV(s.contenuPublie, contenu, s.nouveauxUsagesIndependants, regles)
     // Les corrections indépendantes revérifient ensemble le droit et le contenu du fichier.
     // Pour les autres, profiter du battement ou contrôler le droit en parallèle de la prise du catalogue.
-    const preuve = !correctionLocale && !apresBattement && this.options.gardePublication && s.provider instanceof ProviderPutConditionnel
-      ? s.provider.verifierDetention(s.cheminVerrou).catch(() => null) : true
+    const verifier = this.priseNativeIdentifiee(s) || (!apresBattement && this.options.gardePublication && s.provider instanceof ProviderPutConditionnel)
+    const preuve = !correctionLocale && verifier
+      ? this.verifierDroit(s).catch(() => null) : true
     const envoi = async (garantir: () => void) => {
       const confirme = await preuve
       if (confirme === null) throw new RefusAvantEnvoiWebDAV('Impossible de vérifier l’accès à l’entretien. Réessayez.')
@@ -725,10 +736,21 @@ export class SessionsDEntretien {
       return this.options.gardePublication.publier(contenu, base, envoi, cheminFichier, s.edition === 'courte' ? undefined : {
         cooperative: s.edition === 'cooperative',
         correctionLocale,
+        usages: correctionLocale && regles.size ? { regles: [...regles], etag: s.etagServeur! } : undefined,
         revalider: () => this.revaliderEdition(id, s, base),
       })
     }
     return envoi(() => {})
+  }
+
+  private priseNativeIdentifiee(s: SessionInterne): boolean {
+    return s.provider instanceof ProviderFilesLock && !!s.provider.priseEdition(s.cheminVerrou)
+  }
+
+  private async verifierDroit(s: SessionInterne) {
+    if (s.provider instanceof ProviderPutConditionnel) return s.provider.verifierDetention(s.cheminVerrou)
+    if (s.provider instanceof ProviderFilesLock) return await s.provider.verifierDetention(s.cheminVerrou) ?? false
+    return false
   }
 
   /** Une saisie plus récente peut attendre son tour, mais le droit et la base doivent toujours être les mêmes. */
@@ -736,18 +758,13 @@ export class SessionsDEntretien {
     if (this.sessions.get(id) !== s || s.degrade || s.conflitDistant || s.envoiIncertain || s.contenuPublie !== base || this.droitExpire(s)) {
       throw new Error('L’édition a changé pendant l’attente. Vérifiez votre travail avant de publier.')
     }
-    let detenu: boolean
-    if (s.provider instanceof ProviderPutConditionnel) detenu = await s.provider.verifierDetention(s.cheminVerrou)
-    else {
-      const verrou = await this.client.etatVerrouNatif(s.cheminVerrou)
-      if (verrou?.verrouille && !verrou.owner) throw new Error('Impossible de vérifier l’accès à l’entretien. Réessayez.')
-      detenu = !!verrou?.verrouille && verrou.owner === this.identite().userId
-    }
-    if (!detenu) {
+    const preuve = await this.verifierDroit(s)
+    if (!preuve) {
       await this.degraderInterne(id, true)
       throw new Error('Le droit de modifier cet entretien a changé. Rouvrez l’entretien.')
     }
-    if (!await this.comparerVersionServeur(id, s) || !etagWebDAVFort(s.etagServeur)) {
+    const versionPrise = preuve === true ? undefined : preuve.etagFichier
+    if (!await this.comparerVersionServeur(id, s, versionPrise) || !etagWebDAVFort(s.etagServeur)) {
       throw new Error('L’entretien a changé en ligne. Vérifiez les deux versions avant de publier.')
     }
     return s.etagServeur
@@ -783,7 +800,7 @@ export class SessionsDEntretien {
         const memeContenu = await this.comparerVersionServeur(id, s).catch(() => false)
         // Sans réservation commune, la reprise sur un autre poste a pu changer la version seule.
         // La prochaine publication devra vérifier de nouveau les droits et le catalogue.
-        if (memeContenu && tentative === 'independante') {
+        if (memeContenu && (tentative === 'independante' || this.priseNativeIdentifiee(s))) {
           return { ok: false, raison: 'La version en ligne a changé. Votre travail est conservé sur ce poste. Réessayez de publier.' }
         }
         if (memeContenu && tentative === 'protegee') return this.publierContenu(id, s, candidat, garantir, 'nouvelle-version')
@@ -1077,6 +1094,7 @@ export class SessionsDEntretien {
       await this.serialiser(id, async () => {
         const s = this.sessions.get(id)
         if (!s || s.degrade) return
+        let versionNative: string | undefined
         try {
           const debut = this.maintenant()
           // Après une longue veille, ne pas renouveler une réservation qui a pu être reprise.
@@ -1089,6 +1107,7 @@ export class SessionsDEntretien {
             await this.degraderInterne(id, true)
             return
           }
+          if (s.edition === 'native') versionNative = b.etag
           this.prolonger(s, debut, b.dureeGarantieMs)
           if (this.maintenant() < debut || this.maintenant() >= s.droitValideJusqua) {
             await this.degraderInterne(id)
@@ -1100,7 +1119,7 @@ export class SessionsDEntretien {
           }
           return
         }
-        await this.verifierVersionDistante(id, s)
+        await this.verifierVersionDistante(id, s, versionNative)
         if (
           s.revision > s.revisionPubliee &&
           s.dernierPubli !== null &&
@@ -1250,16 +1269,19 @@ export class SessionsDEntretien {
     verrou: ContenuVerrou
   }[]> {
     const out: { cheminVerrou: string; id: string; verrou: ContenuVerrou }[] = []
-    for (const [id, acquiredAt] of Object.entries(this.journal.lire())) {
-      if (typeof acquiredAt !== 'string') continue
+    for (const [id, trace] of Object.entries(this.journal.lire())) {
+      if (typeof trace !== 'string' && !trace.priseNative) continue
+      const acquiredAt = typeof trace === 'string' ? trace : trace.date
+      const prise = typeof trace === 'string' ? undefined : trace.priseNative
       const cheminFichier = CHEMIN_ENTRETIEN(id)
       let etat = null
       try {
-        etat = await this.client.etatVerrouNatif(cheminFichier)
+        etat = await this.client.etatVerrouNatif(cheminFichier, !!prise)
       } catch {
         continue // réseau : retenter au prochain passage
       }
-      if (!etat || !etat.verrouille) {
+      if (prise && etat?.verrouille && !etat.empreintePrise) continue
+      if (!etat?.verrouille || (prise && prise !== etat.empreintePrise)) {
         // La dernière publication peut être arrivée avant une nouvelle saisie locale.
         const source = await this.client.getTexteAvecEtag(cheminFichier).catch(() => null)
         let local: string | undefined
@@ -1397,6 +1419,7 @@ export class SessionsDEntretien {
     }
     const trace = this.journal.lire()[id]
     const edition = trace && typeof trace !== 'string' ? trace : null
+    if (!trace || (this.options.verrouNatif && edition && !edition.priseNative)) return { ok: false, raison: 'divergence' }
     if (edition?.repriseEnCours) return { ok: false, raison: 'Rouvrez le corpus pour vérifier la reprise interrompue.' }
     const base = await this.client.getTexteAvecEtag(cheminFichier)
     const etagActuel = base.etag
@@ -1412,7 +1435,10 @@ export class SessionsDEntretien {
     if (contenu !== base.contenu && Buffer.byteLength(contenu) === Buffer.byteLength(base.contenu)) contenu += '\n'
     try {
       const envoi = async (garantir: () => void) => {
-        if (edition && !this.options.verrouNatif) {
+        if (edition?.priseNative) {
+          const version = await this.versionPriseInterrompue(cheminVerrou, edition.priseNative)
+          if (version !== etagActuel) throw new RefusAvantEnvoiWebDAV('La réservation a changé. Votre copie reste sur ce poste.')
+        } else if (edition && !this.options.verrouNatif) {
           try { await this.renouvelerOrphelin(cheminVerrou, edition.sessionId) }
           catch { throw new RefusAvantEnvoiWebDAV('Impossible de confirmer la réservation. Votre copie reste sur ce poste.') }
         }
@@ -1436,18 +1462,29 @@ export class SessionsDEntretien {
     return { ok: true }
   }
 
+  private async versionPriseInterrompue(chemin: string, empreinte: string): Promise<string> {
+    const etat = await this.client.etatVerrouNatif(chemin, true).catch(() => null)
+    if (!etat?.verrouille || etat.owner !== this.identite().userId || etat.empreintePrise !== empreinte || !etagWebDAVFort(etat.etagFichier)) {
+      throw new RefusAvantEnvoiWebDAV('La réservation a changé. Votre copie reste sur ce poste.')
+    }
+    return etat.etagFichier
+  }
+
   /** Libération d'un verrou orphelin, selon la variante du chemin : UNLOCK
    *  natif (A) ou réécriture « libre » conditionnelle du fichier annexe (B). Purge ensuite le
    *  journal local si l'id y figure (variante A).
    */
   private async libererVerrouOrphelin(cheminVerrou: string): Promise<void> {
     if (this.options.verrouNatif) {
-      try {
-        await this.client.deverrouiller(cheminVerrou)
-      } catch (e) {
-        if (!(e instanceof ErreurHttp && (e.statut === 412 || e.statut === 404))) throw e
-      }
       const id = idDe(cheminVerrou)
+      const trace = id && this.journal.lire()[id]
+      if (!trace || (typeof trace !== 'string' && !trace.priseNative)) throw new Error('Cette édition n’est plus disponible.')
+      const version = typeof trace === 'string' ? undefined : await this.versionPriseInterrompue(cheminVerrou, trace.priseNative!)
+      try {
+        await this.client.deverrouiller(cheminVerrou, version)
+      } catch (e) {
+        if (version || !(e instanceof ErreurHttp && (e.statut === 412 || e.statut === 404))) throw e
+      }
       if (id) this.journal.retirer(id)
       return
     }

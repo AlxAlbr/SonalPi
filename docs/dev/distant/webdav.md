@@ -25,9 +25,10 @@ par entretien. Si un envoi a une réponse incertaine, la relecture compare le
 contenu avant de conclure ; un conflit ou une perte de droit conserve une copie
 locale et suspend l’édition. `JournalSessionsWebDAV` et les copies de divergence
 restent locaux sous `sessions/`, pas dans les données partagées. Le journal
-`.verrous-natifs.json` conserve une date en mode natif. En mode coopératif
-il associe aussi la destination, la session, l’ETag et l’empreinte de la base
-à l’entretien. Un journal illisible suspend le tirage. Au démarrage, le tirage
+`.verrous-natifs.json` associe la date, la destination, la session, l’ETag et
+l’empreinte de la base à l’entretien. Pour une prise native identifiable, il
+conserve aussi l’empreinte du jeton, jamais le jeton lui-même. Les anciennes
+traces natives et les prises sans identifiant conservent la date seule. Un journal illisible suspend le tirage. Au démarrage, le tirage
 exclut les copies journalisées ; hors opération en attente, une copie privée
 de sa réservation est comparée et, si nécessaire, isolée durablement avant de
 réinstaller l’image en ligne. L’échec de la copie conserve la protection locale.
@@ -74,18 +75,67 @@ remplacement de la réservation et relit sa propre signature avec un ETag distin
 modifiable. Une tentative interrompue ne rend jamais l’ancien miroir publiable.
 Une suppression bloquée reste à redemander séparément.
 
+### Réservations d’édition natives
+
+`files_lock` autorise le même compte à renouveler sa prise depuis plusieurs postes.
+Une prise encore active reste donc bloquante, même pour ce compte. SonalPi ne
+force pas son expiration. À l’ouverture, relever l’ETag du fichier libre, poser
+le verrou sous cette condition puis lire la version réservée. Si le serveur
+identifie la prise et que la version forte a changé, les nouveaux usages
+ci-dessous peuvent être publiés sans réserver le catalogue. Aucun envoi de
+contenu n’est nécessaire pour provoquer ce changement de version.
+
+Comparer l’empreinte de `nc:lock-token` renvoyée par `LOCK` à celle de la
+réservation courante, pas seulement au nom du compte. Vérifier également la
+version observée avec cette prise : elle conditionne le renouvellement et la
+libération, et doit correspondre à la base relue avant un envoi indépendant.
+Une nouvelle prise du même compte ne doit pas être rendue par l’ancien poste,
+même après un arrêt brutal. Le battement n’est pas une preuve de nouvelle prise.
+
+### Publication des entretiens
+
 **Corrections indépendantes.** [Comparer toute la révision](../../../src/main/distant/correctionLocaleWebDAV.ts)
-à la base confirmée, jamais au seul geste annoncé. En édition ordinaire : corps
-d’une note sans participation, texte d’un commentaire existant, temps d’une ancre,
-brouillon d’anonymisation, ajout à la fin du dernier texte. Seules certaines
-initialisations vides de l’éditeur sont admises. Les décisions liées à des règles
-peuvent rester dans l’entretien si le lien, le choix, l’état et le passage couvert
-restent identiques. Un ajout en fin de texte est exclu si une plage liée dépasse
-l’ancienne fin. Le [codage thématique](../traiter/thematiques/fournisseurs.md)
-peut aussi emprunter ce parcours, y compris pour un premier usage en coopératif.
-En natif, exiger un usage déjà publié du thème dans la base de cet entretien.
-Un déplacement de transcription ou un autre écart non reconnu maintient la
-réservation du catalogue.
+à la base confirmée, jamais au seul geste annoncé. En édition ordinaire : modification,
+réordonnancement ou suppression des [notes](../traiter/notes/entretien.md), y compris
+leurs liens aux voix locales, texte d’un commentaire existant, temps d’une ancre,
+brouillon d’anonymisation et correction du texte dans les paragraphes existants.
+Seules certaines initialisations vides de l’éditeur sont admises.
+
+**Transcription.** Le [remappage de l’éditeur](../../../src/renderer/editor/remap.ts)
+reste responsable des positions. Le [contrôle avant publication](../../../src/main/distant/deplacementsTranscriptionWebDAV.ts)
+compare les deux versions sans modifier le fichier à envoyer. Les paragraphes et leurs
+locuteurs doivent rester les mêmes. Les bornes des annotations, des ancres audio et
+des repères de recueil peuvent suivre la correction. Hors de la zone corrigée dans
+chaque paragraphe, leur décalage doit correspondre à celui du texte. Un repère
+peut devenir vide mais doit conserver son identifiant. Sa création, sa disparition
+ou un changement de structure gardent la réservation commune.
+
+Pour chaque décision liée à une règle, y compris une exception, comparer l’extrait
+exact aux anciennes et aux nouvelles positions : le retrait d’un alias en dépend.
+Une correction à l’intérieur de cet extrait reste protégée, même si sa longueur
+ne change pas. Les changements de choix ou d’état sont contrôlés séparément.
+
+**Pseudonymisation.** Les [décisions d’un entretien](../traiter/pseudonymisation/fournisseurs.md#occurrences-dans-un-entretien-ouvert)
+ne réservent pas le catalogue, y compris le premier rattachement à une règle
+existante, à un alias ou à une variante dans les modes éligibles ci-dessous.
+Si la publication peut ajouter une cible à un retrait ou à un renommage, elle
+[annonce ses règles](../../../src/main/distant/usagesReglesWebDAV.ts) avant de
+vérifier la réservation du catalogue et les définitions. Les auteurs ne se
+réservent pas la règle entre eux. La création d’une règle commune reste une
+commande du catalogue ; elle ne traite pas les autres transcriptions.
+
+**Usages de définitions.** Le [codage thématique](../traiter/thematiques/fournisseurs.md)
+peut aussi emprunter ce parcours. En coopératif et en natif avec prise identifiable
+et changement de version, cela inclut le premier usage d’un thème, la création
+d’une note, son changement de catégorie et les valeurs des variables d’entretien
+ou de locuteur. Les participations doivent garder leur identité et leurs autres champs.
+Sans cette garantie, ces nouveaux usages réservent le catalogue ; le retrait ou
+la réutilisation d’un thème déjà publié dans cet entretien restent indépendants.
+Les [corrections de locuteurs](../traiter/locuteurs/fournisseurs.md) affichent les notes
+mais ne les copient pas. La reprise d’informations contrôle les valeurs à transférer,
+sans réserver l’entretien source pour le lire. Tout changement de rôle, d’identité,
+le transfert d’une décision déjà liée vers une autre règle ou un écart non reconnu
+conserve la réservation commune.
 
 La session lit `corpus.crp` sans le réserver, vérifie l’appartenance et les
 références, contrôle la réservation de l’entretien, puis compare les octets du
@@ -98,6 +148,26 @@ La file locale et le compteur de révisions ne changent pas. Vérifier la dispon
 du journal juste avant de l’écrire : une transaction locale peut avoir démarré
 pendant les lectures. Une [reprise coopérative](../../../test/webdav/repriseEdition.test.ts)
 confirmée invalide l’ancien envoi même si le second poste ferme sans saisir.
+
+**Coordination avec les retraits de règles.** Un envoi qui ajoute une cible crée
+`verrous/usage-regle-<UUID>.json` sous `If-None-Match: *` : identifiant d’entretien,
+règles concernées et ETag initial, sans transcription ni pseudonyme. Ce fichier
+n’est pas une réservation `.lock.json`. Le retrait prend `corpus.lock.json` en
+précisant `regleProtegee`, puis vérifie les annonces avant l’inventaire décisif.
+La valeur `null` identifie une commande sans retrait ; en l’absence du champ,
+seules les opérations connues sans retrait sont admises. L’annonce précède la
+lecture du droit corpus : soit le retrait voit l’envoi, soit l’auteur voit le
+retrait ou ses effets. Les protections publiées dans le catalogue restent nécessaires
+lorsque l’opération rend ce droit entre deux étapes.
+
+L’auteur efface uniquement sa version de l’annonce après un résultat certain.
+Une réponse perdue ne permet pas de rejouer l’envoi ni d’effacer l’annonce sur
+la seule foi du temps écoulé. Une opération ultérieure peut l’écarter quand
+une lecture directe confirme une version forte différente de celle de l’envoi.
+Sinon, l’opération sur la règle reste suspendue. Cela suppose un dossier `verrous`
+commun et lisible, une liste complète et à jour et des postes qui vérifient tous les
+annonces avant un retrait. Mettre à jour tous les postes avant utilisation : un
+ancien client ne connaît pas cette vérification.
 Au réveil, le poste expiré protège sa copie. S’il ignore encore le résultat
 d’un envoi indépendant et détient toujours le droit, il ne le restitue pas
 avant d’avoir reconnu le résultat. Une reprise explicite reste possible sur un

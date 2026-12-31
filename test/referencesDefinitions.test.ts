@@ -4,6 +4,7 @@ import { verifierReferencesDefinitions } from '../src/main/gitlab/referencesDefi
 import {
   ReferencesDefinitionsInvalidesError,
   verifierCategoriesNotes,
+  verifierParticipationsNotes,
   verifierPseudoMemorise,
   verifierUsagesDefinitions,
   verifierReferencesVariables,
@@ -54,6 +55,19 @@ test('un thème retiré ne peut être transféré, dupliqué ou conservé avec u
   candidat.annotations.pop()
   avant.annotations.push({ ...ancien })
   expect(verifier).toThrow(/thème supprimé/)
+})
+
+test('un lien de note doit désigner une seule voix encore présente dans cet entretien', () => {
+  const { avant, candidat } = exemple()
+  const verifier = () => verifierParticipationsNotes(candidat, avant)
+  const voix = candidat.participations[1]
+  expect(candidat.notes![0].participationIds).toEqual([voix.id])
+  candidat.participations.push({ ...voix })
+  expect(verifier).toThrow(ReferencesDefinitionsInvalidesError)
+  candidat.participations = candidat.participations.filter(p => p.id !== voix.id)
+  expect(verifier).toThrow(ReferencesDefinitionsInvalidesError)
+  candidat.notes![0].participationIds = []
+  expect(verifier).not.toThrow()
 })
 
 test('la catégorie retirée ne suit pas une nouvelle note, même au même rang', () => {

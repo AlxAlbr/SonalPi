@@ -1,5 +1,7 @@
 import type { CorpusFichier, ParticipationLocuteur, Locuteur, Note } from '../format'
 import type { EntreeMatrice } from './requetes'
+import type { ReferenceParticipation } from '../locuteurs'
+import type { CommandeCorrectionLocuteurs, OperationNommageLocuteurs } from './contratsLocuteurs'
 
 export interface VueParticipationLocuteur extends Omit<ParticipationLocuteur, 'id' | 'couleur'> {
   entretienId: string
@@ -18,6 +20,43 @@ export interface InventaireIdentitesLocuteurs {
   participations: VueParticipationLocuteur[]
   notes: VueNoteParticipation[]
   indisponibles: { id: string; titre: string; raison: string }[]
+}
+
+/** Une copie de valeurs peut être demandée depuis le corpus ou au nommage d’une voix. */
+export function repriseVariablesLocuteurs(commande: CommandeCorrectionLocuteurs | OperationNommageLocuteurs) {
+  if (commande.type === 'reprendreInformations' && commande.choix.variables.length) {
+    return { source: commande.source, cible: commande.reference, choix: commande.choix }
+  }
+  if (commande.type === 'rapprocherAuNommage' && commande.demande.reprise?.variables.length) {
+    return { source: commande.demande.source, cible: commande.demande, choix: commande.demande.reprise }
+  }
+}
+
+type RepriseVariables = ReturnType<typeof repriseVariablesLocuteurs>
+const memeVoix = (p: VueParticipationLocuteur, r: ReferenceParticipation) =>
+  p.entretienId === r.entretienId && p.participationId === r.participationId
+
+/** Les notes sont seulement affichées. Pour une copie, contrôler les cellules choisies des deux voix.
+ *  Sans remplacement, une valeur déjà renseignée ne dépend plus de celle de la source. */
+function bilanWebDAV(inventaire: InventaireIdentitesLocuteurs, reprise?: RepriseVariables) {
+  const cible = reprise && inventaire.participations.find(p => memeVoix(p, reprise.cible))
+  const participations = inventaire.participations.map(p => {
+    const valeurs = reprise && cible && (p === cible || memeVoix(p, reprise.source))
+      ? reprise.choix.variables.filter(id => p === cible || reprise.choix.remplacer || !cible.valeursLoc[id])
+        .map(id => [id, p.valeursLoc[id]])
+      : []
+    return { ...p, valeursLoc: valeurs }
+  })
+  return JSON.stringify({ ...inventaire, notes: [], participations })
+}
+
+export function inventaireLocuteursConforme(inventaire: InventaireIdentitesLocuteurs, attendu: string, webdav = false, reprise?: RepriseVariables): boolean {
+  const identique = JSON.stringify(inventaire) === attendu
+  if (!webdav || identique) return identique
+  try {
+    const precedent: InventaireIdentitesLocuteurs = JSON.parse(attendu)
+    return Array.isArray(precedent.notes) && bilanWebDAV(precedent, reprise) === bilanWebDAV(inventaire, reprise)
+  } catch { return false }
 }
 
 /** Projette les identités et leurs données locales, sans transporter les transcriptions. */

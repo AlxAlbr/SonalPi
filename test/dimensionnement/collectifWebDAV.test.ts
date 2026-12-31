@@ -18,21 +18,42 @@ async function ensemble(actions: Promise<unknown>[]) {
   for (const resultat of resultats) if (resultat.status === 'rejected') throw resultat.reason
 }
 
-type Geste = 'note-liee' | 'independant' | 'recodage' | 'premier-usage'
+type Geste = 'note-liee' | 'participation' | 'role' | 'decalage' | 'occurrence' | 'variante' | 'independant' | 'recodage' | 'premier-usage'
 
 async function saisir(c: ContexteCorpusDistant, id: string, geste: Geste) {
   const ouverture = await c.ouvrirEntretienPourEdition(id)
   assert.ok(ouverture.ok && ouverture.acces === 'edition')
   await c.noterEntretienOuvert(id)
   const { formatVersion: _format, lastModified: _date, ...saisie } = structuredClone(ouverture.data)
-  if (geste === 'note-liee') saisie.notes![0].corps = `Note collective ${id}`
-  else if (geste === 'recodage' || geste === 'premier-usage') {
+  if (geste === 'role') saisie.participations[1].interviewer = true
+  else if (geste === 'variante') {
+    const choix = saisie.annotations.find(a => a.regle === 'ville' && a.etat === 'anonymise')
+    assert.ok(choix)
+    choix.pseudo = 'Ville B'
+  } else if (geste === 'occurrence') {
+    const exception = id === 'e001'
+    const choix = saisie.annotations.find(a => a.regle === 'ville' && (a.etat === 'exception') !== exception)
+    assert.ok(choix)
+    choix.etat = exception ? 'exception' : 'anonymise'
+  } else if (geste === 'note-liee' || geste === 'participation') {
+    assert.deepEqual(saisie.notes![0].participationIds, ['voix-1'])
+    saisie.notes![0].corps = `Note collective ${id}`
+    if (geste === 'participation') {
+      const valeurs = saisie.participations[1].valeursLoc
+      valeurs.equipe = valeurs.equipe === 'jour' ? 'nuit' : 'jour'
+    }
+  } else if (geste === 'recodage' || geste === 'premier-usage') {
     const code = geste === 'recodage' ? 'theme4' : 'theme30'
     assert.equal(saisie.annotations.some(a => a.type === 'codage' && a.code === code), geste === 'recodage')
     saisie.annotations.push({ id: `nouveau-${id}`, type: 'codage', code, from: 1, to: 6, auteur: 'Équipe' })
-  } else if (id === 'e001') {
+  } else if (id === 'e001' || geste === 'decalage') {
     const doc = saisie.corpsTexte as { content: { content: { text: string }[] }[] }
-    doc.content.at(-1)!.content.at(-1)!.text += ' Fin de la transcription.'
+    if (geste === 'decalage') {
+      const ajout = 'Introduction. '
+      doc.content[0].content[0].text = ajout + doc.content[0].content[0].text
+      for (const plage of saisie.annotations) { plage.from += ajout.length; plage.to += ajout.length }
+      for (const ancre of saisie.ancres) if (ancre.pos > 1) ancre.pos += ajout.length
+    } else doc.content.at(-1)!.content.at(-1)!.text += ' Fin de la transcription.'
   } else saisie.annotations.find(a => a.type === 'commentaire')!.texte = 'Préciser le contexte.'
   c.exigerEcritureEntretien(id)
   c.store.ecrireEntretien(id, saisie)
@@ -45,7 +66,7 @@ async function saisir(c: ContexteCorpusDistant, id: string, geste: Geste) {
 type Declencheur = 'sans-ouverture' | 'telechargement' | 'catalogue'
 
 async function simuler(nombre: number, profil: Profil, declencheur: Declencheur, geste: Geste) {
-  const independant = geste !== 'note-liee'
+  const independant = geste !== 'role'
   const avecOuverture = declencheur !== 'sans-ouverture'
   const { fichiers, manifeste } = corpusReference(nombre)
   const serveur = new ServeurCollectif(profil, fichiers)
@@ -140,9 +161,10 @@ async function simuler(nombre: number, profil: Profil, declencheur: Declencheur,
         if (independant) {
           const publication = mesures[`${poste}-publication`]
           assert.equal(publication.ecrituresDroits, 0)
+          assert.equal(publication.annonces, geste === 'variante' ? 1 : 0)
           assert.equal(publication.lecturesCatalogue, 1)
           assert.equal(publication.lectures, 1)
-        }
+        } else assert.ok(mesures[`${poste}-publication`].ecrituresDroits > 0)
         assert.ok(mesures[`${poste}-renouvellement`].ecrituresDroits > 0)
         const etat = contexte.sessions.etat(id)
         assert.ok(etat.etat === 'a-nous' && etat.sale === differes.has(poste))
@@ -214,14 +236,19 @@ const scenarios: [string, number, Profil, Declencheur][] = [
   ['limite-temoin', 120, limite, 'sans-ouverture'], ['limite', 120, limite, 'telechargement'],
   ['limite-429', 120, { ...limite, surcharge: 429 }, 'telechargement'],
   ['limite', 200, limite, 'telechargement'], ['limite-503', 200, { ...limite, surcharge: 503 }, 'telechargement'],
+  ['participation', 120, ordinaire, 'telechargement'], ['role', 120, ordinaire, 'telechargement'],
   ['independant', 120, ordinaire, 'telechargement'], ['independant', 200, limite, 'telechargement'],
+  ['decalage', 120, ordinaire, 'telechargement'], ['decalage', 200, limite, 'telechargement'],
+  ['occurrence', 120, ordinaire, 'telechargement'], ['occurrence', 200, limite, 'telechargement'],
+  ['variante', 120, ordinaire, 'telechargement'], ['variante', 200, limite, 'telechargement'],
   ['recodage', 120, ordinaire, 'telechargement'], ['recodage', 200, limite, 'telechargement'],
   ['premier-usage', 120, ordinaire, 'telechargement'], ['premier-usage', 200, limite, 'telechargement'],
 ]
 
 test.runIf(import.meta.env.MODE === 'dimensionnement-collectif').each(scenarios)(
   'travail collectif WebDAV : %s sur %i entretiens', { timeout: 120_000 }, async (cas, nombre, profil, ouverture) => {
-    const geste = cas === 'independant' || cas === 'recodage' || cas === 'premier-usage' ? cas : 'note-liee'
+    const geste = cas === 'role' || cas === 'participation' || cas === 'decalage' || cas === 'occurrence' || cas === 'variante' || cas === 'independant'
+      || cas === 'recodage' || cas === 'premier-usage' ? cas : 'note-liee'
     const rapport = await simuler(nombre, profil, ouverture, geste)
     assert.deepEqual(rapport.differes, {}, 'Les deux publications doivent aboutir sans deuxième clic.')
     const sortie = 'test-results/dimensionnement'

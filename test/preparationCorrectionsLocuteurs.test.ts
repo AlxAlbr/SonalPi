@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { preparerCorrectionLocuteurs } from '../src/main/preparationCorrectionsLocuteurs'
+import { preparerCorrectionLocuteurs, preparerNommageLocuteurs } from '../src/main/preparationCorrectionsLocuteurs'
 import type { CommandeCorrectionLocuteurs } from '../src/shared/corpus/contratsLocuteurs'
 import { fixtureLocuteursDistants } from './fixtures/locuteursDistants'
 
@@ -13,6 +13,40 @@ test('renommage : sources complètes, données conservées et aucun changement a
     participations: [{ ...e.avant.participations[0], nom: 'Alice renommée' }] })
   expect(plan.corpusApres.membership.C).toEqual(b.corpus.membership.C)
   expect(JSON.stringify(b)).toBe(avant); expect(b.sources()).toEqual(sources)
+})
+
+test('seul le mode WebDAV permet de changer les notes sans périmer le bilan des locuteurs', () => {
+  const b = fixtureLocuteursDistants()
+  const commande = { type: 'renommerGlobal' as const, locuteurId: 'a', nom: 'Après', attendu: b.attendu() }
+  const preparer = (webdav?: boolean) => preparerCorrectionLocuteurs(JSON.stringify(b.corpus), b.sources(), commande, { webdav })
+  const note = b.entretiens[0].data.notes![0]
+  note.corps = 'Texte mis à jour'
+  expect(() => preparer()).toThrow('ont changé')
+  expect(preparer(true).entretiens[0].apres.notes).toEqual([note])
+  note.participationIds = []
+  expect(preparer(true).entretiens[0].apres.notes).toEqual([note])
+  b.entretiens[0].data.participations[0].nom = 'Autre nom'
+  expect(() => preparer(true)).toThrow('ont changé')
+})
+
+test.each(['source', 'cible', 'tiers'] as const)('rapprochement au nommage : variable choisie modifiée sur la voix %s', cas => {
+  const b = fixtureLocuteursDistants()
+  b.corpus.variables.equipe = { id: 'equipe', lib: 'Équipe', portee: 'participation', priv: false, ordre: 1, vExport: 1,
+    modalites: [{ id: 'jour', lib: 'Jour', mExport: 1 }, { id: 'nuit', lib: 'Nuit', mExport: 2 }] }
+  b.entretiens[2].data.participations[0].valeursLoc.equipe = 'jour'
+  const demande = { entretienId: 'A', participationId: 'local', source: { entretienId: 'C', participationId: 'local' },
+    attendu: b.attendu(), reprise: { variables: ['equipe'], remplacer: true } }
+  const i = cas === 'source' ? 2 : cas === 'cible' ? 0 : 1
+  b.entretiens[i].data.participations[0].valeursLoc.equipe = 'nuit'
+  const preparer = (webdav: boolean) => preparerNommageLocuteurs(JSON.stringify(b.corpus), b.sources(),
+    { type: 'rapprocherAuNommage', demande }, { webdav })
+  expect(() => preparer(false)).toThrow('ont changé')
+  if (cas !== 'tiers') expect(() => preparer(true)).toThrow('ont changé')
+  else {
+    const plan = preparer(true)
+    expect(plan.entretiens.find(e => e.id === 'A')!.apres.participations[0].valeursLoc.equipe).toBe('jour')
+    expect(plan.entretiens.find(e => e.id === 'B')!.apres.participations[0].valeursLoc.equipe).toBe('nuit')
+  }
 })
 
 test('réunion : redirection des cas et refus de tiers, choix explicite des noms conservés', () => {

@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
+import { SessionsDEntretien } from '../../src/main/distant/sessions'
+import { MiroirWebDAV } from '../../src/main/distant/miroirWebDAV'
 import { ClientWebDAV, type ImplementationFetch } from '../../src/main/webdav/client'
 import { ProviderFilesLock } from '../../src/main/verrous/providerFilesLock'
 import { ProviderPutConditionnel } from '../../src/main/verrous/providerPutConditionnel'
@@ -66,6 +68,73 @@ for (const port of [8080, 8081]) {
         }
         expect(JSON.parse(await b.origin.getTexte('corpus.crp')).reglesAnon.personne.pseudos).toEqual(['Rebecca'])
       } finally { await rendre(); await b.nettoyer() }
+    })
+    test.each([
+      ['réactivation de la variante conservée', 'retrait'], ['réactivation de la variante conservée', 'décision'],
+      ['premier choix de la variante retirée', 'retrait'], ['premier choix de la variante retirée', 'décision'],
+    ] as const)('%s, %s en attente', { timeout: 120_000 }, async (cas, premier) => {
+      const incompatible = cas === 'premier choix de la variante retirée'
+      const b = await banc(), dir = join(b.dir, 'olivier'), chemin = 'entretiens/e3.json'
+      const identite = { userId: 'olivier', machineId: 'tiers', sessionId: randomUUID() }
+      const gardePublication = new GardePublicationWebDAV(b.tiers, () => identite, dir)
+      const sessions = new SessionsDEntretien(b.tiers, new MiroirWebDAV(b.tiers, dir), () => identite, undefined, undefined,
+        { gardePublication, verrouNatif: port === 8080 })
+      try {
+        expect(await sessions.ouvrir('e3')).toMatchObject({ etat: 'a-nous' })
+        const candidat = structuredClone(b.f.sources[2].data)
+        const decision = candidat.annotations.find(a => a.id === 'a2')!
+        expect(decision).toMatchObject({ pseudo: 'Rebecca', etat: 'exception' })
+        if (incompatible) decision.pseudo = 'Claire'
+        else decision.etat = 'anonymise'
+        writeFileSync(join(dir, chemin), JSON.stringify(candidat))
+        sessions.noterSale('e3')
+        const arrivee = Promise.withResolvers<void>(), suite = Promise.withResolvers<void>()
+        const envoyer = b.tiers.putTexte.bind(b.tiers), publier = b.client.putTexte.bind(b.client)
+        const envois = vi.spyOn(b.tiers, 'putTexte').mockImplementation(async (...args) => {
+          if (premier === 'décision' && args[0] === chemin) { arrivee.resolve(); await suite.promise }
+          return envoyer(...args)
+        })
+        vi.spyOn(b.client, 'putTexte').mockImplementation(async (...args) => {
+          const suspendre = premier === 'retrait' && args[0] === 'corpus.crp' && JSON.parse(args[1]).retraitVarianteAnon
+          if (suspendre && incompatible) { arrivee.resolve(); await suite.promise }
+          const retour = await publier(...args)
+          if (suspendre && !incompatible) { arrivee.resolve(); await suite.promise }
+          return retour
+        })
+        const retirer = async () => {
+          expect(await b.service.appliquer(b.preparation.token, true)).toMatchObject({ statut: 'termine', annotations: 6 })
+        }
+        const reactiver = async () => { expect(await sessions.publier('e3')).toEqual({ ok: true }) }
+        const [debut, fin] = premier === 'retrait' ? [retirer, reactiver] : [reactiver, retirer]
+        const attente = debut()
+        try {
+          await Promise.race([arrivee.promise, attente.then(() => { throw new Error('Premier envoi non observé.') })])
+          if (!incompatible) await fin()
+          else if (premier === 'décision') {
+            await expect(fin()).rejects.toThrow(/en train d’utiliser cette règle/)
+            expect(b.puts).toEqual([])
+          } else {
+            await expect(fin()).rejects.toThrow(/modification du corpus/)
+            expect(sessions.etat('e3')).toMatchObject({ sale: true })
+          }
+        } finally { suite.resolve(); await attente }
+        const refus = incompatible && premier === 'retrait'
+        if (refus) await expect(sessions.publier('e3')).rejects.toThrow(/plus déclaré/)
+        expect(envois.mock.calls.map(([nom]) => nom).filter(nom => !nom.startsWith('verrous/usage-regle-'))).toEqual(refus ? [] : [chemin])
+        expect((await b.origin.propfind('verrous')).filter(f => f.chemin.startsWith('usage-regle-'))).toEqual([])
+        expect(JSON.parse(await b.origin.getTexte(chemin))).toEqual(refus ? b.f.sources[2].data : candidat)
+        expect(JSON.parse(await b.origin.getTexte('corpus.crp')).reglesAnon.personne.pseudos).toEqual(incompatible && !refus ? ['Claire', 'Rebecca'] : ['Rebecca'])
+        if (refus) {
+          decision.pseudo = 'Rebecca'
+          writeFileSync(join(dir, chemin), JSON.stringify(candidat))
+          sessions.noterSale('e3')
+          expect(await sessions.publier('e3')).toEqual({ ok: true })
+        }
+      } finally {
+        vi.restoreAllMocks()
+        await sessions.fermerToutes()
+        await b.nettoyer()
+      }
     })
     test('cible tenue, exception ancienne refusée ; modification indépendante restante permise et reprise neuve', { timeout: 120_000 }, async () => {
       const b = await banc(), rendre = await b.tenir('e2')

@@ -494,9 +494,9 @@ export class ContexteCorpusDistant {
     return this.transactions.executer(mutation)
   }
 
-  async executerSuppressionDefinitions<T>(mutation: () => T): Promise<T> {
+  async executerSuppressionDefinitions<T>(mutation: () => T, regle?: string): Promise<T> {
     if (this.termine) throw new Error('Le contexte distant est fermé.')
-    return this.transactions.executerSuppressionDefinitions(mutation)
+    return this.transactions.executerSuppressionDefinitions(mutation, regle)
   }
 
   async ajouterVarianteAnon(demande: DemandeAjoutVarianteAnon) {

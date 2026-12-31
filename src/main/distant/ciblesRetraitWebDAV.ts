@@ -2,6 +2,7 @@ import type { BlocageRetraitAnon } from '../../shared/corpus/lotAnon'
 import type { InstantaneAnonWebDAV } from './inventaireAnonWebDAV'
 import type { SourceBilanWebDAV } from './bilanAnonWebDAV'
 import { messageRefusOperation } from './messagesVerrou'
+import { verifierUsagesEnCours } from './usagesReglesWebDAV'
 import type { CorpusFichier } from '../../shared/format'
 import { ProviderFilesLock } from '../verrous/providerFilesLock'
 import { ProviderPutConditionnel } from '../verrous/providerPutConditionnel'
@@ -23,13 +24,13 @@ export class RefusRetraitWebDAV extends Error {
 export class ReservationsRegleWebDAV {
   private readonly enAttente = new Map<string, DroitRetrait>()
   private readonly retenus = new Map<string, DroitRetrait>()
-  private application = false
+  private regleEnCours?: string
   private corpus?: DroitRetrait
   private liberationIncertaine = false
 
   constructor(private readonly deps: {
     client: ClientWebDAV; utilisateur: () => string; verrouEntretien: (id: string) => DroitRetrait
-    verrouCorpus: () => DroitRetrait; machineId?: () => string
+    verrouCorpus: (regle?: string) => DroitRetrait; machineId?: () => string
     sessionsLocales: () => string[]; maintenant?: () => number
   }, private readonly envoiEnCours: () => boolean, private readonly catalogue: 'continu' | 'par-etape' = 'continu') {}
 
@@ -44,6 +45,8 @@ export class ReservationsRegleWebDAV {
   }
 
   async reserver(corpus: CorpusFichier, ids: string[]) {
+    if (!this.regleEnCours) throw new Error('La règle à modifier est inconnue.')
+    await verifierUsagesEnCours(this.deps.client, this.regleEnCours)
     const occupes = await this.verifier(corpus, ids, true)
     if (occupes.length) throw new RefusRetraitWebDAV('Des entretiens sont en cours de modification.', occupes)
   }
@@ -195,10 +198,10 @@ export class ReservationsRegleWebDAV {
     this.retenus.clear()
   }
 
-  commencer() { this.application = true; this.liberationIncertaine = false }
+  commencer(regle: string) { this.regleEnCours = regle; this.liberationIncertaine = false }
 
   async terminer(refus?: RefusRetraitWebDAV) {
-    this.application = false
+    this.regleEnCours = undefined
     const v = this.corpus
     this.corpus = undefined
     for (const cible of [...this.enAttente.values()].reverse()) await this.rendre(cible)
@@ -216,7 +219,7 @@ export class ReservationsRegleWebDAV {
     this.exigerSansSession(ids)
     const verrous: DroitRetrait[] = []
     try {
-      for (const demande of [this.deps.verrouCorpus(), ...ids.map((id) => this.deps.verrouEntretien(id))]) {
+      for (const demande of [this.deps.verrouCorpus(this.regleEnCours), ...ids.map((id) => this.deps.verrouEntretien(id))]) {
         this.exigerSansSession(ids)
         const existant = this.retenus.get(demande.chemin) ?? this.prendre(demande.chemin)
         const v = existant ?? demande
@@ -243,14 +246,14 @@ export class ReservationsRegleWebDAV {
       }
       await maintenir()
       // Pendant l’application, les droits sont relus juste avant l’envoi.
-      await garantir(!this.application)
+      await garantir(!this.regleEnCours)
       return await action(maintenir, garantir)
     } finally {
       const incertain = this.envoiEnCours()
       const corpus = verrous[0]
       for (const v of verrous.reverse()) {
         if (incertain) this.retenus.set(v.chemin, v)
-        else if (this.application && this.catalogue === 'continu' && v === corpus) { this.retenus.set(v.chemin, v); this.corpus = v }
+        else if (this.regleEnCours && this.catalogue === 'continu' && v === corpus) { this.retenus.set(v.chemin, v); this.corpus = v }
         else { this.retenus.delete(v.chemin); await this.rendre(v) }
       }
     }

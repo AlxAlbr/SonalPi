@@ -19,7 +19,7 @@ import {
   rmSync,
   statSync,
 } from 'node:fs'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 
@@ -160,6 +160,9 @@ export interface PlageDemandee {
 /** État du verrou NATIF d'un fichier (props files_lock) ;
  *  c'est la forme brute du serveur, le provider la traduit en `ContenuVerrou`. */
 export interface EtatVerrouNatif {
+  /** Identité de la prise, uniquement pour distinguer deux éditions du même compte. */
+  empreintePrise?: string
+  etagFichier?: string
   verrouille: boolean
   /** Identifiant Nextcloud du détenteur ('' si libre). */
   owner: string
@@ -320,7 +323,14 @@ export class ClientWebDAV {
       '',
     )
     const cible = [cheminRacine, dossierRelatif].filter(Boolean).join('/')
-    return analyserMultistatus(xml, verifierLecture, verifierReservations, heureServeur)
+    const reponses = analyserMultistatus(xml, verifierLecture, verifierReservations, heureServeur)
+    // Une liste tronquée pourrait masquer un envoi de pseudonymisation en cours.
+    if (dossierRelatif === 'verrous' && verifierLecture && (!/<\/(?:[\w.-]+:)?multistatus>\s*$/i.test(xml)
+      || reponses.length !== (xml.match(/<(?:[\w.-]+:)?response\b/gi) ?? []).length
+      || reponses.some(e => e.chemin !== cible && !e.chemin.startsWith(`${cible}/`)))) {
+      throw new Error('La liste des modifications en cours est incomplète. Réessayez dans un instant.')
+    }
+    return reponses
       .filter((e) => e.chemin === cible || e.chemin.startsWith(`${cible}/`))
       // La collection interrogée elle-même est exclue ;
       // seules ses entrées enfants reviennent, en chemins relatifs à la racine du corpus.
@@ -668,24 +678,25 @@ export class ClientWebDAV {
    * ─────────────────────────────────────────────────────────────────────────*/
 
   /** LOCK « user owned manual lock » (type 0). 423 → ErreurHttp typée. */
-  async verrouiller(chemin: string): Promise<void> {
+  async verrouiller(chemin: string, version?: string): Promise<string | null> {
     const corps = `<?xml version="1.0" encoding="utf-8"?>
 <d:lockinfo xmlns:d="DAV:">
   <d:lockscope><d:exclusive/></d:lockscope>
   <d:locktype><d:write/></d:locktype>
 </d:lockinfo>`
-    await this.requete('LOCK', chemin, {
-      entetes: { 'X-User-Lock': '1', Depth: '0', 'Content-Type': 'application/xml' },
+    return this.requete<string | null>('LOCK', chemin, {
+      entetes: { 'X-User-Lock': '1', Depth: '0', 'Content-Type': 'application/xml', ...(version && { 'If-Match': `"${version}"` }) },
       corps,
       statutsOk: [200],
+      traiter: async reponse => empreintePriseNative(await reponse.text()),
     })
   }
 
   /** UNLOCK du verrou de L'UTILISATEUR authentifié (pas besoin de token avec X-User-Lock,
    *  vérifié réel). Tolérant : 412 (pas verrouillé) est ok. */
-  async deverrouiller(chemin: string): Promise<void> {
+  async deverrouiller(chemin: string, version?: string): Promise<void> {
     await this.requete('UNLOCK', chemin, {
-      entetes: { 'X-User-Lock': '1' },
+      entetes: { 'X-User-Lock': '1', ...(version && { 'If-Match': `"${version}"` }) },
       statutsOk: [200, 204],
     })
   }
@@ -700,10 +711,16 @@ export class ClientWebDAV {
 
   /** État du verrou natif d'une ressource, observé par PROPFIND Depth:0 ;
    *  propriétés ns `http://nextcloud.org/ns`. null = libre/absent. */
-  async etatVerrouNatif(chemin: string): Promise<EtatVerrouNatif | null> {
+  async etatVerrouNatif(chemin: string, suivrePrise = false): Promise<EtatVerrouNatif | null> {
+    return (await this.observerVerrouNatif(chemin, suivrePrise)).etat
+  }
+
+  /** À l’ouverture, relever aussi la version du fichier libre avant de le réserver. */
+  async observerVerrouNatif(chemin: string, suivrePrise: boolean): Promise<{ etat: EtatVerrouNatif | null; version?: string }> {
     const corps = `<?xml version="1.0" encoding="utf-8"?>
 <d:propfind xmlns:d="DAV:" xmlns:nc="http://nextcloud.org/ns">
   <d:prop>
+    ${suivrePrise ? '<nc:lock-token/><d:getetag/>' : ''}
     <nc:lock/>
     <nc:lock-owner/>
     <nc:lock-owner-displayname/>
@@ -720,10 +737,20 @@ export class ClientWebDAV {
         traiter: (reponse) => reponse.text(),
       })
     } catch (e) {
-      if (e instanceof ErreurHttp && e.statut === 404) return null
+      if (e instanceof ErreurHttp && e.statut === 404) return { etat: null }
       throw e
     }
-    return analyserEtatVerrouNatif(xml)
+    const etat = analyserEtatVerrouNatif(xml)
+    if (!suivrePrise) return { etat }
+    const [fichier, autre] = analyserMultistatus(xml)
+    const cible = decodeURIComponent(new URL(this.url(chemin)).pathname).replace(/^\//, '')
+    if (!fichier || autre || fichier.chemin !== cible) throw new Error('Impossible de vérifier la réservation de cet entretien.')
+    const version = fichier.etag ?? undefined
+    if (etat) {
+      etat.empreintePrise = empreintePriseNative(xml) ?? undefined
+      etat.etagFichier = version
+    }
+    return { etat, version }
   }
 
   /** État verrou natif de TOUT UN DOSSIER (Depth:1) ;
@@ -914,6 +941,13 @@ export function analyserMultistatus(xml: string, verifierLecture = false, verifi
     })
   }
   return sorties
+}
+
+/** Ne conserver ni transmettre le jeton du serveur. Seule l’égalité de deux prises nous intéresse. */
+function empreintePriseNative(xml: string): string | null {
+  const valeurs = [...xml.matchAll(/<(?:[\w.-]+:)?lock-token(?:\s[^>]*)?>([^<]+)<\/(?:[\w.-]+:)?lock-token>/gi)]
+  const jeton = valeurs.length === 1 && valeurs[0][1].trim()
+  return jeton ? createHash('sha256').update(jeton).digest('hex') : null
 }
 
 /** Analyse l'état verrou natif d'un PROPFIND files_lock.

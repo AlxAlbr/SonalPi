@@ -8,6 +8,7 @@ import { etagWebDAVFort } from '../webdav/validation'
 import { JournalGardePublicationWebDAV, type EnvoiGardePublicationWebDAV } from './journalGardePublicationWebDAV'
 import { empreinteCorrespondance } from '../tablesCorrespondance'
 import { messageRefusDefinitions } from './messagesVerrou'
+import { annoncerUsages, type UsagesReglesWebDAV } from './usagesReglesWebDAV'
 
 export class RefusAvantEnvoiWebDAV extends Error {}
 
@@ -17,6 +18,7 @@ const droitsIncertains = new WeakSet<ProviderPutConditionnel>()
 interface EditionWebDAV {
   cooperative: boolean
   correctionLocale: boolean
+  usages?: UsagesReglesWebDAV
   revalider: () => Promise<string>
 }
 
@@ -135,12 +137,21 @@ export class GardePublicationWebDAV {
   private async publierSeul<T>(contenu: string, contenuAvant: string, envoi: (garantir: () => void) => Promise<T>, chemin: string, edition?: EditionWebDAV): Promise<T> {
     await this.reconcilier()
     if (edition?.correctionLocale) {
-      const source = await this.client.getTexteAvecEtag('corpus.crp')
-      if (!etagWebDAVFort(source.etag)) throw new Error('Impossible de vérifier le corpus. Aucun envoi effectué.')
-      verifierReferencesWebDAV({ chemin, contenu, contenuAvant, contenuCorpus: source.contenu, ajouts: {}, exigerMembre: true })
-      const etagAvant = await edition.revalider()
-      const editionSeule = { sessionEdition: this.identite().sessionId, etagAvant }
-      return this.envoyer({ version: 1, destination: this.destination, chemin, contenu, editionSeule }, envoi, () => {})
+      const annonce = edition.usages && await annoncerUsages(this.client, chemin, edition.usages)
+      let depart = false
+      try {
+        await annonce?.verifier()
+        const source = await this.client.getTexteAvecEtag('corpus.crp')
+        if (!etagWebDAVFort(source.etag)) throw new Error('Impossible de vérifier le corpus. Aucun envoi effectué.')
+        verifierReferencesWebDAV({ chemin, contenu, contenuAvant, contenuCorpus: source.contenu, ajouts: {}, edition: true })
+        const etagAvant = await edition.revalider()
+        if (edition.usages && edition.usages.etag !== etagAvant) throw new RefusAvantEnvoiWebDAV('L’entretien a changé. Vérifiez votre travail avant de publier.')
+        const editionSeule = { sessionEdition: this.identite().sessionId, etagAvant }
+        depart = true
+        return await this.envoyer({ version: 1, destination: this.destination, chemin, contenu, editionSeule }, envoi, () => {})
+      } finally {
+        if (annonce && (!depart || !this.journal.lire())) await annonce.terminer()
+      }
     }
     const sessionGarde = `garde-${randomUUID()}`
     const provider = this.provider(sessionGarde)
@@ -160,7 +171,7 @@ export class GardePublicationWebDAV {
     }
     const gardeEdition = edition?.cooperative && etagWebDAVFort(acquisition.etag)
       ? { sessionEdition: this.identite().sessionId, sessionGarde, etag: acquisition.etag } : undefined
-    const droitFrais = { debut, dureeGarantieMs: acquisition.dureeGarantieMs, gardeEdition }
+    const droitFrais = { debut, dureeGarantieMs: acquisition.dureeGarantieMs, gardeEdition, edition: !!edition }
     try {
       if (!premiere.ok && edition) await edition.revalider()
       return await this.publierSousVerrou(contenu, contenuAvant, envoi, provider, chemin, {}, droitFrais)
@@ -169,7 +180,7 @@ export class GardePublicationWebDAV {
   /** Réutilise uniquement le provider déjà acquis par une transaction main. */
   async publierSousVerrou<T>(contenu: string, contenuAvant: string, envoi: (garantir: () => void) => Promise<T>, provider: ProviderPutConditionnel,
     chemin: string, ajouts: AjoutsDefinitionsWebDAV = {},
-    droitFrais?: { debut: number; dureeGarantieMs: number; gardeEdition?: EnvoiGardePublicationWebDAV['gardeEdition'] }): Promise<T> {
+    droitFrais?: { debut: number; dureeGarantieMs: number; gardeEdition?: EnvoiGardePublicationWebDAV['gardeEdition']; edition: boolean }): Promise<T> {
     this.exigerDisponible()
     const debut = droitFrais?.debut ?? Date.now()
     const preuve = droitFrais ? { ok: true as const, dureeGarantieMs: droitFrais.dureeGarantieMs } : await provider.battre(cheminCorpus)
@@ -177,7 +188,7 @@ export class GardePublicationWebDAV {
     const source = await this.client.getTexteAvecEtag('corpus.crp')
     if (!etagWebDAVFort(source.etag)) throw new Error('Le serveur ne fournit pas d’ETag fort. Aucun PUT envoyé.')
     verifierReferencesWebDAV({
-      chemin, contenu, contenuAvant, contenuCorpus: source.contenu, ajouts,
+      chemin, contenu, contenuAvant, contenuCorpus: source.contenu, ajouts, edition: droitFrais?.edition,
     })
     const frais = await this.client.getTexteAvecEtag('corpus.crp')
     if (frais.etag !== source.etag || frais.contenu !== source.contenu) throw new Error('Les définitions ont changé. Aucun PUT envoyé.')

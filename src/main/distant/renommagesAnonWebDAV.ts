@@ -2,6 +2,7 @@ import { exigerAbsenceDissociationWebDAV } from '../../shared/corpus/barriereDis
 import { randomUUID } from 'node:crypto'
 import type { CorpusStore } from '../corpusStore'
 import { decoderCorpusAnon, lireInventaireAnonWebDAV, lireSourceAnonWebDAV, type ModeInventaire } from './inventaireAnonWebDAV'
+import { verifierUsagesEnCours } from './usagesReglesWebDAV'
 import { ErreurHttp, type ClientWebDAV } from '../webdav/client'
 import type { VerrouProvider } from '../verrous/types'
 import { FORMAT_VERSION, type CorpusFichier, type EntretienFichier } from '../../shared/format'
@@ -17,7 +18,7 @@ type Verrou = { provider: VerrouProvider; chemin: string; echeance?: number }
 interface Dependances {
   client: ClientWebDAV; store: CorpusStore; dirLocal: string
   sessionsLocales: () => string[]
-  verrouCorpus: () => Verrou; verrouEntretien: (id: string) => Verrou
+  verrouCorpus: (regle?: string) => Verrou; verrouEntretien: (id: string) => Verrou
   /** Identifiant de ce poste, pour dire si un verrou refusé vient de lui. */
   machineId?: () => string
   miroir: (chemin: string, contenu: string, etag: string) => void
@@ -36,7 +37,7 @@ export class RenommagesAnonWebDAV {
   private readonly retenus = new Map<string, Verrou>()
   /** Pendant une application, la réservation du corpus est gardée d'une étape à l'autre.
    *  La rendre puis la reprendre aussitôt échoue sur certains serveurs, qui montrent encore le verrou supprimé. */
-  private corpusGarde: { actif: boolean; verrou?: Verrou } = { actif: false }
+  private corpusGarde: { regle?: string; verrou?: Verrou } = {}
   private enCours = false
   private miroirIncomplet = false
   constructor(private readonly deps: Dependances) {
@@ -125,11 +126,12 @@ export class RenommagesAnonWebDAV {
     if (j?.envoi) throw new Error('La publication reste indéterminée. Aucun rejeu autorisé.')
     if (j && JSON.stringify(j.demande) !== JSON.stringify(preparation.demande)) throw new Error('La demande ne correspond pas au lot à reprendre.')
     if (!j && this.lireSuivi()) throw new Error('Un lot de renommage reste à reprendre. Relisez son suivi.')
-    this.enCours = true; this.corpusGarde = { actif: true }
+    this.enCours = true; this.corpusGarde = { regle: preparation.demande.regleId }
     let accordEnEcriture = false
     try {
       const mode = preparation.reprise ? 'reprise' : { cibles: new Set(preparation.cibles.map(c => c.id)) }
       await this.avecVerrous([], async (maintenir, garantir) => {
+        if (!j?.definitionConfirmee) await verifierUsagesEnCours(this.deps.client, preparation.demande.regleId)
         const frais = await this.lireInventaire(mode, maintenir)
         if (empreinteCorrespondance(frais.corpus) !== preparation.empreinteCorpus) throw new Error('Le corpus a changé depuis l’aperçu. Recalculez le renommage.')
         if (j) this.verifierRegle(j, frais.corpus)
@@ -280,7 +282,7 @@ export class RenommagesAnonWebDAV {
   }
   /** Rend la réservation du corpus gardée pendant l'application, sauf si un envoi reste à vérifier. */
   private async rendreCorpusGarde() {
-    const v = this.corpusGarde.verrou; this.corpusGarde = { actif: false }
+    const v = this.corpusGarde.verrou; this.corpusGarde = {}
     if (!v || this.journal.envoiEnCours()) return
     this.retenus.delete(v.chemin); await v.provider.liberer(v.chemin).catch(() => {})
   }
@@ -288,7 +290,7 @@ export class RenommagesAnonWebDAV {
     this.exigerSansSession(ids)
     const verrous: Verrou[] = []
     try {
-      for (const demande of [this.deps.verrouCorpus(), ...ids.map((id) => this.deps.verrouEntretien(id))]) {
+      for (const demande of [this.deps.verrouCorpus(this.corpusGarde.regle), ...ids.map((id) => this.deps.verrouEntretien(id))]) {
         this.exigerSansSession(ids)
         const existant = this.retenus.get(demande.chemin)
         const v = existant ?? demande
@@ -321,7 +323,7 @@ export class RenommagesAnonWebDAV {
       const corpus = verrous[0]
       for (const v of verrous.reverse()) {
         if (incertain) this.retenus.set(v.chemin, v)
-        else if (this.corpusGarde.actif && v === corpus) { this.retenus.set(v.chemin, v); this.corpusGarde.verrou = v }
+        else if (this.corpusGarde.regle && v === corpus) { this.retenus.set(v.chemin, v); this.corpusGarde.verrou = v }
         else {
           this.retenus.delete(v.chemin)
           await v.provider.liberer(v.chemin).catch(() => {})

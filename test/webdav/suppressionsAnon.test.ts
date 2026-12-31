@@ -65,7 +65,9 @@ function bilanAvecVersions() {
   b.pieges.avant = async (chemin, init) => { if (init.method === 'GET' && !chemin.startsWith('verrous/')) lectures.push(chemin) }
   const versions = () => Object.keys(b.corpus().membership).map(id => ({ chemin: `${id}.json`,
     dossier: false, lectureAutorisee: true, etag: b.serveur.etagDe(`entretiens/${id}.json`) ?? null }))
-  const liste = vi.spyOn(b.client, 'propfind').mockImplementation(async () => versions())
+  const consulter = b.client.propfind.bind(b.client)
+  const liste = vi.fn<typeof consulter>(async () => versions())
+  vi.spyOn(b.client, 'propfind').mockImplementation((...args) => args[0] === 'entretiens' ? liste(...args) : consulter(...args))
   return { ...b, lectures, liste, versions, preparer: () => b.service.preparer(demande) }
 }
 
