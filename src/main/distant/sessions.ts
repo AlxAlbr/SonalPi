@@ -1031,10 +1031,11 @@ export class SessionsDEntretien {
   async designerAudio(
     id: string,
     cheminAudio: string,
+    taille?: number,
   ): Promise<{ ok: boolean; raison?: string }> {
     const resultat = await this.modifierEntretienFerme(id, (data) => {
       data.meta ??= { valeursGen: {}, audioRef: null }
-      data.meta.audioDistant = referenceMediaDistant(cheminAudio)
+      data.meta.audioDistant = referenceMediaDistant(cheminAudio, 'webdav', taille)
     })
     return resultat.ok ? { ok: true } : resultat
   }

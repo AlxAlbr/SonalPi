@@ -4,7 +4,7 @@
  *  (préconditions, ETags, multistatus).
  */
 
-import { describe, expect, it, test } from 'vitest'
+import { describe, expect, it, test, vi } from 'vitest'
 import {
   mkdtempSync,
   existsSync,
@@ -508,6 +508,32 @@ describe('MiroirWebDAV — audios désignés', () => {
     const second = await miroir.tirer()
     expect(getsAudios).toBe(1) // inchangé
     expect(second.inaccessibles).toEqual([])
+  })
+
+  it('liste chaque dossier audio une fois par tirage et repère les changements au suivant', async () => {
+    const serveur = new ServeurWebDAVMemoire()
+    amorcerAvecDesignation(serveur)
+    serveur.creerDossierRelatif('autres')
+    serveur.poser('corpus.crp', corpusDistantValide(['e1', 'e2', 'e3']))
+    for (const [id, chemin] of [['e2', 'audios/e2.mp3'], ['e3', 'autres/e2.mp3']]) {
+      serveur.poser(`entretiens/${id}.json`, entretienDistantValide({
+        meta: { valeursGen: {}, audioRef: null, audioDistant: { chemin } },
+      }))
+    }
+    serveur.poser('autres/e2.mp3', 'AUTRE')
+    const { miroir, dir } = miroirSur(serveur)
+    const listes = vi.spyOn(miroir.accesClient(), 'propfind')
+    const premier = await miroir.tirer()
+    expect(premier.inaccessibles).toEqual([{ chemin: 'audios/e2.mp3', raison: '404' }])
+    expect(readFileSync(join(dir, 'autres/e2.mp3'), 'utf8')).toBe('AUTRE')
+    serveur.poser('audios/e2.mp3', 'NOUVEAU')
+    serveur.poser('audios/e1.mp3', 'MODIFIÉ')
+    const suivant = await miroir.tirer()
+    expect(suivant.inaccessibles).toEqual([])
+    expect(suivant.telecharges).toEqual(['audios/e1.mp3', 'audios/e2.mp3'])
+    expect(listes.mock.calls.map(([dossier]) => dossier)).toEqual([
+      '', 'entretiens', 'audios', 'autres', '', 'entretiens', 'audios', 'autres',
+    ])
   })
 
   it('audio changé côté serveur (nouvel ETag) → re-téléchargé', async () => {

@@ -4,7 +4,7 @@
 
 **Périmètre :** la priorité 1 concerne tous les corpus SonalPi sans préférence de portée enregistrée (local, Nextcloud et GitLab). Les priorités 2 à 7 concernent Nextcloud coopératif et natif (`files_lock`), un compte par personne. Référence : `1ae8ed86`. La concurrence sur GitLab est traitée [séparément](plan-gitlab-travail-collectif-et-limites.md).
 
-**Point de reprise :** les simplifications du chantier A sont implémentées et la séance a été rejouée sur 30 comptes simulés. Vérifier les délais perçus sur l’hébergement visé avant de décider d’autres optimisations. Les droits de reprise restent une décision distincte.
+**Point de reprise :** après le chantier A, deux gains du chantier B sont retenus : éviter les lectures des réservations rendues et regrouper les inventaires audio. L’attente sur les créations reste expérimentale. Vérifier les délais perçus sur l’hébergement visé et le parcours complet de création d’un thème avant d’aller plus loin. Les droits de reprise restent une décision distincte.
 
 Ce plan prolonge le [travail sur les quatre familles de modifications](plan-publications-collectives.md#quatre-familles-de-modifications-à-distinguer) et la [reprise des réservations](plan-reprise-reservations-webdav.md). Il cible les situations fréquentes en séance, pas toutes les combinaisons de pannes possibles.
 
@@ -99,6 +99,8 @@ Points d’entrée : [contexte Nextcloud](../../src/main/distant/contexte.ts), [
 **[Mesures reproductibles](../reflexion/plan-dimensionnement-corpus.md#39-classe-de-30-sur-nextcloud-après-suppression-du-suivi-des-consultations)** : 30/30 partages réussis dans chacune des quatre simulations, sans réservation du catalogue. Douze cycles stables à 90 requêtes au lieu de 990 (−91 %). Les 30 copies convergent. La réouverture coopérative et le retour groupé restent à observer en cours avant de conclure sur leur coût réel.
 
 - [x] Après le chantier A, rejouer les scénarios de partage à 30 postes dans les deux modes. Distinguer première ouverture, réouverture avec copie à jour, retour après 30 publications et plusieurs cycles sans changement. Comparer les résultats aux [mesures initiales](#ce-que-montre-la-première-exploration).
+- [x] [Comparer les lectures évitables](../reflexion/plan-dimensionnement-corpus.md#40-classe-de-30-réservations-rendues-audios-et-créations). En coopératif après restitution, réouverture et recherche des reprises : 240 requêtes au lieu de 2 040. Pour 30 audios à jour dans un dossier, tirage seul : 90 au lieu de 960. Ces mesures portent sur des périmètres différents. Ni seconde minuterie ni conservation de la liste des médias entre deux tirages.
+- [x] Télécharger les enregistrements Nextcloud à la demande : à l’ouverture d’un entretien sans copie, proposer de continuer sans, de télécharger cet enregistrement ou tous les fichiers manquants. Afficher la taille mémorisée dans l’entretien sans appel au serveur. Réserver le bilan complet (fichiers distincts, disponibilités et volume actuel) au choix collectif et attendre la confirmation. [Tests de la fenêtre](../../test/telechargementAudiosRenderer.test.ts), [tests du service](../../test/webdav/audiosNextcloud.test.ts) et [parcours sur deux postes Electron](../../e2e/audio-distant.e2e.ts).
 - [ ] Mesurer le temps avant la première action possible, la synchronisation complète, la disparition d’un cadenas et l’apparition d’une modification publiée par un collègue. Vérifier que les 30 postes retrouvent les mêmes données. Confirmer sur 120 entretiens si la taille du corpus semble déterminante.
 - [ ] Consigner les gênes restantes en situation de cours. Si les délais, la charge et les refus sont acceptables, garder le fonctionnement du chantier A. Sinon, tester une seule modification à la fois et comparer à ce nouveau témoin.
 
@@ -115,7 +117,7 @@ Dans tous les cas, conserver les contrôles de fraîcheur avant une édition ou 
 
 ### 5. Absorber les collisions brèves sur les définitions
 
-**Condition :** mesurer les refus après les deux simplifications de pseudonymisation. N’ajouter une attente que si les créations réellement nécessaires se gênent encore en séance.
+**Essai sur les thèmes, non intégré.** Les simplifications réduisent certaines sollicitations, pas les collisions entre créations véritables. Une attente après refus certain évite quatre refus sur quatre dans une minute avec quatre paires rapprochées, mais seulement quatre sur douze dans une rafale de trois secondes. Deux autres répartitions sur une minute ont réussi sans attente. L’interface crée d’abord « Nouveau thème » puis le renomme : deux intitulés provisoires identiques ne justifient pas de fusion. Vérifier la création **et** le renommage, y compris si deux étudiants envisagent le même thème. Ne pas généraliser l’attente aux autres commandes.
 
 - [ ] Rejouer les créations groupées sur 3 s et réparties sur 1 min, avec plusieurs répartitions des départs. Commencer par les règles, puis vérifier séparément thèmes, catégories de notes, modalités et variantes.
 - [ ] Essayer une attente courte, bornée et décalée entre postes, exclusivement après un refus certain de réservation **avant toute modification**. Relire le catalogue et vérifier l’intention avant de poursuivre.

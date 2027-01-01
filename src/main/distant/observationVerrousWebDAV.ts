@@ -1,9 +1,13 @@
 import type { EntreeVerrouPublic } from '../../shared/distant'
 import { analyserContenu } from '../verrous/providerPutConditionnel'
-import { estVerrouLibre, type ContenuVerrou } from '../verrous/types'
+import { contenuVerrouLibre, estVerrouLibre, type ContenuVerrou } from '../verrous/types'
 import { ErreurHttp, type ClientWebDAV, type EtatVerrouNatif } from '../webdav/client'
 import type { ObservationCoordinationDistante, ResultatObservationVerrous } from './coordination'
 import { reservationPublique } from './messagesVerrou'
+
+// Un fichier rendu est plus court que les seuls champs obligatoires d’un détenteur.
+// Cette taille sert à filtrer la liste, jamais à prendre ou à libérer une réservation.
+const tailleRendue = Buffer.byteLength(contenuVerrouLibre())
 
 interface OptionsObservation {
   identite: () => { sessionId: string; userId: string; machineId: string }
@@ -18,13 +22,21 @@ export class ObservationVerrousWebDAV implements ObservationCoordinationDistante
 
   constructor(private readonly client: ClientWebDAV, private readonly options: OptionsObservation) {}
 
-  /** La recherche des éditions interrompues relit toujours le serveur.
-   *  Les badges peuvent réutiliser cette lecture, jamais l’inverse. */
+  private async reservationsPossibles() {
+    const liste = await this.client.propfind('verrous', true)
+    return liste.filter(fichier => {
+      if (fichier.dossier || !fichier.chemin.endsWith('.lock.json')) return false
+      if (!fichier.lectureAutorisee || fichier.taille !== tailleRendue) return true
+      this.lectures.delete(`verrous/${fichier.chemin}`)
+      return false
+    })
+  }
+
+  /** Les éditions interrompues sont recherchées sur le serveur, jamais dans les badges. */
   async editionsCooperativesInterrompues(): Promise<{ cheminVerrou: string; id: string; verrou: ContenuVerrou }[]> {
     const resultat: { cheminVerrou: string; id: string; verrou: ContenuVerrou }[] = []
-    const liste = await this.client.propfind('verrous').catch(() => [])
+    const liste = await this.reservationsPossibles().catch(() => [])
     for (const fichier of liste) {
-      if (fichier.dossier || !fichier.chemin.endsWith('.lock.json')) continue
       const cheminVerrou = `verrous/${fichier.chemin}`
       try {
         const { contenu: texte, etag } = await this.client.getTexteAvecEtag(cheminVerrou)
@@ -49,11 +61,10 @@ export class ObservationVerrousWebDAV implements ObservationCoordinationDistante
   async observerVerrous(): Promise<ResultatObservationVerrous> {
     if (this.options.verrouNatif) return this.observerNatifs()
     try {
-      const liste = await this.client.propfind('verrous')
+      const liste = await this.reservationsPossibles()
       const session = this.options.identite().sessionId
       const entrees: EntreeVerrouPublic[] = []
       for (const fichier of liste) {
-        if (fichier.dossier || !fichier.chemin.endsWith('.lock.json')) continue
         const chemin = `verrous/${fichier.chemin}`
         const texte = await this.lireBadge(chemin, fichier.etag)
         if (estVerrouLibre(texte)) continue

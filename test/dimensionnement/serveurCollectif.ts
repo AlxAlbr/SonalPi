@@ -13,7 +13,7 @@ export interface Profil {
 
 function compteurs() {
   return { requetes: 0, listes: 0, controles: 0, lectures: 0, octetsLus: 0, lecturesCatalogue: 0,
-    requetesPresence: 0, ecrituresDroits: 0, annonces: 0, reservationCatalogueMs: 0, refusConditionnels: 0,
+    requetesPresence: 0, lecturesVerrous: 0, ecrituresDroits: 0, annonces: 0, reservationCatalogueMs: 0, refusConditionnels: 0,
     surcharges: 0, publications: [] as string[],
     octetsPublies: 0, attenteMaxMs: 0, ms: 0 }
 }
@@ -96,6 +96,7 @@ export class ServeurCollectif {
         if (methode === 'PROPFIND') m.listes++
         if (methode === 'HEAD') m.controles++
         if (chemin === 'presence' || chemin.startsWith('presence/')) m.requetesPresence++
+        if (methode === 'GET' && chemin.endsWith('.lock.json') && r.ok) m.lecturesVerrous++
         if (methode === 'PUT' && chemin.startsWith('verrous/') && r.ok) {
           if (chemin.startsWith('verrous/usage-regle-') && !chemin.endsWith('.lock.json')) m.annonces++
           else m.ecrituresDroits++

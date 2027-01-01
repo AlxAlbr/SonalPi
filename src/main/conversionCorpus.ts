@@ -177,7 +177,7 @@ export async function copierVersNextcloud(p: {
     }
     // Le chemin de l'audio sur ce poste n'est pas publié : seul le fichier du serveur fait foi.
     copie.meta.audioRef = null
-    copie.meta.audioDistant = referenceMediaDistant(chemin)
+    copie.meta.audioDistant = referenceMediaDistant(chemin, 'webdav', statSync(audio).size)
   }
 
   if (p.dossierDocs && estDossierReel(p.dossierDocs)) {

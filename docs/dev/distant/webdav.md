@@ -51,7 +51,12 @@ catalogue, la publication périodique réutilise le battement qui la précède ;
 la vérification de signature se fait en parallèle de la coordination avec les
 définitions. Les badges réutilisent les lectures de même ETag et recalculent
 l’expiration localement. La recherche d’éditions coopératives interrompues alimente
-les badges, jamais l’inverse. En mode natif, les badges omettent les seuls entretiens
+les badges, jamais l’inverse. Ces deux recherches redemandent la liste de `verrous/`.
+Elles écartent les `.lock.json` de la taille exacte de `contenuVerrouLibre()` :
+même un détenteur minimal aurait besoin de plus d’octets. La taille doit être unique,
+confirmée avec la version et le droit de lecture dans la même réponse positive ;
+sinon la lecture habituelle s’applique. Ce filtre ne décide jamais de la prise,
+de la reprise ou de la restitution d’un droit. En mode natif, les badges omettent les seuls entretiens
 détenus par cette session, pas les autres postes du même compte. La récupération
 native consulte le journal local et vérifie chaque réservation auprès du serveur.
 
@@ -269,11 +274,30 @@ Voir [pseudonymisation](../traiter/pseudonymisation/fournisseurs.md) et
   Les renouvellements et les publications des sessions restent indépendants de la fenêtre.
 - Les consultations ne sont plus suivies. Les anciens fichiers `presence/` sont ignorés,
   sans suppression. Les réservations et annonces de règles dans `verrous/` restent nécessaires.
+- `MiroirWebDAV.tirerCorpus` ouvre et actualise les textes sans téléchargement audio.
+  Il contrôle les copies présentes, avec un inventaire par dossier pour ce tirage,
+  et écarte les versions remplacées vers la corbeille du miroir. Le tirage complet
+  de `MiroirDistant` reste distinct, notamment pour les médias du dépôt GitLab.
+- `meta.audioDistant.taille` indique la taille en octets à la désignation. Elle provient
+  de la liste du dossier ou du fichier envoyé, sans requête supplémentaire. La première
+  fenêtre utilise uniquement la référence déjà chargée, sans inventaire ni appel distant.
+  Pas de duplication dans `corpus.crp` ni de réservation du catalogue pour cette information.
+- [AudiosNextcloud](../../../src/main/distant/audiosNextcloud.ts) vérifie un choix individuel
+  sur le seul fichier demandé. Une différence de taille déclenche une confirmation.
+  Seul le choix collectif inventorie les désignations du corpus local, les groupe par chemin
+  et consulte les listes Nextcloud une fois par dossier nécessaire. Le bilan affiche le volume
+  actuel et les indisponibilités avant confirmation. Le renderer choisit une demande et un rang,
+  pas un chemin. Le fichier de l’entretien passe en premier.
+  Chaque GET est conditionné par la version du bilan ; le fichier temporaire n’est installé
+  qu’après contrôle du transfert et de la désignation. L’annulation conserve les copies terminées.
+  Aucune édition ni écriture du catalogue n’est requise. La conversion en corpus local conserve
+  son propre téléchargement des fichiers absents.
 - Une association audio locale reste propre au poste dans `audio-locaux.json`.
   Elle référence le fichier sans publier son chemin dans les données partagées.
 - Une référence média partagée et son accès local sont deux informations séparées.
-  La lecture distante audio utilise le service de médias et ses contrôles de
-  plages ; la vidéo WebDAV distante n’est pas prise en charge par le lecteur actuel.
+  Pour une base WebDAV externe à un corpus GitLab, la lecture distante audio utilise
+  le service de médias et ses contrôles de plages ; elle reste distincte du téléchargement
+  proposé dans un corpus Nextcloud.
 - Les documents du projet sont consultés directement sur WebDAV, sans miroir
   documentaire ni mutation par ce service ; voir [documents cadre](../preparer/docs-cadre.md).
 

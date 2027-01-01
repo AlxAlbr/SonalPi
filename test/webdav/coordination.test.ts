@@ -6,6 +6,8 @@ import { ClientWebDAV } from '../../src/main/webdav/client'
 import { MiroirWebDAV } from '../../src/main/distant/miroirWebDAV'
 import { ObservationVerrousWebDAV } from '../../src/main/distant/observationVerrousWebDAV'
 import { SessionsDEntretien } from '../../src/main/distant/sessions'
+import { contenuVerrouLibre } from '../../src/main/verrous/types'
+import { analyserContenu, contenuVerrou, ProviderPutConditionnel } from '../../src/main/verrous/providerPutConditionnel'
 import { ServeurWebDAVMemoire } from './serveurWebdavMemoire'
 
 const identite = () => ({ userId: 'max', machineId: 'poste-max', sessionId: 'session-max' })
@@ -46,6 +48,54 @@ describe('observation de la coordination WebDAV', () => {
         },
       }],
     })
+  })
+
+  test('une réservation rendue ne masque ni une interruption ni la prise suivante', async () => {
+    const { serveur, client, sessions } = banc()
+    serveur.variantes.proprietesNextcloud = true
+    const observer = sessions.observationVerrous
+    const chemin = 'verrous/e1.lock.json'
+    const tenue = { ...contenuVerrou({ ...identite(), sessionId: 'ancienne' }), nature: 'edition' }
+    const minimal = JSON.stringify({ userId: 'a', sessionId: 'b', refreshedAt: '1', acquiredAt: '1', ttl: 1 })
+    expect(analyserContenu(minimal)).not.toBeNull()
+    expect(Buffer.byteLength(contenuVerrouLibre())).toBeLessThan(Buffer.byteLength(minimal))
+    serveur.poser(chemin, JSON.stringify(tenue))
+    serveur.poser('verrous/e2.lock.json', contenuVerrouLibre())
+    const get = vi.spyOn(client, 'getTexteAvecEtag')
+    expect((await sessions.orphelins()).map(o => o.id)).toEqual(['e1'])
+    expect((await observer.observerVerrous()).entrees.map(e => e.chemin)).toEqual([chemin])
+    expect(get).toHaveBeenCalledTimes(1)
+    serveur.poser(chemin, contenuVerrouLibre())
+    expect(await sessions.orphelins()).toEqual([])
+    expect(await observer.observerVerrous()).toEqual({ entrees: [], indisponible: false })
+    expect(get).toHaveBeenCalledTimes(1)
+    const autre = new ProviderPutConditionnel(client, () => ({ ...identite(), userId: 'oli', sessionId: 'tiers' }))
+    expect((await autre.acquerir(chemin)).ok).toBe(true)
+    expect(get).toHaveBeenCalledTimes(2)
+    expect((await observer.observerVerrous()).entrees[0].contenu?.userId).toBe('oli')
+    expect((await new ProviderPutConditionnel(client, identite).acquerir(chemin)).ok).toBe(false)
+  })
+
+  test.each(['taille absente', 'taille refusée', 'double taille', 'droits absents'])('relit la réservation si la liste est incertaine : %s', async cas => {
+    const { serveur, sessions, client } = banc()
+    serveur.variantes.proprietesNextcloud = true
+    serveur.poser('verrous/e1.lock.json', contenuVerrouLibre())
+    const lire = client.propfind.bind(client)
+    const cible = new ClientWebDAV(client.config, async (url, init) => {
+      const reponse = await serveur.fetch(url, init)
+      const xml = await reponse.text()
+      const taille = /<d:getcontentlength>\d+<\/d:getcontentlength>/
+      const modifie = cas === 'taille absente' ? xml.replace(taille, '')
+        : cas === 'droits absents' ? xml.replaceAll('>RW<', '>W<')
+        : cas === 'double taille' ? xml.replace(taille, '$&$&')
+        : xml.replace(taille, '').replace(/(<d:getetag>[^<]+<\/d:getetag>[\s\S]*?<\/d:propstat>)/,
+          `$1<d:propstat><d:prop>${xml.match(taille)![0]}</d:prop><d:status>HTTP/1.1 403 Forbidden</d:status></d:propstat>`)
+      return new Response(modifie, { status: 207 })
+    })
+    vi.spyOn(client, 'propfind').mockImplementation((dossier, droits) => dossier === 'verrous' ? cible.propfind(dossier, droits) : lire(dossier, droits))
+    const get = vi.spyOn(client, 'getTexteAvecEtag')
+    expect(await sessions.orphelins()).toEqual([])
+    expect(get).toHaveBeenCalledTimes(1)
   })
 
   test('une réservation inchangée peut expirer sans nouveau téléchargement du badge', async () => {

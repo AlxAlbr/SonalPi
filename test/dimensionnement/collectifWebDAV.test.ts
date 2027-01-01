@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'vitest'
 import { preparerContexteNextcloud, type ContexteCorpusDistant } from '../../src/main/distant/contexte'
+import { MiroirWebDAV } from '../../src/main/distant/miroirWebDAV'
 import { corpusReference } from '../fixtures/corpusReference'
 import { classe, ServeurCollectif, type Poste, type Profil } from './serveurCollectif'
 
@@ -261,6 +262,7 @@ async function seanceClasse(verrouNatif: boolean, variante: boolean) {
     assert.ok(mesures.every(m => !m.requetesPresence))
     bilan[nom] = { ms: Math.round(performance.now() - debut), mediane: (durees[14] + durees[15]) / 2,
       p95: durees[28], max: durees[29], requetes: mesures.reduce((n, m) => n + m.requetes, 0),
+      lecturesVerrous: mesures.reduce((n, m) => n + m.lecturesVerrous, 0),
       octetsEntretiens: mesures.reduce((n, m) => n + m.octetsLus, 0) }
   }
   async function ouvrir({ poste }: typeof eleves[number]) {
@@ -310,6 +312,13 @@ async function seanceClasse(verrouNatif: boolean, variante: boolean) {
     }
     await ensemble([...postes.values()].map(c => c.fermer()))
     await phase('reouverture', ouvrir)
+    // La fenêtre recherche ensuite les éditions à reprendre avant de montrer le corpus.
+    await phase('reprises', async ({ poste }) => {
+      assert.deepEqual(await postes.get(poste)!.listerOrphelins(), [])
+    })
+    for (const phase of ['retour', 'reouverture', 'reprises']) {
+      for (const poste of classe) assert.equal(serveur.mesures[`${poste}-${phase}`].lecturesVerrous, 0)
+    }
     for (const { poste, id, choix } of eleves) {
       const lecture = postes.get(poste)!.store.lireEntretien(id)
       assert.ok(lecture.ok)
@@ -328,6 +337,40 @@ async function seanceClasse(verrouNatif: boolean, variante: boolean) {
 test.runIf(import.meta.env.MODE === 'dimensionnement-collectif').each([[false, false], [false, true], [true, false], [true, true]])(
   'classe de 30 : natif %s, variante supplémentaire %s', { timeout: 120_000 }, seanceClasse,
 )
+
+test.runIf(import.meta.env.MODE === 'dimensionnement-collectif')('classe avec 30 audios déjà à jour', { timeout: 120_000 }, async () => {
+  const { entretiens, fichiers } = corpusReference(classe.length)
+  const serveur = new ServeurCollectif(ordinaire, fichiers)
+  serveur.dav.creerDossierRelatif('audios')
+  for (const { id, data } of entretiens) {
+    data.meta.audioDistant = { chemin: `audios/${id}.mp3` }
+    serveur.dav.poser(chemin(id), JSON.stringify(data))
+    serveur.dav.poser(data.meta.audioDistant.chemin, `son-${id}`)
+  }
+  const racine = mkdtempSync(join(tmpdir(), 'sonal-audios-'))
+  try {
+    const miroirs = classe.map(poste => new MiroirWebDAV(serveur.client(poste), join(racine, poste)))
+    await ensemble(miroirs.map(async miroir => {
+      const ouverture = await miroir.tirerCorpus([])
+      assert.equal(ouverture.telecharges.filter(c => c.endsWith('.mp3')).length, 0)
+      // Préparer des copies complètes pour mesurer le contrôle des versions locales.
+      const premier = await miroir.tirer()
+      assert.deepEqual(premier.inaccessibles, [])
+      assert.equal(premier.telecharges.filter(c => c.endsWith('.mp3')).length, classe.length)
+    }))
+    const debut = performance.now()
+    await ensemble(miroirs.map((miroir, i) => serveur.mesurer(classe[i], 'stable', async () => {
+      const stable = await miroir.tirerCorpus([])
+      assert.deepEqual(stable.inaccessibles, [])
+      assert.deepEqual(stable.telecharges, [])
+    })))
+    const mesures = Object.values(serveur.mesures)
+    const bilan = { ms: Math.round(performance.now() - debut), requetes: mesures.reduce((n, m) => n + m.requetes, 0) }
+    mkdirSync('test-results/dimensionnement', { recursive: true })
+    writeFileSync('test-results/dimensionnement/classe-audios.json', JSON.stringify(bilan))
+    assert.ok(mesures.every(m => m.listes === 3 && m.requetes === m.listes))
+  } finally { rmSync(racine, { recursive: true, force: true }) }
+})
 
 const scenarios: [string, number, Profil, Declencheur][] = [
   ['temoin', 120, ordinaire, 'sans-ouverture'], ['ordinaire', 120, ordinaire, 'telechargement'],

@@ -2331,14 +2331,18 @@ export class CorpusStore {
         out.set(id, join(this.dir, copie.chemin))
         continue
       }
-      out.set(id, existeAudio(ref) ? ref : locaux[id] ?? ref)
+      if (existeAudio(ref)) out.set(id, ref)
+      else if (copie && this.fournisseurMiroir === 'webdav') {
+        // Le chemin d’un autre ordinateur ne doit pas masquer le choix de télécharger.
+        if (locaux[id] && existeAudio(locaux[id])) out.set(id, locaux[id])
+      } else out.set(id, locaux[id] ?? ref)
     }
-    // Désignation SANS audioRef (création directe en distant) : la seule piste partagée est le fichier serveur.
-    // On ne retient que si sa copie est là.
+    // Une désignation sans ancienne référence peut aussi avoir une association locale.
     for (const [id, copie] of distants) {
       if (this.refsAudio().has(id)) continue
       const abs = join(this.dir, copie.chemin)
       if (existsSync(abs)) out.set(id, abs)
+      else if (this.fournisseurMiroir === 'webdav' && locaux[id] && existeAudio(locaux[id])) out.set(id, locaux[id])
     }
     return out
   }
@@ -2396,7 +2400,7 @@ export class CorpusStore {
     for (const id of Object.keys(this.ouvrir().membership)) {
       if (id in out) continue
       const entretien = this.lireEntretien(id)
-      if (entretien.ok && entretien.data.meta.audioRef) out[id] = 'manquant'
+      if (entretien.ok && entretien.data.meta.audioRef && !(this.fournisseurMiroir === 'webdav' && entretien.data.meta.audioDistant)) out[id] = 'manquant'
     }
     return out
   }
@@ -2424,7 +2428,7 @@ export class CorpusStore {
   /** Désignations distantes (id → meta.audioDistant).
    *  Elles arrivent aussi par le tirage du miroir, une écriture extérieure au store :
    *  chaque fichier est donc relu dès que sa date ou sa taille change. */
-  private refsAudioDistants(): Map<string, { chemin: string }> {
+  refsAudioDistants(): Map<string, { chemin: string }> {
     this.verifierEntretienLisible()
     const out = new Map<string, { chemin: string }>()
     const corpus = this.ouvrir()
@@ -2435,7 +2439,8 @@ export class CorpusStore {
         d && typeof d.chemin === 'string' && d.chemin &&
         !d.chemin.startsWith('/') && !d.chemin.includes('\\') && !d.chemin.includes('\0') &&
         !d.chemin.split('/').some((segment) => !segment || segment === '.' || segment === '..') &&
-        (this.fournisseurMiroir !== 'gitlab' || d.fournisseur === 'gitlab')
+        (this.fournisseurMiroir !== 'gitlab' || d.fournisseur === 'gitlab') &&
+        (this.fournisseurMiroir !== 'webdav' || !d.fournisseur || d.fournisseur === 'webdav')
       ) out.set(id, { chemin: d.chemin })
     }
     return out

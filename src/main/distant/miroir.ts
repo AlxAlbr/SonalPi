@@ -150,6 +150,7 @@ export class MiroirDistant {
     signal?: AbortSignal,
     progression?: ProgressionLectures,
     limite?: 1 | 2 | 4,
+    audios: 'complet' | 'sur-demande' = 'complet',
   ): Promise<ResultatTirage> {
     signal?.throwIfAborted()
     const horsJeu = new Set(exclus)
@@ -238,10 +239,19 @@ export class MiroirDistant {
       })
 
       const designations = this.designationsAudio(candidats, horsJeu, contenusPrepares)
+      const perimes = new Set<string>()
+      // Une seule liste par dossier audio pour ce tirage, jamais entre deux actualisations.
+      const dossiersAudio = this.identiteMiroir.fournisseur === 'webdav' ? new Map([['', racine]]) : undefined
       for (const chemin of designations) {
         signal?.throwIfAborted()
         try {
-          const entree = await this.entreeDistanteFichier(lecture, chemin)
+          if (audios === 'sur-demande' && !existsSync(join(this.dirLocal, chemin))) continue
+          const entree = await this.entreeDistanteFichier(lecture, chemin, dossiersAudio)
+          if (audios === 'sur-demande') {
+            // Une ancienne version rejoint la corbeille, sans télécharger sa remplaçante.
+            if (!entree?.empreinte || !this.memeEmpreinte(manifeste.empreintes[chemin], entree.empreinte)) perimes.add(chemin)
+            continue
+          }
           if (!entree?.empreinte) {
             inaccessibles.push({ chemin, raison: '404' })
             continue
@@ -271,7 +281,7 @@ export class MiroirDistant {
       }
 
       signal?.throwIfAborted()
-      const cheminsDistants = new Set([...candidats.map((c) => c.chemin), ...designations])
+      const cheminsDistants = new Set([...candidats.map((c) => c.chemin), ...designations.filter(c => !perimes.has(c))])
       const corbeille: string[] = []
       const archives: { chemin: string; destination: string }[] = []
       const destinationsReservees = new Set<string>()
@@ -385,11 +395,16 @@ export class MiroirDistant {
   private async entreeDistanteFichier(
     lecture: LectureDistante,
     cheminRelatif: string,
+    dossiersAudio?: Map<string, EntreeLectureDistante[]>,
   ): Promise<EntreeLectureDistante | null> {
     const i = cheminRelatif.lastIndexOf('/')
     const dossier = i === -1 ? '' : cheminRelatif.slice(0, i)
     const nom = i === -1 ? cheminRelatif : cheminRelatif.slice(i + 1)
-    const entrees = await lecture.inventorier(dossier)
+    let entrees = dossiersAudio?.get(dossier)
+    if (!entrees) {
+      entrees = await lecture.inventorier(dossier)
+      dossiersAudio?.set(dossier, entrees)
+    }
     return entrees.find((e) => e.chemin === nom) ?? null
   }
 
@@ -426,14 +441,14 @@ export class MiroirDistant {
    *  liste jamais au-dessus de la racine du corpus. */
   async listerDossier(
     dossierRelatif: string,
-  ): Promise<{ nom: string; dossier: boolean }[]> {
+  ): Promise<{ nom: string; dossier: boolean; taille?: number }[]> {
     if (!this.cheminSurEstSain(dossierRelatif) && dossierRelatif !== '') {
       throw new Error(`Chemin de navigation distant invalide : ${dossierRelatif}.`)
     }
     const lecture = await this.ouvrirLecture()
     const entrees = await lecture.inventorier(dossierRelatif)
     return entrees
-      .map((e) => ({ nom: e.chemin.split('/').pop() ?? e.chemin, dossier: e.dossier }))
+      .map((e) => ({ nom: e.chemin.split('/').pop() ?? e.chemin, dossier: e.dossier, taille: e.taille }))
       .sort((a, b) =>
         a.dossier !== b.dossier ? (a.dossier ? -1 : 1) : a.nom < b.nom ? -1 : 1,
       )

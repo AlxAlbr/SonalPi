@@ -61,6 +61,11 @@ test.skipIf(!pret)('trafic courant puis reprise sur deux profils isolés sur Nex
       await observer()
     }
     await sessions.fermer('e1')
+    await mesurer('après restitution', async () => {
+      expect(await posteA.orphelins()).toEqual([])
+      expect(await posteA.observationVerrous.observerVerrous()).toEqual({ entrees: [], indisponible: false })
+    })
+    expect(appels).toEqual(['PROPFIND verrous', 'PROPFIND verrous'])
     const fichier = 'entretiens/e2.json'
     await client.putTexte(fichier, JSON.stringify(source), { ifNoneMatch: '*' })
     // Simuler huit minutes de veille sans modifier le serveur ni attendre réellement.

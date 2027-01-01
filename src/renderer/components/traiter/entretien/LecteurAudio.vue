@@ -46,9 +46,6 @@ const {
   idDistantCourant,
   fournisseurCourant,
   ouvertId,
-  tirageEnCours,
-  progressionDistant,
-  pourcentageProgression,
   editor,
   rechercheOuverte,
   rechercheTexte,
@@ -312,22 +309,12 @@ function clicBande(e: MouseEvent) {
       </button>
     </template>
     <template v-else-if="etatAudioOuvert.etat === 'distant'">
-      <!-- Pendant le rapatriement, le geste devient progression (octets si
-           le serveur n'expose pas la taille). -->
-      <span v-if="tirageEnCours && progressionDistant?.sens === 'rapatriement'" class="msg-etat">
-        ⏳ Rapatriement de « {{ progressionDistant.chemin }} »…
-        {{ pourcentageProgression !== null ? `${pourcentageProgression} %` : 'en cours' }}
-      </span>
-      <template v-else>
-        <span class="msg-etat">🔊 Média désigné sur le Nextcloud — pas encore sur ce poste.</span>
-        <button class="mini-lect" @click="rapatrierAudioMaintenant">🔄 Rapatrier maintenant</button>
-      </template>
+      <span class="msg-etat">Cet enregistrement n’est pas encore sur cet ordinateur.</span>
+      <button class="mini-lect" @click="rapatrierAudioMaintenant">Télécharger l’audio…</button>
     </template>
     <template v-else>
       <span class="msg-etat">
-        🔒 Média désigné mais inaccessible depuis ce poste (droits insuffisants) —
-        demandez l'accès au propriétaire du fichier ; il sera récupéré
-dès que les droits seront ouverts.
+        L’enregistrement est inaccessible. Vérifiez la connexion et vos droits d’accès.
       </span>
       <button class="mini-lect" @click="rapatrierAudioMaintenant">Réessayer</button>
     </template>

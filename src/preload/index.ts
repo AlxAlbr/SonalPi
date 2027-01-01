@@ -574,6 +574,9 @@ contextBridge.exposeInMainWorld('sonal', {
     tirer: () => invoquer('distant:tirer'),
     listerDossier: (dossier) => invoquer('distant:listerDossier', dossier),
     verifierMedia: (chemin) => invoquer('distant:verifierMedia', chemin),
+    bilanAudios: (id, tous) => invoquer('distant:bilanAudios', id, tous),
+    telechargerAudio: (demande, index) => invoquer('distant:telechargerAudio', demande, index),
+    annulerAudios: (demande) => invoquer('distant:annulerAudios', demande),
     preparerLectureMedia: (id) => invoquer('distant:preparerLectureMedia', id),
     surEtatLectureMedia: (cb) => {
       const ecouteur = (
@@ -584,7 +587,7 @@ contextBridge.exposeInMainWorld('sonal', {
       ipcRenderer.on('distant:etatLectureMedia', ecouteur)
       return () => ipcRenderer.removeListener('distant:etatLectureMedia', ecouteur)
     },
-    designerAudio: (id, cheminAudio) => invoquer('distant:designerAudio', id, cheminAudio),
+    designerAudio: (id, cheminAudio, taille) => invoquer('distant:designerAudio', id, cheminAudio, taille),
     televerserAudio: (sourceLocale, cheminCible) =>
       invoquer('distant:televerserAudio', sourceLocale, cheminCible),
     orphelins: () => invoquer('distant:orphelins'),

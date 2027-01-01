@@ -112,7 +112,7 @@ describe('audio importé dans un corpus en ligne', () => {
       envois.push(cible)
       if (options.refus) return { ok: false, raison: options.refus }
       if (cible === 'medias/voix.wav') return { ok: false, raison: 'existe', suggere: 'medias/voix-2.wav' }
-      return { ok: true }
+      return { ok: true, taille: 1042 }
     })
     vi.stubGlobal('window', { sonal: { distant: { televerserAudio, designerAudio, surEtatLectureMedia: vi.fn(() => vi.fn()) } } })
     const sauver = vi.fn(async () => {})
@@ -131,13 +131,13 @@ describe('audio importé dans un corpus en ligne', () => {
     const b = banc()
     await b.medias.partagerAudio('e', 'C:\\enquete\\voix.wav')
     expect(b.envois).toEqual(['medias/voix.wav', 'medias/voix-2.wav'])
-    expect(b.designerAudio).toHaveBeenCalledExactlyOnceWith('e', 'medias/voix-2.wav')
+    expect(b.designerAudio).toHaveBeenCalledExactlyOnceWith('e', 'medias/voix-2.wav', 1042)
   })
 
   it('entretien ouvert : la désignation passe par l’entretien, enregistré aussitôt', async () => {
     const b = banc({ ouvert: 'e' })
     await b.medias.partagerAudio('e', '/enquete/voix.wav')
-    expect(b.meta.audioDistant).toMatchObject({ chemin: 'medias/voix-2.wav' })
+    expect(b.meta.audioDistant).toMatchObject({ chemin: 'medias/voix-2.wav', taille: 1042 })
     expect(b.sauver).toHaveBeenCalled()
     expect(b.designerAudio).not.toHaveBeenCalled()
     expect(b.meta.audioRef).toBe('/poste/voix.wav')

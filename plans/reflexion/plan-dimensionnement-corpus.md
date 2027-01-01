@@ -1028,3 +1028,29 @@ Contrepartie pour les corrections globales : une cible lue directement avant sa 
 - Retour après publication : 1 860 requêtes en coopératif et 990 en natif. Le coût des copies modifiées et de l’observation des réservations demeure distinct du suivi des consultations supprimé.
 
 Le banc passe par les services de lecture et de publication, sans interface : il prépare directement les liens dans les copies. Les décisions de rattachement et les dialogues se vérifient séparément dans les tests de promotion et Electron. Un passage par combinaison, dans un seul processus, avec d’autres tests sur la machine : les durées sont indicatives, pas une mesure de capacité de l’hébergement.
+
+## 40. Classe de 30 : réservations rendues, audios et créations
+
+Même profil simulé que précédemment. Témoin `c771cb7e` avec compteurs et étape de recherche des reprises ajoutés. [Rejouer les quatre séances et le tirage audio](../../test/dimensionnement/collectifWebDAV.test.ts) : `TMPDIR=/dev/shm npm run test:dimensionnement:collectif:webdav -- -t 'classe de 30|classe avec 30 audios'`. Les durées dépendent de la charge locale.
+
+| Opération collective | Témoin : requêtes / durée | Après : requêtes / durée |
+|---|---:|---:|
+| Coopératif hors médias : retour après 30 publications et restitutions | 1 860 / 7,22 s | 960 / 4,88 s |
+| Réouverture coopérative à jour | 1 080 / 4,70 s | 180 / 2,34 s |
+| Recherche des reprises demandée ensuite par l’interface | 960 / 2,54 s | 60 / 0,18 s |
+| Tirage du miroir seul, 30 audios déjà à jour dans un même dossier | 960 / 4,03 s | 90 / 1,65 s |
+
+**Réservations.** À chaque étape coopérative ci-dessus, 30 postes évitent chacun 30 lectures de fichiers rendus. Les deux étapes de réouverture totalisent **240 requêtes au lieu de 2 040** (−88 %). La section 39 mesurait la première seule. Nouveau passage sur les deux configurations coopératives : 2,48 à 2,58 s pour l’ensemble. Le retour transfère toujours les 118 709 093 octets d’entretiens attendus. Le natif reste à 990 requêtes au retour, puis 150 + 30 à la réouverture. Les 30 copies convergent dans les quatre séances. Sur [Nextcloud B](../../test/webdav/mesureEdition-nextcloud.test.ts), après restitution, les deux observations seules demandent deux listes sans lecture individuelle ; la récupération du brouillon après veille reste vérifiée.
+
+**Audios.** Cas séparé, sans observation des réservations. Les petits fichiers synthétiques sont déjà sur les postes. Chacun relit la racine, les entretiens et le dossier audio une fois au lieu de relire ce dernier pour chaque désignation. Économie de 870 listes (−91 % des requêtes du tirage), pas d’économie annoncée sur le premier transfert des enregistrements. Si les fichiers ont tous des dossiers différents, ce gain disparaît.
+
+**Créations de thèmes : sonde temporaire, non intégrée à l’application.** 30 comptes, un clic « Nouveau thème » chacun, même transaction de catalogue pour les deux modes. Pas de renommage, de simulation de l’interface ni de tentative après un envoi incertain. Après refus certain avec détenteur connu, essai de l’attente des publications (120, 300 et 650 ms, décalage de 0 à 50 %, budget de 2 s avant nouvelle prise). Contrôles : une mutation et une publication par identifiant ajouté, nombre final de thèmes et restitution du catalogue.
+
+| Répartition | Sans attente : réussites / requêtes / délai maximal | Avec attente |
+|---|---:|---:|
+| 30 départs répartis sur 3 s | 18 / 143 / 436 ms | 22 / 182 / 591 ms |
+| 15 paires simultanées espacées de 550 ms | 15 / 135 / 104 ms | 30 / 225 / 325 ms |
+| Départs répartis sur 1 min | 30 / 182 / 434 ms | 30 / 182 / 433 ms |
+| Sur 1 min, dont 4 paires séparées de 30 ms | 26 / 164 / 136 ms | 30 / 188 / 298 ms |
+
+Une autre répartition sur une minute avait déjà réussi 30/30 sans attente (180 requêtes). Les paires sont volontairement provoquées, pas une estimation de leur fréquence en classe. Les requêtes supplémentaires comprennent les publications qui n’aboutissaient pas dans le témoin. Une attente facilite les créations distinctes à deux, mais ne résout pas la rafale. Les identifiants sont distincts ; rien ne démontre l’absence de doublons métier une fois les thèmes nommés. Garder les contrôles actuels et mesurer le parcours complet avant d’étendre cette attente.

@@ -17,6 +17,7 @@ import type {
 } from '../../shared/format'
 import type { ClientWebDAV } from '../webdav/client'
 import { MiroirWebDAV } from './miroirWebDAV'
+import { AudiosNextcloud } from './audiosNextcloud'
 import {
   SessionsDEntretien,
   type IdentiteSession,
@@ -53,6 +54,7 @@ import { JournalRetraitVarianteAnonWebDAV } from './journalRetraitVarianteAnonWe
 
 /** Services d'un corpus distant assemblés pour une même destination. */
 export class ContexteCorpusDistant {
+  readonly audios: AudiosNextcloud
   private termine = false
   private operationsSessions = 0
   private readonly operationsParEntretien = new Map<string, number>()
@@ -73,7 +75,9 @@ export class ContexteCorpusDistant {
     public readonly sessions: SessionsDEntretien,
     public readonly transactions: TransactionsCorpus,
     private readonly coordination: ObservationCoordinationDistante,
-  ) {}
+  ) {
+    this.audios = new AudiosNextcloud(store, miroir)
+  }
 
   get dirLocal(): string {
     return this.miroir.dirLocal
@@ -413,7 +417,7 @@ export class ContexteCorpusDistant {
       ...(this.transactions.lireSuiviSuppressionAnon()?.nouvellesCibles ?? []),
       ...(this.transactions.lireSuiviRetraitVarianteAnon()?.differes.map((c) => c.id) ?? []),
       ...(this.transactions.lireSuiviRetraitVarianteAnon()?.nouvellesCibles ?? [])])].map((id) => `entretiens/${id}.json`)
-    const tirage = await this.miroir.tirer(exclus, undefined, progression)
+    const tirage = await this.miroir.tirerCorpus(exclus, undefined, progression)
     const observation = await this.coordination.observerVerrous()
     return {
       telecharges: tirage.telecharges,
@@ -534,7 +538,7 @@ export class ContexteCorpusDistant {
   }
 
   /** Liste un dossier de la destination courante pour les sélecteurs. */
-  async listerDossier(dossier: string): Promise<{ nom: string; dossier: boolean }[]> {
+  async listerDossier(dossier: string) {
     if (this.termine) throw new Error('Le contexte distant est fermé.')
     return this.miroir.listerDossier(dossier)
   }
@@ -543,10 +547,11 @@ export class ContexteCorpusDistant {
   async designerAudio(
     id: string,
     cheminAudio: string,
+    taille?: number,
   ): Promise<{ ok: boolean; raison?: string }> {
     if (this.termine) throw new Error('Le contexte distant est fermé.')
     this.transactions.exigerOuvertureRenommage(id)
-    return this.avecSession(() => this.sessions.designerAudio(id, cheminAudio), id)
+    return this.avecSession(() => this.sessions.designerAudio(id, cheminAudio, taille), id)
   }
 
   /** Téléverse un fichier vers la destination du contexte. */
@@ -686,6 +691,7 @@ export class ContexteCorpusDistant {
         .join(', ')
       throw new Error(`Changement de corpus refusé : sessions non fermées : ${detail}.`)
     }
+    this.audios.annuler()
     this.sessions.dispose()
     this.transactions.viderApercusOperationTheme()
     this.transactions.viderApercusDissociationAnon()
@@ -772,7 +778,7 @@ export async function preparerContexteNextcloud(
   }
   const tirage = retraitEnAttente || garderMiroirSuppression || !!ajoutVariante
     ? { telecharges: [], corbeille: [], inaccessibles: [], date: new Date().toISOString() }
-    : await miroir.tirer([...idsExclus].map((id) => `entretiens/${id}.json`),
+    : await miroir.tirerCorpus([...idsExclus].map((id) => `entretiens/${id}.json`),
       options.suiviOuverture?.signal, options.suiviOuverture?.progression)
   if (!existsSync(join(options.dirLocal, 'corpus.crp'))) {
     throw new Error(
@@ -781,6 +787,7 @@ export async function preparerContexteNextcloud(
   }
 
   const magasin = new CorpusStore(options.dirLocal)
+  magasin.fournisseurMiroir = 'webdav'
   magasin.lectureSeule = true
   store = magasin
   const transactions = new TransactionsCorpus(

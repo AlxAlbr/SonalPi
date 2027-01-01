@@ -6,6 +6,7 @@ import {
   type IdentiteMiroirDistant,
 } from './miroir'
 import type { LectureDistante } from './lecture'
+import type { ProgressionLectures } from './lecturesMiroir'
 import type { TransfertFichiersDistants } from './transfert'
 import { TransfertWebDAV } from './transfertWebDAV'
 import { associerMiroirBilan } from './bilanAnonWebDAV'
@@ -26,6 +27,20 @@ export class MiroirWebDAV extends MiroirDistant {
   ) {
     super(dirLocal, async () => lecture, identite, transfert, surProgression)
     associerMiroirBilan(client, this)
+  }
+
+  private tirage?: ReturnType<MiroirDistant['tirer']>
+
+  /** L’ouverture et l’actualisation ne téléchargent pas les enregistrements. */
+  async tirerCorpus(exclus: string[], signal?: AbortSignal, progression?: ProgressionLectures) {
+    if (this.tirage) throw new Error('Une actualisation est déjà en cours.')
+    this.tirage = this.tirer(exclus, signal, progression, undefined, 'sur-demande')
+    try { return await this.tirage } finally { this.tirage = undefined }
+  }
+
+  /** Ne pas installer un audio au milieu du remplacement du manifeste. */
+  async attendreTirage() {
+    while (this.tirage) await this.tirage
   }
 
   versionsPourBilan() {

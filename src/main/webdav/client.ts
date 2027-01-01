@@ -349,7 +349,7 @@ export class ClientWebDAV {
     })
     const [entree, autre] = analyserMultistatus(xml, true)
     const cible = decodeURIComponent(new URL(this.url(chemin)).pathname).replace(/^\//, '')
-    if (!entree?.lectureAutorisee || autre || entree.chemin !== cible || !entree.etag || !droitsConfirmes(xml, valeurBalise(xml, 'getetag'), 'W')) {
+    if (!entree?.lectureAutorisee || autre || entree.chemin !== cible || !entree.etag || !proprietesConfirmees(xml, valeurBalise(xml, 'getetag'), 'W')) {
       throw new Error('Nextcloud n’a pas confirmé votre droit de modifier cet entretien.')
     }
     return { etag: entree.etag, heureServeur }
@@ -506,11 +506,14 @@ export class ClientWebDAV {
     chemin: string,
     destination: string,
     surProgression?: SurProgression,
+    attendu?: { etag: string; taille?: number; signal: AbortSignal },
   ): Promise<void> {
     const tmp = `${destination}.${randomUUID()}.tmp`
     try {
       await this.requete<void>('GET', chemin, {
         transfert: true,
+        signal: attendu?.signal,
+        entetes: attendu ? { 'If-Match': `"${attendu.etag}"`, 'Accept-Encoding': 'identity' } : undefined,
         traiter: async (reponse) => {
           if (!reponse.body) throw new ErreurHttp(0, `GET ${chemin} → corps vide`)
           // Total si le serveur l'expose (Nextcloud le fait) ;
@@ -522,7 +525,16 @@ export class ClientWebDAV {
             Readable.fromWeb(reponse.body as unknown as import('node:stream/web').ReadableStream),
             ...(fluxCompteur ? [fluxCompteur] : []),
             createWriteStream(tmp, { flags: 'wx' }),
+            { signal: attendu?.signal },
           )
+          if (attendu) {
+            attendu.signal.throwIfAborted()
+            const version = reponse.headers.get('etag')
+            const taille = attendu.taille ?? total
+            if ((version && retirerGuillemets(version) !== attendu.etag) || (taille !== null && statSync(tmp).size !== taille)) {
+              throw new Error('L’enregistrement a changé ou le téléchargement est incomplet.')
+            }
+          }
           renameSync(tmp, destination)
         },
       })
@@ -883,12 +895,12 @@ function valeurBalise(bloc: string, nomLocal: string): string | null {
 }
 
 /** Nextcloud doit confirmer ensemble la version et le droit demandé. */
-function droitsConfirmes(bloc: string, etag: string | null, droit: 'R' | 'W'): boolean {
+function proprietesConfirmees(bloc: string, etag: string | null, droit: 'R' | 'W'): string | undefined {
+  if (!etag || !/^"[^"\r\n]+"$/.test(etag)) return
   const proprietes = bloc.match(/<(?:[\w.-]+:)?propstat\b[\s\S]*?<\/(?:[\w.-]+:)?propstat>/gi) ?? []
-  if (!etag || !/^"[^"\r\n]+"$/.test(etag)) return false
   const versions = proprietes.filter(p => valeurBalise(p, 'getetag') !== null)
-  return versions.length === 1 && /^HTTP\/\S+ 200\b/.test(valeurBalise(versions[0], 'status') ?? '')
-    && valeurBalise(versions[0], 'getetag') === etag && (valeurBalise(versions[0], 'permissions') ?? '').includes(droit)
+  if (versions.length === 1 && /^HTTP\/\S+ 200\b/.test(valeurBalise(versions[0], 'status') ?? '')
+    && valeurBalise(versions[0], 'getetag') === etag && (valeurBalise(versions[0], 'permissions') ?? '').includes(droit)) return versions[0]
 }
 
 /** L’échéance du verrou et l’heure de référence doivent provenir du même serveur. */
@@ -926,14 +938,19 @@ export function analyserMultistatus(xml: string, verifierLecture = false, verifi
     const dossier = /<(?:[\w.-]+:)?collection\s*\/?>/i.test(bloc)
     const etagBrut = valeurBalise(bloc, 'getetag')
     const tailleBrute = valeurBalise(bloc, 'getcontentlength')
-    const taille = tailleBrute !== null && /^\d+$/.test(tailleBrute.trim()) ? Number(tailleBrute.trim()) : undefined
+    const lecture = verifierLecture && proprietesConfirmees(bloc, etagBrut, 'R')
+    // Une réservation ne peut être écartée que si la taille est confirmée avec sa version.
+    const tailleConfirmee = !verifierLecture || !chemin.endsWith('.lock.json') || (lecture
+      && (bloc.match(/<(?:[\w.-]+:)?getcontentlength\b/gi) ?? []).length === 1
+      && valeurBalise(lecture, 'getcontentlength') === tailleBrute)
+    const taille = tailleConfirmee && tailleBrute !== null && /^\d+$/.test(tailleBrute) ? Number(tailleBrute) : undefined
     const typeMime = valeurBalise(bloc, 'getcontenttype')
     const dernierModifie = valeurBalise(bloc, 'getlastmodified')
     sorties.push({
       chemin,
       etag: etagBrut ? retirerGuillemets(etagBrut) : null,
-      ...(verifierLecture ? { lectureAutorisee: droitsConfirmes(bloc, etagBrut, 'R') } : {}),
-      ...(verifierReservations ? { ecritureAutorisee: droitsConfirmes(bloc, etagBrut, 'W'), reservationNative: reservationNative(bloc, heureServeur) } : {}),
+      ...(verifierLecture ? { lectureAutorisee: !!lecture } : {}),
+      ...(verifierReservations ? { ecritureAutorisee: !!proprietesConfirmees(bloc, etagBrut, 'W'), reservationNative: reservationNative(bloc, heureServeur) } : {}),
       dossier,
       ...(taille !== undefined ? { taille } : {}),
       ...(typeMime ? { typeMime } : {}),

@@ -28,7 +28,7 @@ const televersementDisponible = computed(() => gesteDisponible('televersementMed
 
 /** Dossier courant (relatif à la racine du corpus ; '' = racine). */
 const dossier = ref('')
-const entrees = ref<{ nom: string; dossier: boolean }[] | null>(null)
+const entrees = ref<{ nom: string; dossier: boolean; taille?: number }[] | null>(null)
 const charge = ref(false)
 const erreur = ref<string | null>(null)
 const raisonRefus = ref<string | null>(null)
@@ -109,7 +109,9 @@ async function confirmer() {
   if (!selection.value) return
   raisonRefus.value = null
   try {
-    await confirmerDesignationAudio(selection.value)
+    const nom = baseNom(selection.value)
+    const taille = entrees.value?.find(e => !e.dossier && e.nom === nom)?.taille
+    await confirmerDesignationAudio(selection.value, taille)
   } catch (e) {
     const raison = e instanceof Error ? e.message : 'refus'
     const messages: Record<string, string> = {
@@ -189,7 +191,7 @@ async function choisirEtTeleverser(nomForce?: string) {
     // Succès : rafraîchir la liste et DÉSIGNER DANS LA FOULÉE (un geste).
     televersement.value = null
     await lister(dossier.value)
-    await confirmerDesignationAudio(cible)
+    await confirmerDesignationAudio(cible, r.taille)
   } catch (e) {
     const raison = e instanceof Error ? e.message : 'refus'
     raisonRefus.value =

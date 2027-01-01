@@ -7,14 +7,10 @@
  *  TÉLÉVERSE un fichier de son poste (« ➕ Téléverser… », dialogue natif
  *  simulé) — le fichier part sur le serveur ET l'entretien est désigné
  *  (micro-session, un seul geste) ;
- *  → assertions SERVEUR : `audios/demo-chant.mp3` présent,
+ *  → assertions SERVEUR : `demo-audio.wav` présent,
  *  `entretiens/<ID>.json` porte `meta.audioDistant` ;
- *  2. OLIVIER ouvre le même corpus : le PULL rapatrie l'audio désigné dans
- *  SON miroir local (`userData/miroirs/<id>/…`) — asserté sur disque ;
- *  3. OLIVIER ouvre « Entretien sans son », dont la désignation pointe vers
- *  un fichier ABSENT du serveur : le pull l'a signalé inaccessible et le
- *  LECTEUR affiche l'étiquette d'état explicative (« 🔒 … droits ») avec
- *  son bouton « Réessayer ».
+ *  2. Olivier ouvre sans télécharger, puis choisit un seul audio et enfin les autres.
+ *  3. Une désignation inaccessible n’empêche pas de lire la transcription.
  *
  *  Skippé si la pile ne répond pas (`npm run nc:up`, sans reprovisionnement).
  */
@@ -35,7 +31,8 @@ const URL_MAX = `${BASE}/remote.php/dav/files/max/MonCorpus`
 const URL_OLIVIER = `${BASE}/remote.php/dav/files/olivier/MonCorpus`
 const ID = 'ent-audio-e2e' // sera désigné + téléversé par max
 const ID_SANS_SON = 'ent-audio-e2e-bis' // désigné VERS un fichier absent (inaccessible)
-const NOM_AUDIO = 'demo-chant.mp3'
+const NOM_AUDIO = 'demo-audio.wav'
+const AUTRES = ['sonal-e2e-suite', 'sonal-e2e-fin']
 /** MODE DÉMO : pauses narrées si DEMO_PAUSE_MS > 0 (parité multi-utilisateur). */
 const DEMO = Number(process.env.DEMO_PAUSE_MS ?? 0) > 0
 
@@ -61,6 +58,7 @@ function corpusInitial(): string {
     membership: {
       [ID]: { titre: 'Entretien partagé', date: null, lastModified: '2026-01-01T00:00:00Z' },
       [ID_SANS_SON]: { titre: 'Entretien sans son', date: null, lastModified: '2026-01-01T00:00:00Z' },
+      ...Object.fromEntries(AUTRES.map(id => [id, { titre: id, date: null, lastModified: '2026-01-01T00:00:00Z' }])),
     },
   }
   return JSON.stringify(c, null, 2)
@@ -92,6 +90,10 @@ async function amorcer(): Promise<{ original: string | null }> {
   }
   await c.putTexte('corpus.crp', corpusInitial())
   await c.putTexte(`entretiens/${ID}.json`, entretienInitial())
+  for (const id of AUTRES) {
+    await c.putTexte(`entretiens/${id}.json`, entretienInitial({ chemin: `${id}.mp3` }))
+    await c.putBinaire(`${id}.mp3`, Buffer.from(id))
+  }
   // Désignation SANS fichier derrière : le cas « inaccessible » (droits ou
   // fichier disparu) — matière de l'étiquette du lecteur côté olivier.
   await c.putTexte(`entretiens/${ID_SANS_SON}.json`, entretienInitial({ chemin: 'audios/manquant.mp3' }))
@@ -117,6 +119,10 @@ async function nettoyer(original: string | null): Promise<void> {
   await c.supprimer(`entretiens/${ID}.json`).catch(() => {})
   await c.supprimer(`entretiens/${ID_SANS_SON}.json`).catch(() => {})
   await c.supprimer(NOM_AUDIO).catch(() => {})
+  for (const id of AUTRES) {
+    await c.supprimer(`entretiens/${id}.json`).catch(() => {})
+    await c.supprimer(`${id}.mp3`).catch(() => {})
+  }
   for (const e of await c.propfind('audios').catch(() => [])) {
     if (!e.dossier) await c.supprimer(`audios/${e.chemin}`).catch(() => {})
   }
@@ -166,7 +172,7 @@ async function simulerDialogueFichier(app: ElectronApplication, fichier: string)
 
 test.describe.configure({ mode: 'serial' })
 
-test('audio distant : téléverser+désigner chez max, pull miroir chez olivier, état inaccessible', async ({}, testInfo) => {
+test('audio distant : désignation, sans téléchargement, un seul, tous les manquants et état inaccessible', async ({}, testInfo) => {
   test.setTimeout(300_000)
   if (!(await pret())) {
     console.log('⏭ Pile A (:8080) absente — lancer `npm run nc:up`, sans reprovisionnement')
@@ -193,8 +199,22 @@ test('audio distant : téléverser+désigner chez max, pull miroir chez olivier,
     await pMax.locator('.carte-ent', { hasText: 'Entretien partagé' }).click()
     await expect(pMax.locator('.panneau.meta-ent')).toBeVisible({ timeout: 10_000 })
 
-    const fichierLocal = join(dirMax, 'demo-chant.mp3')
-    writeFileSync(fichierLocal, 'FAUX-MP3 — contenu de test')
+    // Une seconde de silence pour vérifier que le lecteur est prêt sans rouvrir l’entretien.
+    const fichierLocal = join(dirMax, NOM_AUDIO)
+    const wav = Buffer.alloc(44 + 16000)
+    wav.write('RIFF', 0)
+    wav.writeUInt32LE(wav.length - 8, 4)
+    wav.write('WAVEfmt ', 8)
+    wav.writeUInt32LE(16, 16)
+    wav.writeUInt16LE(1, 20)
+    wav.writeUInt16LE(1, 22)
+    wav.writeUInt32LE(8000, 24)
+    wav.writeUInt32LE(16000, 28)
+    wav.writeUInt16LE(2, 32)
+    wav.writeUInt16LE(16, 34)
+    wav.write('data', 36)
+    wav.writeUInt32LE(16000, 40)
+    writeFileSync(fichierLocal, wav)
     await simulerDialogueFichier(appMax, fichierLocal)
 
     await pause(pMax, 'Max ouvre « Désigner dans le Nextcloud… » et téléverse son fichier…')
@@ -219,33 +239,60 @@ test('audio distant : téléverser+désigner chez max, pull miroir chez olivier,
     const jsonServeur = await cMax.getTexte(`entretiens/${ID}.json`)
     expect(jsonServeur).toContain('"audioDistant"')
     expect(jsonServeur).toContain(NOM_AUDIO)
+    expect(JSON.parse(jsonServeur).meta.audioDistant.taille).toBe(wav.byteLength)
     await pause(pMax, 'Fichier sur le serveur ✓, entretien désigné ✓')
 
-    /* 3. OLIVIER ouvre le MÊME corpus : le pull d'ouverture rapatrie l'audio
-     *  désigné dans SON miroir local — asserté sur disque. */
-    console.log('③ Olivier ouvre : l’audio doit rejoindre son miroir…')
+    // Olivier doit pouvoir récupérer le son, même quand Max garde l’édition.
+    await pMax.locator('.carte-ent', { hasText: 'Entretien partagé' }).locator('.crayon').click()
+    await expect(pMax.locator('.lecteur-audio .temps')).toContainText('0:01', { timeout: 30_000 })
+    await expect(pMax.locator('.choix-audios')).not.toBeVisible()
     appOlivier = await lancer(dirOlivier)
     const pOli = await appOlivier.firstWindow()
     pOli.on('pageerror', (e) => console.log('⚠️ [olivier] pageerror:', e.message))
     await connecterEtOuvrir(pOli, URL_OLIVIER, OLIVIER.utilisateur, OLIVIER.motDePasse)
 
-    const copieOlivier = join(dirOlivier, 'miroirs', idDeCorpus(URL_OLIVIER, 'olivier'), NOM_AUDIO)
-    await expect
-      .poll(() => existsSync(copieOlivier), { timeout: 30_000 })
-      .toBe(true)
-    expect(readFileSync(copieOlivier, 'utf8')).toContain('FAUX-MP3')
-    await pause(pOli, 'La copie locale d’Olivier est arrivée ✓')
-
-    /* 4. « Entretien sans son » : désignation vers un fichier ABSENT — le
-     *  lecteur montre l'état INACCESSIBLE avec message explicatif. */
-    await pause(pOli, 'Olivier ouvre l’entretien dont l’audio est introuvable côté serveur…')
-    await pOli.locator('.carte-ent', { hasText: 'Entretien sans son' }).locator('.crayon').click()
-    await expect(pOli.locator('.editeur')).toBeVisible({ timeout: 20_000 })
-    const etiquette = pOli.locator('.lecteur-etat')
-    await expect(etiquette).toBeVisible({ timeout: 20_000 })
-    await expect(etiquette).toContainText('inaccessible')
-    await expect(etiquette).toContainText('droits')
-    await expect(etiquette.locator('button', { hasText: 'Réessayer' })).toBeVisible()
+    const dir = join(dirOlivier, 'miroirs', idDeCorpus(URL_OLIVIER, 'olivier'))
+    const copieOlivier = join(dir, NOM_AUDIO)
+    const choix = pOli.locator('.choix-audios')
+    const ouvrir = async (titre: string) => {
+      await pOli.locator('.carte-ent', { hasText: titre }).locator('.crayon').click()
+      await expect(pOli.locator('.editeur')).toBeVisible({ timeout: 30_000 })
+    }
+    const retour = async () => {
+      await pOli.locator('.fil .lien-nav', { hasText: 'Corpus' }).click()
+      await expect(pOli.locator('.carte-ent').first()).toBeVisible({ timeout: 30_000 })
+    }
+    expect(existsSync(copieOlivier)).toBe(false)
+    await expect(pOli.locator('.carte-ent', { hasText: 'Entretien partagé' }).locator('.crayon')).toContainText('🔒')
+    await ouvrir('Entretien partagé')
+    await expect(choix.getByText('Télécharger cet enregistrement')).toContainText('16 Ko')
+    await expect(choix.locator('dl')).toHaveCount(0)
+    await choix.getByText('Continuer sans télécharger').click()
+    expect(existsSync(copieOlivier)).toBe(false)
+    await pOli.getByText('Télécharger l’audio…').click()
+    await choix.getByText('Télécharger cet enregistrement').click()
+    await expect.poll(() => existsSync(copieOlivier), { timeout: 30_000 }).toBe(true)
+    expect(readFileSync(copieOlivier).equals(wav)).toBe(true)
+    await expect(pOli.locator('.lecteur-audio .temps')).toContainText('0:01')
+    await expect(pOli.locator('.lecteur-audio img.onde')).toBeVisible()
+    await retour()
+    await ouvrir('Entretien partagé')
+    await expect(choix).not.toBeVisible()
+    await retour()
+    for (const id of AUTRES) expect(existsSync(join(dir, `${id}.mp3`))).toBe(false)
+    await ouvrir(AUTRES[0])
+    await choix.getByText('Télécharger tous').click()
+    await expect(choix.locator('dd')).toHaveText(['4', '1', /^2 · /, '1'], { timeout: 20_000 })
+    for (const id of AUTRES) expect(existsSync(join(dir, `${id}.mp3`))).toBe(false)
+    await choix.getByText('Confirmer le téléchargement').click()
+    for (const id of AUTRES) await expect.poll(() => existsSync(join(dir, `${id}.mp3`)), { timeout: 20_000 }).toBe(true)
+    await retour()
+    await ouvrir('Entretien sans son')
+    await choix.getByText('Télécharger cet enregistrement').click()
+    await expect(choix).toContainText('inaccessible', { timeout: 20_000 })
+    await expect(choix.getByText('Réessayer')).toBeVisible()
+    await choix.getByText('Continuer sans télécharger').click()
+    await expect(pOli.locator('.editeur')).toBeVisible()
   } finally {
     await appMax.close().catch(() => {})
     await appOlivier?.close().catch(() => {})

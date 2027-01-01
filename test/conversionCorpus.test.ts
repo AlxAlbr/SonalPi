@@ -91,7 +91,7 @@ describe('du poste vers Nextcloud', () => {
     expect(Object.keys(corpus.membership).sort()).toEqual([avecAudio, sansAudio].sort())
     const entretien = lireJson<EntretienFichier>(serveur, `entretiens/${avecAudio}.json`)
     expect(entretien.meta.audioRef).toBeNull()
-    expect(entretien.meta.audioDistant).toEqual({ chemin: 'medias/entretien 1.mp3', fournisseur: 'webdav' })
+    expect(entretien.meta.audioDistant).toEqual({ chemin: 'medias/entretien 1.mp3', fournisseur: 'webdav', taille: AUDIO.byteLength })
     expect(serveur.binaireDe('medias/entretien 1.mp3')).toEqual(AUDIO)
     expect(lireJson<EntretienFichier>(serveur, `entretiens/${sansAudio}.json`).meta.audioDistant).toBeUndefined()
     expect(serveur.contenuDe('DocsPrepaProjet/consignes.txt')).toBe('Consignes internes.')

@@ -13,10 +13,22 @@ export interface ProgressionMiroir {
   total: number
 }
 
-/** Progression d'un transfert binaire :
- *  émise périodiquement par le main pendant le pull miroir (« rapatriement ») et le téléversement.
- *  `total` null si le serveur n'expose pas la taille. */
+/** Nombre de fichiers distincts, même si plusieurs entretiens partagent le même audio. */
+export interface BilanAudiosNextcloud {
+  demande: string
+  total: number
+  disponibles: number
+  aTelecharger: number
+  indisponibles: number
+  entretienDisponible: boolean
+  tailleEntretien: number | null
+  tailleLot: number | null
+}
+
+/** Le total est inconnu si le serveur ne précise pas la taille. */
 export interface ProgressionTransfert {
+  demande?: string
+  index?: number
   sens: 'rapatriement' | 'televersement'
   chemin: string // relatif au corpus (cible serveur dans les deux cas)
   octets: number // transférés depuis le début de CE fichier
@@ -219,7 +231,7 @@ export type ResultatPreparationLectureMedia =
   | { ok: false; raison: MotifLectureMediaDistante }
 
 export type ResultatListeDossierMedia =
-  | { ok: true; entrees: { nom: string; dossier: boolean }[] }
+  | { ok: true; entrees: { nom: string; dossier: boolean; taille?: number }[] }
   | { ok: false; motif: MotifIndisponibiliteMedia }
 
 /** Services du corpus distant courant, selon les capacités de son fournisseur. */
@@ -228,15 +240,19 @@ export interface ApiDistant {
   tirer(): Promise<ResultatTiragePublic | null>
   listerDossier(dossier: string): Promise<ResultatListeDossierMedia | null>
   verifierMedia(chemin: string): Promise<{ ok: boolean; raison?: MotifIndisponibiliteMedia }>
+  bilanAudios(id: string, tous: boolean): Promise<BilanAudiosNextcloud | null>
+  telechargerAudio(demande: string, index: number): Promise<boolean>
+  annulerAudios(demande: string): Promise<void>
   preparerLectureMedia(id: string): Promise<ResultatPreparationLectureMedia>
   surEtatLectureMedia(cb: (id: string, motif: MotifEvenementLectureMedia) => void): () => void
-  designerAudio(id: string, cheminAudio: string): Promise<{
+  designerAudio(id: string, cheminAudio: string, taille?: number): Promise<{
     ok: boolean
     raison?: string
     tenuPar?: string
   }>
   televerserAudio(sourceLocale: string, cheminCible: string): Promise<{
     ok: boolean
+    taille?: number
     raison?: string
     suggere?: string
   }>

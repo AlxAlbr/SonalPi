@@ -203,12 +203,28 @@ enregistré sur ce poste. Les définitions (thèmes, variables…) attendent le 
 
 ## L'audio en corpus distant
 
-Par conception, **les fichiers audio ne transitent pas par le serveur** : chaque poste a les
-siens (clé USB, dossier partagé… au choix de l'équipe), référencés sans copie. Si un entretien
-référence un audio absent de votre machine, le lecteur affiche un message net et propose
-« **Associer l'audio local…** » : désignez votre copie du fichier, elle est mémorisée pour ce
-poste uniquement, la forme d'onde se régénère, tout redevient identique aux autres postes.
-Déplacer ensuite ce fichier cassera la référence (il faudra ré-associer).
+Sur **Nextcloud**, ouvrir ou actualiser le corpus ne télécharge pas les enregistrements.
+Si vous ouvrez un entretien dont l’enregistrement partagé manque sur cet ordinateur,
+une petite fenêtre propose trois choix, même en lecture seule :
+
+- **Continuer sans télécharger** : travaillez sur le texte. Vous pourrez changer d’avis
+  en cliquant sur **Télécharger l’audio…** dans le lecteur.
+- **Télécharger cet enregistrement** : seul ce fichier est vérifié puis récupéré.
+  La taille affichée est celle enregistrée lors du partage. Si le volume a changé,
+  SonalPi vous demande de confirmer avant de télécharger la nouvelle version.
+- **Télécharger tous les enregistrements manquants…** : SonalPi prépare alors le bilan.
+  Il compte les fichiers distincts, ceux déjà présents, ceux indisponibles et le volume à télécharger.
+  Vérifiez ce volume avant de confirmer, surtout sur un ordinateur partagé.
+  Le téléchargement commence par cet entretien, s’il est disponible.
+
+Les copies restent sur cet ordinateur. Une taille inconnue ne signifie pas que le fichier est vide.
+Vous pouvez continuer à travailler
+pendant le transfert. **Arrêter** conserve les fichiers terminés. Un fichier inaccessible
+ne bloque pas la transcription ; vous pouvez réessayer depuis le lecteur.
+
+Si l’équipe utilise plutôt des fichiers locaux (clé USB, autre dossier…),
+**Associer l’audio local…** mémorise uniquement sur ce poste l’emplacement de votre copie.
+Si vous déplacez ce fichier, il faudra l’associer de nouveau.
 
 ## Remplir les valeurs sans ouvrir l'entretien (table de données)
 

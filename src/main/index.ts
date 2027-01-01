@@ -3120,6 +3120,20 @@ function enregistrerIpcCorpus(): () => Promise<void> {
       : { ok: false as const, raison: 'indisponible' as const }
   })
 
+  ipcMain.handle('distant:bilanAudios', (_e, id: string, tous: boolean) =>
+    executerIntentionDistante(c => c.audios.bilan(id, tous === true)))
+  ipcMain.handle('distant:annulerAudios', (_e, demande: string) =>
+    executerIntentionDistante(async c => c.audios.annuler(demande)))
+  ipcMain.handle('distant:telechargerAudio', async (e, demande: string, index: number) => {
+    const resultat = await executerContexteDistant((c, courant) =>
+      c.audios.telecharger(demande, index, (octets, total) => {
+        if (courant() && !e.sender.isDestroyed()) e.sender.send('distant:progression', {
+          sens: 'rapatriement', demande, index, chemin: '', octets, total,
+        } satisfies ProgressionTransfert)
+      }))
+    return !!resultat?.courant && resultat.valeur
+  })
+
   /** Prépare une URL opaque après avoir vérifié le média et les plages. */
   ipcMain.handle(
     'distant:preparerLectureMedia',
@@ -3187,7 +3201,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
   )
 
   /** Désignation audio : transaction courte pour un entretien fermé. */
-  ipcMain.handle('distant:designerAudio', async (_e, id: string, cheminAudio: string) => {
+  ipcMain.handle('distant:designerAudio', async (_e, id: string, cheminAudio: string, taille?: number) => {
     try {
       verifierCheminMediaRelatif(cheminAudio)
     } catch {
@@ -3201,7 +3215,7 @@ function enregistrerIpcCorpus(): () => Promise<void> {
         if (!media.ok) return { ok: false as const, raison: media.motif }
         return contexte.designerAudio(id, cheminAudio)
       }
-      return contexte.designerAudio(id, cheminAudio)
+      return contexte.designerAudio(id, cheminAudio, taille)
     })
     if (!execution) return { ok: false as const, raison: 'corpus-local' }
     const resultat = await execution
@@ -3215,8 +3229,9 @@ function enregistrerIpcCorpus(): () => Promise<void> {
     'distant:televerserAudio',
     async (_e, sourceLocale: string, cheminCible: string) => {
       if (!contextesDistants.actuel) return { ok: false as const, raison: 'corpus-local' }
+      let taille: number
       try {
-        statSync(sourceLocale)
+        taille = statSync(sourceLocale).size
       } catch {
         return { ok: false as const, raison: 'lecture-impossible' }
       }
@@ -3240,9 +3255,8 @@ function enregistrerIpcCorpus(): () => Promise<void> {
       if (!execution) return { ok: false as const, raison: 'corpus-local' }
       try {
         const resultat = await execution
-        return resultat.courant
-          ? resultat.valeur
-          : { ok: false as const, raison: 'contexte-remplace' }
+        if (!resultat.courant) return { ok: false as const, raison: 'contexte-remplace' }
+        return resultat.valeur.ok ? { ...resultat.valeur, taille } : resultat.valeur
       } catch (e) {
         if (e instanceof ErreurHttp) return { ok: false as const, raison: String(e.statut) }
         return { ok: false as const, raison: 'reseau' }

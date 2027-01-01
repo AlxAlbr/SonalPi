@@ -222,14 +222,18 @@ export interface BrouillonAnon {
 export interface ReferenceMediaDistant {
   chemin: string
   fournisseur?: 'webdav' | 'gitlab'
+  /** Taille indicative en octets à la désignation, jamais une preuve de version. */
+  taille?: number
 }
 
 /** Forme canonique d'une désignation neuve : le transport y est explicite. */
 export function referenceMediaDistant(
   chemin: string,
   fournisseur: 'webdav' | 'gitlab' = 'webdav',
+  taille?: number,
 ): ReferenceMediaDistant {
-  return { chemin, fournisseur }
+  return typeof taille === 'number' && Number.isSafeInteger(taille) && taille >= 0
+    ? { chemin, fournisseur, taille } : { chemin, fournisseur }
 }
 
 /** Métadonnées d'un entretien : valeurs locales, référence audio et origine V1 éventuelle. */

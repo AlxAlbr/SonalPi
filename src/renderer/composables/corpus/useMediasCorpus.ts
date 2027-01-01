@@ -233,7 +233,7 @@ export function useMediasCorpus(deps: {
   const DOSSIER_MEDIAS = 'medias'
 
   /** Sur un corpus en ligne, un audio importé est aussi envoyé sur le serveur puis désigné pour l'entretien :
-   *  les autres membres le reçoivent à leur prochaine actualisation.
+   *  les autres membres pourront le télécharger à la demande.
    *  Un fichier déjà présent sous ce nom n'est jamais écrasé : l'envoi prend le nom libre proposé.
    *  L'envoi se fait en arrière-plan ; un échec est signalé sans toucher à l'audio local. */
   async function partagerAudio(id: string, source: string): Promise<void> {
@@ -256,15 +256,15 @@ export function useMediasCorpus(deps: {
         throw new Error(raisons[envoi.raison ?? ''] ?? 'le serveur ne l’a pas accepté (réseau ou droits)')
       }
       if (deps.entretien.ouvertId.value === id) {
-        deps.entretien.meta.audioDistant = referenceMediaDistant(cible)
+        deps.entretien.meta.audioDistant = referenceMediaDistant(cible, 'webdav', envoi.taille)
         await deps.entretien.sauver()
       } else {
-        const designation = await window.sonal.distant.designerAudio(id, cible)
+        const designation = await window.sonal.distant.designerAudio(id, cible, envoi.taille)
         if (!designation.ok) throw new Error(`le fichier est sur le serveur, mais l’entretien n’a pas pu y être relié (${designation.raison ?? 'refus'})`)
       }
       // La copie du serveur est déjà sur ce poste : les prochaines lectures la prennent.
       await rafraichirAudios()
-      infoGlobale.value = `L’audio « ${nom} » est envoyé sur le serveur : les autres membres le recevront à leur prochaine actualisation.`
+      infoGlobale.value = `L’audio « ${nom} » est envoyé sur le serveur. Les autres membres pourront le télécharger à la demande.`
     } catch (e) {
       afficherErreurGlobale(e, `L’audio « ${nom} » reste sur ce poste seulement`)
     }
@@ -399,11 +399,10 @@ export function useMediasCorpus(deps: {
     await rafraichirIntegriteAudios()
   }
 
-  async function rapatrierAudioMaintenant(): Promise<void> {
-    await deps.actualiserDistant(true)
-    await rafraichirAudios()
-    const id = deps.entretien.ouvertId.value
-    if (id) await majAudioEntretien(id)
+  const demandeAudios = ref(0)
+
+  function rapatrierAudioMaintenant(): void {
+    demandeAudios.value++
   }
 
   async function lireAudioDistant(): Promise<void> {
@@ -467,18 +466,18 @@ export function useMediasCorpus(deps: {
     designationAudioId.value = null
   }
 
-  async function confirmerDesignationAudio(chemin: string): Promise<void> {
+  async function confirmerDesignationAudio(chemin: string, taille?: number): Promise<void> {
     const id = designationAudioId.value
     if (!id) return
     const verification = await window.sonal.distant.verifierMedia(chemin)
     if (!verification.ok) throw new Error(verification.raison ?? 'refus')
     if (deps.entretien.ouvertId.value === id) {
-      deps.entretien.meta.audioDistant = referenceMediaDistant(chemin)
+      deps.entretien.meta.audioDistant = referenceMediaDistant(chemin, 'webdav', taille)
       await deps.entretien.sauver()
       designationAudioId.value = null
       await majAudioEntretien(id)
     } else {
-      const resultat = await window.sonal.distant.designerAudio(id, chemin)
+      const resultat = await window.sonal.distant.designerAudio(id, chemin, taille)
       if (!resultat.ok) throw new Error(resultat.raison ?? 'refus')
       designationAudioId.value = null
     }
@@ -513,6 +512,7 @@ export function useMediasCorpus(deps: {
     texteEntretienPresent,
     reassignerAudioEntretienOuvert,
     associerAudioEntretienOuvert,
+    demandeAudios,
     rapatrierAudioMaintenant,
     lireAudioDistant,
     lireAudioLocal,

@@ -9,6 +9,7 @@ import AttenteGlobale from './components/app/AttenteGlobale.vue'
 import OperationsAterminer from './components/app/OperationsAterminer.vue'
 import DivergenceCopie from './components/distant/DivergenceCopie.vue'
 import DesignationAudioDistante from './components/distant/DesignationAudioDistante.vue'
+import TelechargementAudios from './components/distant/TelechargementAudios.vue'
 import FenetreRecueil from './components/organiser/recueils/FenetreRecueil.vue'
 import FenetreCas from './components/organiser/cas/FenetreCas.vue'
 import PreparerSuivre from './components/preparer/PreparerSuivre.vue'
@@ -171,6 +172,7 @@ const {
       <!-- Désignation audio distante : navigation Nextcloud + micro-session ;
            ne s'affiche que si demandée. -->
       <DesignationAudioDistante />
+      <TelechargementAudios />
       <FenetreCas v-if="casOuverts" :key="revisionCorpus" />
       <FenetreRecueil v-if="recueilsOuverts" :key="revisionCorpus" />
       <!-- Aiguillage de première ouverture : par-dessus l'accueil de

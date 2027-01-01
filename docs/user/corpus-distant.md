@@ -209,6 +209,12 @@ n'est appliquée ; attendez la fin des autres publications puis réessayez.
 
 ## Au quotidien
 
+Sur Nextcloud, les enregistrements ne sont pas téléchargés à l’ouverture du corpus.
+À l’ouverture d’un entretien, vous pouvez [continuer sans audio, récupérer son enregistrement
+ou télécharger tous ceux qui manquent](multi-utilisateur.md#laudio-en-corpus-distant).
+La conversion en copie locale complète reste distincte : elle recherche aussi les audios
+qui ne sont pas encore sur cet ordinateur.
+
 - Vos corpus d'équipe portent l'icône 🌐 dans « Récents » : un clic les rouvre.
 - Les règles de travail à plusieurs (un éditeur à la fois par entretien, cadenas 🔒,
   publication, reprise après crash) sont décrites dans
